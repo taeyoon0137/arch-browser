@@ -11,7 +11,8 @@ import Foundation
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
     static let servedTools = ["session_info", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
-                              "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide"]
+                              "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
+                              "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab"]
 
     let host: any AgentBrowserHost
     /// Whether AI may read a page at this address: the site exclusions of `ai.json` (docs/agents.md, Site exclusions).
@@ -220,6 +221,7 @@ import Foundation
         case "hand_to_user": return await handToUser(arguments, client, state: state, box: box)
         case "rename_tab" where client.session == nil: return await renameTab(arguments, client, state: state, box: box)
         case "guide": return Outcome(result: AgentHarness.guideResult(arguments: arguments, inSession: client.session != nil))
+        case let name where Self.sidebarToolNames.contains(name): return await sidebarTool(name, arguments, client, state: state, box: box)
         default: return Self.notAvailable("This build of Arch does not run \(tool.name) yet.")
         }
     }

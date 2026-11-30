@@ -14,7 +14,7 @@ import Foundation
 @MainActor public final class BrowserAgentHost: AgentBrowserHost {
     static let agentsPersonaName = localized("Agents")
 
-    private unowned let session: BrowserSession
+    unowned let session: BrowserSession
     public var personasDidChange: (() -> Void)?
     public var userDocumentDidEnd: ((_ tabID: UUID, _ documentID: UUID) -> Void)?
     public var userTabAddressDidChange: ((_ tabID: UUID) -> Void)?
