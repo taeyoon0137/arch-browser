@@ -56,7 +56,7 @@ import Testing
         // Before a grant, the list names every served tool because the sheet may allow any of them.
         let names = try await client.call("tools/list").decode(as: AgentToolList.self).tools
         let acting = ["session_info", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
-                      "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab"]
+                      "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"]
         // The service serves rename_tab alongside the tool host's tools.
         // It also serves watch_events because the grant sheet may allow Watch Browser Events.
         #expect(names == acting + ["rename_tab", "watch_events"])

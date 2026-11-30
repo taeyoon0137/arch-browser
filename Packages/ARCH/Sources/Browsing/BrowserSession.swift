@@ -1794,6 +1794,9 @@ final class EngineRuntime {
     public var hasClosedTabs: Bool { !closedTabs.isEmpty }
 
     /// Reopens the newest closed tab in its original space and folder, keeping its ID when available and its saved page when pinned, and selects it in the sidebar target. When its space is gone, it reopens in its Persona's preferred space, or in the sidebar target's current space once its Persona is gone too.
+    /// The space of the tab that Reopen Closed Tab would reopen, for agents' `reopen_closed_tab`.
+    var lastClosedTabSpaceID: UUID? { closedTabs.last?.spaceID }
+
     public func reopenLastClosedTab() {
         guard let record = closedTabs.popLast() else { return }
         undoableCloseCount = max(0, undoableCloseCount - 1)

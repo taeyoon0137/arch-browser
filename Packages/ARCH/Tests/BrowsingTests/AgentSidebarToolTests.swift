@@ -93,6 +93,46 @@ import Testing
         #expect(!fixture.session.tabs.contains { $0.id == news.id })
     }
 
+    @Test func aSessionManagesSpacesFavoritesAndTabs() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let docs = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
+        let mail = fixture.session.openTab(url: URL(string: "https://mail.example/")!, in: fixture.space.id, select: false)
+        let agent = fixture.agentSession(.askBeforeActing)
+        #expect(try await fixture.runAllowing("list_sidebar", in: agent).status == .ok)
+        let docsHandle = agent.handles.tabs.handle(for: docs.id), mailHandle = agent.handles.tabs.handle(for: mail.id)
+
+        let made = await fixture.run("create_space", ["name": "Research"], in: agent)
+        #expect(made.status == .ok)
+        let research = try #require(fixture.session.spaces.first { $0.name == "Research" })
+        let researchHandle = agent.handles.spaces.handle(for: research.id)
+        #expect(await fixture.run("rename_space", ["space": .string(researchHandle), "name": "Reading"], in: agent).status == .ok)
+        #expect(fixture.session.spaces.first { $0.id == research.id }?.name == "Reading")
+        #expect(await fixture.run("move_tab", ["tab": .string(docsHandle), "space": .string(researchHandle)], in: agent).status == .ok)
+        #expect(docs.spaceID == research.id)
+        #expect(await fixture.run("delete_space", ["space": .string(researchHandle)], in: agent).status == .ok)
+        #expect(!fixture.session.spaces.contains { $0.id == research.id })
+        #expect(docs.spaceID == fixture.space.id)
+
+        #expect(await fixture.run("split_view", ["tabs": .array([.string(docsHandle), .string(mailHandle)])], in: agent).status == .ok)
+        #expect(fixture.session.splitTabIDs[fixture.space.id] == [docs.id, mail.id])
+        let spaceHandle = agent.handles.spaces.handle(for: fixture.space.id)
+        #expect(await fixture.run("end_split_view", ["space": .string(spaceHandle)], in: agent).status == .ok)
+        #expect(fixture.session.splitTabIDs[fixture.space.id] == nil)
+
+        let favored = await fixture.run("add_favorite", ["tab": .string(mailHandle)], in: agent)
+        #expect(favored.status == .ok)
+        let favorite = try #require(fixture.session.favorites.first { $0.url.host == "mail.example" })
+        #expect(await fixture.run("remove_favorite", ["favorite": .string(agent.handles.favorites.handle(for: favorite.id))], in: agent).status == .ok)
+        #expect(!fixture.session.favorites.contains { $0.id == favorite.id })
+
+        #expect(await fixture.run("close_sidebar_tab", ["tab": .string(docsHandle)], in: agent).status == .ok)
+        let reopened = await fixture.run("reopen_closed_tab", in: agent)
+        #expect(reopened.status == .ok)
+        #expect(fixture.session.tabs.contains { $0.url?.host == "docs.example" })
+        #expect(fixture.tools.approvals.pending.isEmpty)
+    }
+
     @Test func readOnlyListsButChangesNothing() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }

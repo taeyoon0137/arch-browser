@@ -316,6 +316,50 @@ public enum AgentToolCatalog {
         AgentTool("close_sidebar_tab", .interacts, [.waitsForUser, .destructive], "Closes one of the user's tabs as the user closes it: an open tab joins the closed tabs, from which the user can reopen it, and a pinned tab only unloads its page and keeps its place, so unpin it first to remove it.", [
             AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
         ]),
+        AgentTool("create_space", .interacts, [.waitsForUser], "Makes a space in the session's Persona, last in its group, and returns its handle.", [
+            AgentToolParameter("name", .string, required: true, "The space's name, at most 60 characters."),
+        ]),
+        AgentTool("rename_space", .interacts, [.waitsForUser], "Renames one of the user's spaces.", [
+            AgentToolParameter("space", .string, required: true, "A space handle from list_spaces."),
+            AgentToolParameter("name", .string, required: true, "The new name, at most 60 characters."),
+        ]),
+        AgentTool("delete_space", .interacts, [.waitsForUser, .destructive], "Deletes one of the user's spaces as Delete Space does: its tabs and folders move to the space next to it, and a Persona's last space stays.", [
+            AgentToolParameter("space", .string, required: true, "A space handle from list_spaces."),
+        ]),
+        AgentTool("show_space", .interacts, [.waitsForUser], "Shows one of the user's spaces in the front window of its Persona.", [
+            AgentToolParameter("space", .string, required: true, "A space handle from list_spaces."),
+        ]),
+        AgentTool("add_favorite", .interacts, [.waitsForUser], "Adds one of the user's tabs to its Persona's favorites as Add to Favorites does, and returns the favorite's handle.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+        ]),
+        AgentTool("remove_favorite", .interacts, [.waitsForUser, .destructive], "Removes one of the user's favorites as Remove from Favorites does.", [
+            AgentToolParameter("favorite", .string, required: true, "A favorite handle from list_sidebar, such as v1."),
+        ]),
+        AgentTool("move_favorite", .interacts, [.waitsForUser], "Moves one of the user's favorites to the place of another.", [
+            AgentToolParameter("favorite", .string, required: true, "The favorite's handle from list_sidebar."),
+            AgentToolParameter("to", .string, required: true, "The handle of the favorite whose place it takes."),
+        ]),
+        AgentTool("show_tab", .interacts, [.waitsForUser], "Selects one of the user's tabs in the front window, so the user sees it.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+        ]),
+        AgentTool("reopen_closed_tab", .interacts, [.waitsForUser], "Reopens the most recently closed tab as Reopen Closed Tab does, when it belonged to a space the session may use, and returns its handle."),
+        AgentTool("split_view", .interacts, [.waitsForUser], "Shows two to four of the user's tabs of one space side by side in a split view, left to right.", [
+            AgentToolParameter("tabs", .list(nil), required: true, "Two to four tab handles from list_sidebar, of one space."),
+        ]),
+        AgentTool("end_split_view", .interacts, [.waitsForUser], "Ends a space's split view.", [
+            AgentToolParameter("space", .string, required: true, "A space handle from list_spaces."),
+        ]),
+        AgentTool("set_tab_engine", .interacts, [.waitsForUser], "Switches one of the user's tabs to the Chromium or WebKit engine, as the site settings' engine switch does.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+            AgentToolParameter("engine", .choice(["chromium", "webkit"]), required: true, "The engine to load the tab's page in."),
+        ]),
+        AgentTool("control_media", .interacts, [.waitsForUser], "Plays, pauses, mutes, or unmutes the media of one of the user's tabs, or toggles its picture in picture, which selects the tab in its window.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+            AgentToolParameter("action", .choice(["play", "pause", "mute", "unmute", "picture_in_picture"]), required: true, "What to do with the tab's media."),
+        ]),
+        AgentTool("set_appearance", .interacts, [.waitsForUser], "Sets Arch's appearance as View ▸ Appearance does.", [
+            AgentToolParameter("appearance", .choice(["system", "light", "dark"]), required: true, "Follow the system, or always light or dark."),
+        ]),
     ]
 
     /// Offered only when a hook grants it. Outside and interactive clients keep their own tool lists.
