@@ -83,6 +83,7 @@ Code comments and documents cite these as "sync decision 4".
 
 ## What never syncs
 
+- The Agents Persona that `agent.json` records, with its spaces, folders, pinned and open tabs, favorites, and plugins (`SessionSnapshot.withoutAgentOnlyPersona(_:)`). Agents' work stays on the Mac that ran it. A copy that synced before this rule leaves the server as a local deletion at the next sync.
 - Private windows and their tabs, addresses, titles, downloads, and storage. They belong to no Persona or space, never enter the saved sidebar snapshot, and publish no remote-tab records.
 - Cookies, site storage, caches, and HTTP authentication credentials. They stay separate for each engine and Mac. A Persona that arrives from another Mac starts signed out of every site.
 - Passwords, passkeys, cards, and addresses. Arch does not store them. Apple Passwords and 1Password sync their own data.

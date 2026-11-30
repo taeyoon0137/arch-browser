@@ -2750,7 +2750,7 @@ final class EngineRuntime {
     }
 
     /// The syncable sidebar of this session, for the first sync or when enabling sync.
-    public var sidebarSyncState: SidebarSyncState { SidebarSyncState(snapshot: snapshot(), defaultEngine: defaultEngine, siteRules: siteRules.rules, canSyncSiteRules: !siteRules.isReadOnly) }
+    public var sidebarSyncState: SidebarSyncState { SidebarSyncState(snapshot: snapshot().withoutAgentOnlyPersona(agentOnlyPersonaID), defaultEngine: defaultEngine, siteRules: siteRules.rules, canSyncSiteRules: !siteRules.isReadOnly) }
 
     /// Observes successful saves on the main queue in file order. With no observer, saving does
     /// not construct the projection. Replacing the observer drops its outstanding callbacks.
@@ -2758,7 +2758,7 @@ final class EngineRuntime {
         didSet { observeSyncSaves() }
     }
 
-    public var openTabsSyncState: [OpenTabsSpace] { OpenTabsSpace.project(snapshot(), defaultEngine: defaultEngine) }
+    public var openTabsSyncState: [OpenTabsSpace] { OpenTabsSpace.project(snapshot().withoutAgentOnlyPersona(agentOnlyPersonaID), defaultEngine: defaultEngine) }
 
     /// Captures only the open-tab fields after the same successful write as the sidebar observer.
     public var onOpenTabsSyncSave: (([OpenTabsSpace]) -> Void)? {
@@ -2768,8 +2768,10 @@ final class EngineRuntime {
     private func observeSyncSaves() {
         let sidebar = onSidebarSyncSave, openTabs = onOpenTabsSyncSave
         guard sidebar != nil || openTabs != nil else { store.didWrite = nil; return }
-        store.didWrite = { [weak self] snapshot in
+        store.didWrite = { [weak self] captured in
             guard let self else { return }
+            // The Agents Persona stays on this Mac.
+            let snapshot = captured.withoutAgentOnlyPersona(self.agentOnlyPersonaID)
             // Rules save separately and may be newer than this captured session.
             // Wait for the next save when their new destination is not in this capture.
             let ready = !self.siteRules.isReadOnly && self.siteRules.rules.allSatisfy { rule in

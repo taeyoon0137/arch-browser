@@ -133,3 +133,18 @@ public struct SidebarSyncReplacements {
     public var siteRules: [UUID: UUID] = [:]
     public init() {}
 }
+
+extension SessionSnapshot {
+    /// The snapshot without an agent-only Persona and its spaces, folders, tabs, and favorites, which stay on this Mac and never sync (`docs/sync.md`).
+    func withoutAgentOnlyPersona(_ id: Persona.ID?) -> SessionSnapshot {
+        guard let id else { return self }
+        var copy = self
+        let spaceIDs = Set(spaces.filter { $0.resolvedPersonaID == id }.map(\.id))
+        copy.personas = personas?.filter { $0.id != id }
+        copy.spaces = spaces.filter { !spaceIDs.contains($0.id) }
+        copy.favorites = favorites.filter { $0.resolvedPersonaID != id }
+        copy.tabs = tabs.filter { !spaceIDs.contains($0.spaceID) && $0.personaID != id }
+        copy.folders = folders?.filter { !spaceIDs.contains($0.spaceID) }
+        return copy
+    }
+}
