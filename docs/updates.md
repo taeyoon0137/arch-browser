@@ -19,7 +19,7 @@ Arch updates itself with Sparkle, the open-source macOS update framework (row 37
 | `SUEnableSystemProfiling` | false; the updater also sets `sendsSystemProfile` to false at start |
 
 - The feed address always serves the latest release's appcast, so each appcast lists only its release. Sparkle compares `sparkle:version`, the build number (`CFBundleVersion`, the build's time in UTC as YYYYMMDDHHMM), which increases with each build.
-- A check downloads the appcast from GitHub. When the appcast lists a newer build, Sparkle downloads the archive, checks its EdDSA signature against `SUPublicEDKey`, and installs it only if the signature matches.
+- A check downloads the appcast from GitHub. When the appcast lists a newer build, Sparkle downloads the DMG, checks its EdDSA signature against `SUPublicEDKey`, and installs the app from it only if the signature matches. The same DMG serves manual downloads and automatic updates.
 
 ## The bundle
 
@@ -29,7 +29,7 @@ The script first signs the bundle with `--deep`, which signs the helper apps and
 
 ## Keys
 
-Sparkle's EdDSA (ed25519) key pair signs and checks the update archives.
+Sparkle's EdDSA (ed25519) key pair signs and checks the update DMGs.
 
 - The private key stays with the maintainer and never goes into the repository, a build, or a release. The release pipeline reads the `ARCH_SPARKLE_PRIVATE_KEY` secret. `release_app.sh` gets its location from `ARCH_SPARKLE_KEY_FILE` or `ARCH_SPARKLE_KEY_ACCOUNT`, set in the environment or in git-ignored `.release.env`. The repository does not record the key's location.
 - The public key is the default value of `SPARKLE_PUBLIC_KEY` in `scripts/bundle_app.sh`. `ARCH_SPARKLE_PUBLIC_KEY` overrides it for one run.
@@ -43,7 +43,7 @@ Each push to `main` releases Arch. `main` only fast-forwards to `develop` (`AGEN
 2. It selects the newest Xcode 27, downloads the pinned CEF with `ARCH_CHROMIUM_TOKEN`, and runs `swift build -c release`.
 3. It creates a keychain for the job, imports the Developer ID identity and Apple's Developer ID intermediate certificate, and stores the notary credentials there under the profile `arch-release`.
 4. It runs `ARCH_HARDENED_RUNTIME=1 ./scripts/bundle_app.sh release` with the Developer ID identity and provisioning profile, giving the app the Production CloudKit environment.
-5. It runs `./scripts/release_app.sh --publish` with `ARCH_NOTARY_PROFILE`, `ARCH_NOTARY_KEYCHAIN`, and `ARCH_SPARKLE_KEY_FILE`. The script notarizes and staples the app, signs the archive, tags the pushed commit `v<version>-<build>`, and publishes the release with the job's `GITHUB_TOKEN`.
+5. It runs `./scripts/release_app.sh --publish` with `ARCH_NOTARY_PROFILE`, `ARCH_NOTARY_KEYCHAIN`, and `ARCH_SPARKLE_KEY_FILE`. The script notarizes and staples the app, builds and codesigns the DMG, notarizes and staples the DMG, and signs it for Sparkle. It tags the pushed commit `v<version>-<build>` and publishes only the DMG and `appcast.xml` with the job's `GITHUB_TOKEN`.
 6. It deletes the keychain and key files even if a step fails.
 
 The version is `VERSION` in `scripts/bundle_app.sh`; change it on `develop` before releasing a new version. The tag uses the build time as its build number, giving each release a new tag.
@@ -69,14 +69,14 @@ To release from this Mac, follow the same steps manually:
 
 1. Commit the change and push it to GitHub. A release's tag points to the build's commit, so the script will not publish a build with uncommitted changes.
 2. Build and bundle the release configuration with `swift build -c release` and then `./scripts/bundle_app.sh release`. For notarization, use `ARCH_HARDENED_RUNTIME=1 ./scripts/bundle_app.sh release` instead.
-3. Run `./scripts/release_app.sh` to check the result. It copies the app to `build/release/<build number>/`. With `ARCH_NOTARY_PROFILE` set, it notarizes and staples the copy. It then creates `Arch-<version>-<build>.zip` with `ditto -c -k --keepParent` and signs the zip with `sign_update`, which reads the private key specified by `ARCH_SPARKLE_KEY_FILE` or `ARCH_SPARKLE_KEY_ACCOUNT` (Keys). The script checks the signature against the app's `SUPublicEDKey` and writes `appcast.xml`. Without `--publish`, it prints the `gh release create` command it would run.
-4. Run `./scripts/release_app.sh --publish` to publish `v<version>-<build>` as the latest release of `taeyoon0137/arch-browser`, with the zip and `appcast.xml` as its assets.
+3. Run `./scripts/release_app.sh` to check the result. It copies the app under `build/release/<build number>/`. With `ARCH_NOTARY_PROFILE` set, it submits the copy in a temporary zip for notarization and staples the app. It uses `hdiutil` to create `Arch-<version>-<build>.dmg` in UDZO format. The `Arch` volume contains `Arch.app` and a symbolic link to `/Applications`, with no graphics. It codesigns the DMG with `ARCH_SIGN_IDENTITY` or the app's signing identity, using a secure timestamp. With `ARCH_NOTARY_PROFILE` set, it then notarizes and staples the DMG. `sign_update` signs the DMG with the private key specified by `ARCH_SPARKLE_KEY_FILE` or `ARCH_SPARKLE_KEY_ACCOUNT` (Keys). The script checks that signature against the app's `SUPublicEDKey` and writes `appcast.xml`, whose enclosure names the DMG and its byte length. Without `--publish`, it prints the `gh release create` command it would run. A dry run without `ARCH_NOTARY_PROFILE` disables the secure timestamp to stay offline and accepts an ad-hoc-signed app.
+4. Run `./scripts/release_app.sh --publish` to publish `v<version>-<build>` as the latest release of `taeyoon0137/arch-browser`, with only the DMG and `appcast.xml` as its assets.
 
-The script stops before uploading if the app lacks a feed or public key, its signature fails verification, or the archive's signature does not match the app's public key.
+The script stops before uploading if the app lacks a feed or public key, its signature fails verification, or the DMG's Sparkle signature does not match the app's public key.
 
 ## Notarization
 
-Gatekeeper blocks downloaded apps that are not notarized. Sparkle removes the quarantine attribute from updates it installs, but the first download from the release page keeps it, so Gatekeeper checks that copy. `scripts/release_app.sh` notarizes only when `ARCH_NOTARY_PROFILE` names a `notarytool` keychain profile; otherwise, it warns and continues without notarization.
+Gatekeeper blocks downloaded apps that are not notarized. Sparkle removes the quarantine attribute from updates it installs, but the first download from the release page keeps it, so Gatekeeper checks that copy. `scripts/release_app.sh` notarizes and staples both the app and the DMG only when `ARCH_NOTARY_PROFILE` names a `notarytool` keychain profile; otherwise, it warns and continues without notarization. The script staples the app before building the DMG and staples the DMG before signing it for Sparkle, so the appcast signature covers the final download.
 
 Notarization requires the hardened runtime and a secure timestamp on every executable. Sparkle's parts always have the hardened runtime. The rest of the bundle gets it only with `ARCH_HARDENED_RUNTIME=1`, which is off by default to keep the everyday build unchanged until a hardened build has been tested in the app. With `ARCH_NOTARY_PROFILE` set, `scripts/release_app.sh` checks every Mach-O file in the bundle and stops before notarizing if any lacks the hardened runtime, listing those files and the command to run first.
 

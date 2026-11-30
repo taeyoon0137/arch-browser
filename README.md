@@ -62,6 +62,8 @@ Out of scope:
 
 ## 🚀 Getting started
 
+[Download Arch for macOS (DMG)](https://github.com/taeyoon0137/arch-browser/releases/latest).
+
 The repository contains the engine abstraction, the WebKit adapter, the Chromium adapter built on the Chromium Embedded Framework (CEF), the first feature modules (`Agent`, `AgentControl`, `AI`, `Browsing`, `Events`, `Extensions`, `History`, `Hooks`, `Import`, `Plugins`, `Preferences`, `Sync`, and `Terminal`), the `Arch` app shell, and `arch-cli`, the agents' command-line tool. Feature modules are written one feature at a time, using `docs/features.md`.
 
 Download the pinned CEF distribution once, build every target, then assemble the app bundle. The Chromium engine runs only from the bundle.
@@ -127,7 +129,7 @@ git config core.hooksPath .githooks
 | :-- | :-- |
 | `./scripts/setup_cef.sh` | Downloads the pinned CEF distribution, a release of the private `taeyoon0137/arch-chromium` repository, with the GitHub CLI into `Frameworks/cef` and copies its wrapper sources into the `CEFBridge` target. Run once per checkout and again after the pin changes. `ARCH_CEF_ARCHIVE` installs a local archive instead, to try an engine build before its release (see Getting started). |
 | `./scripts/bundle_app.sh` | Assembles `build/Arch.app` from the build products, the CEF framework, the Sparkle framework for updates, the helper apps, `arch-cli` with its `arch-mcp` link, the app icon, and the scripting definition, and signs it. Sparkle's parts are signed from the inside out. It runs `scripts/opaque_icon.swift` to prepare the icon. With a provisioning profile that suits the signing identity, it embeds the profile and gives the app the iCloud and push entitlements the profile grants. |
-| `./scripts/release_app.sh` | Creates an update release from a built `build/Arch.app`: the zip archive, its Sparkle signature, and `appcast.xml` in `build/release/`. It notarizes the app when `ARCH_NOTARY_PROFILE` names a `notarytool` profile. Only `--publish` uploads them as the latest GitHub release; otherwise it prints what it would upload (`docs/updates.md`). |
+| `./scripts/release_app.sh` | Creates a DMG with `Arch.app` and a link to `/Applications`, codesigns it, signs it for Sparkle, and writes `appcast.xml` in `build/release/`. It notarizes and staples the app and DMG when `ARCH_NOTARY_PROFILE` names a `notarytool` profile. Only `--publish` uploads the DMG and appcast as the latest GitHub release; otherwise it prints what it would upload. A dry run without a notary profile works offline (`docs/updates.md`). |
 | `./scripts/set_release_secrets.sh` | Sets the repository secrets of the release pipeline with the GitHub CLI: the Developer ID identity from the Keychain with a random password, the Developer ID provisioning profile, the Sparkle key, the App Store Connect API key, and the engine token. It prints no value (`docs/updates.md`, Release pipeline). |
 | `./scripts/check_page_reads.py` | Checks Chromium's visible text and editable-field exclusion on a local fixture page with a temporary profile. `swift test` covers WebKit (`WebKitReadableContentTests`). Run after assembling the debug bundle. |
 | `./scripts/check_engine_restore/run.py` | Checks that one pinned tab keeps its Chromium choice through a temporary WebKit fallback and a third launch. Run after assembling the debug bundle. It uses a disposable profile and a local page. |
