@@ -255,38 +255,44 @@ private struct FlowButtons: View {
     }
 }
 
-/// A button that never takes the keyboard focus and has no key equivalent unless given one, so that Return and Space cannot press it. With `requiresPointer`, it also refuses anything but the pointer click it is tracking, when no other program posted it: an accessibility press, `performClick`, or a click a script posted (`AgentPointerCheck`).
+/// A button that never takes keyboard focus. With `requiresPointer`, it accepts only its tracked pointer click, or tracked Return when explicitly given `.keyboardShortcut(.defaultAction)`, after checking the event's source (`AgentPointerCheck`).
 struct AgentPointerButton: NSViewRepresentable {
     let title: String
     var keyEquivalent = ""
     let requiresPointer: Bool
+    /// Explains a rejected approval attempt without changing which clicks are accepted.
+    let onRejected: () -> Void
     /// What the press does, with the window of the pressed button.
     let action: (NSWindow?) -> Void
 
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, action: @escaping () -> Void) {
-        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, inWindow: { _ in action() })
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
+        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, onRejected: onRejected, inWindow: { _ in action() })
     }
 
     /// A button whose action receives the window it was pressed in.
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, inWindow action: @escaping (NSWindow?) -> Void) {
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.requiresPointer = requiresPointer
+        self.onRejected = onRejected
         self.action = action
     }
 
     func makeNSView(context: Context) -> NSButton {
         let button = AgentPointerNSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press(_:)))
         button.bezelStyle = .push
-        button.keyEquivalent = keyEquivalent
         button.refusesFirstResponder = true
         button.setContentHuggingPriority(.required, for: .horizontal)
+        updateNSView(button, context: context)
         return button
     }
 
     func updateNSView(_ button: NSButton, context: Context) {
         button.title = title
         button.isEnabled = context.environment.isEnabled
+        // A native push button with Return as its key equivalent uses the system's accent/default style.
+        button.keyEquivalent = context.environment.keyboardShortcut == .defaultAction ? "\r" : keyEquivalent
+        button.keyEquivalentModifierMask = []
         context.coordinator.parent = self
     }
 
@@ -301,15 +307,20 @@ struct AgentPointerButton: NSViewRepresentable {
         }
 
         @objc func press(_ sender: Any?) {
-            if parent.requiresPointer, (sender as? AgentPointerNSButton)?.isPressedByPointer != true { return }
+            let button = sender as? AgentPointerNSButton
+            if parent.requiresPointer, button?.isPressedByPointer != true, button?.isPressedByDefaultAction != true {
+                parent.onRejected()
+                return
+            }
             parent.action((sender as? NSView)?.window)
         }
     }
 }
 
-/// The button behind `AgentPointerButton`. It keeps the mouse-down that AppKit's tracking loop runs for, which only a click on the button starts, so that an action sent without one, as by an accessibility press or `performClick`, reads as no pointer click whatever event came last.
+/// Tracks input only during AppKit's mouse or key-equivalent dispatch. An accessibility press or `performClick` outside that dispatch cannot reuse the app's last event.
 final class AgentPointerNSButton: NSButton {
     private var trackedMouseDown: NSEvent?
+    private var trackedKeyEquivalent: NSEvent?
 
     override var acceptsFirstResponder: Bool { false }
 
@@ -317,6 +328,16 @@ final class AgentPointerNSButton: NSButton {
         trackedMouseDown = event
         defer { trackedMouseDown = nil }
         super.mouseDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        trackedKeyEquivalent = event
+        defer { trackedKeyEquivalent = nil }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    var isPressedByDefaultAction: Bool {
+        isEnabled && keyEquivalent == "\r" && AgentPointerCheck.isReturnKey(trackedKeyEquivalent, in: self)
     }
 
     /// Whether the action comes from a pointer click on this button that no other program posted: the mouse-down being tracked, in the button's window and within its bounds, and the mouse-up that ends it.
@@ -348,7 +369,16 @@ enum AgentPointerCheck {
         return true
     }
 
-    /// Whether a click whose source is this process came from a program whose posted clicks Arch refuses.
+    /// Return can approve only in the button's window, with the same source rules as a pointer click.
+    static func isReturnKey(_ event: NSEvent?, in button: NSView, read: (pid_t) -> Source? = readSource) -> Bool {
+        guard let event, event.type == .keyDown, event.keyCode == 36, event.charactersIgnoringModifiers == "\r",
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let window = button.window, event.window === window else { return false }
+        guard let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) else { return true }
+        return !isPostedByAnotherProgram(source: pid_t(truncatingIfNeeded: source), read: read)
+    }
+
+    /// Whether an input event's source is a program whose posted input Arch refuses.
     static func isPostedByAnotherProgram(source: pid_t, read: (pid_t) -> Source? = readSource) -> Bool {
         guard source > 0, source != getpid() else { return false }
         guard let process = read(source) else { return true }

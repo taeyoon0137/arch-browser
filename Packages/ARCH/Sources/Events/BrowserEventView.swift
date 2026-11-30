@@ -214,6 +214,8 @@ public struct BrowserEventOutsideView: Codable, Hashable, Sendable {
     public struct Side: Codable, Hashable, Sendable {
         public var space: String?
         public var otherPersona: Bool?
+        /// A place outside an explicit grant scope, with its identifier omitted.
+        public var outsideScope: Bool?
     }
 
     public var sequence: UInt64

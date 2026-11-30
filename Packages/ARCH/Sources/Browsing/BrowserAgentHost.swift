@@ -50,6 +50,14 @@ import Foundation
         session.spaces(in: personaID).map { AgentSpaceInfo(id: $0.id, name: $0.name) }
     }
 
+    public var grantLocalizationBundle: Bundle { .module }
+
+    public func makeAgentSpace(in personaID: UUID, named name: String) -> AgentSpaceInfo? {
+        guard session.personas.contains(where: { $0.id == personaID }) else { return nil }
+        let space = session.makeSpace(in: personaID, named: name)
+        return AgentSpaceInfo(id: space.id, name: space.name)
+    }
+
     public func tabs(withIDs ids: Set<UUID>) -> [AgentTabInfo] {
         guard !ids.isEmpty else { return [] }
         return agentVisibleTabs.filter { ids.contains($0.id) }.map(Self.info(of:))
@@ -109,6 +117,23 @@ import Foundation
         case .forward: controller.goForward()
         case .reload: controller.reload()
         }
+    }
+
+    public func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool {
+        guard let tab = session.allTabs.first(where: { $0.id == tabID && $0.agentOwnerID == nil }) else { return false }
+        let controller = tab.webContents.navigationController
+        switch navigation {
+        case .load(let url): controller.load(URLRequest(url: url))
+        case .back: controller.goBack()
+        case .forward: controller.goForward()
+        case .reload: controller.reload()
+        }
+        return true
+    }
+
+    public func closePluginTab(_ tabID: UUID) -> Bool {
+        guard let tab = session.allTabs.first(where: { $0.id == tabID && $0.agentOwnerID == nil }) else { return false }
+        return session.closeTab(tab, reason: .plugin)
     }
 
     public func closeAgentTab(_ tabID: UUID) {

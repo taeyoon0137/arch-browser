@@ -2567,7 +2567,7 @@ final class EngineRuntime {
     /// Opens an agent's tab at `url` in the background, in `engine` or the default engine, in the agent folder of `owner`, which it makes named `folderName` among the open tabs of the space `spaceID` when there is none (docs/agents.md, In the browser ▸ Agent folders). It selects nothing and switches no window's space. Nil when no space has that ID.
     func openAgentTab(url: URL, engine: EngineKind?, owner: UUID, folderName: String, in spaceID: UUID) -> Tab? {
         let folder: TabFolder
-        if let existing = folders.first(where: { $0.agentSessionID == owner }) {
+        if let existing = folders.first(where: { $0.agentSessionID == owner && $0.spaceID == spaceID }) {
             folder = existing
         } else {
             guard spaces.contains(where: { $0.id == spaceID }) else { return nil }

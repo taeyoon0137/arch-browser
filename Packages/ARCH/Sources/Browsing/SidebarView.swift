@@ -167,6 +167,9 @@ struct SidebarView: View {
                     if let nowPlaying = session.nowPlaying {
                         SidebarMediaStackView(session: session, nowPlaying: nowPlaying, maximumHeight: mediaHeightLimit(in: geometry.size.height))
                     }
+                    if let agents = session.agents {
+                        PluginFullControlIndicator(agents: agents)
+                    }
                     SidebarBottomBar(session: session)
                 }
             }

@@ -51,6 +51,18 @@ struct PageAreaView: View {
                         .id(ObjectIdentifier(preview))
                 }
             }
+            // Agent controls remain above page content, previews, and prompt cards, including in fullscreen.
+            .overlay {
+                if let agents = session.agents {
+                    HStack(spacing: BrowserWindowView.pageMargin) {
+                        ForEach(paneTabs(isPageFullscreen: isPageFullscreen)) { tab in
+                            AgentActingOverlay(agents: agents, tabID: tab.id,
+                                               cornerRadius: isPageFullscreen ? 0 : PageFrameShape.cornerRadius,
+                                               isSplit: !isPageFullscreen && windowModel.paneTabs.count > 1)
+                        }
+                    }
+                }
+            }
             .padding(isPageFullscreen ? EdgeInsets() : margins)
             .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen, margins: margins))
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
@@ -83,8 +95,12 @@ struct PageAreaView: View {
             }
     }
 
+    private func paneTabs(isPageFullscreen: Bool) -> [Tab] {
+        isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.paneTabs
+    }
+
     private func panes(isPageFullscreen: Bool) -> some View {
-        let panes = isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.paneTabs
+        let panes = paneTabs(isPageFullscreen: isPageFullscreen)
         return Group {
             if panes.isEmpty {
                 PageBackgroundView(isEmpty: true)
@@ -205,12 +221,6 @@ private struct PagePaneView: View {
                 }
             }
             .overlay(frameBorder.allowsHitTesting(false))
-            // An agent tab whose session's turn runs gets a thin frame in the margin around its page, outside the page area.
-            .overlay {
-                if !isPageFullscreen, let owner = tab.agentOwnerID.flatMap({ session.agents?.session(withID: $0) }) {
-                    AgentActingFrame(owner: owner).allowsHitTesting(false)
-                }
-            }
             // The find bar and the question popover act on the selected tab, so they float over that pane's top trailing corner, the popover below the bar. In a narrow pane they keep clear of its leading edge and of a split view pane's close control. A region capture hides them without closing them, so that their fields do not take the focus again when it ends, and so does a prompt card, under which they wait, going and coming back with its dimming.
             .overlay(alignment: .topTrailing) {
                 if isSelected {
@@ -255,19 +265,6 @@ private struct PagePaneView: View {
     /// Selecting the tab again would close an internal page over it.
     private func selectTab() {
         if windowModel.selectedTabID != tab.id { windowModel.selectTab(tab.id) }
-    }
-}
-
-/// The frame around an agent tab's page while its session's turn runs and the user has not taken the session over (docs/agents.md, Sidebar and attention): a 2-point ring in the space's tint, the color of a split view's focus ring, 2 points outside the page frame, in the window's margin, so it never covers the page.
-private struct AgentActingFrame: View {
-    @ObservedObject var owner: AgentSession
-    @Environment(\.spaceTheme) private var theme
-
-    var body: some View {
-        if owner.isTurnRunning, !owner.isTakenOver, !owner.hasEnded {
-            PageFrameShape().inset(by: -3).stroke(theme.tint, lineWidth: 2)
-                .accessibilityHidden(true)
-        }
     }
 }
 

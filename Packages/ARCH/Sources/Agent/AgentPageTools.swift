@@ -8,6 +8,9 @@ extension AgentToolHost {
 
     /// The page script's reply to an operation in the tab, decoded, or the outcome that ends the call: `timeout` when the page does not answer, as while it shows a dialog, and an error when the script fails or its reply does not read.
     func pageScript<Reply: Decodable>(_ operation: AgentPageOperation, in tab: AgentTabInfo, as type: Reply.Type, handle: String = "") async -> Resolved<Reply> {
+        guard !Task.isCancelled else { return .outcome(Self.ended) }
+        let activity = beginActing(on: tab.id)
+        defer { acting?.finish(activity) }
         let host = host
         let wait = scriptWait
         let source = AgentPageScripts.source(for: operation)
@@ -78,12 +81,24 @@ extension AgentToolHost {
 
     /// The engine's capture of the tab, `.some(nil)` when the engine gives no image, and nil when it does not answer within `scriptWait`, as a busy page or a tab no window shows may not.
     private func capture(_ tab: AgentTabInfo, fullPage: Bool) async -> NSImage?? {
+        guard !Task.isCancelled else { return nil }
+        let activity = beginActing(on: tab.id)
+        defer { acting?.finish(activity) }
         let host = host
         let wait = scriptWait
-        return await withCheckedContinuation { continuation in
-            let once = AgentOnce<NSImage?>(continuation)
-            host.capture(tab.id, fullPage: fullPage) { once.resume(with: .some($0)) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { once.resume(with: nil) }
+        let once = AgentOnce<NSImage?>()
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(wait))
+            once.resume(with: nil)
+        }
+        defer { timeout.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard once.begin(continuation) else { return }
+                host.capture(tab.id, fullPage: fullPage) { once.resume(with: .some($0)) }
+            }
+        } onCancel: {
+            once.resume(with: nil)
         }
     }
 
@@ -319,6 +334,7 @@ extension AgentToolHost {
                                                        structured: ["tab": .string(handle)]), site: site)
             }
             guard let answer = await self.capture(tab, fullPage: full) else {
+                if Task.isCancelled { return Self.ended }
                 return Outcome(result: AgentToolResult(status: .timeout, code: "notResponding", text: "\(handle) does not respond to Arch's capture, so it gives no screenshot. Read it with snapshot.",
                                                        structured: ["tab": .string(handle)]), site: site)
             }
@@ -365,6 +381,10 @@ extension AgentToolHost {
         if tool == "scroll", arguments["amount"] != nil, arguments["direction"] == nil { return Self.error("invalidArguments", "scroll takes amount only with direction.") }
         await keepActionRate(state)
         if Task.isCancelled { return Self.ended }
+        guard let afterRate = host.tabs(withIDs: [tab.id]).first, mayStillRead(afterRate, as: tab, handle: handle, client, state: state) else {
+            return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
+        }
+        guard afterRate.documentID == tab.documentID, afterRate.url == tab.url else { return Self.stale(handle) }
         var target: AgentRefTarget?
         if let ref = arguments["ref"]?.stringValue {
             guard let record = currentSnapshot(of: tab, state: state), let entry = record.refs[ref], let resolved = AgentRefTarget(ref, fingerprint: entry.fingerprint) else { return Self.stale(handle) }
@@ -429,7 +449,7 @@ extension AgentToolHost {
                 outcome.step = "\(answer.allows ? "Allowed" : "Not allowed"): \(sentence)"
                 return outcome
             }
-            decision = card.needsAuthentication ? .approvedWithTouchID : .approved
+            decision = approvalDecision(card)
             if answer == .allowOnPage { state.pageAllowances[tab.id] = pages }
             if answer == .allowOnSite, let site { state.siteAllowances.insert(site) }
             if Task.isCancelled { return Self.ended }
@@ -440,6 +460,13 @@ extension AgentToolHost {
         }
         // A session whose turn ended or that the user took over meanwhile acts on nothing.
         guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        guard let beforeAction = host.tabs(withIDs: [tab.id]).first, mayStillRead(beforeAction, as: tab, handle: handle, client, state: state) else {
+            return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
+        }
+        guard beforeAction.documentID == document, beforeAction.url == address, state.activity(of: tab.id).pages == pages else { return Self.stale(handle) }
+        tab = beforeAction
+        let activity = beginActing(on: tab.id)
+        defer { acting?.finish(activity) }
         var reply: AgentActionReply
         var trusted = false
         // The form `type` typed into, for P5: also when the action fails once trusted text went, since the field may hold it.
@@ -447,7 +474,11 @@ extension AgentToolHost {
         func recordTyping() {
             if tool == "type", let key = facts?.formKey { state.typedForms[tabID] = (pages, typed.union([key])) }
         }
-        switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: target, facts: facts, state: state, didType: recordTyping) {
+        func mayAct() -> Bool {
+            guard !Task.isCancelled, let current = host.tabs(withIDs: [tabID]).first else { return false }
+            return mayStillRead(current, as: tab, handle: handle, client, state: state) && current.documentID == document && current.url == address
+        }
+        switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: target, facts: facts, state: state, mayAct: mayAct, didType: recordTyping) {
         case .ended(var failure):
             failure.site = site
             return failure
@@ -455,6 +486,7 @@ extension AgentToolHost {
             reply = value
             trusted = isTrusted
         case .useDOM:
+            guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
             let action = AgentPageAction(kind: tool == "select_option" ? "select" : tool, ref: target, text: arguments["text"]?.stringValue, replace: arguments["replace"] == .bool(true) ? true : nil,
                                          submit: arguments["submit"] == .bool(true) ? true : nil, keys: arguments["keys"]?.stringValue,
                                          values: Self.strings(arguments["values"]), count: arguments["count"].flatMap(Self.integer),
@@ -474,10 +506,17 @@ extension AgentToolHost {
         }
         recordTyping()
         await settle(tab.id)
+        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        guard let afterAction = host.tabs(withIDs: [tab.id]).first, mayStillRead(afterAction, as: tab, handle: handle, client, state: state) else {
+            return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
+        }
         // A wheel turn scrolls as the page lets it, so the position comes once the page settled.
         if trusted, tool == "scroll", case .value(let position) = await pageScript(.inputState(token: nil, need: nil, cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle) {
             reply.scrollX = position.scrollX
             reply.scrollY = position.scrollY
+        }
+        guard let afterPosition = host.tabs(withIDs: [tab.id]).first, mayStillRead(afterPosition, as: tab, handle: handle, client, state: state) else {
+            return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
         }
         return actionOutcome(tool, reply: reply, handle: handle, ref: target?.ref, tab: tab, site: site, step: sentence, decision: decision, trusted: trusted)
     }

@@ -2,6 +2,8 @@
 // It lists each Persona's open tabs as plugins see them, omitting agent tabs. Suggested names follow AI hook rules (`docs/hooks.md`, hook decision 13), and their events name the caller's cause.
 // It also gives plugins access to tabs' pages and to each Persona's own history. One host serves every Persona's plugin manager and the JavaScript hook runner.
 import ARCHEngine
+import Agent
+import AgentControl
 import Events
 import Foundation
 import History
@@ -51,6 +53,23 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
     /// Asks the session to post a local notification under the plugin's name.
     public func postNotification(pluginName: String, title: String, body: String) {
         session?.postPluginNotification(pluginName: pluginName, title: title, body: body)
+    }
+
+    public func callAgentTool(_ name: String, arguments: [String: PluginValue], accessID: UUID, pluginID: PluginID, pluginName: String,
+                              in persona: PersonaID, searchesHistory: Bool) async throws -> PluginValue {
+        guard let session, session.personas.contains(where: { $0.id == persona }), let agents = session.agents else { throw PluginError.closed }
+        let values = try JSONDecoder().decode([String: AgentJSON].self, from: JSONEncoder().encode(arguments))
+        let result = await agents.callPluginTool(AgentToolCall(name: name, arguments: values), accessID: accessID,
+                                                pluginID: pluginID.rawValue, name: pluginName, personaID: persona, searchesHistory: searchesHistory, spaceID: session.preferredSpace(in: persona).id)
+        return try JSONDecoder().decode(PluginValue.self, from: JSONEncoder().encode(result))
+    }
+
+    public func revokeAgentGrant(pluginID: PluginID, in persona: PersonaID) {
+        session?.agents?.revokePluginGrant(pluginID: pluginID.rawValue, personaID: persona)
+    }
+
+    public func endAgentAccess(_ accessID: UUID) {
+        session?.agents?.endPluginAccess(accessID)
     }
 
     /// Only a space's tab takes a suggested name; a favorite's tab goes by its favorite's name. The rename's title change posts inside `withCause`, so it names its cause.

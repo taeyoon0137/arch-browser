@@ -9,6 +9,10 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var allowsOutsideClients = false
     /// Grants for 24 hours or until the user revokes them, oldest first.
     public var grants: [AgentGrant] = []
+    /// Plugin grants lasting a day or always, under the same seal as outside-client grants.
+    public var pluginGrants: [AgentPluginGrant] = []
+    /// A grant that ended or was revoked needs a new explicit choice, including after Arch quits.
+    public var configuredPluginGrants: Set<AgentPluginGrantKey> = []
     /// The Persona Arch created for outside clients, which stays agent-only (agent decision 9) while this file names it.
     public var agentsPersonaID: UUID?
     /// New sessions start in: the mode of an in-app session the user starts, and the ceiling of one that `arch-cli task` starts.
@@ -21,7 +25,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowsOutsideClients, grants, agentsPersonaID, newSessionMode, inAppAgentsSearchHistory, keepsCodexCopy
+        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, inAppAgentsSearchHistory, keepsCodexCopy
     }
 
     /// A field that a hand-written file or an earlier build lacks takes its default.
@@ -29,10 +33,27 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         allowsOutsideClients = try container.decodeIfPresent(Bool.self, forKey: .allowsOutsideClients) ?? false
         grants = try container.decodeIfPresent([AgentGrant].self, forKey: .grants) ?? []
+        grants += try container.decodeIfPresent([AgentGrant].self, forKey: .scopedGrants) ?? []
+        pluginGrants = try container.decodeIfPresent([AgentPluginGrant].self, forKey: .pluginGrants) ?? []
+        configuredPluginGrants = try container.decodeIfPresent(Set<AgentPluginGrantKey>.self, forKey: .configuredPluginGrants) ?? []
+        configuredPluginGrants.formUnion(pluginGrants.map(\.key))
         agentsPersonaID = try container.decodeIfPresent(UUID.self, forKey: .agentsPersonaID)
         newSessionMode = try container.decodeIfPresent(AgentAccessLevel.self, forKey: .newSessionMode) ?? .askBeforeActing
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
+    }
+    /// Older builds ignore explicit scopes rather than widening them to the primary Persona.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(allowsOutsideClients, forKey: .allowsOutsideClients)
+        try container.encode(grants.filter { $0.scope == nil }, forKey: .grants)
+        try container.encode(grants.filter { $0.scope != nil }, forKey: .scopedGrants)
+        try container.encode(pluginGrants.filter(\.isPersistent), forKey: .pluginGrants)
+        try container.encode(configuredPluginGrants, forKey: .configuredPluginGrants)
+        try container.encodeIfPresent(agentsPersonaID, forKey: .agentsPersonaID)
+        try container.encode(newSessionMode, forKey: .newSessionMode)
+        try container.encode(inAppAgentsSearchHistory, forKey: .inAppAgentsSearchHistory)
+        try container.encode(keepsCodexCopy, forKey: .keepsCodexCopy)
     }
 }
 
@@ -43,6 +64,8 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     public var personaID: UUID
     /// The space where the client's agent folder goes. A space that is gone falls back to the Persona's first.
     public var spaceID: UUID
+    /// Explicit scope from the grant sheet. Older grants keep their one Persona and all its spaces.
+    public var scope: AgentGrantScope?
     public var level: AgentAccessLevel
     public var scopes: AgentGrantScopes
     public var expiry: AgentGrantExpiry
@@ -56,11 +79,12 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     public static let runsPerDayRange = 1...2_000
 
     public init(id: UUID = UUID(), client: AgentClientIdentity, personaID: UUID, spaceID: UUID, level: AgentAccessLevel, scopes: AgentGrantScopes, expiry: AgentGrantExpiry, grantedAt: Date, lastUsedAt: Date? = nil,
-                runsPerDay: Int = AgentGrant.defaultRunsPerDay) {
+                runsPerDay: Int = AgentGrant.defaultRunsPerDay, scope: AgentGrantScope? = nil) {
         self.id = id
         self.client = client
         self.personaID = personaID
         self.spaceID = spaceID
+        self.scope = scope
         self.level = level
         self.scopes = scopes
         self.expiry = expiry
@@ -70,7 +94,7 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, client, personaID, spaceID, level, scopes, expiry, grantedAt, lastUsedAt, runsPerDay
+        case id, client, personaID, spaceID, scope, level, scopes, expiry, grantedAt, lastUsedAt, runsPerDay
     }
 
     /// `runsPerDay` takes its default when absent, so that a grant written before it existed keeps working instead of setting the file aside.
@@ -80,6 +104,7 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
         client = try container.decode(AgentClientIdentity.self, forKey: .client)
         personaID = try container.decode(UUID.self, forKey: .personaID)
         spaceID = try container.decode(UUID.self, forKey: .spaceID)
+        scope = try container.decodeIfPresent(AgentGrantScope.self, forKey: .scope)
         level = try container.decode(AgentAccessLevel.self, forKey: .level)
         scopes = try container.decode(AgentGrantScopes.self, forKey: .scopes)
         expiry = try container.decode(AgentGrantExpiry.self, forKey: .expiry)
@@ -92,6 +117,36 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     public func hasExpired(at date: Date) -> Bool {
         if case .at(let end) = expiry { return end <= date }
         return false
+    }
+}
+
+/// Selected IDs stay selected across launches; nil means the user explicitly chose all, including future additions.
+public struct AgentGrantScope: Codable, Equatable, Sendable {
+    public var personaIDs: Set<UUID>?
+    public var spaceIDs: Set<UUID>?
+
+    public init(personaIDs: Set<UUID>?, spaceIDs: Set<UUID>?) {
+        self.personaIDs = personaIDs
+        self.spaceIDs = spaceIDs
+    }
+}
+
+@MainActor public extension AgentGrant {
+    func allowedPersonas(in host: any AgentBrowserHost) -> [AgentPersonaInfo] {
+        host.personas.filter { persona in
+            guard let scope else { return persona.id == personaID }
+            return scope.personaIDs?.contains(persona.id) ?? true
+        }
+    }
+
+    func allowedSpaces(in host: any AgentBrowserHost) -> [AgentSpaceInfo] {
+        allowedPersonas(in: host).flatMap { host.spaces(in: $0.id) }.filter { scope?.spaceIDs?.contains($0.id) ?? true }
+    }
+
+    func allows(persona id: UUID, space: UUID?, in host: any AgentBrowserHost) -> Bool {
+        guard allowedPersonas(in: host).contains(where: { $0.id == id }) else { return false }
+        guard let ids = scope?.spaceIDs else { return true }
+        return space.map(ids.contains) ?? false
     }
 }
 
@@ -173,8 +228,16 @@ public struct AgentClientIdentity: Codable, Equatable, Sendable {
 
     /// "claude in Terminal", as the sheet and Settings name the client.
     public var displayName: String {
-        host.map { localized("\(name) in \($0)") } ?? name
+        host.map { localized("\(shortName) in \($0)") } ?? shortName
     }
+
+    public var shortName: String {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !executablePath.isEmpty else { return value }
+        return ((value.isEmpty ? executablePath : value) as NSString).lastPathComponent
+    }
+
+    public var shortenedPath: String { (executablePath as NSString).abbreviatingWithTildeInPath }
 
     /// Whether the grant ends with one process.
     public var isBoundToProcess: Bool {

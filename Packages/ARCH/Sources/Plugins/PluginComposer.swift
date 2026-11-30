@@ -96,7 +96,7 @@ public final class PluginComposer {
         // Nor do they reach models or hosts, with permission names or permission objects.
         if case let .array(permissions)? = manifest["permissions"] {
             for permission in permissions {
-                for name in [PluginPermission.ai.rawValue, PluginPermission.network.rawValue] {
+                for name in [PluginPermission.ai.rawValue, PluginPermission.network.rawValue, PluginPermission.agentBrowse.rawValue] {
                     var asks = permission == .string(name)
                     if case let .object(fields) = permission { asks = fields[name] != nil }
                     if asks { throw PluginError.invalidPackage("plugin.json: permissions lists “\(name)”, which is not offered to plugins that AI writes.") }

@@ -10,8 +10,11 @@ import Foundation
 extension AgentToolHost {
     func requestTab(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
         let acting = arguments["access"]?.stringValue == "act"
+        if acting, let level = client.pluginLevel, level != .actInAllTabs {
+            return Self.error("notGranted", "This plugin's grant does not allow acting in user tabs.")
+        }
         let reason = arguments["reason"]?.stringValue ?? ""
-        let choices = host.userTabs(in: client.personaID).filter { $0.canShareWithAgent(allowsAI: allowsAI) }
+        let choices = userTabs(for: client).filter { $0.canShareWithAgent(allowsAI: allowsAI) }
         let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requestTab(choices, acting: acting),
                                  isSensitive: false, offers: [.deny], action: acting ? "Share one of your tabs for the agent to read and act in" : "Share one of your tabs for the agent to read",
                                  agentSays: reason, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -21,7 +24,7 @@ extension AgentToolHost {
             return userEnded(answer, ask: "share a tab", decision: answer == .timedOut ? .timedOut : .denied)
         }
         guard let choice = choices.first(where: { $0.id == tabID }),
-              let tab = host.userTabs(in: client.personaID).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent(allowsAI: allowsAI) }) else {
+              let tab = userTabs(for: client).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent(allowsAI: allowsAI) }) else {
             return Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The reviewed tab changed. No tab was shared."), decision: .refused)
         }
         let handle = state.handles.tabs.handle(for: tab.id)
@@ -75,10 +78,13 @@ extension AgentToolHost {
             }
             box.approvalID = card.id
             let answer = await request(card, for: client)
-            let decision: AgentActivityEntry.Decision = card.needsAuthentication ? .approvedWithTouchID : .approved
+            let decision = approvalDecision(card)
             switch answer {
             case .allowOnce:
-                return Outcome(result: AgentToolResult(status: .ok, text: "The user approved: \(summary)", structured: ["decision": "approved"]), step: "You approved: \(summary)", decision: decision)
+                let automatic = approvals.wasAutomaticallyApproved(card.id)
+                let text = automatic ? "The plugin grant approved: \(summary)" : "The user approved: \(summary)"
+                return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["decision": "approved"]),
+                               step: automatic ? NSLocalizedString("Approved by the plugin grant", bundle: host.grantLocalizationBundle, comment: "") : "You approved: \(summary)", decision: decision)
             case .reply(let text):
                 return Outcome(result: AgentToolResult(status: .ok, text: "The user did not approve the step as asked and wrote instead: \(text)", structured: ["decision": "instruction", "reply": .string(text)]),
                                step: "You replied to the agent's request", decision: .denied)
@@ -151,8 +157,14 @@ extension AgentToolHost {
             Outcome(result: AgentToolResult(status: .stale, code: "stale", text: text, structured: ["tab": .string(handle)]))
         }
         var userNamed: Outcome { refused("userNamed", "The user's own name for this tab, or a name the user turned down, keeps the tab's name.") }
+        if let level = client.pluginLevel {
+            guard level != .readOnly, tab.agentOwnerID == client.id || level == .actInAllTabs else {
+                return refused("notGranted", "This plugin's grant does not allow renaming this tab.")
+            }
+            if let refusal = await approvePluginMutation("rename_tab", arguments: arguments, tab: tab, client: client, box: box) { return refusal }
+        }
         let tabAccess = access(to: tab, client, state: state)
-        let decision = AgentPolicy.renameDecision(client: client.kind, tab: tabAccess, allowedOnce: state.handles.renamingSharedTabIDs.contains(id))
+        let decision = AgentPolicy.renameDecision(client: client.kind, tab: tabAccess, allowedOnce: client.pluginLevel != nil || state.handles.renamingSharedTabIDs.contains(id))
         if case .refuse(let rule, let sentence) = decision { return refused(rule?.rawValue ?? AgentPolicy.wouldAskCode, sentence) }
         guard let naming = host as? AgentTabNaming else { return Self.notAvailable("This build of Arch cannot name tabs.") }
         // A name belongs to the document the tab has committed, which a tab that loads another address is leaving.
@@ -204,7 +216,10 @@ extension AgentToolHost {
             }
             guard AgentPolicy.showsTitle(of: url, allowsAI: allowsAI) else { return refused(AgentRule.p16.rawValue, AgentPolicy.entry(.p16).sentence) }
         }
+        guard client.isCurrent, !Task.isCancelled else { return Self.ended }
         guard naming.suggestName(name.isEmpty ? nil : name, forTab: id, showing: url, byGrant: client.id, applying: true) else { return userNamed }
+        let activity = beginActing(on: id)
+        acting?.finish(activity)
         let text = name.isEmpty ? "Cleared the suggested name of \(handle)." : "Suggested the name \u{201C}\(name)\u{201D} for \(handle)."
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "name": .string(name), "applied": true]),
                        site: site, step: name.isEmpty ? "Cleared the name of \(handle)" : "Named \(handle) \u{201C}\(name)\u{201D}", decision: decided)

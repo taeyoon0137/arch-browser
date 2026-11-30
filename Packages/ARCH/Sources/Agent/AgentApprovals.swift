@@ -190,6 +190,13 @@ public struct AgentApproval: Identifiable {
     var didEnd: ((UUID) -> Void)?
     /// Touch ID or the login password, for the sensitive cards of outside clients.
     var authenticator: any AgentAuthenticating = AgentDeviceOwnerAuthentication()
+    /// Only the service's authenticated plugin grants may answer an approval without a card.
+    var pluginAnswer: ((AgentApproval) -> AgentApprovalAnswer?)?
+    var pluginApprovalIsCurrent: ((AgentApproval) -> Bool)?
+    var isPluginOwner: ((UUID) -> Bool)?
+    private var automaticApprovals: [UUID] = []
+
+    func wasAutomaticallyApproved(_ id: UUID) -> Bool { automaticApprovals.contains(id) }
 
     @Published private var questionDrafts: [UUID: String] = [:]
     private var completions: [UUID: (AgentApprovalAnswer, NSWindow?) -> Void] = [:]
@@ -221,7 +228,20 @@ public struct AgentApproval: Identifiable {
 
     /// As `open(_:onAnswer:)`, with the window of the card the user answered, or nil when the card ended without the user, for a card whose Allow opens a sheet there (P7).
     func open(_ approval: AgentApproval, onAnswerInWindow onAnswer: @escaping (AgentApprovalAnswer, NSWindow?) -> Void) {
+        var approval = approval
+        if isPluginOwner?(approval.ownerID) == true {
+            let grouped: [AgentApprovalAnswer] = [.allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab]
+            if approval.offers.contains(where: grouped.contains), !approval.offers.contains(.allowOnce) { approval.offers.insert(.allowOnce, at: 0) }
+            approval.offers.removeAll(where: grouped.contains)
+        }
         let id = approval.id
+        guard pluginApprovalIsCurrent?(approval) != false else { return onAnswer(.ended("The plugin's grant ended."), nil) }
+        if let answer = pluginAnswer?(approval) {
+            automaticApprovals.append(id)
+            if automaticApprovals.count > Self.keptOutcomes { automaticApprovals.removeFirst() }
+            onAnswer(answer, nil)
+            return
+        }
         completions[id] = onAnswer
         cards[id] = approval
         waiting.insert(id)
@@ -266,10 +286,18 @@ public struct AgentApproval: Identifiable {
     @discardableResult
     public func answer(_ id: UUID, with answer: AgentApprovalAnswer, in window: NSWindow? = nil) async -> Bool {
         guard let approval = cards[id], isPending(id) else { return false }
+        guard pluginApprovalIsCurrent?(approval) != false else {
+            finish(id, .ended("The plugin's grant ended."))
+            return false
+        }
         if approval.needsAuthentication(for: answer) {
             // The sentence's page names stand in quotes whose closing quote inside is doubled (`AgentToolHost.actionSentence`), so a name cannot end the quote and add words of its own.
             guard await authenticator.authenticate(reason: localized("allow \(approval.clientName) to \(approval.action.prefix(1).lowercased() + approval.action.dropFirst())")) else { return false }
             guard isPending(id) else { return false }
+        }
+        guard pluginApprovalIsCurrent?(approval) != false else {
+            finish(id, .ended("The plugin's grant ended."))
+            return false
         }
         finish(id, answer, window: window)
         let grouped = pending.filter { other in

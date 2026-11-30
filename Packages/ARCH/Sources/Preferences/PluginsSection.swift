@@ -389,6 +389,9 @@ private struct PluginSection: View {
                 AccessRow(plugins: plugins, plugin: plugin)
                 UpdateRow(webStore: session.webStore, plugins: plugins, plugin: plugin) { reviewUpdate(plugin.id) }
             }
+            if plugin.grant.permissions.contains(.agentBrowse), let agents = session.agents {
+                PluginAgentGrantSettings(agents: agents, session: session, plugin: plugin, personaID: personaID)
+            }
             ForEach(plugin.manifest.contributions.settings) { setting in
                 PluginSettingRow(plugins: plugins, plugin: plugin.id, setting: setting) { failure = $0.localizedDescription }
             }
@@ -663,9 +666,9 @@ private struct AccessRow: View {
     let plugin: InstalledPlugin
 
     var body: some View {
-        if plugin.origin != .bundled && !plugin.accessSummaries.isEmpty {
+        if plugin.origin != .bundled && !plugin.browserAccessSummaries.isEmpty {
             revocableRows
-        } else if let brief = plugin.accessBrief {
+        } else if let brief = plugin.browserAccessBrief {
             DisclosureGroup {
                 Text(plugin.grant.sites.map(\.accessSummary).joined(separator: "\n"))
                     .font(.callout)
@@ -681,7 +684,7 @@ private struct AccessRow: View {
             }
         } else {
             LabeledContent(localized("Access")) {
-                let summaries = plugin.accessSummaries
+                let summaries = plugin.browserAccessSummaries
                 Text(summaries.isEmpty ? localized("None") : summaries.joined(separator: "\n"))
                     .multilineTextAlignment(.trailing)
             }
@@ -699,7 +702,7 @@ private struct AccessRow: View {
                     Button(localized("Revoke")) { plugins.revoke(permission, from: plugin.id) }
                 }
             } label: {
-                Text(plugin.summary(of: permission))
+                Text(plugin.browserSummary(of: permission))
             }
         }
         ForEach(plugin.includedSummaries, id: \.self) { summary in

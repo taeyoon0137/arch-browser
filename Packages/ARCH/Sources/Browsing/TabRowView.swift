@@ -104,6 +104,11 @@ struct TabRowView: View {
                     TabPlaybackNotes(tab: tab, isEnabled: isSelected, iconCenterX: 19, cornerRadius: 12)
                 }
         }
+        .overlay {
+            if let acting = session.agents?.acting {
+                AgentActingGlow(acting: acting, tabID: tab.id, cornerRadius: 12)
+            }
+        }
         .contentShape(Rectangle())
         // The row truncates long titles, so the tooltip has the whole title and the address.
         .help(([tab.shownTitle] + [tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n"))

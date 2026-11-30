@@ -272,7 +272,7 @@ private struct PluginReviewView: View {
                         Text("None", bundle: .module)
                     }
                     ForEach(permissions, id: \.self) { permission in
-                        RequestRow(text: permission == .network ? localized("Send requests to \(manifest.network.map(\.description).joined(separator: ", "))") : permission.summary,
+                        RequestRow(text: permission == .network ? localized("Send requests to \(manifest.network.map(\.description).joined(separator: ", "))") : permission.browserSummary,
                                    isNew: target.map { !$0.manifest.permissions.contains(permission) || (permission == .network && $0.manifest.network != manifest.network) } ?? false)
                     }
                     if let summary = manifest.aiDataSummary {
@@ -545,7 +545,7 @@ private struct PluginPairReviewView: View {
                         Text("None", bundle: .module)
                     }
                     ForEach(permissions, id: \.self) { permission in
-                        Text(permission == .network ? localized("Send requests to \(network.map(\.description).joined(separator: ", "))") : permission.summary)
+                        Text(permission == .network ? localized("Send requests to \(network.map(\.description).joined(separator: ", "))") : permission.browserSummary)
                     }
                     ForEach(otherSummaries, id: \.self) { Text($0) }
                     ForEach(allSites, id: \.self) { site in

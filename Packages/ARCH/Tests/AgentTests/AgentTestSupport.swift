@@ -57,6 +57,7 @@ import Testing
     /// Lets a test change the tab or turn after extraction, before the engine answers.
     var beforeReturningContent: (() -> Void)?
     var onPageScript: (() -> Void)?
+    var pageScriptReplies: [String] = []
     var history: [AgentHistoryPage] = []
     private(set) var openedOwners: [AgentTabOwner] = []
     private(set) var closedTabIDs: [UUID] = []
@@ -117,6 +118,7 @@ import Testing
     func runPageScript(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void) {
         onPageScript?()
         guard !silentTabIDs.contains(tabID) else { return }
+        if !pageScriptReplies.isEmpty { return completion(.success(pageScriptReplies.removeFirst())) }
         guard let contents = webContents[tabID] else { return completion(.failure(EngineReadableContentError.unreadable)) }
         contents.executeJavaScript(source, inWorld: world, completion: completion)
     }
@@ -245,6 +247,13 @@ import Testing
         personas.append(persona)
         spacesByPersona[persona.id] = [AgentSpaceInfo(id: UUID(), name: "Personal")]
         return persona.id
+    }
+
+    func makeAgentSpace(in personaID: UUID, named name: String) -> AgentSpaceInfo? {
+        guard personas.contains(where: { $0.id == personaID }) else { return nil }
+        let space = AgentSpaceInfo(id: UUID(), name: name)
+        spacesByPersona[personaID, default: []].append(space)
+        return space
     }
 
     func setAgentOnlyPersona(_ id: UUID?) { agentOnlyPersonaID = id }

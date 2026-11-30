@@ -442,6 +442,7 @@ enum CLICommands {
 
     private static func expiryText(_ expiry: AgentGrantExpiry) -> String {
         switch expiry {
+        case .once: return "for this connection"
         case .whenArchQuits: return "until Arch quits"
         case .whenRevoked: return "until you revoke it"
         case .at(let date): return "until \(date.formatted(date: .abbreviated, time: .shortened))"

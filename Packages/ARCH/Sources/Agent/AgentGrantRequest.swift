@@ -10,20 +10,33 @@ public struct AgentGrantRequest: Sendable {
     public var personas: [AgentPersonaInfo]
     /// The Agents Persona's spaces while it exists; empty before Arch creates it with its first space.
     public var agentsSpaces: [AgentSpaceInfo]
+    public var agentsPersona: AgentPersonaInfo?
+    public var personaOrder: [UUID]
     public var spacesByPersona: [UUID: [AgentSpaceInfo]]
 
-    public init(client: AgentClientIdentity, personas: [AgentPersonaInfo], agentsSpaces: [AgentSpaceInfo], spacesByPersona: [UUID: [AgentSpaceInfo]]) {
+    public init(client: AgentClientIdentity, personas: [AgentPersonaInfo], agentsSpaces: [AgentSpaceInfo], spacesByPersona: [UUID: [AgentSpaceInfo]], agentsPersona: AgentPersonaInfo? = nil, personaOrder: [UUID] = []) {
         self.client = client
         self.personas = personas
         self.agentsSpaces = agentsSpaces
+        self.agentsPersona = agentsPersona
+        self.personaOrder = personaOrder
         self.spacesByPersona = spacesByPersona
     }
+
+    public var selectablePersonas: [AgentPersonaInfo] {
+        let choices = personas + (agentsPersona.map { [$0] } ?? [])
+        return personaOrder.isEmpty ? choices : choices.sorted { (personaOrder.firstIndex(of: $0.id) ?? Int.max) < (personaOrder.firstIndex(of: $1.id) ?? Int.max) }
+    }
+
+    public func spacesForPersona(_ id: UUID) -> [AgentSpaceInfo] { id == agentsPersona?.id ? agentsSpaces : spacesByPersona[id] ?? [] }
 
     /// Returns the spaces available for the chosen Persona.
     public func spaces(of persona: AgentGrantChoice.PersonaChoice) -> [AgentSpaceInfo] {
         switch persona {
         case .agents: return agentsSpaces
         case .existing(let id): return spacesByPersona[id] ?? []
+        case .selected(let ids): return selectablePersonas.filter { ids.contains($0.id) }.flatMap { spacesForPersona($0.id) }
+        case .all: return personas.flatMap { spacesByPersona[$0.id] ?? [] } + agentsSpaces
         }
     }
 }
@@ -36,16 +49,26 @@ public struct AgentGrantChoice: Equatable, Sendable {
         case agents
         /// One of the user's own Personas, whose sign-ins the client then reads with.
         case existing(UUID)
+        case selected(Set<UUID>)
+        case all
+    }
+
+    public enum SpaceChoice: Hashable, Sendable {
+        case own
+        case selected(Set<UUID>)
+        case all
     }
 
     /// How long an outside client's grant remains valid.
     public enum Duration: String, CaseIterable, Sendable {
+        case once
         case untilQuit
         case day
         case untilRevoked
 
         public var title: String {
             switch self {
+            case .once: return "Once"
             case .untilQuit: return localized("Until Arch Quits")
             case .day: return localized("For 24 Hours")
             case .untilRevoked: return localized("Until I Revoke It")
@@ -55,6 +78,7 @@ public struct AgentGrantChoice: Equatable, Sendable {
         /// Converts the selected duration into the grant's expiry rule.
         func expiry(from date: Date) -> AgentGrantExpiry {
             switch self {
+            case .once: return .once
             case .untilQuit: return .whenArchQuits
             case .day: return .at(date.addingTimeInterval(24 * 60 * 60))
             case .untilRevoked: return .whenRevoked
@@ -65,13 +89,16 @@ public struct AgentGrantChoice: Equatable, Sendable {
     public var persona: PersonaChoice = .agents
     /// nil: the Persona's first space.
     public var spaceID: UUID?
+    /// nil preserves destination-based scope for callers that predate explicit space choices.
+    public var spaces: SpaceChoice?
     public var level: AgentAccessLevel = .readOnly
     public var scopes = AgentGrantScopes()
     public var duration: Duration = .untilQuit
 
-    public init(persona: PersonaChoice = .agents, spaceID: UUID? = nil, level: AgentAccessLevel = .readOnly, scopes: AgentGrantScopes = AgentGrantScopes(), duration: Duration = .untilQuit) {
+    public init(persona: PersonaChoice = .agents, spaceID: UUID? = nil, level: AgentAccessLevel = .readOnly, scopes: AgentGrantScopes = AgentGrantScopes(), duration: Duration = .untilQuit, spaces: SpaceChoice? = nil) {
         self.persona = persona
         self.spaceID = spaceID
+        self.spaces = spaces
         self.level = level
         self.scopes = scopes
         self.duration = duration
@@ -79,7 +106,7 @@ public struct AgentGrantChoice: Equatable, Sendable {
 
     /// Every grant asks for Touch ID or the login password except Read Only in the Agents Persona with no extra scope until Arch quits; a grant in one of the user's own Personas reads with their sign-ins, so it always asks.
     public var needsAuthentication: Bool {
-        !(persona == .agents && level == .readOnly && scopes.isEmpty && duration == .untilQuit)
+        !(persona == .agents && level == .readOnly && scopes.isEmpty && (duration == .untilQuit || duration == .once))
     }
 }
 

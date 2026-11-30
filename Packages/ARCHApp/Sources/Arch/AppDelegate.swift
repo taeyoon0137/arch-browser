@@ -192,6 +192,8 @@ import Terminal
         self.hooks = hooks
         PreferencesWindowController.hooks = hooks
         agents.didStopAll = { [weak hooks] in hooks?.stopAgentHooks() }
+        agents.revokeHookAccess = { [weak hooks] in hooks?.pause($0) }
+        agents.hookActivityName = { [weak hooks] id in hooks?.hooks.first { $0.id == id }?.name }
         // Hooks that outside programs propose show their sheet in the front main window, as the grant sheet does, and pause when the program's grant ends.
         hooks.proposalPrompt = HookProposalSheetPresenter(window: { [weak agents] in agents?.host.windowForSheet() })
         agents.hookRegistrar = hooks

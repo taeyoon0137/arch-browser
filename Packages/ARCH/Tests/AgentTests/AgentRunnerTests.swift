@@ -560,6 +560,47 @@ private final class RunnerBox {
         }
         #expect(client.requests.count == 3)
     }
+
+    @Test(arguments: [false, true])
+    func capsuleShowsAndEndsBoundedHookAuthority(revoke: Bool) async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try harness.makeService()
+        try await harness.settled(service)
+        let req = request()
+        let client = ScriptedClient { _ in [.hold] }
+        let runner = runner(client)
+        service.runService = runner
+        service.hookActivityName = { $0 == hook ? "Tab Organizer" : nil }
+        var revoked: [UUID] = []
+        service.revokeHookAccess = { revoked.append($0) }
+        let task = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
+        try await waitUntil { client.requests.count == 1 }
+        let actor = try #require(service.acting.actors(on: tab).first)
+        #expect(actor.name == "Tab Organizer")
+        if revoke { service.revokeActingAccess(ownerID: actor.id, tabID: tab) }
+        else { service.stopActing(ownerID: actor.id, tabID: tab) }
+        #expect(service.acting.tabIDs.isEmpty)
+        #expect(await task.value.status == .cancelled)
+        #expect(revoked == (revoke ? [hook] : []))
+    }
+
+    @Test func aTabStopCancelsQueuedRunsWithoutStartingTheirModels() async throws {
+        let req = request()
+        let client = ScriptedClient { _ in [.hold] }
+        let runner = runner(client)
+        let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
+        runner.acting = acting
+        let first = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
+        let second = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
+        try await waitUntil { client.requests.count == 2 }
+        let queued = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
+        try await Task.sleep(for: .milliseconds(50))
+        let actor = try #require(acting.actors(on: tab).first)
+        runner.cancel(ownerID: actor.id, tabID: tab)
+        for task in [first, second, queued] { #expect(await task.value.status == .cancelled) }
+        #expect(client.requests.count == 2 && acting.tabIDs.isEmpty)
+    }
 }
 
 /// The names a run assigned, in order.
