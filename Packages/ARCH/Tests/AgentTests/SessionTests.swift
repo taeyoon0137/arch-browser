@@ -1255,8 +1255,9 @@ import UserNotifications
         let answer = try await client.call(AgentControlMethod.taskStart, params: AgentJSON(encoding: AgentTaskStart(task: "Read"))).decode(as: AgentSessionSummary.self)
         let session = try #require(service.session(withID: answer.id))
         service.revoke(try #require(service.grants.first).id)
-        try await waitUntil { session.hasEnded }
-        #expect(harness.runners.last?.endedKeepingThread != nil)
+        // Access ends at once; the runner's cleanup follows.
+        #expect(session.hasEnded)
+        try await waitUntil { harness.runners.last?.endedKeepingThread != nil }
     }
 
     @Test func quitReturnsAtItsLimitWhenASessionsEndTakesLonger() async throws {
