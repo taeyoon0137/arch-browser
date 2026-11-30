@@ -17,6 +17,11 @@ import Testing
             ("list_sidebar", .reads, [.waitsForUser]), ("move_tab", .interacts, [.waitsForUser]), ("create_folder", .interacts, [.waitsForUser]),
             ("rename_folder", .interacts, [.waitsForUser]), ("move_folder", .interacts, [.waitsForUser]),
             ("delete_folder", .interacts, [.waitsForUser, .destructive]), ("close_sidebar_tab", .interacts, [.waitsForUser, .destructive]),
+            ("create_space", .interacts, [.waitsForUser]), ("rename_space", .interacts, [.waitsForUser]), ("delete_space", .interacts, [.waitsForUser, .destructive]),
+            ("show_space", .interacts, [.waitsForUser]), ("add_favorite", .interacts, [.waitsForUser]), ("remove_favorite", .interacts, [.waitsForUser, .destructive]),
+            ("move_favorite", .interacts, [.waitsForUser]), ("show_tab", .interacts, [.waitsForUser]), ("reopen_closed_tab", .interacts, [.waitsForUser]),
+            ("split_view", .interacts, [.waitsForUser]), ("end_split_view", .interacts, [.waitsForUser]), ("set_tab_engine", .interacts, [.waitsForUser]),
+            ("control_media", .interacts, [.waitsForUser]), ("set_appearance", .interacts, [.waitsForUser]),
         ]
         #expect(AgentToolCatalog.tools.map(\.name) == expected.map(\.0))
         for (name, toolClass, traits) in expected {
@@ -62,7 +67,7 @@ import Testing
             let annotations = tool.annotations
             #expect(annotations["readOnlyHint"] == .bool(tool.toolClass == .reads), "\(tool.name)")
             #expect(annotations["openWorldHint"] == .bool(tool.toolClass == .navigates || tool.toolClass == .interacts), "\(tool.name)")
-            #expect(annotations["destructiveHint"] == .bool(["close_tab", "delete_folder", "close_sidebar_tab"].contains(tool.name)), "\(tool.name)")
+            #expect(annotations["destructiveHint"] == .bool(["close_tab", "delete_folder", "close_sidebar_tab", "delete_space", "remove_favorite"].contains(tool.name)), "\(tool.name)")
             #expect(tool.mcpDefinition["name"] == .string(tool.name))
             #expect(tool.mcpDefinition["inputSchema"] == tool.inputSchema)
         }

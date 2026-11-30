@@ -2,6 +2,7 @@
 // The first sidebar call of a session or grant asks once on a card. Read Only lists only; the other modes also move tabs, pin and unpin them, and make, rename, move, and delete folders.
 // Agent folders and their tabs, private tabs, favorites' tabs, and small windows' tabs stay out of these tools.
 import AgentControl
+import ARCHEngine
 import Foundation
 
 /// A folder of the user's sidebar.
@@ -45,6 +46,21 @@ public struct AgentSidebarSpace: Equatable, Sendable {
     }
 }
 
+/// A favorite of the user's, with its open tab if it has one.
+public struct AgentSidebarFavorite: Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var url: URL
+    public var tabID: UUID?
+
+    public init(id: UUID, title: String, url: URL, tabID: UUID?) {
+        self.id = id
+        self.title = title
+        self.url = url
+        self.tabID = tabID
+    }
+}
+
 /// Where a moved tab goes.
 public enum AgentTabPlacement: Equatable, Sendable {
     /// Right before or after another tab, in that tab's space, list, and folder.
@@ -70,10 +86,39 @@ public enum AgentTabPlacement: Equatable, Sendable {
     func deleteUserFolder(_ folderID: UUID) -> Bool
     /// Closes a tab as the user closes it, so it joins the closed list.
     func closeUserTab(_ tabID: UUID) -> Bool
+    /// Makes a space last in the Persona's group and returns it.
+    func makeUserSpace(named name: String, inPersona personaID: UUID) -> AgentSpaceInfo?
+    func renameUserSpace(_ spaceID: UUID, to name: String) -> Bool
+    /// Deletes a space as Delete Space does, moving what it holds to its neighbor; a Persona's last space stays.
+    func deleteUserSpace(_ spaceID: UUID) -> Bool
+    /// Shows the space in the front main window of its Persona, or the front main window.
+    func showUserSpace(_ spaceID: UUID) -> Bool
+    /// The Persona's favorites in grid order.
+    func favorites(inPersona personaID: UUID) -> [AgentSidebarFavorite]
+    /// Adds a sidebar tab to its Persona's favorites as Add to Favorites does.
+    func addUserFavorite(tab tabID: UUID) -> UUID?
+    func removeUserFavorite(_ favoriteID: UUID) -> Bool
+    /// Moves a favorite to the place of another of its Persona's favorites.
+    func moveUserFavorite(_ favoriteID: UUID, to targetID: UUID) -> Bool
+    /// Reopens the most recently closed tab when it belongs to one of `spaceIDs`, and returns it.
+    func reopenLastClosedTab(within spaceIDs: Set<UUID>) -> AgentTabInfo?
+    /// Makes two to four tabs of one space its split view, left to right.
+    func splitUserTabs(_ tabIDs: [UUID]) -> Bool
+    /// Ends the space's split view.
+    func endSplitView(inSpace spaceID: UUID) -> Bool
+    /// Switches a tab to the other engine as the site settings' engine switch does.
+    func switchUserTab(_ tabID: UUID, to engine: EngineKind) -> Bool
+    /// Plays, pauses, mutes, or unmutes a tab's media, or toggles its picture in picture in the window that shows it.
+    func controlUserMedia(_ tabID: UUID, _ action: String) -> Bool
+    /// Sets the app's appearance: `system`, `light`, or `dark`, as View ▸ Appearance does.
+    func setAppearance(_ value: String) -> Bool
 }
 
 extension AgentToolHost {
-    static let sidebarToolNames: Set<String> = ["list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab"]
+    static let sidebarToolNames: Set<String> = ["list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
+                                                "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
+                                                "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
+                                                "control_media", "set_appearance"]
 
     /// Runs a sidebar tool after the session's one card.
     func sidebarTool(_ name: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
@@ -89,7 +134,7 @@ extension AgentToolHost {
         guard !Task.isCancelled, client.isCurrent else { return Self.ended }
         let spaces = allowedSpaces(for: client)
         switch name {
-        case "list_sidebar": return listSidebar(arguments, spaces: spaces, sidebar: sidebar, state: state)
+        case "list_sidebar": return listSidebar(arguments, client, spaces: spaces, sidebar: sidebar, state: state)
         case "move_tab": return moveTab(arguments, spaces: spaces, sidebar: sidebar, state: state)
         case "create_folder": return createFolder(arguments, spaces: spaces, sidebar: sidebar, state: state)
         case "rename_folder":
@@ -108,6 +153,93 @@ extension AgentToolHost {
             guard sidebar.closeUserTab(tab.info.id) else { return Self.error("notChanged", "Arch could not close the tab.") }
             if tab.isPinned { return Self.changed("The pinned tab unloaded its page and keeps its place, as when the user closes it. Unpin it with move_tab first to remove it.") }
             return Self.changed("Closed the tab. The user can reopen it from the closed tabs.")
+        default: return await browserTool(name, arguments, client, spaces: spaces, sidebar: sidebar, state: state)
+        }
+    }
+
+    /// Spaces, favorites, and tab commands after the same card.
+    private func browserTool(_ name: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) async -> Outcome {
+        func space(_ key: String = "space") -> AgentSpaceInfo? {
+            arguments[key]?.stringValue.flatMap { state.handles.spaces.id(for: $0) }.flatMap { id in spaces.first { $0.id == id } }
+        }
+        func spaceNotFound() -> Outcome { Self.error("spaceNotFound", "No allowed space has the handle \(arguments["space"]?.stringValue ?? ""). Call list_spaces for the handles.") }
+        func favorite() -> AgentSidebarFavorite? {
+            guard let id = arguments["favorite"]?.stringValue.flatMap({ state.handles.favorites.id(for: $0) }) else { return nil }
+            return allowedPersonas(for: client).lazy.compactMap { persona in sidebar.favorites(inPersona: persona.id).first { $0.id == id } }.first
+        }
+        func favoriteNotFound() -> Outcome { Self.error("favoriteNotFound", "No favorite has the handle \(arguments["favorite"]?.stringValue ?? ""). Call list_sidebar for the handles.") }
+        switch name {
+        case "create_space":
+            guard client.grantScope?.spaceIDs == nil else { return Outcome(result: AgentToolResult(status: .refused, code: "notGranted", text: "This grant covers chosen spaces only, so it does not make spaces.")) }
+            let given = Self.folderName(arguments["name"])
+            guard !given.isEmpty else { return Self.error("invalidArguments", "create_space needs a name that is not empty.") }
+            guard let made = sidebar.makeUserSpace(named: given, inPersona: client.personaID) else { return Self.error("notChanged", "Arch could not make the space.") }
+            let handle = state.handles.spaces.handle(for: made.id)
+            return Outcome(result: AgentToolResult(status: .ok, text: "Made the space \(handle) \u{201C}\(made.name)\u{201D}.", structured: ["space": .string(handle)]))
+        case "rename_space":
+            guard let target = space() else { return spaceNotFound() }
+            let given = Self.folderName(arguments["name"])
+            guard !given.isEmpty, sidebar.renameUserSpace(target.id, to: given) else { return Self.error("notChanged", "Arch could not rename the space.") }
+            return Self.changed("Renamed the space to \u{201C}\(given)\u{201D}.")
+        case "delete_space":
+            guard let target = space() else { return spaceNotFound() }
+            guard sidebar.deleteUserSpace(target.id) else { return Self.error("notChanged", "Arch keeps a Persona's last space, so it did not delete this one.") }
+            return Self.changed("Deleted the space \u{201C}\(target.name)\u{201D}. Its tabs and folders moved to the space next to it.")
+        case "show_space":
+            guard let target = space() else { return spaceNotFound() }
+            guard sidebar.showUserSpace(target.id) else { return Self.error("notChanged", "No window could show the space.") }
+            return Self.changed("The window shows \u{201C}\(target.name)\u{201D}.")
+        case "add_favorite":
+            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+            guard let id = sidebar.addUserFavorite(tab: tab.info.id) else { return Self.error("notChanged", "Arch could not add the tab to the favorites.") }
+            let handle = state.handles.favorites.handle(for: id)
+            return Outcome(result: AgentToolResult(status: .ok, text: "Added the tab to the favorites as \(handle).", structured: ["favorite": .string(handle)]))
+        case "remove_favorite":
+            guard let target = favorite() else { return favoriteNotFound() }
+            guard sidebar.removeUserFavorite(target.id) else { return Self.error("notChanged", "Arch could not remove the favorite.") }
+            return Self.changed("Removed the favorite \u{201C}\(Self.oneLine(target.title))\u{201D}.")
+        case "move_favorite":
+            guard let target = favorite() else { return favoriteNotFound() }
+            guard let otherID = arguments["to"]?.stringValue.flatMap({ state.handles.favorites.id(for: $0) }), otherID != target.id,
+                  sidebar.moveUserFavorite(target.id, to: otherID) else { return Self.error("notChanged", "Arch could not move the favorite there.") }
+            return Self.changed("Moved the favorite.")
+        case "show_tab":
+            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+            host.showTab(tab.info.id)
+            return Self.changed("The front window shows the tab.")
+        case "reopen_closed_tab":
+            guard let tab = sidebar.reopenLastClosedTab(within: Set(spaces.map(\.id))) else {
+                return Self.error("notChanged", "The most recently closed tab is not in a space this session may use, or no tab was closed.")
+            }
+            let handle = state.handles.tabs.handle(for: tab.id)
+            return Outcome(result: AgentToolResult(status: .ok, text: "Reopened the tab as \(handle).", structured: ["tab": .string(handle)]))
+        case "split_view":
+            guard case .array(let values)? = arguments["tabs"], (2...4).contains(values.count) else { return Self.error("invalidArguments", "split_view needs two to four tab handles.") }
+            var ids: [UUID] = []
+            for value in values {
+                guard let tab = userTab(value, spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(value) }
+                ids.append(tab.info.id)
+            }
+            guard sidebar.splitUserTabs(ids) else { return Self.error("notChanged", "The tabs must be different tabs of one space.") }
+            return Self.changed("The tabs share the page area in a split view.")
+        case "end_split_view":
+            guard let target = space() else { return spaceNotFound() }
+            guard sidebar.endSplitView(inSpace: target.id) else { return Self.error("notChanged", "The space has no split view.") }
+            return Self.changed("Ended the split view.")
+        case "set_tab_engine":
+            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+            let engine: EngineKind = arguments["engine"]?.stringValue == "webkit" ? .webKit : .chromium
+            guard sidebar.switchUserTab(tab.info.id, to: engine) else { return Self.error("notChanged", "Arch could not switch the tab's engine.") }
+            return Self.changed("The tab loads its page in \(engine == .webKit ? "WebKit" : "Chromium").")
+        case "control_media":
+            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+            let action = arguments["action"]?.stringValue ?? ""
+            guard sidebar.controlUserMedia(tab.info.id, action) else { return Self.error("notChanged", "The tab's media did not take \(action).") }
+            return Self.changed("The tab's media took \(action).")
+        case "set_appearance":
+            let value = arguments["appearance"]?.stringValue ?? ""
+            guard sidebar.setAppearance(value) else { return Self.error("invalidArguments", "appearance must be system, light, or dark.") }
+            return Self.changed("Arch's appearance is \(value).")
         default: return Self.notAvailable("This build of Arch does not run \(name) yet.")
         }
     }
@@ -118,8 +250,8 @@ extension AgentToolHost {
         let names = allowedSpaces(for: client).map(\.name)
         let place = names.isEmpty ? "your spaces" : names.joined(separator: ", ")
         let action = client.level == .readOnly
-            ? "See the tabs and folders of your sidebar in \(place)"
-            : "See and organize the tabs and folders of your sidebar in \(place)"
+            ? "See the tabs, folders, and favorites of your sidebar in \(place)"
+            : "See and organize your tabs, folders, spaces, and favorites in \(place)"
         let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .organizeSidebar, isSensitive: false,
                                  offers: [.allowForSession, .deny, .denyAndStop, .reply("")], action: action, connectionID: connectionID,
                                  createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -132,7 +264,7 @@ extension AgentToolHost {
         return answerOutcome(answer, card: card, handle: "", client: client)
     }
 
-    private func listSidebar(_ arguments: [String: AgentJSON], spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> Outcome {
+    private func listSidebar(_ arguments: [String: AgentJSON], _ client: AgentToolClient, spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> Outcome {
         var chosen = spaces
         if let handle = arguments["space"]?.stringValue {
             guard let id = state.handles.spaces.id(for: handle), let space = spaces.first(where: { $0.id == id }) else { return Self.error("spaceNotFound", "No allowed space has the handle \(handle).") }
@@ -171,8 +303,22 @@ extension AgentToolHost {
             }
             structured.append(["handle": .string(spaceHandle), "name": .string(space.name), "folders": .array(folders), "tabs": .array(tabs)])
         }
+        var favorites: [AgentJSON] = []
+        for persona in allowedPersonas(for: client) {
+            let items = sidebar.favorites(inPersona: persona.id)
+            guard !items.isEmpty else { continue }
+            lines.append("Favorites of \(persona.name):")
+            for item in items {
+                let handle = state.handles.favorites.handle(for: item.id)
+                let shows = AgentPolicy.showsTitle(of: item.url, allowsAI: allowsAI)
+                let title = shows ? Self.oneLine(item.title) : "(a site excluded from AI)"
+                let address = shows ? item.url.absoluteString : (item.url.host ?? "")
+                lines.append("  favorite \(handle) \u{201C}\(title)\u{201D} \(address)")
+                favorites.append(["handle": .string(handle), "title": .string(title), "url": .string(address)])
+            }
+        }
         let text = AgentUntrusted.wrap(lines.joined(separator: "\n"), url: nil)
-        return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["spaces": .array(structured)]))
+        return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["spaces": .array(structured), "favorites": .array(favorites)]))
     }
 
     private func moveTab(_ arguments: [String: AgentJSON], spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> Outcome {

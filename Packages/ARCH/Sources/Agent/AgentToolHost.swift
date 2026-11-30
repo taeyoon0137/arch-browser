@@ -12,7 +12,10 @@ import Foundation
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
     static let servedTools = ["session_info", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
                               "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
-                              "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab"]
+                              "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
+                              "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
+                              "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
+                              "control_media", "set_appearance"]
 
     let host: any AgentBrowserHost
     /// Whether AI may read a page at this address: the site exclusions of `ai.json` (docs/agents.md, Site exclusions).

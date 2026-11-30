@@ -131,7 +131,7 @@ public enum AgentHarness {
         Tabs
         - Open pages with open_tab. Your tabs open in the background in your agent folder; keep to them, and close the ones you no longer need.
         - To use one of the user's own tabs, ask for it with request_tab. Every action in a tab the user shared asks the user.
-        - To tidy the user's sidebar, call list_sidebar for the user's own tabs and folders, then move_tab, create_folder, rename_folder, move_folder, delete_folder, and close_sidebar_tab with its handles. The first sidebar call asks the user once; in Read Only you can only list. Group related tabs into named folders, keep the user's pinned tabs pinned unless asked, and say what you changed.
+        - To tidy the user's sidebar, call list_sidebar for the user's own tabs and folders, then move_tab, create_folder, rename_folder, move_folder, delete_folder, and close_sidebar_tab with its handles. The first sidebar call asks the user once; in Read Only you can only list. Group related tabs into named folders, keep the user's pinned tabs pinned unless asked, and say what you changed. The same card also covers spaces (create_space, rename_space, delete_space, show_space), favorites (add_favorite, remove_favorite, move_favorite), show_tab, reopen_closed_tab, split_view, end_split_view, set_tab_engine, control_media, and set_appearance.
 
         When Arch asks the user
         - Arch decides which steps need the user and asks in its own window. While it asks, wait. When the user or a rule says no, accept it and do not look for another way around it.
