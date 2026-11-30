@@ -32,7 +32,7 @@ public enum PluginSyncLabels {
 
 extension BrowserSession: SyncedPlugins {
     public var pluginSyncItems: [PersonaPluginSyncItem] {
-        personas.flatMap { persona in
+        personas.filter { $0.id != agentOnlyPersonaID }.flatMap { persona in
             plugins(in: persona.id).syncItems.map { PersonaPluginSyncItem(personaID: persona.id, item: $0) }
         }
     }
@@ -111,7 +111,7 @@ extension BrowserSession: SyncedPlugins {
 
     func reconcile(in session: BrowserSession) {
         guard isActive else { return }
-        let pending = session.personas.flatMap { persona in
+        let pending = session.personas.filter { $0.id != session.agentOnlyPersonaID }.flatMap { persona in
             session.plugins(in: persona.id).pendingSyncItems.map { PersonaPluginSyncItem(personaID: persona.id, item: $0) }
         }
         let wanted = Dictionary(pending.map { (Key(persona: $0.personaID, id: $0.item.id), $0.item) }, uniquingKeysWith: { first, _ in first })
