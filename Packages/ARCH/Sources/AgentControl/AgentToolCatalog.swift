@@ -283,11 +283,11 @@ public enum AgentToolCatalog {
         AgentTool("guide", .reads, [], "Returns Arch's guide for agents, or one of its topics.", [
             AgentToolParameter("topic", .choice(AgentGuideTopic.allCases.map(\.rawValue)), "A topic; the guide itself when absent."),
         ]),
-        AgentTool("list_sidebar", .reads, [.waitsForUser], "Lists the user's own tabs and folders in the allowed spaces as the sidebar shows them: each space's pinned and open lists, folders with their handles (f1, f2) and nested contents, and tabs with handles, titles, and addresses. The first sidebar call asks the user once. Agent folders and private tabs are left out.", [
+        AgentTool("list_sidebar", .reads, [.waitsForUser], "Lists the user's own tabs and folders in the allowed spaces as the sidebar shows them: each space's pinned and open lists, folders with their handles (f1, f2) and nested contents, and tabs with handles, titles, and addresses. An outside client's first sidebar call asks the user once. Agent folders and private tabs are left out.", [
             AgentToolParameter("space", .string, "A space handle from list_spaces; every allowed space when absent."),
         ]),
-        AgentTool("move_tab", .interacts, [.waitsForUser], "Moves one of the user's tabs from list_sidebar: next to another tab (before or after), into a folder, or to the end of a space's pinned or open list; pinned alone pins or unpins it in place.", [
-            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+        AgentTool("move_tab", .interacts, [.waitsForUser], "Moves one of the user's tabs from list_sidebar, or one of your own agent tabs, which then becomes the user's tab outside your agent folder: next to another tab (before or after), into a folder, or to the end of a space's pinned or open list; pinned alone pins or unpins it in place.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar or list_tabs."),
             AgentToolParameter("before", .string, "A tab handle to put the tab right before, in that tab's list and folder."),
             AgentToolParameter("after", .string, "A tab handle to put the tab right after, in that tab's list and folder."),
             AgentToolParameter("folder", .string, "A folder handle to put the tab last in."),
@@ -329,7 +329,7 @@ public enum AgentToolCatalog {
         AgentTool("show_space", .interacts, [.waitsForUser], "Shows one of the user's spaces in the front window of its Persona.", [
             AgentToolParameter("space", .string, required: true, "A space handle from list_spaces."),
         ]),
-        AgentTool("add_favorite", .interacts, [.waitsForUser], "Adds one of the user's tabs to its Persona's favorites as Add to Favorites does, and returns the favorite's handle.", [
+        AgentTool("add_favorite", .interacts, [.waitsForUser], "Adds one of the user's tabs to its Persona's favorites as Add to Favorites does, which moves the tab out of its space's list into the favorites, and returns the favorite's handle.", [
             AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
         ]),
         AgentTool("remove_favorite", .interacts, [.waitsForUser, .destructive], "Removes one of the user's favorites as Remove from Favorites does.", [
@@ -343,7 +343,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
         ]),
         AgentTool("reopen_closed_tab", .interacts, [.waitsForUser], "Reopens the most recently closed tab as Reopen Closed Tab does, when it belonged to a space the session may use, and returns its handle."),
-        AgentTool("split_view", .interacts, [.waitsForUser], "Shows two to four of the user's tabs of one space side by side in a split view, left to right.", [
+        AgentTool("split_view", .interacts, [.waitsForUser], "Shows two to four of the user's tabs of one space side by side in a split view, left to right, and selects it in the front window.", [
             AgentToolParameter("tabs", .list(nil), required: true, "Two to four tab handles from list_sidebar, of one space."),
         ]),
         AgentTool("end_split_view", .interacts, [.waitsForUser], "Ends a space's split view.", [

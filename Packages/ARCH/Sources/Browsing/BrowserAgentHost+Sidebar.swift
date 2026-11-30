@@ -17,7 +17,8 @@ extension BrowserAgentHost: AgentSidebarHost {
     }
 
     public func moveUserTab(_ tabID: UUID, to placement: AgentTabPlacement) -> Bool {
-        guard let tab = userSidebarTab(tabID) else { return false }
+        // The tool host has checked that an agent tab is the caller's own; leaving its agent folder makes it the user's, as a drag out of the folder does.
+        guard let tab = movableSidebarTab(tabID) else { return false }
         switch placement {
         case let .before(neighborID), let .after(neighborID):
             guard let neighbor = userSidebarTab(neighborID), neighbor.id != tab.id, let spaceID = neighbor.spaceID, session.canMoveTab(tab.id, toSpace: spaceID) else { return false }
@@ -42,7 +43,7 @@ extension BrowserAgentHost: AgentSidebarHost {
     }
 
     public func setUserTabPinned(_ tabID: UUID, _ isPinned: Bool) -> Bool {
-        guard let tab = userSidebarTab(tabID) else { return false }
+        guard let tab = movableSidebarTab(tabID) else { return false }
         if tab.isPinned != isPinned { session.togglePinned(tab) }
         return tab.isPinned == isPinned
     }
@@ -124,7 +125,7 @@ extension BrowserAgentHost: AgentSidebarHost {
     }
 
     public func addUserFavorite(tab tabID: UUID) -> UUID? {
-        guard let tab = userSidebarTab(tabID) else { return nil }
+        guard let tab = movableSidebarTab(tabID) else { return nil }
         let before = Set(session.favorites.map(\.id))
         session.addFavorite(tab)
         return session.favorites.first { !before.contains($0.id) }?.id
@@ -201,6 +202,11 @@ extension BrowserAgentHost: AgentSidebarHost {
     /// A tab of a space's lists that belongs to the user: not an agent's, not private, not in a small window.
     private static func isUserSidebarTab(_ tab: Tab) -> Bool {
         !tab.isPrivate && tab.agentOwnerID == nil && tab.spaceID != nil && tab.isListedInSidebar
+    }
+
+    /// A space's listed tab that is not private: the user's, or an agent's that the tool host checked is the caller's.
+    private func movableSidebarTab(_ id: UUID) -> Tab? {
+        session.tabs.first { $0.id == id && !$0.isPrivate && $0.spaceID != nil && $0.isListedInSidebar }
     }
 
     private func userSidebarTab(_ id: UUID) -> Tab? {

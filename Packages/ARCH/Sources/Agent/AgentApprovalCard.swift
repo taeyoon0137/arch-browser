@@ -34,7 +34,8 @@ struct AgentApprovalCard: View {
                 decision
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius).strokeBorder(approval.isSensitive ? Color.orange.opacity(0.6) : Color.primary.opacity(0.1)))
+        // Only a sensitive card carries an outline, in orange.
+        .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).strokeBorder(approval.isSensitive ? Color.orange.opacity(0.6) : Color.clear))
     }
 
     /// The host's facts, then the agent's own words.
@@ -46,13 +47,16 @@ struct AgentApprovalCard: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(approval.action)
-                .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
+            Text(localized(String.LocalizationValue(approval.action)))
+                .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-            AgentDetailRow(title: localized("Requested by")) {
-                Text(approval.clientName).lineLimit(1).truncationMode(.tail).help(approval.clientName)
-                if let handle = approval.tabHandle, approval.tabID != nil {
-                    Button(localized("Show \(handle)"), action: showTab).buttonStyle(.link)
+            // A session the user started in Arch is the panel's own conversation, so only an outside client's card names who asks.
+            if approval.isOutsideClient || (approval.tabHandle != nil && approval.tabID != nil) {
+                AgentDetailRow(title: localized("Requested by")) {
+                    Text(approval.clientName).lineLimit(1).truncationMode(.tail).help(approval.clientName)
+                    if approval.tabHandle != nil, approval.tabID != nil {
+                        Button(localized("Show Tab"), action: showTab).buttonStyle(.link)
+                    }
                 }
             }
             if !approval.rules.isEmpty {
@@ -104,17 +108,27 @@ struct AgentApprovalCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let says = approval.agentSays, !says.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("The agent says:", bundle: .module)
-                        .font(.system(size: AgentPanelMetrics.detailSize))
-                        .foregroundStyle(.secondary)
-                    Text(says)
-                        .font(.system(size: AgentPanelMetrics.bodySize))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(says)
+                    .font(.body)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if case .question(let choices) = approval.kind, !choices.isEmpty {
-                FlowButtons(titles: choices) { answer(.answer($0)) }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(choices, id: \.self) { choice in
+                        Button { answer(.answer(choice)) } label: {
+                            Text(choice)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

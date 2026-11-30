@@ -23,7 +23,7 @@ struct AgentPanelColumn: View {
         if case .client(let ownerID) = windowModel.agentPanel, let agents = session.agents {
             AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel)
                 .frame(width: PageReaderColumn.width)
-                .background(PageFrameShape().fill(Color(nsColor: .windowBackgroundColor)))
+                .background(PageFrameShape().fill(AgentPanelColumn.fill))
                 .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(.move(edge: .trailing))
@@ -35,6 +35,9 @@ struct AgentPanelColumn: View {
                 .transition(.move(edge: .trailing))
         }
     }
+
+    /// A translucent shade over the window's own background, slightly darker than it, in place of an opaque fill.
+    static let fill = Color.black.opacity(0.08)
 
     private var actions: AgentPanelActions {
         AgentPanelActions(formatReply: PageReply.text,
@@ -62,19 +65,42 @@ private struct AgentPanelFrame: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Agent", bundle: .module)
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                if case .session = content {
-                    SidebarIconButton(symbol: "square.and.pencil", label: localized("New Agent Task")) { windowModel.showAgentComposer() }
-                }
-                SidebarIconButton(symbol: "xmark", label: localized("Close Agent Panel"), action: windowModel.hideAgentPanel)
+            // A session's panel draws the one title bar itself, with the session's title, New Agent Task, and Close.
+            if case .session = content, agents.session(withID: { if case .session(let id) = content { return id } else { return UUID() } }()) != nil {
+                EmptyView()
+            } else {
+                titleBar
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .frame(height: 40)
-            Divider()
+            contentView
+        }
+        .background(PageFrameShape().fill(AgentPanelColumn.fill))
+        .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+    }
+
+    /// The title bar, on the same measures as a session's: the headline title, New Agent Task over the composer, then Close.
+    private var titleBar: some View {
+        HStack(spacing: 12) {
+            Text(isComposer ? localized("New Agent Task") : localized("Agent"))
+                .font(.headline)
+            Spacer(minLength: 4)
+            Button(action: windowModel.hideAgentPanel) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .help(localized("Close Agent Panel"))
+                .accessibilityLabel(localized("Close Agent Panel"))
+        }
+        .font(.body)
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 48)
+    }
+
+    private var isComposer: Bool {
+        if case .composer = content { return true }
+        return false
+    }
+
+    @ViewBuilder private var contentView: some View {
             switch content {
             case .composer(let context):
                 let note = permissions.agentPermissionNote(for: context.personaID, agentOnlyPersonaID: windowModel.session.agentOnlyPersonaID)
@@ -88,7 +114,7 @@ private struct AgentPanelFrame: View {
                 EmptyView()
             case .session(let id):
                 if let session = agents.session(withID: id) {
-                    AgentSessionPanel(service: agents, session: session, actions: actions, keepTabs: keepTabs)
+                    AgentSessionPanel(service: agents, session: session, actions: actions, keepTabs: keepTabs, close: windowModel.hideAgentPanel)
                         .id(id)
                 } else {
                     Text("This session was deleted.", bundle: .module)
@@ -97,9 +123,6 @@ private struct AgentPanelFrame: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-        }
-        .background(PageFrameShape().fill(Color(nsColor: .windowBackgroundColor)))
-        .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
     }
 }
 

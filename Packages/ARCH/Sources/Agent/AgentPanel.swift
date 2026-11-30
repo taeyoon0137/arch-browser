@@ -16,14 +16,18 @@ public struct AgentSessionPanel: View {
     @ObservedObject private var settings = AIService.shared.settings
     let actions: AgentPanelActions
     private let keepTabs: (() -> Void)?
+    private let close: (() -> Void)?
     @State private var problem: String?
     @State private var showsSharedTabs = false
     @State private var sharingProblem: String?
     @State private var raisingTo: AgentAccessLevel?
     @State private var deleting: AgentSession?
     @State private var panelHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsDetails = false
 
-    public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil) {
+    public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil, close: (() -> Void)? = nil) {
+        self.close = close
         self.service = service
         self.session = session
         approvals = service.approvals
@@ -34,26 +38,26 @@ public struct AgentSessionPanel: View {
     public var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
-            if let strip = statusStrip {
-                strip
-                Divider()
-            }
+            if let strip = statusStrip { strip }
+            // The transcript draws only inside its own frame and fades out over its last points at the top and bottom, so nothing shows through the title bar or the field and no edge is cut hard.
             transcript
+                .clipped()
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
+                    }
+                }
             if let card = pendingCards.first {
-                Divider()
                 // The decision takes the room it needs, up to its share of the panel; the transcript keeps the rest.
                 AgentHeightCap(maxHeight: max(AgentPanelMetrics.pendingMinHeight, panelHeight * AgentPanelMetrics.pendingShare)) {
                     pendingDecision(card)
                 }
                 .layoutPriority(1)
             }
-            if !session.queuedMessages.isEmpty {
-                Divider()
-                queued
-            }
-            Divider()
-            field
+            if !session.queuedMessages.isEmpty { queued }
+            composer
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .environment(\.openURL, OpenURLAction { url in
@@ -65,7 +69,7 @@ public struct AgentSessionPanel: View {
         }
         .confirmationDialog(raisingTo.map { localized("Raise this session to \($0.localizedTitle)?") } ?? "", isPresented: Binding(get: { raisingTo != nil }, set: { if !$0 { raisingTo = nil } })) {
             if let raisingTo {
-                Button(localized("Raise to \(raisingTo.title)")) { session.setMode(raisingTo) }
+                Button(localized("Raise to \(raisingTo.localizedTitle)")) { session.setMode(raisingTo) }
             }
             Button(localized("Cancel"), role: .cancel) { raisingTo = nil }
         } message: {
@@ -86,58 +90,70 @@ public struct AgentSessionPanel: View {
         return session.isTurnRunning ? localized("Working on your task") : localized("Ready for your next message")
     }
 
+    /// The panel's one title bar, as tall as the new-task screen's: the title, then New Agent Task, the session menu, and Close.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            AgentStateHeader(title: session.title, status: statusSentence) {
-                // Hand Back sits in the strip above the transcript while the user has control.
-                if session.isTurnRunning && !session.isTakenOver {
-                    AgentPrimaryAction(title: localized("Stop"), action: session.stop)
-                }
-                Menu {
-                    if !session.isTakenOver {
-                        Button(localized("Take Over")) { service.takeOver(session, showTab: actions.showTab) }
-                            .disabled(session.hasEnded)
-                    }
-                    if let keepTabs { Button(localized("Keep Tabs"), action: keepTabs) }
-                    Divider()
-                    Button(localized("Delete Session…"), role: .destructive) { deleting = session }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(localized("Session"))
-                .accessibilityLabel(localized("Session actions"))
+        HStack(alignment: .center, spacing: 12) {
+            // The session's title, which its model writes from the task; its state shows in the transcript, the strip, or a card.
+            Text(session.title)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(session.title)
+                .accessibilityValue(statusSentence)
+            Spacer(minLength: 4)
+            if let newTask = actions.newTask {
+                Button(action: newTask) { Image(systemName: "square.and.pencil") }
+                    .buttonStyle(.borderless)
+                    .help(localized("New Agent Task"))
+                    .accessibilityLabel(localized("New Agent Task"))
             }
-            AgentTechnicalDetails(title: localized("Session details")) {
-                AgentSectionBox {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(details)
-                            .font(.system(size: AgentPanelMetrics.detailSize))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 6) {
-                            modeMenu
-                            if service.canEditAttachments(of: session) {
-                                Button(localized("Shared Tabs (\(session.handles.sharedTabIDs.count))")) {
-                                    sharingProblem = nil
-                                    showsSharedTabs.toggle()
-                                }
-                                .controlSize(.small)
-                                .popover(isPresented: $showsSharedTabs) { sharedTabs }
-                            }
-                        }
-                        Text(scopeText)
-                            .font(.system(size: AgentPanelMetrics.detailSize))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            Menu {
+                Button(localized("Session details")) { showsDetails = true }
+                if !session.isTakenOver {
+                    Button(localized("Take Over")) { service.takeOver(session, showTab: actions.showTab) }
+                        .disabled(session.hasEnded)
                 }
+                if let keepTabs { Button(localized("Keep Tabs"), action: keepTabs) }
+                Divider()
+                Button(localized("Delete Session…"), role: .destructive) { deleting = session }
+            } label: {
+                Image(systemName: "ellipsis")
             }
-            .padding(.horizontal, AgentPanelMetrics.inset)
-            .padding(.bottom, 8)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(localized("Session"))
+            .accessibilityLabel(localized("Session actions"))
+            .popover(isPresented: $showsDetails, arrowEdge: .bottom) { detailsPopover }
+            if let close {
+                Button(action: close) { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help(localized("Close Agent Panel"))
+                    .accessibilityLabel(localized("Close Agent Panel"))
+            }
         }
+        .font(.body)
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
+        .padding(.vertical, 12)
+        .frame(minHeight: 48)
+    }
+
+    /// The model and place, the mode, and the sites the agent works on.
+    private var detailsPopover: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(localized("Session details")).font(.headline)
+            Text(details)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(scopeText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(width: 300, alignment: .leading)
     }
 
     /// The state that lasts until the user acts, above the transcript: their control of the session, with Hand Back, or its end, with New Agent Task where the window offers one.
@@ -202,7 +218,7 @@ public struct AgentSessionPanel: View {
 
     /// Lowering takes effect at once; raising asks first.
     private var modeMenu: some View {
-        Menu(session.mode.localizedTitle) {
+        Menu {
             ForEach(AgentAccessLevel.allCases, id: \.self) { level in
                 Button {
                     if level.rank > session.mode.rank { raisingTo = level } else { session.setMode(level) }
@@ -210,10 +226,20 @@ public struct AgentSessionPanel: View {
                     if level == session.mode { Label(level.localizedTitle, systemImage: "checkmark") } else { Text(level.localizedTitle) }
                 }
             }
+        } label: {
+            // Secondary information beside the field, so it stays smaller and quieter than Send.
+            HStack(spacing: 4) {
+                Image(systemName: "shield")
+                Text(session.mode.localizedTitle)
+            }
+            .font(.callout)
+            .foregroundStyle(session.mode == .actInAgentTabs ? Color.orange : Color.secondary)
         }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
+        .help(localized("Mode"))
         .disabled(session.hasEnded)
     }
 
@@ -243,22 +269,86 @@ public struct AgentSessionPanel: View {
     private var transcript: some View {
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(session.items) { item in
-                        AgentTranscriptRow(item: item, actions: actions, settings: settings, readTab: { service.currentReadPage($0, in: session) },
-                                           retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil)
-                            .id(item.id)
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    ForEach(AgentTurn.turns(of: session.items)) { turn in
+                        // A sent message rises from the message field, growing a little from its trailing corner on a spring; with Reduce Motion it only fades in.
+                        turnView(turn)
+                            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 48)).combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)),
+                                                                              removal: .opacity))
                     }
+                    Color.clear.frame(height: 1).id(Self.bottomID)
                 }
-                .padding(AgentPanelMetrics.inset)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .animation(Self.arrival(reduceMotion), value: session.items.count)
+                .animation(.easeOut(duration: 0.22), value: session.isTurnRunning)
             }
+            // The scroller stays inside the faded edges, so the fade never covers it.
+            .contentMargins(.vertical, Self.edgeFade, for: .scrollIndicators)
             // Row IDs become scroll targets after the transcript has a viewport.
             .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in
                 guard ready else { return }
-                if let last = session.items.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
             .onChange(of: session.items.last) {
-                if let last = session.items.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                withAnimation(Self.arrival(reduceMotion)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            }
+        }
+    }
+
+    private static let bottomID = "bottom"
+
+    /// How far the transcript fades out at its top and bottom edges.
+    private static let edgeFade: CGFloat = 14
+
+    /// How new items arrive: a short spring that settles without a visible bounce, or a plain fade with Reduce Motion.
+    private static func arrival(_ reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.82)
+    }
+
+    private func row(_ item: AgentTranscriptItem) -> some View {
+        AgentTranscriptRow(item: item, actions: actions, settings: settings, readTab: { service.currentReadPage($0, in: session) },
+                           retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil)
+            .id(item.id)
+    }
+
+    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place.
+    @ViewBuilder private func turnView(_ turn: AgentTurn) -> some View {
+        let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind { return step } else { return nil } }
+        let kept = Set([turn.answer?.id].compactMap { $0 } + turn.errors.map(\.id))
+        let shown = turn.isFinished ? turn.body.filter { kept.contains($0.id) } : turn.body
+        VStack(alignment: .leading, spacing: 14) {
+            if let user = turn.user { row(user) }
+            if turn.isFinished {
+                if !turn.work.isEmpty {
+                    AgentWorkSummary(items: turn.work, duration: turn.footer.map { $0.date.timeIntervalSince(turn.user?.date ?? turn.body.first?.date ?? $0.date) },
+                                     formatReply: actions.formatReply, showTab: actions.showTab)
+                        .transition(.opacity)
+                }
+                if AgentChangesCard.changesSidebar(steps) {
+                    AgentChangesCard(steps: steps).transition(.opacity)
+                }
+            }
+            ForEach(AgentTurnSegment.segments(of: shown)) { segment in
+                switch segment {
+                case .steps(let items):
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(items) { item in
+                            if case .step(let step) = item.kind {
+                                AgentActivityLine(step: step, showTab: actions.showTab)
+                                    .transition(.opacity.combined(with: .offset(y: 4)))
+                            }
+                        }
+                    }
+                    .font(.callout)
+                    .transition(.opacity)
+                case .item(let item):
+                    row(item).transition(.opacity.combined(with: .offset(y: 6)))
+                }
+            }
+            if !turn.isFinished && session.isTurnRunning {
+                AgentWorkingLine(start: turn.user?.date ?? turn.body.first?.date ?? Date(), stepCount: steps.count)
+                    .transition(.opacity)
             }
         }
     }
@@ -283,41 +373,61 @@ public struct AgentSessionPanel: View {
         .padding(.vertical, 8)
     }
 
-    // MARK: Field
+    // MARK: Composer
 
-    private var field: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    /// The message field in a rounded box, with the shared tabs button and the mode on the leading side of the row under it and Send or Stop on the trailing side.
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
             if let problem {
                 Text(problem)
-                    .font(.system(size: AgentPanelMetrics.detailSize))
+                    .font(.caption)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(alignment: .bottom, spacing: 4) {
-                TextField(session.isTurnRunning ? localized("Queue a message") : localized("Message the agent"), text: $session.messageDraft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: AgentPanelMetrics.bodySize))
-                    .lineLimit(1...5)
-                    .onSubmit(send)
-                    .padding(.vertical, 6)
-                    .disabled(session.hasEnded)
-                if session.isTurnRunning, session.messageDraft.isEmpty {
-                    Button(action: session.stop) { Image(systemName: "stop.circle") }
-                        .buttonStyle(.plain)
-                        .help(localized("Stop"))
-                        .accessibilityLabel(localized("Stop"))
-                } else {
-                    Button(action: send) { Image(systemName: "arrow.up.circle") }
-                        .buttonStyle(.plain)
-                        .help(localized("Send"))
-                        .accessibilityLabel(localized("Send"))
-                        .disabled(session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.hasEnded)
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField(session.isTurnRunning ? localized("Queue a message") : localized("Message the agent"), text: $session.messageDraft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .lineLimit(1...8)
+                        .onSubmit(send)
+                        .disabled(session.hasEnded)
+                    HStack(spacing: 10) {
+                        if service.canEditAttachments(of: session) {
+                            Button {
+                                sharingProblem = nil
+                                showsSharedTabs.toggle()
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.callout)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help(localized("Shared Tabs (\(session.handles.sharedTabIDs.count))"))
+                            .accessibilityLabel(localized("Shared Tabs (\(session.handles.sharedTabIDs.count))"))
+                            .popover(isPresented: $showsSharedTabs) { sharedTabs }
+                        }
+                        modeMenu
+                        Spacer(minLength: 0)
+                        if session.isTurnRunning, session.messageDraft.isEmpty {
+                            AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
+                                .help(localized("Stop"))
+                                .accessibilityLabel(localized("Stop"))
+                        } else {
+                            AgentRoundButton(symbol: "arrow.up",
+                                             isEnabled: !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.hasEnded,
+                                             action: send)
+                                .help(localized("Send"))
+                                .accessibilityLabel(localized("Send"))
+                        }
+                    }
                 }
-            }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
         }
-        .padding(.leading, AgentPanelMetrics.inset)
-        .padding(.trailing, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .padding(.top, 6)
     }
 
     /// A refused message, such as one that starts with `/` while Claude Code loads Arch's skills, stays in the field.
@@ -349,16 +459,15 @@ private struct AgentTranscriptRow: View {
                     .font(.system(size: AgentPanelMetrics.bodySize))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(AgentPanelMetrics.bubblePadding)
-                    .background(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).fill(AgentPanelFill.user))
+                    .lineSpacing(4)
+                    .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.accentColor.opacity(0.16)))
                     .accessibilityLabel(localized("You: \(text)"))
             }
         case .reply(let text):
-            VStack(alignment: .leading, spacing: 6) {
-                Text(actions.formatReply(text))
-                    .font(.system(size: AgentPanelMetrics.bodySize))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                AgentMarkdownText(text: text, inline: actions.formatReply)
+                    .font(.body)
                 sources
             }
         case .thinking(let text):
@@ -372,10 +481,16 @@ private struct AgentTranscriptRow: View {
         case .step(let step):
             stepRow(step)
         case .notice(let text):
-            Text(text)
-                .font(.system(size: AgentPanelMetrics.detailSize))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            // A notice sits centered between two rules.
+            HStack(spacing: 8) {
+                VStack { Divider() }
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack { Divider() }
+            }
         case .error(let text, let action):
             VStack(alignment: .leading, spacing: 6) {
                 Text(text)
@@ -434,8 +549,16 @@ private struct AgentTranscriptRow: View {
         }
     }
 
+    /// A footer item's text, which a finished turn's work line shows.
+    static func footerText(of item: AgentTranscriptItem, settings: AISettingsStore) -> String? {
+        guard case .turnFooter(let model, let usage) = item.kind else { return nil }
+        return footer(model: model, usage: usage, settings: settings)
+    }
+
+    private func footer(model: AIModelRef?, usage: AIUsage?) -> String { Self.footer(model: model, usage: usage, settings: settings) }
+
     /// The model and tokens; a subscription shows no cost (docs/agents.md, Usage and cost).
-    private func footer(model: AIModelRef?, usage: AIUsage?) -> String {
+    private static func footer(model: AIModelRef?, usage: AIUsage?, settings: AISettingsStore) -> String {
         var parts = [model.map(settings.title(of:)) ?? localized("Done")]
         if let usage {
             parts.append(localized("\((usage.inputTokens + usage.cachedInputTokens).formatted()) input and \(usage.outputTokens.formatted()) output tokens"))

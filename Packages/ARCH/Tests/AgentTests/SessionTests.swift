@@ -108,9 +108,11 @@ import UserNotifications
                 service.approvals.setDraftAnswer("Draft \(index)", to: card.id)
             }
         } else {
-            runner.emit(.text("Final answer"))
+            // A finished turn folds its notices into one line, so the answer itself makes the transcript long.
+            let answer = (1...40).map { "Final answer paragraph \($0)." }.joined(separator: "\n\n")
+            runner.emit(.text(answer))
             runner.emit(.turnFinished(.completed))
-            try await waitUntil { !session.isTurnRunning && session.items.contains { $0.kind == .reply("Final answer") } }
+            try await waitUntil { !session.isTurnRunning && session.items.contains { $0.kind == .reply(answer) } }
         }
 
         let actions = noActions()

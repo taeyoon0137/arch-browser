@@ -1,4 +1,4 @@
-// The sidebar tools on a real session (docs/agents.md, Tools ▸ Sidebar): an in-app session lists the user's tabs and folders after one card, then makes, fills, renames, and deletes folders, pins and moves tabs, and closes one; Read Only lists only.
+// The sidebar tools on a real session (docs/agents.md, Tools ▸ Sidebar): an in-app session lists the user's tabs and folders without a card, then makes, fills, renames, and deletes folders, pins and moves tabs, and closes one; Read Only lists only.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -26,8 +26,8 @@ import Testing
             tools = AgentToolHost(host: host, allowsAI: { _ in true })
         }
 
-        func agentSession(_ mode: AgentAccessLevel) -> AgentSession {
-            AgentSession(title: "Tidy my tabs", personaID: space.resolvedPersonaID, spaceID: space.id, origin: .app, mode: mode,
+        func agentSession(_ mode: AgentAccessLevel, origin: AgentSession.Origin = .app) -> AgentSession {
+            AgentSession(title: "Tidy my tabs", personaID: space.resolvedPersonaID, spaceID: space.id, origin: origin, mode: mode,
                          model: nil, effort: nil, scope: AgentSiteScope(), attachedTabIDs: [], tools: Array(AgentToolHost.sidebarToolNames))
         }
 
@@ -54,7 +54,9 @@ import Testing
         let news = fixture.session.openTab(url: URL(string: "https://news.example/")!, in: fixture.space.id, select: false)
         let agent = fixture.agentSession(.askBeforeActing)
 
-        let listed = try await fixture.runAllowing("list_sidebar", in: agent)
+        let listed = await fixture.run("list_sidebar", in: agent)
+        // A session the user started in Arch shows no card.
+        #expect(fixture.tools.approvals.pending.isEmpty)
         #expect(listed.status == .ok)
         let docsHandle = agent.handles.tabs.handle(for: docs.id), mailHandle = agent.handles.tabs.handle(for: mail.id), newsHandle = agent.handles.tabs.handle(for: news.id)
         #expect(listed.text.contains(docsHandle) && listed.text.contains("https://mail.example/"))
@@ -99,7 +101,7 @@ import Testing
         let docs = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
         let mail = fixture.session.openTab(url: URL(string: "https://mail.example/")!, in: fixture.space.id, select: false)
         let agent = fixture.agentSession(.askBeforeActing)
-        #expect(try await fixture.runAllowing("list_sidebar", in: agent).status == .ok)
+        #expect(await fixture.run("list_sidebar", in: agent).status == .ok)
         let docsHandle = agent.handles.tabs.handle(for: docs.id), mailHandle = agent.handles.tabs.handle(for: mail.id)
 
         let made = await fixture.run("create_space", ["name": "Research"], in: agent)
@@ -133,22 +135,47 @@ import Testing
         #expect(fixture.tools.approvals.pending.isEmpty)
     }
 
+    @Test func aSessionKeepsTheTabsItOpenedInTheUsersFolders() async throws {
+        var fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        fixture.tools.loadWait = 0.1
+        let agent = fixture.agentSession(.actInAgentTabs)
+        // An address the session has not seen asks once; allow it.
+        let tools = fixture.tools
+        let call = Task { await fixture.run("open_tab", ["url": "https://docs.example/guide"], in: agent) }
+        try await AgentSidebarToolTests.poll { !tools.approvals.pending.isEmpty || !fixture.session.tabs.filter { $0.agentOwnerID == agent.id }.isEmpty }
+        if let card = tools.approvals.pending.first { _ = await tools.approvals.answer(card.id, with: .allowOnce) }
+        let opened = await call.value
+        #expect(opened.status == .ok)
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        let id = try #require(agent.handles.tabs.id(for: handle))
+        let tab = try #require(fixture.session.tabs.first { $0.id == id })
+        #expect(tab.agentOwnerID == agent.id)
+        let spaceHandle = agent.handles.spaces.handle(for: fixture.space.id)
+        #expect(await fixture.run("create_folder", ["name": "Guides", "space": .string(spaceHandle), "pinned": .bool(false)], in: agent).status == .ok)
+        let folder = try #require(fixture.session.folders.first { $0.name == "Guides" })
+        #expect(await fixture.run("move_tab", ["tab": .string(handle), "folder": .string(agent.handles.folders.handle(for: folder.id))], in: agent).status == .ok)
+        #expect(tab.folderID == folder.id)
+        #expect(tab.agentOwnerID == nil)
+    }
+
     @Test func readOnlyListsButChangesNothing() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let tab = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
         let agent = fixture.agentSession(.readOnly)
-        #expect(try await fixture.runAllowing("list_sidebar", in: agent).status == .ok)
+        #expect(await fixture.run("list_sidebar", in: agent).status == .ok)
         let moved = await fixture.run("move_tab", ["tab": .string(agent.handles.tabs.handle(for: tab.id)), "pinned": .bool(true)], in: agent)
         #expect(moved.status == .refused)
         #expect(!tab.isPinned)
     }
 
+    /// A session an outside client started asks once, and a denial changes nothing.
     @Test func aDeniedCardChangesNothing() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         _ = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
-        let agent = fixture.agentSession(.actInAgentTabs)
+        let agent = fixture.agentSession(.actInAgentTabs, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
         let call = Task { await fixture.run("list_sidebar", in: agent) }
         try await AgentSidebarToolTests.poll { !fixture.tools.approvals.pending.isEmpty }
         #expect(await fixture.tools.approvals.answer(try #require(fixture.tools.approvals.pending.first).id, with: .deny))

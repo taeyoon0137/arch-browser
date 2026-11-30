@@ -17,8 +17,11 @@ public struct AgentStepRecord: Identifiable, Equatable {
     public var status: AgentResultStatus
     /// The result's page text has phrases addressed to AI agents.
     public var addressesAgents: Bool
+    /// The tool, which picks the step's icon.
+    public var tool: String
 
-    public init(id: UUID = UUID(), date: Date, sentence: String, tabID: UUID? = nil, tabHandle: String? = nil, status: AgentResultStatus, addressesAgents: Bool = false) {
+    public init(id: UUID = UUID(), date: Date, sentence: String, tabID: UUID? = nil, tabHandle: String? = nil, status: AgentResultStatus, addressesAgents: Bool = false, tool: String = "") {
+        self.tool = tool
         self.id = id
         self.date = date
         self.sentence = sentence
@@ -134,22 +137,22 @@ public struct AgentPanel: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // The session panel's frame: a 40-point title row with the panel's inset, the title in the panel's title size, and the access and "Persona / Space" as its detail.
+            // The same title bar as a session's: the client's name in the headline font, its access and "Persona / Space" as the caption, then Stop and Close.
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(owner?.name ?? localized("Agent"))
-                        .font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold))
+                        .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if let owner {
                         Text("\(owner.access) \u{00B7} \(owner.place)")
-                            .font(.system(size: AgentPanelMetrics.detailSize))
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Button(localized("Stop")) { model.stop(ownerID) }
                     .controlSize(.small)
                     .help(localized("Disconnect this client and deny its waiting requests. Its access stays."))
@@ -158,23 +161,31 @@ public struct AgentPanel: View {
                     .accessibilityLabel(localized("Close Agent Panel"))
                     .help(localized("Close Agent Panel"))
             }
-            .padding(.leading, AgentPanelMetrics.inset)
-            .padding(.trailing, 6)
-            .frame(height: 40)
-            Divider()
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(minHeight: 48)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
                         if steps.isEmpty, approvals.groups(of: ownerID).isEmpty {
                             Text("The steps of this client show here, with what Arch asks you.", bundle: .module)
-                                .font(.system(size: AgentPanelMetrics.supportingSize))
+                                .font(.callout)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        // The session transcript's step line; the tab's handle stays out of view, as there.
+                        // The session transcript's step line, with the action's icon; the tab's handle stays out of view.
                         ForEach(steps) { step in
-                            AgentStepLine(sentence: step.sentence, status: step.status, addressesAgents: step.addressesAgents,
-                                          showTab: step.tabHandle != nil && step.tabID != nil ? { if let tabID = step.tabID { model.showTab(tabID) } } : nil)
+                            VStack(alignment: .leading, spacing: 2) {
+                                AgentActivityLine(step: AgentStep(tool: step.tool, sentence: step.sentence, tabHandle: step.tabHandle, tabID: step.tabID, status: step.status),
+                                                  showTab: { model.showTab($0) })
+                                if step.addressesAgents {
+                                    Text("This page contains text addressed to AI agents.", bundle: .module)
+                                        .foregroundStyle(.orange)
+                                        .padding(.leading, 24)
+                                }
+                            }
+                            .font(.callout)
+                            .transition(.opacity.combined(with: .offset(y: 4)))
                         }
                         ForEach(Array(approvals.groups(of: ownerID).enumerated()), id: \.offset) { _, group in
                             VStack(alignment: .leading, spacing: 8) {
@@ -185,10 +196,13 @@ public struct AgentPanel: View {
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .padding(AgentPanelMetrics.inset)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .animation(.easeOut(duration: 0.2), value: steps.count)
                 }
-                .onChange(of: approvals.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
-                .onChange(of: steps.count) { proxy.scrollTo("end", anchor: .bottom) }
+                .clipped()
+                .onChange(of: approvals.pending.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: steps.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             }
         }
     }
