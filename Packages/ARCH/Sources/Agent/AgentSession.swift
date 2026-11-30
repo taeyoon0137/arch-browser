@@ -203,11 +203,24 @@ extension AgentAPISession: AgentSessionRunning {
         for tabID in attachedTabIDs { _ = handles.tabs.handle(for: tabID) }
     }
 
-    /// The folder name from the task's first words: at most six words and 40 characters.
+    /// The title and folder name from the task: its first sentence when it fits in 40 characters, otherwise its first six words, at most 40 characters.
     static func title(forTask task: String) -> String {
+        let firstLine = task.split(whereSeparator: \.isNewline).first.map(String.init) ?? task
+        if let end = firstLine.firstIndex(where: { ".?!\u{3002}".contains($0) }) {
+            let sentence = firstLine[...end].trimmingCharacters(in: .whitespaces)
+            if !sentence.isEmpty, sentence.count <= 40 { return sentence }
+        }
         let words = task.split(whereSeparator: \.isWhitespace).prefix(6).joined(separator: " ")
         guard !words.isEmpty else { return localized("Agent Task") }
         return words.count > 40 ? String(words.prefix(39)) + "\u{2026}" : words
+    }
+
+    /// A model's title reply as a title: its first line without quotes or a closing period, at most 40 characters; nil when nothing is left.
+    static func title(fromReply reply: String) -> String? {
+        var line = reply.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        line = line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'\u{201C}\u{201D}\u{2018}\u{2019}`*#.\u{3002}")))
+        guard !line.isEmpty else { return nil }
+        return line.count > 40 ? String(line.prefix(39)) + "\u{2026}" : line
     }
 
     /// The AI interface's error, as its streams end with one.

@@ -12,7 +12,7 @@ enum AgentPanelMetrics {
     static let detailSize: CGFloat = 11
     /// The inset inside a section box, and its corner radius.
     static let boxPadding: CGFloat = 10
-    static let boxRadius: CGFloat = 10
+    static let boxRadius: CGFloat = 12
     /// The user's message bubble: its inner padding, and the leading room that sets it apart from the agent's replies.
     static let bubblePadding = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
     static let bubbleLeadingRoom: CGFloat = 36
@@ -31,7 +31,8 @@ enum AgentPanelFill {
     static let user = Color.primary.opacity(0.07)
     /// Exact text the user reviews before a decision.
     static let exactText = Color.primary.opacity(0.06)
-    static let box = Color(nsColor: .controlBackgroundColor)
+    /// Cards and boxes: the same translucent system fill as the field and the transcript's cards.
+    static let box = Color(nsColor: .quaternarySystemFill)
 }
 
 extension AgentResultStatus {
@@ -105,7 +106,7 @@ struct AgentSectionBox<Content: View>: View {
         content
             .padding(AgentPanelMetrics.boxPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius).fill(AgentPanelFill.box))
+            .background(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).fill(AgentPanelFill.box))
     }
 }
 
@@ -210,5 +211,24 @@ struct AgentTechnicalDetails<Content: View>: View {
                 .font(.system(size: AgentPanelMetrics.detailSize))
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Send or Stop as a filled circle in the accent color, gray while it has nothing to do.
+struct AgentRoundButton: View {
+    let symbol: String
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(isEnabled ? Color.accentColor : Color(nsColor: .tertiaryLabelColor)))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
     }
 }

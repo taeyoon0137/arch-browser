@@ -52,12 +52,15 @@ public struct AgentTranscriptItem: Identifiable, Equatable, Sendable {
 
     public let id: UUID
     public var kind: Kind
+    /// When the item arrived, which the panel uses for how long a turn worked.
+    public let date: Date
     /// Populated only on a turn footer, from successful host calls in that turn.
     var pagesRead: [AgentReadPage] = []
 
     init(_ kind: Kind) {
         id = UUID()
         self.kind = kind
+        date = Date()
     }
 }
 
@@ -181,6 +184,27 @@ enum AgentStepText {
         case "open_tab": done = result.status == .ok ? text("Opened a tab") : text("Open a tab")
         case "navigate": done = result.status == .ok ? text("Opened a page") : text("Open a page")
         case "close_tab": done = result.status == .ok ? text("Closed a tab") : text("Close a tab")
+        case "list_sidebar": done = text("Listed your sidebar")
+        case "move_tab": done = text("Moved a tab")
+        case "create_folder": done = text("Made a folder")
+        case "rename_folder": done = text("Renamed a folder")
+        case "move_folder": done = text("Moved a folder")
+        case "delete_folder": done = text("Deleted a folder")
+        case "close_sidebar_tab": done = text("Closed your tab")
+        case "create_space": done = text("Made a space")
+        case "rename_space": done = text("Renamed a space")
+        case "delete_space": done = text("Deleted a space")
+        case "show_space": done = text("Showed a space")
+        case "add_favorite": done = text("Added a favorite")
+        case "remove_favorite": done = text("Removed a favorite")
+        case "move_favorite": done = text("Moved a favorite")
+        case "show_tab": done = text("Showed a tab")
+        case "reopen_closed_tab": done = text("Reopened a closed tab")
+        case "split_view": done = text("Showed tabs side by side")
+        case "end_split_view": done = text("Ended a split view")
+        case "set_tab_engine": done = text("Switched a tab\u{2019}s engine")
+        case "control_media": done = text("Controlled a tab\u{2019}s media")
+        case "set_appearance": done = text("Changed the appearance")
         default:
             guard let tool = AgentToolCatalog.tool(named: call.name) else { return text("Unrecognized tool") }
             done = hostStep ?? text("Requested \(tool.name.replacingOccurrences(of: "_", with: " "))")

@@ -1,5 +1,5 @@
 // Sidebar tools (docs/agents.md, Tools ▸ Sidebar): agents read the user's own tabs and folders in the spaces they may use and organize them as the user does by hand.
-// The first sidebar call of a session or grant asks once on a card. Read Only lists only; the other modes also move tabs, pin and unpin them, and make, rename, move, and delete folders.
+// An outside client's first sidebar call asks once on a card; a session the user started in Arch asks nothing. Read Only lists only; the other modes also move tabs, pin and unpin them, and make, rename, move, and delete folders.
 // Agent folders and their tabs, private tabs, favorites' tabs, and small windows' tabs stay out of these tools.
 import AgentControl
 import ARCHEngine
@@ -135,7 +135,7 @@ extension AgentToolHost {
         let spaces = allowedSpaces(for: client)
         switch name {
         case "list_sidebar": return listSidebar(arguments, client, spaces: spaces, sidebar: sidebar, state: state)
-        case "move_tab": return moveTab(arguments, spaces: spaces, sidebar: sidebar, state: state)
+        case "move_tab": return moveTab(arguments, client, spaces: spaces, sidebar: sidebar, state: state)
         case "create_folder": return createFolder(arguments, spaces: spaces, sidebar: sidebar, state: state)
         case "rename_folder":
             guard let folder = folder(arguments["folder"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.folderNotFound(arguments["folder"]) }
@@ -190,10 +190,10 @@ extension AgentToolHost {
             guard sidebar.showUserSpace(target.id) else { return Self.error("notChanged", "No window could show the space.") }
             return Self.changed("The window shows \u{201C}\(target.name)\u{201D}.")
         case "add_favorite":
-            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) ?? ownAgentTab(arguments["tab"], client, spaces: spaces, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
             guard let id = sidebar.addUserFavorite(tab: tab.info.id) else { return Self.error("notChanged", "Arch could not add the tab to the favorites.") }
             let handle = state.handles.favorites.handle(for: id)
-            return Outcome(result: AgentToolResult(status: .ok, text: "Added the tab to the favorites as \(handle).", structured: ["favorite": .string(handle)]))
+            return Outcome(result: AgentToolResult(status: .ok, text: "Added the tab to the favorites as \(handle). As Add to Favorites does, the tab left its space's list for the favorites, so its tab handle no longer names a sidebar tab; open the page again for other uses.", structured: ["favorite": .string(handle)]))
         case "remove_favorite":
             guard let target = favorite() else { return favoriteNotFound() }
             guard sidebar.removeUserFavorite(target.id) else { return Self.error("notChanged", "Arch could not remove the favorite.") }
@@ -221,7 +221,8 @@ extension AgentToolHost {
                 ids.append(tab.info.id)
             }
             guard sidebar.splitUserTabs(ids) else { return Self.error("notChanged", "The tabs must be different tabs of one space.") }
-            return Self.changed("The tabs share the page area in a split view.")
+            host.showTab(ids[0])
+            return Self.changed("The tabs share the page area in a split view, which the front window now shows.")
         case "end_split_view":
             guard let target = space() else { return spaceNotFound() }
             guard sidebar.endSplitView(inSpace: target.id) else { return Self.error("notChanged", "The space has no split view.") }
@@ -244,9 +245,9 @@ extension AgentToolHost {
         }
     }
 
-    /// The one card of a session or grant before its first sidebar call. A plugin's grant with Act in All Tabs already covers the sidebar.
+    /// The one card of an outside client's grant or session before its first sidebar call. A session the user started in Arch asks nothing, since the user's request is the consent, and a plugin's grant with Act in All Tabs already covers the sidebar.
     private func approveSidebar(_ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome? {
-        if state.handles.organizesSidebar || client.pluginLevel != nil { return nil }
+        if state.handles.organizesSidebar || client.pluginLevel != nil || (client.kind == .inApp && !client.isOutsideClient) { return nil }
         let names = allowedSpaces(for: client).map(\.name)
         let place = names.isEmpty ? "your spaces" : names.joined(separator: ", ")
         let action = client.level == .readOnly
@@ -321,8 +322,8 @@ extension AgentToolHost {
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["spaces": .array(structured), "favorites": .array(favorites)]))
     }
 
-    private func moveTab(_ arguments: [String: AgentJSON], spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> Outcome {
-        guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+    private func moveTab(_ arguments: [String: AgentJSON], _ client: AgentToolClient, spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> Outcome {
+        guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) ?? ownAgentTab(arguments["tab"], client, spaces: spaces, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
         let given = ["before", "after", "folder", "space", "pinned"].filter { arguments[$0] != nil }
         let placements = given.filter { ["before", "after", "folder"].contains($0) }
         guard placements.count <= 1 else { return Self.error("invalidArguments", "move_tab takes one of before, after, or folder.") }
@@ -399,6 +400,14 @@ extension AgentToolHost {
     private func userTab(_ value: AgentJSON?, spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> AgentSidebarTab? {
         guard let handle = value?.stringValue, let id = state.handles.tabs.id(for: handle) else { return nil }
         return spaces.lazy.compactMap { sidebar.sidebar(ofSpace: $0.id)?.tabs.first { $0.info.id == id } }.first
+    }
+
+    /// One of the client's own agent tabs in an allowed space, which a move out of its agent folder gives to the user, as Keep Tabs does.
+    private func ownAgentTab(_ value: AgentJSON?, _ client: AgentToolClient, spaces: [AgentSpaceInfo], state: AgentGrantState) -> AgentSidebarTab? {
+        guard let handle = value?.stringValue, let id = state.handles.tabs.id(for: handle),
+              let info = host.tabs(withIDs: [id]).first, info.agentOwnerID == client.id, !info.isPrivate,
+              let spaceID = info.spaceID, spaces.contains(where: { $0.id == spaceID }) else { return nil }
+        return AgentSidebarTab(info: info, folderID: nil, isPinned: false)
     }
 
     /// The user's folder a handle names, in an allowed space.

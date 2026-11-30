@@ -134,7 +134,6 @@ public struct AgentComposer: View {
     private let permissionNote: String?
     let didStart: (AgentSession) -> Void
     @FocusState private var isTaskFocused: Bool
-    @State private var optionsExpanded = false
     @State private var loadedEffort: (source: EffortSource, levels: [String])?
 
     public init(service: AgentService, context: AgentComposerContext, actions: AgentPanelActions, permissionNote: String? = nil, didStart: @escaping (AgentSession) -> Void) {
@@ -155,99 +154,177 @@ public struct AgentComposer: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            ScrollView { form }
-                .scrollBounceBehavior(.basedOnSize)
-            if !models.isEmpty {
-                HStack {
-                    Spacer()
-                    AgentPrimaryAction(title: localized("Start"), action: start)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(selectedModel == nil || context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            // The empty conversation, with a short prompt in its middle, as a session's transcript starts; without a model, how to connect one.
+            VStack(spacing: 6) {
+                Spacer(minLength: 0)
+                if models.isEmpty {
+                    modelSetup
+                } else {
+                    Text(localized("What should the agent do?"))
+                        .font(.title3.weight(.semibold))
+                    Text(service.place(of: context))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                .padding([.horizontal, .bottom], AgentPanelMetrics.inset)
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            inputBox
         }
         .task(id: effortSource) { await loadEffortLevels() }
-        .onAppear { optionsExpanded = context.problem != nil || selectedModel == nil }
-        .onChange(of: context.problem) { if context.problem != nil { optionsExpanded = true } }
-        // A model that goes away while the draft is open leaves Start off; Options opens on the model menu.
-        .onChange(of: selectedModel == nil) { _, isGone in if isGone { optionsExpanded = true } }
     }
 
-    private var form: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField(localized("What should the agent do?"), text: $context.text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: AgentPanelMetrics.bodySize))
-                .lineLimit(3...10)
-                .focused($isTaskFocused)
-                .onAppear { isTaskFocused = true }
-                .onSubmit(start)
-            if let tab = attachableTab, context.attachesTab, !context.usesAgentsPersona {
+    /// The task field in the same rounded box as a session's message field: the attached tab on top, the field, and a row with the mode, the model, more options, and Start.
+    private var inputBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let problem = context.problem {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if selectedModel == nil {
+                Text(localized("The selected model is no longer available. Choose another model in Options to continue."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let warning = codexInstructionsWarning {
+                Text(warning)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                attachment
+                TextField(localized("Describe the task"), text: $context.text, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .lineLimit(1...8)
+                    .focused($isTaskFocused)
+                    .onAppear { isTaskFocused = true }
+                    .onSubmit(start)
+                HStack(spacing: 12) {
+                    modeMenu
+                    modelMenu
+                    moreMenu
+                    Spacer(minLength: 0)
+                    AgentRoundButton(symbol: "arrow.up",
+                                     isEnabled: selectedModel != nil && !context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                     action: start)
+                        .keyboardShortcut(.defaultAction)
+                        .help(localized("Start"))
+                        .accessibilityLabel(localized("Start"))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+
+    /// The reviewed tab as a chip that x removes, or a small way to attach it again; the reader excerpt's choice sits beside it.
+    @ViewBuilder private var attachment: some View {
+        if let tab = attachableTab, context.attachesTab, !context.usesAgentsPersona {
+            HStack(spacing: 8) {
                 AgentTabChip(tab: tab) {
                     context.attachesTab = false
                     context.sharesExcerpt = false
                 }
-            } else if !context.attachesTab, !context.usesAgentsPersona, let tab = attachableTab, service.canReattach(tab, in: context.personaID) {
-                HStack {
-                    Button(localized("Reattach Reviewed Tab")) {
-                        guard service.canReattach(tab, in: context.personaID) else {
-                            context.problem = localized("The reviewed page changed or is no longer available.")
-                            return
-                        }
-                        context.attachesTab = true
-                    }
-                    AgentAttachmentLabel(tab: tab)
-                }
-                .controlSize(.small)
-            }
-            // The page context that goes with the task stays beside its chip.
-            if let tab = attachableTab, context.attachesTab,
-               let excerpt = context.readerExcerpt, excerpt.matches(tab), !context.usesAgentsPersona {
-                VStack(alignment: .leading, spacing: 4) {
+                if let excerpt = context.readerExcerpt, excerpt.matches(tab) {
                     Toggle(localized("Share reader excerpt"), isOn: $context.sharesExcerpt)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: AgentPanelMetrics.supportingSize))
-                    AgentTechnicalDetails(title: localized("Preview excerpt")) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 6) {
-                                if let selection = excerpt.selection { Text("Selected text", bundle: .module).fontWeight(.medium); Text(verbatim: selection) }
-                                if let reply = excerpt.reply { Text("Reader answer", bundle: .module).fontWeight(.medium); Text(verbatim: reply) }
-                            }
-                            .font(.system(size: AgentPanelMetrics.detailSize))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }.frame(maxHeight: 120)
-                    }
+                        .font(.caption)
                 }
             }
-            Text(service.place(of: context))
-                .font(.system(size: AgentPanelMetrics.supportingSize))
+        } else if !context.usesAgentsPersona, let tab = attachableTab, service.canReattach(tab, in: context.personaID) {
+            Button {
+                guard service.canReattach(tab, in: context.personaID) else {
+                    context.problem = localized("The reviewed page changed or is no longer available.")
+                    return
+                }
+                context.attachesTab = true
+            } label: {
+                Label(tab.title.isEmpty ? localized("Attach Tab") : tab.title, systemImage: "plus")
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help(localized("Reattach Reviewed Tab"))
+        }
+    }
+
+    /// The mode as quiet secondary text; its help names where the task runs and what that place permits.
+    private var modeMenu: some View {
+        Menu {
+            ForEach(AgentAccessLevel.allCases.filter { $0.rank <= service.newSessionMode.rank }, id: \.self) { level in
+                Button { context.mode = level } label: {
+                    if level == chosenMode { Label(level.localizedTitle, systemImage: "checkmark") } else { Text(level.localizedTitle) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "shield")
+                Text(chosenMode.localizedTitle)
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help([service.place(of: context), selectedPermissionNote].compactMap { $0 }.joined(separator: "\n"))
+    }
+
+    private var modelMenu: some View {
+        Menu {
+            ForEach(models, id: \.self) { model in
+                Button { context.model = model; context.effort = nil } label: {
+                    if model == selectedModel { Label(settings.title(of: model), systemImage: "checkmark") } else { Text(settings.title(of: model)) }
+                }
+            }
+        } label: {
+            // The provider's name alone, such as "Claude Code"; the menu lists each model in full.
+            Text(selectedModel.map { model in settings.providers.first { $0.id == model.provider }?.name ?? settings.title(of: model) } ?? localized("Choose a model…"))
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(service.place(of: context))
-            // What the destination permits, beside it, where the user decides to start.
-            if let selectedPermissionNote { note(selectedPermissionNote) }
-            if models.isEmpty {
-                modelSetup
-            } else {
-                DisclosureGroup(localized("Options"), isExpanded: $optionsExpanded) {
-                    AgentSectionBox { options }
-                }
-                .font(.system(size: AgentPanelMetrics.supportingSize))
-                // Why Start is off, and what the chosen tool adds, stay in view while Options is closed.
-                if selectedModel == nil { note(localized("The selected model is no longer available. Choose another model in Options to continue.")) }
-                if let warning = codexInstructionsWarning { note(warning) }
-            }
-            if let problem = context.problem {
-                Text(problem)
-                    .font(.system(size: AgentPanelMetrics.supportingSize))
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
-        .padding(AgentPanelMetrics.inset)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help(localized("Model"))
+    }
+
+    /// The Agents Persona and the effort, which a task rarely changes.
+    private var moreMenu: some View {
+        Menu {
+            Toggle(localized("Use the Agents Persona"), isOn: $context.usesAgentsPersona)
+            if !effortLevels.isEmpty {
+                Picker(localized("Effort"), selection: $context.effort) {
+                    Text("Tool\u{2019}s default", bundle: .module).tag(String?.none)
+                    ForEach(effortLevels, id: \.self) { Text($0).tag(Optional($0)) }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(localized("Options"))
     }
 
     private var modelSetup: some View {
@@ -266,62 +343,8 @@ public struct AgentComposer: View {
         }
     }
 
-    private var options: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // The place line above names where the task runs; this only changes it.
-            Toggle(localized("Use the Agents Persona"), isOn: $context.usesAgentsPersona)
-                .toggleStyle(.checkbox)
-                .font(.system(size: AgentPanelMetrics.supportingSize))
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                GridRow {
-                    label(localized("Mode"))
-                    // Settings' mode is the highest a new session starts in; the panel's mode menu raises it after a confirmation.
-                    Picker(localized("Mode"), selection: Binding(get: { chosenMode }, set: { context.mode = $0 })) {
-                        ForEach(AgentAccessLevel.allCases.filter { $0.rank <= service.newSessionMode.rank }, id: \.self) { Text($0.localizedTitle).tag($0) }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel(localized("Mode"))
-                    .controlSize(.small)
-                }
-                GridRow {
-                    label(localized("Model"))
-                    Picker(localized("Model"), selection: Binding(get: { selectedModel }, set: { context.model = $0; context.effort = nil })) {
-                        if selectedModel == nil { Text("Choose a model…", bundle: .module).tag(nil as AIModelRef?).disabled(true) }
-                        ForEach(models, id: \.self) { Text(settings.title(of: $0)).tag(Optional($0)) }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel(localized("Model"))
-                    .controlSize(.small)
-                }
-                if !effortLevels.isEmpty {
-                    GridRow {
-                        label(localized("Effort"))
-                        Picker(localized("Effort"), selection: $context.effort) {
-                            Text("Tool\u{2019}s default", bundle: .module).tag(String?.none)
-                            ForEach(effortLevels, id: \.self) { Text($0).tag(Optional($0)) }
-                        }
-                        .labelsHidden()
-                        .accessibilityLabel(localized("Effort"))
-                        .controlSize(.small)
-                    }
-                }
-            }
-        }
-    }
 
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: AgentPanelMetrics.supportingSize))
-            .foregroundStyle(.secondary)
-            .gridColumnAlignment(.trailing)
-    }
 
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: AgentPanelMetrics.detailSize))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
 
     /// The mode the user picked, at most Settings' mode.
     private var chosenMode: AgentAccessLevel {
@@ -471,20 +494,26 @@ struct AgentTabChip: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "doc.text")
-                .font(.system(size: 10))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            AgentAttachmentLabel(tab: tab)
-                .font(.system(size: 11))
+            // The page's title alone; the address shows on hover, so the chip never shows a cut path.
+            Text(tab.title.isEmpty ? (tab.url?.host ?? localized("Tab")) : tab.title)
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(tab.attachmentAddress ?? tab.title)
             Button(action: remove) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
             .help(localized("Don\u{2019}t Attach This Tab"))
             .accessibilityLabel(localized("Don\u{2019}t Attach This Tab"))
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.primary.opacity(0.07)))
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color(nsColor: .quaternarySystemFill)))
     }
 }

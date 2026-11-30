@@ -103,6 +103,8 @@ import Foundation
         var startRunner: @MainActor (AIAgentSessionRequest) throws -> any AgentCommandLineRunning
         var sessionRoute: @MainActor (AIModelRef?) throws -> AIAgentSessionRoute
         var apiClient: any AIClient
+        /// Writes a session's title from its task; nil keeps the title cut from the task.
+        var titleClient: (any AIClient)? = nil
         /// The bundled `arch-mcp` that each session's CLI starts.
         var mcpExecutable: URL
         /// Where a session's CLI works: `$TMPDIR/Arch-Agent-<session UUID>/` in the app.
@@ -182,6 +184,7 @@ import Foundation
             startRunner: { try AIService.shared.startAgentSession($0) },
             sessionRoute: AIService.shared.agentSessionRoute(for:),
             apiClient: AIService.shared,
+            titleClient: AIService.shared,
             mcpExecutable: AgentBundleLayout(bundleURL: Bundle.main.bundleURL).mcpExecutableURL,
             sessionFolder: AIAgentSession.folder(for:),
             agentModels: { AIService.shared.agentSessionModels() },
@@ -1015,7 +1018,28 @@ import Foundation
         sessions.append(session)
         updateSessionsChannel()
         try session.send(start.task)
+        retitle(session, task: start.task)
         return session
+    }
+
+    /// Asks the session's model for a short title in the task's language, which replaces the one cut from the task; on any failure the cut title stays.
+    private func retitle(_ session: AgentSession, task: String) {
+        let request = AIRequest(feature: .agent, instructions: AgentHarness.titleInstructions,
+                                messages: [AIMessage(role: .user, parts: [.text(task)])],
+                                maxOutputTokens: 64, pinnedModel: session.requestedModel, recordsContent: false)
+        guard let client = dependencies.titleClient else { return }
+        Task { @MainActor [weak session] in
+            var reply = ""
+            do {
+                for try await event in client.stream(request) {
+                    if case .text(let text) = event { reply += text }
+                }
+            } catch {
+                return
+            }
+            guard let session, let title = AgentSession.title(fromReply: reply) else { return }
+            session.title = title
+        }
     }
 
     /// Chooses the session runner. Only a CLI runner receives a ticket, a working directory, and the bundled MCP tool.
@@ -1892,11 +1916,10 @@ import Foundation
     func recordStep(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant) {
         let handle = call.arguments["tab"]?.stringValue ?? outcome.result.structured?["tab"]?.stringValue
         let tabID = handle.flatMap { toolState(of: grant.id)?.handles.tabs.id(for: $0) }
-        let name = call.name.replacingOccurrences(of: "_", with: " ")
-        var sentence = outcome.step ?? (name.prefix(1).uppercased() + name.dropFirst() + (handle.map { " \($0)" } ?? "") + (outcome.site.map { " on \($0)" } ?? ""))
-        if outcome.result.status != .ok { sentence += " \u{2014} \(outcome.result.status.rawValue)\(outcome.result.code.map { " (\($0))" } ?? "")" }
+        // The same plain sentence a session's transcript shows, in Arch's language, without handles or rule codes; the line adds the plain words for a step that did not go through.
+        let sentence = AgentStepText.sentence(for: call, result: AgentToolResult(status: .ok, text: ""), hostStep: outcome.step)
         panel.record(AgentStepRecord(date: dependencies.now(), sentence: sentence, tabID: tabID, tabHandle: handle, status: outcome.result.status,
-                                     addressesAgents: outcome.result.structured?["addressesAgents"] == .bool(true)), for: grant.id)
+                                     addressesAgents: outcome.result.structured?["addressesAgents"] == .bool(true), tool: call.name), for: grant.id)
     }
 
     private func reply(_ connection: ClientConnection, _ requestID: AgentRPCID, _ result: AgentJSON) {

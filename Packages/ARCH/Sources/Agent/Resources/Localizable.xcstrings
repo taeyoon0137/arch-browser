@@ -91,6 +91,26 @@
         }
       }
     },
+    "%lld did not go through" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 실패"
+          }
+        }
+      }
+    },
+    "%lld min %lld s" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 %lld초"
+          }
+        }
+      }
+    },
     "%lld more requests wait after this one." : {
       "localizations" : {
         "ko" : {
@@ -101,12 +121,52 @@
         }
       }
     },
+    "%lld s" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld초"
+          }
+        }
+      }
+    },
+    "%lld steps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld단계"
+          }
+        }
+      }
+    },
+    "1 did not go through" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1개 실패"
+          }
+        }
+      }
+    },
     "1 more request waits after this one." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 요청 다음에 1개의 요청이 대기 중입니다."
+          }
+        }
+      }
+    },
+    "1 step" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1단계"
           }
         }
       }
@@ -157,6 +217,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트 탭에서 작업"
+          }
+        }
+      }
+    },
+    "Added %lld favorites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 %lld개 추가"
+          }
+        }
+      }
+    },
+    "Added 1 favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 1개 추가"
+          }
+        }
+      }
+    },
+    "Added a favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기에 추가함"
           }
         }
       }
@@ -441,12 +531,42 @@
         }
       }
     },
+    "Attach Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 첨부"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "취소"
+          }
+        }
+      }
+    },
+    "Changed the appearance" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면 모양을 바꿈"
+          }
+        }
+      }
+    },
+    "Changed your browser" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저를 바꿈"
           }
         }
       }
@@ -511,12 +631,52 @@
         }
       }
     },
+    "Closed %lld tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 %lld개 닫음"
+          }
+        }
+      }
+    },
+    "Closed 1 tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 1개 닫음"
+          }
+        }
+      }
+    },
     "Closed a tab" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭을 닫음"
+          }
+        }
+      }
+    },
+    "Closed your tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 닫음"
+          }
+        }
+      }
+    },
+    "Code" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드"
           }
         }
       }
@@ -537,6 +697,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "설정 ▸ AI에서 에이전트 모델 연결"
+          }
+        }
+      }
+    },
+    "Controlled a tab’s media" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 미디어를 조작함"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사됨"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사"
           }
         }
       }
@@ -571,6 +761,46 @@
         }
       }
     },
+    "Deleted %lld folders" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 %lld개 지움"
+          }
+        }
+      }
+    },
+    "Deleted %lld spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 %lld개 지움"
+          }
+        }
+      }
+    },
+    "Deleted 1 folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 1개 지움"
+          }
+        }
+      }
+    },
+    "Deleted 1 space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 1개 지움"
+          }
+        }
+      }
+    },
     "Deleted Persona" : {
       "localizations" : {
         "ko" : {
@@ -591,6 +821,26 @@
         }
       }
     },
+    "Deleted a folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더를 지움"
+          }
+        }
+      }
+    },
+    "Deleted a space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스를 지움"
+          }
+        }
+      }
+    },
     "Deny" : {
       "localizations" : {
         "ko" : {
@@ -607,6 +857,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "거부 및 중단"
+          }
+        }
+      }
+    },
+    "Describe the task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맡길 일을 적어 주세요"
           }
         }
       }
@@ -681,6 +941,16 @@
         }
       }
     },
+    "Don’t Wrap Lines" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "줄바꿈 끄기"
+          }
+        }
+      }
+    },
     "Duration" : {
       "localizations" : {
         "ko" : {
@@ -707,6 +977,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "종료됨"
+          }
+        }
+      }
+    },
+    "Ended a split view" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "분할 화면을 끝냄"
           }
         }
       }
@@ -831,6 +1111,76 @@
         }
       }
     },
+    "Listed your sidebar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바를 확인함"
+          }
+        }
+      }
+    },
+    "Made %lld folders" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 %lld개 만듦"
+          }
+        }
+      }
+    },
+    "Made %lld spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 %lld개 만듦"
+          }
+        }
+      }
+    },
+    "Made 1 folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 1개 만듦"
+          }
+        }
+      }
+    },
+    "Made 1 space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 1개 만듦"
+          }
+        }
+      }
+    },
+    "Made a folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더를 만듦"
+          }
+        }
+      }
+    },
+    "Made a space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스를 만듦"
+          }
+        }
+      }
+    },
     "Message the agent" : {
       "localizations" : {
         "ko" : {
@@ -857,6 +1207,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "모델"
+          }
+        }
+      }
+    },
+    "Moved %lld items" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 옮김"
+          }
+        }
+      }
+    },
+    "Moved 1 item" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1개 옮김"
+          }
+        }
+      }
+    },
+    "Moved a favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기를 옮김"
+          }
+        }
+      }
+    },
+    "Moved a folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더를 옮김"
+          }
+        }
+      }
+    },
+    "Moved a tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 옮김"
           }
         }
       }
@@ -967,6 +1367,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 열기"
+          }
+        }
+      }
+    },
+    "Opened %lld tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 %lld개 엶"
+          }
+        }
+      }
+    },
+    "Opened 1 tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 1개 엶"
           }
         }
       }
@@ -1177,6 +1597,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "제거"
+          }
+        }
+      }
+    },
+    "Removed %lld favorites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 %lld개 뺌"
+          }
+        }
+      }
+    },
+    "Removed 1 favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 1개 뺌"
+          }
+        }
+      }
+    },
+    "Removed a favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기에서 뺌"
+          }
+        }
+      }
+    },
+    "Renamed %lld items" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 이름 바꿈"
+          }
+        }
+      }
+    },
+    "Renamed 1 item" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1개 이름 바꿈"
+          }
+        }
+      }
+    },
+    "Renamed a folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 이름을 바꿈"
+          }
+        }
+      }
+    },
+    "Renamed a space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 이름을 바꿈"
+          }
+        }
+      }
+    },
+    "Reopened a closed tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫은 탭을 다시 엶"
           }
         }
       }
@@ -1431,6 +1931,36 @@
         }
       }
     },
+    "Showed a space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스로 전환함"
+          }
+        }
+      }
+    },
+    "Showed a tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 보여 줌"
+          }
+        }
+      }
+    },
+    "Showed tabs side by side" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "분할 화면으로 보여 줌"
+          }
+        }
+      }
+    },
     "Shows the capture larger" : {
       "localizations" : {
         "ko" : {
@@ -1541,6 +2071,16 @@
         }
       }
     },
+    "Switched a tab’s engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 엔진을 바꿈"
+          }
+        }
+      }
+    },
     "Tab" : {
       "localizations" : {
         "ko" : {
@@ -1587,6 +2127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "대신 할 일을 에이전트에게 알려주세요"
+          }
+        }
+      }
+    },
+    "Text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트"
           }
         }
       }
@@ -2011,6 +2561,26 @@
         }
       }
     },
+    "Worked in %lld steps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld단계로 작업함"
+          }
+        }
+      }
+    },
+    "Worked in 1 step" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1단계로 작업함"
+          }
+        }
+      }
+    },
     "Working" : {
       "localizations" : {
         "ko" : {
@@ -2027,6 +2597,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업을 진행하는 중"
+          }
+        }
+      }
+    },
+    "Wrap Lines" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "줄바꿈"
           }
         }
       }
