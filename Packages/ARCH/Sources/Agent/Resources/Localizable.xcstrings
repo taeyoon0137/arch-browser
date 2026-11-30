@@ -261,6 +261,26 @@
         }
       }
     },
+    "Allow for This Session" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션에서 허용"
+          }
+        }
+      }
+    },
+    "Allow for This Session lets %@ list and organize these tabs and folders until the session ends, as you would by hand." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션에서 허용하면 세션이 끝날 때까지 %@이(가) 이 탭과 폴더를 직접 정리하듯 목록을 보고 정리할 수 있습니다."
+          }
+        }
+      }
+    },
     "Allow for This Tab" : {
       "localizations" : {
         "ko" : {

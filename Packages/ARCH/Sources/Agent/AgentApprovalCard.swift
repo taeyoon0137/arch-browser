@@ -156,6 +156,11 @@ struct AgentApprovalCard: View {
                 .foregroundStyle(.secondary)
             TextField(localized("A note for the agent (optional)"), text: $written, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
+        case .organizeSidebar:
+            Text(verbatim: localized("Allow for This Session lets \(approval.clientName) list and organize these tabs and folders until the session ends, as you would by hand."))
+                .font(.system(size: AgentPanelMetrics.detailSize))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         case .renameSharedTab:
             Text(verbatim: localized("Allow for This Tab lets \(approval.clientName) rename this tab again without asking. A name you give the tab yourself always stays."))
                 .font(.system(size: AgentPanelMetrics.detailSize))

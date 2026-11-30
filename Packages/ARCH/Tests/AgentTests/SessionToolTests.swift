@@ -8,9 +8,9 @@ import Testing
 @MainActor @Suite(.serialized) struct SessionToolTests {
     nonisolated static let model = AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")
     nonisolated static let readOnlyTools = ["session_info", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                            "scroll", "hover", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide"]
+                                            "scroll", "hover", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar"]
     nonisolated static let askingTools = ["session_info", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {

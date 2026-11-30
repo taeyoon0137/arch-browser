@@ -30,6 +30,8 @@ public enum AgentApprovalKind: Equatable, Sendable {
     case fileChooser
     /// An outside client's first rename of a tab the user shared with it (P19), with the name as the card's exact text.
     case renameSharedTab
+    /// The first sidebar tool call of a session or grant (docs/agents.md, Tools ▸ Sidebar).
+    case organizeSidebar
 }
 
 /// How a card ended.
@@ -40,6 +42,8 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     case allowDownloadsFromSite
     /// P19's allowance: the client renames this shared tab from now on without asking.
     case allowOnTab
+    /// The sidebar card's allowance: the client uses the sidebar tools for the rest of the session or launch.
+    case allowForSession
     case deny
     case denyAndStop
     /// An instruction in place of yes or no.
@@ -63,7 +67,7 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     /// Whether the answer lets the step go ahead.
     public var allows: Bool {
         switch self {
-        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab: return true
+        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession: return true
         default: return false
         }
     }
@@ -76,6 +80,7 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
         case .allowOnSite: return site.map { localized("Allow on \($0) for This Session") } ?? localized("Allow on This Site for This Session")
         case .allowDownloadsFromSite: return localized("Allow Downloads from This Site for This Session")
         case .allowOnTab: return localized("Allow for This Tab")
+        case .allowForSession: return localized("Allow for This Session")
         case .deny: return localized("Deny")
         case .denyAndStop: return localized("Deny and Stop")
         case .reply: return localized("Reply\u{2026}")

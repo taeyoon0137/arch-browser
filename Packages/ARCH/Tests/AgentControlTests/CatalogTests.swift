@@ -14,6 +14,9 @@ import Testing
             ("wait_for", .reads, []), ("list_downloads", .reads, []), ("search_history", .reads, [.needsHistoryScope]),
             ("ask_user", .reads, [.waitsForUser]), ("request_approval", .sensitive, [.waitsForUser]), ("hand_to_user", .reads, [.waitsForUser]),
             ("approval_wait", .reads, [.waitsForUser]), ("guide", .reads, []),
+            ("list_sidebar", .reads, [.waitsForUser]), ("move_tab", .interacts, [.waitsForUser]), ("create_folder", .interacts, [.waitsForUser]),
+            ("rename_folder", .interacts, [.waitsForUser]), ("move_folder", .interacts, [.waitsForUser]),
+            ("delete_folder", .interacts, [.waitsForUser, .destructive]), ("close_sidebar_tab", .interacts, [.waitsForUser, .destructive]),
         ]
         #expect(AgentToolCatalog.tools.map(\.name) == expected.map(\.0))
         for (name, toolClass, traits) in expected {
@@ -59,7 +62,7 @@ import Testing
             let annotations = tool.annotations
             #expect(annotations["readOnlyHint"] == .bool(tool.toolClass == .reads), "\(tool.name)")
             #expect(annotations["openWorldHint"] == .bool(tool.toolClass == .navigates || tool.toolClass == .interacts), "\(tool.name)")
-            #expect(annotations["destructiveHint"] == .bool(tool.name == "close_tab"), "\(tool.name)")
+            #expect(annotations["destructiveHint"] == .bool(["close_tab", "delete_folder", "close_sidebar_tab"].contains(tool.name)), "\(tool.name)")
             #expect(tool.mcpDefinition["name"] == .string(tool.name))
             #expect(tool.mcpDefinition["inputSchema"] == tool.inputSchema)
         }

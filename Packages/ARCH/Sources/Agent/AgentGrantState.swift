@@ -11,6 +11,10 @@ struct AgentGrantHandles {
     var tabs = AgentHandleTable(prefix: "t")
     var spaces = AgentHandleTable(prefix: "s")
     var approvals = AgentHandleTable(prefix: "a")
+    /// `f1`, `f2` for the user's sidebar folders that `list_sidebar` named.
+    var folders = AgentHandleTable(prefix: "f")
+    /// Whether the user allowed the sidebar tools on their card for this session or grant's launch.
+    var organizesSidebar = false
     var sharedTabIDs: [UUID] = []
     /// The shared tabs the user let the client act in; the others it only reads.
     var actingSharedTabIDs: Set<UUID> = []

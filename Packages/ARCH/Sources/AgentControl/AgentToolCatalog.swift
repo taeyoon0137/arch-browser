@@ -283,6 +283,39 @@ public enum AgentToolCatalog {
         AgentTool("guide", .reads, [], "Returns Arch's guide for agents, or one of its topics.", [
             AgentToolParameter("topic", .choice(AgentGuideTopic.allCases.map(\.rawValue)), "A topic; the guide itself when absent."),
         ]),
+        AgentTool("list_sidebar", .reads, [.waitsForUser], "Lists the user's own tabs and folders in the allowed spaces as the sidebar shows them: each space's pinned and open lists, folders with their handles (f1, f2) and nested contents, and tabs with handles, titles, and addresses. The first sidebar call asks the user once. Agent folders and private tabs are left out.", [
+            AgentToolParameter("space", .string, "A space handle from list_spaces; every allowed space when absent."),
+        ]),
+        AgentTool("move_tab", .interacts, [.waitsForUser], "Moves one of the user's tabs from list_sidebar: next to another tab (before or after), into a folder, or to the end of a space's pinned or open list; pinned alone pins or unpins it in place.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+            AgentToolParameter("before", .string, "A tab handle to put the tab right before, in that tab's list and folder."),
+            AgentToolParameter("after", .string, "A tab handle to put the tab right after, in that tab's list and folder."),
+            AgentToolParameter("folder", .string, "A folder handle to put the tab last in."),
+            AgentToolParameter("space", .string, "A space handle to move the tab to, last outside folders."),
+            AgentToolParameter("pinned", .boolean, "Whether the tab goes among the pinned tabs (true) or the open tabs (false)."),
+        ]),
+        AgentTool("create_folder", .interacts, [.waitsForUser], "Makes a folder in the user's sidebar, last in a space's pinned or open list or inside another folder, and returns its handle. Folders nest at most four levels.", [
+            AgentToolParameter("name", .string, required: true, "The folder's name, at most 60 characters."),
+            AgentToolParameter("space", .string, "A space handle. Give space or inside."),
+            AgentToolParameter("inside", .string, "A folder handle to make the folder in, in that folder's list."),
+            AgentToolParameter("pinned", .boolean, "With space: the pinned list (true, the default) or the open list (false)."),
+        ]),
+        AgentTool("rename_folder", .interacts, [.waitsForUser], "Renames one of the user's folders.", [
+            AgentToolParameter("folder", .string, required: true, "The folder's handle from list_sidebar."),
+            AgentToolParameter("name", .string, required: true, "The new name, at most 60 characters."),
+        ]),
+        AgentTool("move_folder", .interacts, [.waitsForUser], "Moves one of the user's folders with everything in it: into another folder of its list, to the top level of its list, or to another space.", [
+            AgentToolParameter("folder", .string, required: true, "The folder's handle from list_sidebar."),
+            AgentToolParameter("into", .string, "A folder handle to move it into."),
+            AgentToolParameter("top", .boolean, "true moves it out of every folder in its list."),
+            AgentToolParameter("space", .string, "A space handle to move it to."),
+        ]),
+        AgentTool("delete_folder", .interacts, [.waitsForUser, .destructive], "Deletes one of the user's folders as Delete Folder does.", [
+            AgentToolParameter("folder", .string, required: true, "The folder's handle from list_sidebar."),
+        ]),
+        AgentTool("close_sidebar_tab", .interacts, [.waitsForUser, .destructive], "Closes one of the user's tabs as the user closes it: an open tab joins the closed tabs, from which the user can reopen it, and a pinned tab only unloads its page and keeps its place, so unpin it first to remove it.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+        ]),
     ]
 
     /// Offered only when a hook grants it. Outside and interactive clients keep their own tool lists.
