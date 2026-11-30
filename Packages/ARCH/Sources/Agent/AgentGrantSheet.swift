@@ -30,10 +30,19 @@ extension AgentAccessLevel {
     }
 
     func ask(_ request: AgentGrantRequest) async -> AgentGrantChoice? {
-        guard let parent = host?.windowForSheet() else { return nil }
+        guard !Task.isCancelled, let parent = host?.windowForSheet() else { return nil }
         if !NSApp.isActive { Self.postNotification() }
-        return await withCheckedContinuation { continuation in
-            let id = UUID()
+        let id = UUID()
+        // Cancelling the asking task closes its sheet as unanswered.
+        return await withTaskCancellationHandler {
+            await present(request, id: id, on: parent)
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.openSheets[id]?(nil) }
+        }
+    }
+
+    private func present(_ request: AgentGrantRequest, id: UUID, on parent: NSWindow) async -> AgentGrantChoice? {
+        await withCheckedContinuation { continuation in
             var sheet: NSWindow?
             let finish: (AgentGrantChoice?) -> Void = { [weak self] choice in
                 guard let self, self.openSheets.removeValue(forKey: id) != nil else { return }

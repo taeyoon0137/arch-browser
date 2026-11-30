@@ -135,6 +135,8 @@ import Foundation
     private var lastDeclinedAt: Date?
     /// The grant sheet each client waits on, so that its calls share one sheet.
     private var questions: [AgentClientIdentity.Key: Task<AgentGrant?, Never>] = [:]
+    /// The connections whose calls wait on each program's grant sheet.
+    private var questionWaiters: [AgentClientIdentity.Key: Set<UUID>] = [:]
     /// What the tool host keeps for each grant in force since its first call this launch.
     private var states: [UUID: AgentGrantState] = [:]
     @Published var pluginAccesses: [UUID: AgentPluginAccess] = [:]
@@ -435,6 +437,11 @@ import Foundation
         for state in states.values { state.cancelCalls(onConnection: id) }
         approvals.end(connection: id, because: reason)
         connections.removeValue(forKey: id)?.cancelCalls()
+        // A grant sheet closes once no connection that waits on it remains to receive the answer.
+        for (key, waiting) in questionWaiters where waiting.contains(id) {
+            questionWaiters[key]?.remove(id)
+            if questionWaiters[key]?.isEmpty == true { questions[key]?.cancel() }
+        }
         for grant in launchGrants where onceConnections[grant.id] == id {
             end(grant, as: .expired, telling: "This one-time connection ended.", except: id)
         }
@@ -624,7 +631,11 @@ import Foundation
             }
             questions[identity.key] = question
         }
-        guard let grant = await question.value else {
+        questionWaiters[identity.key, default: []].insert(connection.id)
+        let answer = await question.value
+        questionWaiters[identity.key]?.remove(connection.id)
+        if questionWaiters[identity.key]?.isEmpty == true { questionWaiters[identity.key] = nil }
+        guard let grant = answer else {
             // A call the client cancelled while it waited on the sheet was answered then.
             if call?.isCancelled != true { replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.displayName) to use Arch.")) }
             return nil
@@ -644,6 +655,8 @@ import Foundation
                                         spacesByPersona: Dictionary(personas.map { ($0.id, host.spaces(in: $0.id)) }, uniquingKeysWith: { first, _ in first }),
                                         agentsPersona: host.personas.first { $0.id == agentsID }, personaOrder: host.personas.map(\.id))
         let answer = await dependencies.prompt.ask(request)
+        // A sheet closed because the program left records no decline and asks for no Touch ID.
+        guard !Task.isCancelled else { return nil }
         // A sheet that closed because outside access went off records no decline and asks for no Touch ID.
         guard acceptsOutsideClients else { return nil }
         guard let choice = answer else {

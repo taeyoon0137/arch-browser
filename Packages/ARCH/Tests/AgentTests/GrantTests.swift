@@ -310,4 +310,30 @@ import Testing
         await #expect(throws: AgentClientError.noGrant("You did not allow agent in Agent to use Arch.")) { try await again.callTool("list_tabs") }
         #expect(harness.prompt.requests.count == 2)
     }
+
+    /// A sheet closes without a decline once every connection that waits on it has left, even while the program keeps another connection,
+    /// so it asks again at once when it returns.
+    @Test func aSheetClosesWhenTheAskingProgramLeaves() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        harness.prompt.holdsAnswers = true
+        // Another connection of the same program that does not wait on the sheet keeps it from nothing.
+        let idle = try TestClient(harness.location)
+        _ = try await idle.hello()
+        var client: TestClient? = try TestClient(harness.location)
+        _ = try await client?.hello()
+        _ = try? await client?.callTool("list_tabs", timeout: 0.5)
+        #expect(harness.prompt.requests.count == 1)
+        client = nil
+        try await waitUntil { harness.prompt.cancelledCount == 1 }
+        #expect(!service.activity.entries.contains { $0.event == .declined })
+        #expect(harness.authenticator.count == 0)
+        harness.prompt.holdsAnswers = false
+        harness.prompt.answers = [AgentGrantChoice()]
+        let again = try TestClient(harness.location)
+        _ = try await again.hello()
+        _ = try await again.callTool("list_tabs")
+        #expect(harness.prompt.requests.count == 2)
+    }
 }

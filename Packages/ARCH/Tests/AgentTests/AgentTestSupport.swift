@@ -370,26 +370,41 @@ import Testing
     var holdsAnswers = false
     private(set) var requests: [AgentGrantRequest] = []
     /// Each waiting sheet, resumed with whether it is answered.
-    private var held: [CheckedContinuation<Bool, Never>] = []
+    private var held: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    /// Sheets closed because their asking task was cancelled.
+    private(set) var cancelledCount = 0
 
     func ask(_ request: AgentGrantRequest) async -> AgentGrantChoice? {
         requests.append(request)
-        if holdsAnswers, await !withCheckedContinuation({ held.append($0) }) { return nil }
+        if holdsAnswers {
+            let id = UUID()
+            let answered = await withTaskCancellationHandler {
+                await withCheckedContinuation { held[id] = $0 }
+            } onCancel: {
+                Task { @MainActor in
+                    if let waiting = self.held.removeValue(forKey: id) {
+                        self.cancelledCount += 1
+                        waiting.resume(returning: false)
+                    }
+                }
+            }
+            if !answered { return nil }
+        }
         return answers.isEmpty ? nil : answers.removeFirst()
     }
 
     /// Answers the sheets that wait.
     func release() {
         holdsAnswers = false
-        let waiting = held
-        held = []
+        let waiting = held.values
+        held = [:]
         waiting.forEach { $0.resume(returning: true) }
     }
 
     /// Closes the sheets that wait, as AppKit's sheets end without a choice.
     func cancelAll() {
-        let waiting = held
-        held = []
+        let waiting = held.values
+        held = [:]
         waiting.forEach { $0.resume(returning: false) }
     }
 }
