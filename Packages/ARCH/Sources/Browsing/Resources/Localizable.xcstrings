@@ -6420,6 +6420,26 @@
           }
         }
       }
+    },
+    "Hard Reload" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "강력 새로고침"
+          }
+        }
+      }
+    },
+    "Empty Cache and Hard Reload" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "캐시 비우기 및 강력 새로고침"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -90,6 +90,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFCookieSameSite) {
                       completion:(void (^)(void))completion NS_SWIFT_NAME(deleteCookies(passingTest:completion:));
 /// Clears what each origin, such as `https://example.com`, stores besides cookies: local storage, IndexedDB, Cache Storage, service workers, and file systems. The DevTools protocol's `Storage.clearDataForOrigin` runs in a hidden browser of this context that closes afterwards, so no tab keeps a DevTools client; a quit meanwhile waits for it as for the tabs. Calls `completion` once on the main thread.
 - (void)clearStorageForOrigins:(NSArray<NSString *> *)origins completion:(void (^)(void))completion NS_SWIFT_NAME(clearStorage(forOrigins:completion:));
+/// Empties this context's HTTP cache, in memory and on disk, for every site, with the DevTools protocol's `Network.clearBrowserCache` in a hidden browser as above. Calls `completion` once on the main thread.
+- (void)clearHTTPCacheWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(clearHTTPCache(completion:));
 /// Sets the answer the profile keeps from Chromium's own permission prompt, which it gives without asking again, for `origin` and each of `permissions` that the prompt can ask for. Screen capture never reaches the prompt, so nothing is kept for it.
 - (void)setPermissionSetting:(ARCHCEFPermissionSetting)setting forPermissions:(ARCHCEFPermission)permissions origin:(NSString *)origin;
 @end

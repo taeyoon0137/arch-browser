@@ -124,7 +124,7 @@ private struct SmallWindowTopRow: View {
                 if tab.isLoading {
                     SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: session.menuShortcut("stopLoading"), action: windowModel.stopLoading)
                 } else {
-                    SidebarIconButton(symbol: "arrow.clockwise", label: localized("Reload"), shortcut: session.menuShortcut("reload"), action: windowModel.reload).disabled(!windowModel.canReload)
+                    ReloadButton(windowModel: windowModel, shortcut: session.menuShortcut("reload")).disabled(!windowModel.canReload)
                 }
             }
             LibraryButton(session: session, activityOnly: true)

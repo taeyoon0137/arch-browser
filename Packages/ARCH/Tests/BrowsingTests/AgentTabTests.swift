@@ -580,12 +580,14 @@ private final class MediaDouble: EngineMediaSession {
     func previousTrack() {}
 }
 
-private final class NavigationDouble: EngineNavigationController, EngineBackForwardList {
+final class NavigationDouble: EngineNavigationController, EngineBackForwardList {
+    /// The reloads asked for, in order: `reload` or `reloadWithoutCache`.
+    private(set) var reloads: [String] = []
     var backForwardList: any EngineBackForwardList { self }
     let backList: [any EngineBackForwardListItem] = []
     func load(_ request: URLRequest) {}
-    func reload() {}
-    func reloadWithoutCache() {}
+    func reload() { reloads.append("reload") }
+    func reloadWithoutCache() { reloads.append("reloadWithoutCache") }
     func stop() {}
     func goBack() {}
     func goForward() {}
@@ -623,7 +625,11 @@ final class SessionTestEngine: Engine, EngineApplication {
         }
     }
     var readCookies: (@escaping ([EngineCookie]) -> Void) -> Void = { $0([]) }
-    func createBrowser(context: any EngineBrowserContext) -> any EngineBrowser { Browser(kind: kind, readCookies: readCookies) }
+    /// Counts the times a browser of this engine emptied its HTTP cache.
+    private(set) var httpCacheRemovals = 0
+    func createBrowser(context: any EngineBrowserContext) -> any EngineBrowser {
+        Browser(kind: kind, readCookies: readCookies) { [weak self] in self?.httpCacheRemovals += 1 }
+    }
 
     private final class Context: EngineBrowserContext {
         let downloads: any EngineDownloads = Downloads()
@@ -639,9 +645,11 @@ final class SessionTestEngine: Engine, EngineApplication {
     private final class Browser: EngineBrowser {
         let kind: EngineKind
         let readCookies: (@escaping ([EngineCookie]) -> Void) -> Void
-        init(kind: EngineKind, readCookies: @escaping (@escaping ([EngineCookie]) -> Void) -> Void) {
+        let didRemoveHTTPCache: () -> Void
+        init(kind: EngineKind, readCookies: @escaping (@escaping ([EngineCookie]) -> Void) -> Void, didRemoveHTTPCache: @escaping () -> Void) {
             self.kind = kind
             self.readCookies = readCookies
+            self.didRemoveHTTPCache = didRemoveHTTPCache
         }
         var cookiesDidChange: (() -> Void)?
         func createWebContents(_ configuration: EngineWebContentsConfiguration) -> any EngineWebContents {
@@ -654,5 +662,9 @@ final class SessionTestEngine: Engine, EngineApplication {
         func setCookies(_ cookies: [EngineCookie], completion: @escaping () -> Void) { completion() }
         func removeCookies(where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
         func removeSiteData(for origins: [URL], completion: @escaping () -> Void) { completion() }
+        func removeHTTPCache(completion: @escaping () -> Void) {
+            didRemoveHTTPCache()
+            completion()
+        }
     }
 }

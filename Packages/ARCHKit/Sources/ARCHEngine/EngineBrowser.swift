@@ -70,6 +70,8 @@ public protocol EngineBrowser: AnyObject {
     func removeCookies(where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void)
     /// Removes what the engine stores for each origin besides cookies, such as local storage, IndexedDB, caches, and service workers, and calls `completion` on the main thread once it is gone. An engine that keeps this data by site removes it for each origin's whole site.
     func removeSiteData(for origins: [URL], completion: @escaping () -> Void)
+    /// Empties the profile's HTTP cache, in memory and on disk, for every site, and calls `completion` on the main thread once it is empty.
+    func removeHTTPCache(completion: @escaping () -> Void)
     /// Called after the cookie store changes, when the engine can tell. The Chromium engine cannot.
     var cookiesDidChange: (() -> Void)? { get set }
 }
