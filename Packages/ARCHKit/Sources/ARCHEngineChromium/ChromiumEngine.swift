@@ -261,6 +261,9 @@ public final class ChromiumBrowser: EngineBrowser {
     public func removeSiteData(for origins: [URL], completion: @escaping () -> Void) {
         requestContext.clearStorage(forOrigins: origins.map(\.absoluteString), completion: completion)
     }
+    public func removeHTTPCache(completion: @escaping () -> Void) {
+        requestContext.clearHTTPCache(completion: completion)
+    }
     /// A cookie of CEF's store as the engines pass it.
     static func engineCookie(_ cookie: ARCHCEFCookie) -> EngineCookie {
         let sameSite: EngineCookieSameSite = switch cookie.sameSite {

@@ -2181,6 +2181,18 @@ final class EngineRuntime {
         }
     }
 
+    /// Empties the HTTP cache of the profile a page loads in, the private window's own context or the Persona's profile in `engine`, for every site, then calls `completion` on the main thread. An engine that has not started for the Persona has no cache to empty.
+    func removeHTTPCache(engine: EngineKind, personaID: Persona.ID, privateSessionID: UUID?, completion: @escaping () -> Void) {
+        let runtime: EngineRuntime?
+        if let privateSessionID {
+            runtime = privateRuntimes[privateSessionID]?[engine]
+        } else {
+            runtime = personaEngines[personaID]?.runtimes[engine]
+        }
+        guard let runtime else { return completion() }
+        runtime.browser.removeHTTPCache(completion: completion)
+    }
+
     // MARK: Now Playing
 
     /// Shows the media of the focused or most recently audible tab in Now Playing and sends the media keys to it.

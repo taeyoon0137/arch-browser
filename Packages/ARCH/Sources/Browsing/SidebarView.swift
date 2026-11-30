@@ -455,7 +455,7 @@ struct SidebarTopRow: View {
                     SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: shortcut("stopLoading"), action: windowModel.stopLoading)
                 } else {
                     // Disabled where Reload Page is, as under an internal page, which it does not reach.
-                    SidebarIconButton(symbol: "arrow.clockwise", label: localized("Reload"), shortcut: shortcut("reload"), action: windowModel.reload).disabled(!windowModel.canReload)
+                    ReloadButton(windowModel: windowModel, shortcut: shortcut("reload")).disabled(!windowModel.canReload)
                 }
             }
         }

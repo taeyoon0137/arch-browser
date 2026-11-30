@@ -6,6 +6,9 @@
 
 #include <atomic>
 #include <cerrno>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
@@ -175,11 +178,26 @@ class CookieDeleter : public CefCookieVisitor {
 const char kClearedStorageTypes[] =
     "file_systems,indexeddb,local_storage,websql,service_workers,cache_storage,interest_groups,shared_storage,storage_buckets";
 
-// Runs `Storage.clearDataForOrigin` for each origin in a hidden browser of its own, then closes that browser. A DevTools client stays attached to a browser until the browser closes, and an attached client keeps Chromium from timing out a hung page, so no tab makes the calls. The browser counts in `gUnshownBrowsers`, so that a quit meanwhile waits for the answers and the close.
-class StorageClearingClient : public CefClient, public CefLifeSpanHandler, public CefDevToolsMessageObserver {
+// One DevTools protocol call: its method name and parameters.
+using DevToolsCommand = std::pair<std::string, CefRefPtr<CefDictionaryValue>>;
+
+// The `Storage.clearDataForOrigin` call for each origin.
+std::vector<DevToolsCommand> StorageClearingCommands(NSArray<NSString *> *origins) {
+    std::vector<DevToolsCommand> commands;
+    for (NSString *origin in origins) {
+        CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+        params->SetString("origin", origin.UTF8String);
+        params->SetString("storageTypes", kClearedStorageTypes);
+        commands.emplace_back("Storage.clearDataForOrigin", params);
+    }
+    return commands;
+}
+
+// Runs DevTools protocol calls in a hidden browser of its own, then closes that browser. A DevTools client stays attached to a browser until the browser closes, and an attached client keeps Chromium from timing out a hung page, so no tab makes the calls. The browser counts in `gUnshownBrowsers`, so that a quit meanwhile waits for the answers and the close.
+class DevToolsCommandClient : public CefClient, public CefLifeSpanHandler, public CefDevToolsMessageObserver {
   public:
-    StorageClearingClient(NSArray<NSString *> *origins, NSView *parentView, void (^completion)(void))
-        : origins_([origins copy]), parentView_(parentView), completion_([completion copy]) {}
+    DevToolsCommandClient(std::vector<DevToolsCommand> commands, NSView *parentView, void (^completion)(void))
+        : commands_(std::move(commands)), parentView_(parentView), completion_([completion copy]) {}
 
     CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
 
@@ -190,11 +208,8 @@ class StorageClearingClient : public CefClient, public CefLifeSpanHandler, publi
         registration_ = host->AddDevToolsMessageObserver(this);
         // A call that fails can answer before `ExecuteDevToolsMethod` returns, so the answers count only once every call is sent.
         isSending_ = YES;
-        for (NSString *origin in origins_) {
-            CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
-            params->SetString("origin", origin.UTF8String);
-            params->SetString("storageTypes", kClearedStorageTypes);
-            int messageID = host->ExecuteDevToolsMethod(0, "Storage.clearDataForOrigin", params);
+        for (const DevToolsCommand &command : commands_) {
+            int messageID = host->ExecuteDevToolsMethod(0, command.first, command.second);
             if (messageID != 0) {
                 [sent_ addObject:@(messageID)];
             }
@@ -237,7 +252,7 @@ class StorageClearingClient : public CefClient, public CefLifeSpanHandler, publi
             return;
         }
         isFinished_ = YES;
-        CefRefPtr<StorageClearingClient> client = this;
+        CefRefPtr<DevToolsCommandClient> client = this;
         dispatch_async(dispatch_get_main_queue(), ^{
             client->registration_ = nullptr;
             if (client->browser_) {
@@ -247,7 +262,7 @@ class StorageClearingClient : public CefClient, public CefLifeSpanHandler, publi
         });
     }
 
-    NSArray<NSString *> *origins_;
+    std::vector<DevToolsCommand> commands_;
     NSView *parentView_;
     void (^completion_)(void);
     CefRefPtr<CefBrowser> browser_;
@@ -256,7 +271,7 @@ class StorageClearingClient : public CefClient, public CefLifeSpanHandler, publi
     NSMutableSet<NSNumber *> *answered_ = [NSMutableSet set];
     BOOL isSending_ = NO;
     BOOL isFinished_ = NO;
-    IMPLEMENT_REFCOUNTING(StorageClearingClient);
+    IMPLEMENT_REFCOUNTING(DevToolsCommandClient);
 };
 
 }  // namespace
@@ -497,14 +512,30 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
 }
 
 - (void)clearStorageForOrigins:(NSArray<NSString *> *)origins completion:(void (^)(void))completion {
+    if (origins.count == 0) {
+        dispatch_async(dispatch_get_main_queue(), completion);
+        return;
+    }
+    NSArray<NSString *> *copied = [origins copy];
+    [self runDevToolsCommands:^{ return StorageClearingCommands(copied); } completion:completion];
+}
+
+- (void)clearHTTPCacheWithCompletion:(void (^)(void))completion {
+    [self runDevToolsCommands:^{
+        return std::vector<DevToolsCommand>{{"Network.clearBrowserCache", CefDictionaryValue::Create()}};
+    } completion:completion];
+}
+
+// Runs the commands in a hidden browser of this context once it is ready.
+- (void)runDevToolsCommands:(std::vector<DevToolsCommand> (^)(void))makeCommands completion:(void (^)(void))completion {
     [self whenReady:^{
-        if (!self->_context || origins.count == 0) {
+        if (!self->_context) {
             dispatch_async(dispatch_get_main_queue(), completion);
             return;
         }
         // The browser needs a parent view, which stays out of every window and holds the browser's view until it closes.
         NSView *parentView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1, 1)];
-        CefRefPtr<StorageClearingClient> client = new StorageClearingClient(origins, parentView, completion);
+        CefRefPtr<DevToolsCommandClient> client = new DevToolsCommandClient(makeCommands(), parentView, completion);
         CefWindowInfo windowInfo;
         windowInfo.SetAsChild(CAST_NSVIEW_TO_CEF_WINDOW_HANDLE(parentView), CefRect(0, 0, 1, 1));
         windowInfo.hidden = true;

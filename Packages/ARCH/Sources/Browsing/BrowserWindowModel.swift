@@ -1618,13 +1618,42 @@ public enum BrowserWindowKind {
         tab.pendingCause = nil
         tab.webContents.navigationController.go(to: item)
     }
+    /// How Reload loads the page again.
+    public enum ReloadMode {
+        /// Revalidates what the cache holds, as the Reload button does.
+        case normal
+        /// Loads every resource from the network for this load alone.
+        case ignoringCache
+        /// Empties the profile's HTTP cache for every site, then loads from the network.
+        case emptyingCache
+    }
+
     /// Reloads the preview or uncovered selected tab.
-    public func reload() {
-        if let preview { return preview.webContents.navigationController.reload() }
-        guard internalPage == nil, let tab = selectedTab else { return }
-        tab.userDidNavigate()
-        tab.pendingCause = nil
-        tab.webContents.navigationController.reload()
+    public func reload() { reload(.normal) }
+
+    /// Reloads the preview or uncovered selected tab in `mode`.
+    public func reload(_ mode: ReloadMode) {
+        let contents: any EngineWebContents
+        let personaID: Persona.ID
+        if let preview {
+            contents = preview.webContents
+            personaID = preview.personaID
+        } else {
+            guard internalPage == nil, let tab = selectedTab else { return }
+            tab.userDidNavigate()
+            tab.pendingCause = nil
+            contents = tab.webContents
+            personaID = tab.personaID
+        }
+        let navigation = contents.navigationController
+        switch mode {
+        case .normal: navigation.reload()
+        case .ignoringCache: navigation.reloadWithoutCache()
+        case .emptyingCache:
+            session.removeHTTPCache(engine: contents.engineKind, personaID: personaID, privateSessionID: privateSessionID) {
+                navigation.reloadWithoutCache()
+            }
+        }
     }
     /// Stops loading the preview or selected tab.
     public func stopLoading() {

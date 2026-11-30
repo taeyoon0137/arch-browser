@@ -218,6 +218,9 @@ public final class WebKitBrowser: EngineBrowser {
             store.removeData(ofTypes: types, for: matching, completionHandler: completion)
         }
     }
+    public func removeHTTPCache(completion: @escaping () -> Void) {
+        webKitContext.dataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast, completionHandler: completion)
+    }
 }
 
 /// Forwards the cookie store's change reports. The store keeps its observers weakly, so the browser holds this one.
