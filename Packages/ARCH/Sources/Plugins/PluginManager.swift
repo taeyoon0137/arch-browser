@@ -460,6 +460,9 @@ public final class PluginManager: ObservableObject {
               case var .readable(entry) = installs[entryIndex] else { return }
         var next = plugins
         change(&entry.grant)
+        if next[index].grant.permissions.contains(.agentBrowse), !entry.grant.permissions.contains(.agentBrowse) {
+            browserHost?.revokeAgentGrant(pluginID: id, in: persona)
+        }
         next[index].grant = entry.grant
         installs[entryIndex] = .readable(entry)
         stop(id)
@@ -486,6 +489,9 @@ public final class PluginManager: ObservableObject {
         for id in changed {
             failures[id] = nil
             if !isEnabled {
+                if next.first(where: { $0.id == id })?.grant.permissions.contains(.agentBrowse) == true {
+                    browserHost?.revokeAgentGrant(pluginID: id, in: persona)
+                }
                 badges[id] = nil
                 stop(id)
             }
@@ -1272,6 +1278,7 @@ public final class PluginManager: ObservableObject {
         }
         if packages[id] == nil { try writeList(); objectWillChange.send(); return }
         guard packages[id] != nil, let installed = plugins.first(where: { $0.id == id }) else { return }
+        if installed.grant.permissions.contains(.agentBrowse) { browserHost?.revokeAgentGrant(pluginID: id, in: persona) }
         badges[id] = nil
         stop(id)
         // A copy that another Persona reads from here from now on may read a package that this removal deletes.
@@ -1839,6 +1846,18 @@ public final class PluginManager: ObservableObject {
         browserHost?.downloads(in: persona) ?? []
     }
 
+    fileprivate func callAgentTool(_ name: String, arguments: [String: PluginValue], accessID: UUID, pluginID: PluginID, grant: PluginGrant) async throws -> PluginValue {
+        guard !isClosed, let installed = enabledPlugin(pluginID), installed.grant == grant else { throw PluginError.stopped }
+        guard grant.permissions.contains(.agentBrowse) else { throw PluginError.permissionDenied(.agentBrowse) }
+        guard let browserHost else { throw PluginError.closed }
+        return try await browserHost.callAgentTool(name, arguments: arguments, accessID: accessID, pluginID: pluginID,
+                                                   pluginName: installed.manifest.name, in: persona, searchesHistory: grant.permissions.contains(.history))
+    }
+
+    fileprivate func endAgentAccess(_ accessID: UUID) {
+        browserHost?.endAgentAccess(accessID)
+    }
+
     fileprivate func renameDownload(_ id: UUID, to name: String) -> Bool {
         browserHost?.renameDownload(id, to: name, in: persona) ?? false
     }
@@ -2182,6 +2201,8 @@ final class ScopedPluginContext: PluginPanelContext {
     private let aiRequests: PluginAIRequests?
     private weak var manager: PluginManager?
     private var hasEnded = false
+    private let agentAccessID = UUID()
+    private var hasAgentAccess = false
     /// The page calls' runs that wait for the page's reply, by number, which `end()` ends.
     private var pageRuns: [Int: CheckedContinuation<String?, any Error>] = [:]
     private var nextPageRun = 0
@@ -2208,7 +2229,9 @@ final class ScopedPluginContext: PluginPanelContext {
 
     /// Stops the context, its storage, its secrets, and its AI requests from acting for the instance, and ends the waits of its page runs with `PluginError.stopped`.
     func end() {
+        guard !hasEnded else { return }
         hasEnded = true
+        if hasAgentAccess { manager?.endAgentAccess(agentAccessID) }
         scopedStorage.end()
         scopedSecrets.end()
         aiRequests?.end()
@@ -2285,6 +2308,16 @@ final class ScopedPluginContext: PluginPanelContext {
         guard !hasEnded else { throw PluginError.stopped }
         try require(.notifications)
         manager?.notify(pluginID, title: title, body: body)
+    }
+
+    func callAgentTool(_ name: String, arguments: [String: PluginValue]) async throws -> PluginValue {
+        guard !hasEnded, !Task.isCancelled else { throw PluginError.stopped }
+        try require(.agentBrowse)
+        guard let manager else { throw PluginError.stopped }
+        hasAgentAccess = true
+        let result = try await manager.callAgentTool(name, arguments: arguments, accessID: agentAccessID, pluginID: pluginID, grant: grant)
+        guard !hasEnded, !Task.isCancelled else { throw PluginError.stopped }
+        return result
     }
 
     func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {

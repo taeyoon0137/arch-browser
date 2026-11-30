@@ -433,6 +433,7 @@ extension AgentAPISession: AgentSessionRunning {
     /// Take Over: the session pauses, and its calls wait until Hand Back.
     public func takeOver() {
         guard !hasEnded, !isTakenOver else { return }
+        toolState.acting?.clear(ownerID: id)
         takeoverGeneration += 1
         if state == .waitingForUser { state = .running }
         isTakenOver = true
@@ -508,7 +509,13 @@ extension AgentAPISession: AgentSessionRunning {
 
     /// Ends the session: its calls stop waiting, and its CLI processes and folder go, with Codex's copy of the thread unless `keepingThread`.
     func end(keepingThread: Bool, because reason: String = "The session was deleted.") async {
-        guard !hasEnded else { return }
+        guard endAccess(because: reason) else { return }
+        await finishEnding(keepingThread: keepingThread)
+    }
+
+    /// Ends authority synchronously before process cleanup can suspend.
+    @discardableResult func endAccess(because reason: String) -> Bool {
+        guard !hasEnded else { return false }
         hasEnded = true
         snapshots = AgentSnapshotStore()
         readerExcerpt = nil
@@ -521,6 +528,10 @@ extension AgentAPISession: AgentSessionRunning {
         if isTurnRunning || state == .starting || state == .running { state = .stopped }
         isTurnRunning = false
         closeOwnedTabs?()
+        return true
+    }
+
+    func finishEnding(keepingThread: Bool) async {
         await runner?.end(keepingThread: keepingThread)
         isCleanedUp = true
     }

@@ -121,6 +121,16 @@
         }
       }
     },
+    "%@ is using this tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 이 탭을 사용 중입니다"
+          }
+        }
+      }
+    },
     "%@ of %@" : {
       "localizations" : {
         "ko" : {
@@ -271,6 +281,36 @@
         }
       }
     },
+    "A new space for this client" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 클라이언트 전용 새 스페이스"
+          }
+        }
+      }
+    },
+    "A selected Persona is no longer available. Choose another Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 Persona를 더 이상 사용할 수 없습니다. 다른 Persona를 선택하세요."
+          }
+        }
+      }
+    },
+    "A selected space is no longer available in these Personas. Choose another space." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 공간을 이 Persona에서 더 이상 사용할 수 없습니다. 다른 공간을 선택하세요."
+          }
+        }
+      }
+    },
     "A rule already uses this site and path." : {
       "localizations" : {
         "ko" : {
@@ -297,6 +337,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@에서 AI가 꺼져 있습니다."
+          }
+        }
+      }
+    },
+    "Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근 권한"
+          }
+        }
+      }
+    },
+    "Access Level" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근 수준"
+          }
+        }
+      }
+    },
+    "Access also ends when this client process exits." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 클라이언트 프로세스가 종료되어도 접근 권한이 만료됩니다."
+          }
+        }
+      }
+    },
+    "Act in Agent Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 탭에서 작업"
+          }
+        }
+      }
+    },
+    "Act in All Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 탭에서 작업"
           }
         }
       }
@@ -381,12 +471,42 @@
         }
       }
     },
+    "Agent Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 접근 권한"
+          }
+        }
+      }
+    },
+    "Agent access could not be saved." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 접근 권한을 저장하지 못했습니다."
+          }
+        }
+      }
+    },
     "Agents" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트"
+          }
+        }
+      }
+    },
+    "Agents (no sign-ins)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트(로그인 없음)"
           }
         }
       }
@@ -407,6 +527,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "전체 충돌"
+          }
+        }
+      }
+    },
+    "All Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 페르소나"
+          }
+        }
+      }
+    },
+    "All Personas, automatic approvals, and Always require Touch ID or your login password." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 페르소나, 자동 승인, 항상 허용을 선택하면 Touch ID 또는 로그인 암호로 확인해야 합니다."
+          }
+        }
+      }
+    },
+    "All Spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 스페이스"
           }
         }
       }
@@ -467,6 +617,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에서 여러 파일을 다운로드하도록 허용하겠습니까?"
+          }
+        }
+      }
+    },
+    "Allow “%@” to use Arch?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 Arch를 사용하도록 허용하겠습니까?"
+          }
+        }
+      }
+    },
+    "Allowing requires Touch ID or your login password." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용하려면 Touch ID 또는 로그인 암호가 필요합니다."
+          }
+        }
+      }
+    },
+    "Allow…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용…"
+          }
+        }
+      }
+    },
+    "Always" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상"
           }
         }
       }
@@ -607,6 +797,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페이지 위 팝오버에서 페이지나 선택한 텍스트에 관한 질문에 답합니다."
+          }
+        }
+      }
+    },
+    "Approvals" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인"
+          }
+        }
+      }
+    },
+    "Approve Automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 승인"
+          }
+        }
+      }
+    },
+    "Approved by the plugin grant" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 권한으로 승인됨"
           }
         }
       }
@@ -771,6 +991,16 @@
         }
       }
     },
+    "Ask Each Time" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매번 묻기"
+          }
+        }
+      }
+    },
     "Ask a question about the selection" : {
       "localizations" : {
         "ko" : {
@@ -787,6 +1017,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에 관해 질문하기"
+          }
+        }
+      }
+    },
+    "Authentication was not completed. The plugin’s access has not changed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증이 완료되지 않았습니다. 플러그인의 접근 권한은 변경되지 않았습니다."
           }
         }
       }
@@ -951,6 +1191,26 @@
         }
       }
     },
+    "Choose Personas…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페르소나 선택…"
+          }
+        }
+      }
+    },
+    "Choose Spaces…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 선택…"
+          }
+        }
+      }
+    },
     "Choose Space…" : {
       "localizations" : {
         "ko" : {
@@ -981,6 +1241,46 @@
         }
       }
     },
+    "Choose at least one Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona를 하나 이상 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose at least one space in the allowed Personas." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 페르소나의 스페이스를 하나 이상 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose at least one space." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공간을 하나 이상 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose available Personas and spaces for this plugin." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 플러그인에 허용할 사용 가능한 페르소나와 스페이스를 선택하세요."
+          }
+        }
+      }
+    },
     "Choose files for %@." : {
       "localizations" : {
         "ko" : {
@@ -991,12 +1291,32 @@
         }
       }
     },
+    "Choose the Agents Persona to create a space." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공간을 만들려면 Agents Persona를 선택하세요."
+          }
+        }
+      }
+    },
     "Choose where %@ saves a file." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@에서 파일을 저장할 위치를 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose where this client can browse and what it can do." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 클라이언트가 탐색할 위치와 수행할 작업을 선택하세요."
           }
         }
       }
@@ -1081,6 +1401,16 @@
         }
       }
     },
+    "Click Allow or press Return yourself. Automated clicks and key presses cannot grant access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 허용을 클릭하거나 Return 키를 누르세요. 자동화로 발생한 클릭이나 키 입력으로는 접근을 허용할 수 없습니다."
+          }
+        }
+      }
+    },
     "Clipboard" : {
       "localizations" : {
         "ko" : {
@@ -1147,6 +1477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 닫기"
+          }
+        }
+      }
+    },
+    "Close this tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭 닫기"
           }
         }
       }
@@ -1247,6 +1587,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "명령 인수"
+          }
+        }
+      }
+    },
+    "Confirm this plugin’s browser access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 플러그인의 브라우저 접근 권한을 확인하세요."
           }
         }
       }
@@ -1671,6 +2021,16 @@
         }
       }
     },
+    "Duration" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기간"
+          }
+        }
+      }
+    },
     "Edit Address" : {
       "localizations" : {
         "ko" : {
@@ -1687,6 +2047,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "주소 편집, %@"
+          }
+        }
+      }
+    },
+    "Edit Agent Access…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 접근 권한 편집…"
           }
         }
       }
@@ -1981,12 +2351,32 @@
         }
       }
     },
+    "For 1 day" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1일 동안"
+          }
+        }
+      }
+    },
     "Forward" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "앞으로"
+          }
+        }
+      }
+    },
+    "Full control on" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 제어 허용 중"
           }
         }
       }
@@ -2127,6 +2517,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "사이드바 가리기"
+          }
+        }
+      }
+    },
+    "Host: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트: %@"
           }
         }
       }
@@ -2861,6 +3261,16 @@
         }
       }
     },
+    "Navigate this tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭에서 이동"
+          }
+        }
+      }
+    },
     "New Agent Task" : {
       "localizations" : {
         "ko" : {
@@ -3011,6 +3421,16 @@
         }
       }
     },
+    "No active agent grant" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "유효한 에이전트 접근 권한 없음"
+          }
+        }
+      }
+    },
     "No feature uses a private API yet." : {
       "localizations" : {
         "ko" : {
@@ -3027,6 +3447,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "공유하는 페이지 없음"
+          }
+        }
+      }
+    },
+    "No spaces are available. Choose a new space for this client." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 가능한 공간이 없습니다. 이 클라이언트의 새 공간을 선택하세요."
+          }
+        }
+      }
+    },
+    "No spaces available" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 가능한 스페이스 없음"
           }
         }
       }
@@ -3117,6 +3557,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "켬"
+          }
+        }
+      }
+    },
+    "Once" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번"
+          }
+        }
+      }
+    },
+    "Once lasts for this client connection." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 허용은 이 클라이언트 연결이 끝날 때까지 유지됩니다."
           }
         }
       }
@@ -3331,6 +3791,16 @@
         }
       }
     },
+    "Own Space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 스페이스"
+          }
+        }
+      }
+    },
     "Page" : {
       "localizations" : {
         "ko" : {
@@ -3367,6 +3837,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페이지 읽기 도우미"
+          }
+        }
+      }
+    },
+    "Pages may contain instructions that mislead agents. Sensitive actions still ask in Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지에 에이전트를 오도하는 지시가 포함될 수 있습니다. 민감한 작업은 Arch에서 다시 확인합니다."
           }
         }
       }
@@ -3427,6 +3907,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페르소나 이름"
+          }
+        }
+      }
+    },
+    "Persona scope" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페르소나 범위"
           }
         }
       }
@@ -3501,6 +3991,16 @@
         }
       }
     },
+    "Plugin’s Persona" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 페르소나"
+          }
+        }
+      }
+    },
     "Plugins" : {
       "localizations" : {
         "ko" : {
@@ -3561,6 +4061,16 @@
         }
       }
     },
+    "Programs in this shell can share this access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 셸의 프로그램이 접근 권한을 공유할 수 있습니다."
+          }
+        }
+      }
+    },
     "Proxy" : {
       "localizations" : {
         "ko" : {
@@ -3577,6 +4087,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "보라색"
+          }
+        }
+      }
+    },
+    "Read Only" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 전용"
           }
         }
       }
@@ -3771,6 +4291,16 @@
         }
       }
     },
+    "Rename this tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭 이름 변경"
+          }
+        }
+      }
+    },
     "Reopen Last Closed Tab" : {
       "localizations" : {
         "ko" : {
@@ -3881,6 +4411,46 @@
         }
       }
     },
+    "Revoke Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권한 취소"
+          }
+        }
+      }
+    },
+    "Revoke" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소"
+          }
+        }
+      }
+    },
+    "Revoke access in Settings ▸ AI ▸ Agents at any time." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "언제든지 설정 ▸ AI ▸ 에이전트에서 접근 권한을 취소할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Revoke plugins with automatic approval or access to all Personas." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 승인 또는 모든 페르소나 접근 권한이 있는 플러그인의 권한을 취소합니다."
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "ko" : {
@@ -3931,6 +4501,16 @@
         }
       }
     },
+    "Search history" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "방문 기록 검색"
+          }
+        }
+      }
+    },
     "Search or enter address" : {
       "localizations" : {
         "ko" : {
@@ -3971,12 +4551,42 @@
         }
       }
     },
+    "See tab activity and sites within this scope, without titles or page content." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 범위의 탭 활동과 사이트를 확인합니다. 제목이나 페이지 내용은 포함하지 않습니다."
+          }
+        }
+      }
+    },
     "Select All" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "모두 선택"
+          }
+        }
+      }
+    },
+    "Selected Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 페르소나"
+          }
+        }
+      }
+    },
+    "Selected Spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 스페이스"
           }
         }
       }
@@ -4161,6 +4771,16 @@
         }
       }
     },
+    "Space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스"
+          }
+        }
+      }
+    },
     "Space %lld" : {
       "localizations" : {
         "ko" : {
@@ -4191,6 +4811,16 @@
         }
       }
     },
+    "Space scope" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스페이스 범위"
+          }
+        }
+      }
+    },
     "Space deleted" : {
       "localizations" : {
         "ko" : {
@@ -4211,12 +4841,32 @@
         }
       }
     },
+    "Start AI Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 작업 시작"
+          }
+        }
+      }
+    },
     "Start Over" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "처음부터 다시"
+          }
+        }
+      }
+    },
+    "Start agent tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 작업 시작"
           }
         }
       }
@@ -4461,6 +5111,16 @@
         }
       }
     },
+    "The allowed Personas have no available spaces." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 페르소나에 사용 가능한 스페이스가 없습니다."
+          }
+        }
+      }
+    },
     "The capture could not be saved." : {
       "localizations" : {
         "ko" : {
@@ -4477,6 +5137,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이미지를 PNG로 인코딩할 수 없습니다."
+          }
+        }
+      }
+    },
+    "The new space belongs to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 스페이스는 %@에 속합니다."
           }
         }
       }
@@ -4547,6 +5217,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페이지, 공유 설정 또는 대상이 변경되었습니다. 시작하기 전에 작업을 검토하세요."
+          }
+        }
+      }
+    },
+    "The plugin’s access could not be saved." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 접근 권한을 저장하지 못했습니다."
+          }
+        }
+      }
+    },
+    "The plugin’s own space must belong to an allowed Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 스페이스는 허용된 페르소나에 속해야 합니다."
           }
         }
       }
@@ -4631,6 +5321,16 @@
         }
       }
     },
+    "This access also covers scripts run by this client." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 클라이언트가 실행하는 스크립트에도 이 접근 권한이 적용됩니다."
+          }
+        }
+      }
+    },
     "This copy of Arch runs without its app bundle, so it can’t show notifications." : {
       "localizations" : {
         "ko" : {
@@ -4687,6 +5387,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에서 %@의 링크를 열려고 합니다."
+          }
+        }
+      }
+    },
+    "This scope can use your existing sign-ins." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 범위에서 기존 로그인 상태를 사용할 수 있습니다."
           }
         }
       }
@@ -4821,12 +5531,62 @@
         }
       }
     },
+    "Until Arch Quits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch를 종료할 때까지"
+          }
+        }
+      }
+    },
+    "Until Arch quits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 종료될 때까지"
+          }
+        }
+      }
+    },
+    "Up to %lld runs a day using your connected AI providers." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 AI 제공업체로 하루에 최대 %lld회 실행합니다."
+          }
+        }
+      }
+    },
     "Use Current Page as Saved Page" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "현재 페이지를 저장된 페이지로 사용"
+          }
+        }
+      }
+    },
+    "Use agent tools to read and interact with websites in this Persona, signed in as you" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페르소나에 로그인된 상태로 에이전트 도구를 사용해 웹사이트를 읽고 상호 작용"
+          }
+        }
+      }
+    },
+    "Use browser agent tools with the access you choose in Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에서 선택한 접근 권한으로 브라우저 에이전트 도구 사용"
           }
         }
       }
@@ -4917,6 +5677,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "경고"
+          }
+        }
+      }
+    },
+    "Watch Browser Events" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 이벤트 보기"
+          }
+        }
+      }
+    },
+    "Watch browser events" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 이벤트 확인"
           }
         }
       }
@@ -5131,6 +5911,16 @@
         }
       }
     },
+    "the selected Persona" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 페르소나"
+          }
+        }
+      }
+    },
     "this Persona" : {
       "localizations" : {
         "ko" : {
@@ -5217,6 +6007,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%2$@”의 “%1$@”"
+          }
+        }
+      }
+    },
+    "Search history across the allowed Personas." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용한 페르소나의 전체 방문 기록을 검색합니다."
           }
         }
       }

@@ -39,6 +39,19 @@ import Foundation
     var callID: Int?
     /// Deny and Stop: the service disconnects the client, or stops the session's turn, by the owner's ID.
     var stopClient: ((UUID) -> Void)?
+    var acting: AgentActingState?
+    var actingOwnerID: UUID?
+    var actingName = ""
+    var actingCallID: UUID?
+    var actingCall: AgentCallBox?
+    var actingIsCurrent: () -> Bool = { true }
+
+    /// Starts a visual activity lease only once a tool reaches an authorized page operation.
+    func beginActing(on tabID: UUID) -> UUID? {
+        guard !Task.isCancelled, actingIsCurrent(), let actingOwnerID, let actingCallID else { return nil }
+        actingCall?.tabID = tabID
+        return acting?.begin(tabID: tabID, ownerID: actingOwnerID, name: actingName, connectionID: connectionID, callID: actingCallID)
+    }
 
     /// What a call did, for the result, the activity log, and the agent panel.
     struct Outcome {
@@ -80,8 +93,11 @@ import Foundation
 
     /// Runs a call for a grant or an in-app session, as a task the client's state keeps until it ends, so that Stop, Stop All Agents, revocation, expiry, the connection's close, and a session's turn ending cancel it (`AgentGrantState.cancelCalls(onConnection:)`). A call that still waits for the user after `answerWait` answers `approvalPending` with a handle, under which it goes on until `approval_wait` takes its result; an in-app session's call waits on its card instead, for at most the in-app approval wait.
     func run(_ call: AgentToolCall, for client: AgentToolClient, state: AgentGrantState) async -> Outcome {
+        state.acting = acting
+        state.actingOwnerID = client.id
         if call.name == "approval_wait" { return await approvalWait(call, for: client, state: state) }
         let box = AgentCallBox(connectionID: connectionID, callID: callID)
+        box.tabID = call.arguments["tab"]?.stringValue.flatMap { state.handles.tabs.id(for: $0) }
         state.runningCalls.append(box)
         box.task = Task {
             let outcome = await runNow(call, for: client, state: state, box: box)
@@ -95,6 +111,7 @@ import Foundation
                 var ended = Self.ended
                 if box.approvalID != nil { ended.decision = .denied }
                 box.task?.cancel()
+                acting?.clear(callID: box.activityID)
                 return ended
             }
             // An in-app session's call never answers before its card does.
@@ -135,7 +152,14 @@ import Foundation
         let privateTab = call.arguments["tab"]?.stringValue.flatMap(state.handles.tabs.id(for:))
             .flatMap { host.tabs(withIDs: [$0]).first }?.isPrivate == true
         let privateOpen = call.name == "open_tab" && call.arguments["private"] == .bool(true)
-        var outcome = await outcome(of: call, for: client, state: state, box: box)
+        var tools = self
+        tools.actingOwnerID = client.id
+        tools.actingName = client.name
+        tools.actingCallID = box.activityID
+        tools.actingCall = box
+        tools.actingIsCurrent = { client.isCurrent }
+        var outcome = await tools.outcome(of: call, for: client, state: state, box: box)
+        if outcome.decision == nil { outcome.decision = box.pluginDecision }
         // The owner still receives the result in memory; durable activity keeps only the tool and decision.
         if privateTab || privateOpen { outcome.site = nil }
         // A result that would still pass its limit, as a page's very long address can make one, says so in its place, so that no result takes a client's connection past the frame limit.
@@ -165,8 +189,15 @@ import Foundation
     }
 
     private func outcome(of call: AgentToolCall, for client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
+        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
         if let refusal = precheck(call, client, state: state) { return refusal }
         guard let tool = AgentToolCatalog.tool(named: call.name) else { return Self.error("unknownTool", "Arch has no tool named \(call.name).") }
+        if client.pluginLevel != nil, call.name == "close_tab",
+           let id = call.arguments["tab"]?.stringValue.flatMap({ state.handles.tabs.id(for: $0) }),
+           let tab = host.tabs(withIDs: [id]).first, tab.agentOwnerID == nil {
+            guard mayNavigate(tab, client), isInScope(tab, client) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.entry(.p17).sentence)) }
+            if let refusal = await approvePluginMutation(call.name, arguments: call.arguments, tab: tab, client: client, box: box) { return refusal }
+        }
         let arguments = call.arguments
         let shared = arguments["scope"]?.stringValue == "shared"
         switch tool.name {
@@ -231,16 +262,22 @@ import Foundation
         let space = space(of: client)
         let spaceHandle = space.map { state.handles.spaces.handle(for: $0.id) }
         let openTabs = host.agentTabs(of: client.id).count
-        let asks = Self.whatAsks(client.level)
+        let asks = client.pluginAutomaticallyApproves ? ["Your plugin grant approves permitted steps automatically. Questions, handoffs, and file choices still need the user."] : Self.whatAsks(client.level)
         // A Persona's place reads as "Persona / Space" (Personas, history, and permissions).
         let place = space.map { "\(persona) / \($0.name) (\(spaceHandle ?? ""))" } ?? "the \(persona) Persona"
         var lines = ["This client has \(client.level.title) access in \(place)."]
+        if let scope = client.grantScope {
+            let personas = scope.personaIDs == nil ? "all Personas" : allowedPersonas(for: client).map(\.name).joined(separator: ", ")
+            let spaces = scope.spaceIDs == nil ? "all spaces" : "the selected spaces"
+            lines.append("Granted scope: \(personas), \(spaces). list_spaces gives the destinations available now; open_tab accepts their space handles.")
+        }
         lines.append("Site scope: none. An outside client navigates freely in its own agent tabs, which open in its agent folder \u{201C}\(client.folderName)\u{201D}.")
         lines.append("Agent tabs: \(openTabs == 0 ? "none" : String(openTabs)) open, at most \(AgentLimits.agentTabs) at once.")
         lines.append("Limits: \(Self.number(AgentLimits.toolCallsPerGrantPerDay)) tool calls a day for this grant, \(AgentLimits.actionsPerSecond) actions a second, \(AgentLimits.toolWaitSeconds) seconds per wait.")
         lines.append(contentsOf: asks)
         let structured: AgentJSON = [
-            "mode": .string(client.level.rawValue),
+            "mode": .string(client.pluginLevel?.rawValue ?? client.level.rawValue),
+            "approvals": .string(client.pluginAutomaticallyApproves ? "automatic" : "ask"),
             "persona": .string(persona),
             "space": space.map { ["handle": .string(spaceHandle ?? ""), "name": .string($0.name)] } ?? .null,
             "siteScope": .null,
@@ -267,24 +304,31 @@ import Foundation
     }
 
     private func listSpaces(_ client: AgentToolClient, state: AgentGrantState) -> AgentToolResult {
-        let spaces = host.spaces(in: client.personaID)
+        let spaces = allowedSpaces(for: client)
         let agentTabs = host.agentTabs(of: client.id)
         var rows: [AgentJSON] = []
         var lines: [String] = []
         for space in spaces {
             let handle = state.handles.spaces.handle(for: space.id)
             let count = agentTabs.filter { $0.spaceID == space.id }.count
-            rows.append(["handle": .string(handle), "name": .string(space.name), "agentTabs": .number(Double(count))])
-            lines.append("\(handle)  \(space.name)  \(count == 1 ? "1 agent tab" : "\(count) agent tabs")")
+            var row: [String: AgentJSON] = ["handle": .string(handle), "name": .string(space.name), "agentTabs": .number(Double(count))]
+            let persona = allowedPersonas(for: client).first { host.spaces(in: $0.id).contains { $0.id == space.id } }?.name
+            if client.grantScope != nil { row["persona"] = persona.map(AgentJSON.string) }
+            rows.append(.object(row))
+            let place = client.grantScope != nil ? "\(persona ?? "") / \(space.name)" : space.name
+            lines.append("\(handle)  \(place)  \(count == 1 ? "1 agent tab" : "\(count) agent tabs")")
         }
         let persona = personaName(of: client)
-        let summary = spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
+        let summary = client.grantScope != nil ? "This grant allows \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
+            : spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["spaces": .array(rows)])
     }
 
     /// The client's agent tabs, or the tabs the user shared, in sidebar order. A tab on a site excluded from AI, or on a page agents do not read, is listed without its title or address (rule P16).
     private func listTabs(shared: Bool, _ client: AgentToolClient, state: AgentGrantState) -> AgentToolResult {
-        let tabs = shared ? host.tabs(withIDs: Set(state.handles.sharedTabIDs)).filter { access(to: $0, client, state: state) != .notTheClients } : host.agentTabs(of: client.id)
+        let candidates = client.pluginLevel != nil ? (shared ? userTabs(for: client) : host.agentTabs(of: client.id) + userTabs(for: client))
+            : (shared ? host.tabs(withIDs: Set(state.handles.sharedTabIDs)) : host.agentTabs(of: client.id))
+        let tabs = candidates.filter { access(to: $0, client, state: state) != .notTheClients }
         var rows: [AgentJSON] = []
         var lines: [String] = []
         for tab in tabs {
@@ -364,7 +408,11 @@ import Foundation
             isWritten = true
         }
         if let full = tabLimit(client, opening: url) { return full }
-        guard let space = space(of: client) else { return Self.error("noSpace", "The \(personaName(of: client)) Persona has no space for agent tabs.") }
+        let destination: AgentSpaceInfo?
+        if let handle = arguments["space"]?.stringValue {
+            destination = state.handles.spaces.id(for: handle).flatMap { id in allowedSpaces(for: client).first { $0.id == id } }
+        } else { destination = space(of: client) }
+        guard let space = destination, client.session == nil || space.id == client.spaceID else { return Self.error("noSpace", "No allowed space matches this destination.") }
         var decision: AgentActivityEntry.Decision?
         if isWritten {
             switch await askAboutWrittenAddress(url, in: nil, handle: nil, client, state: state, box: box) {
@@ -376,6 +424,7 @@ import Foundation
         }
         // A session whose turn ended or that the user took over while the card waited opens nothing, and other calls may have opened tabs meanwhile.
         guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        guard allowedSpaces(for: client).contains(where: { $0.id == space.id }) else { return Self.error("noSpace", "The chosen space is no longer allowed.") }
         if decision != nil, var full = tabLimit(client, opening: url) {
             full.decision = decision
             return full
@@ -429,6 +478,11 @@ import Foundation
                 navigation = .reload
             }
         }
+        if client.pluginLevel != nil, tab.agentOwnerID == nil {
+            var reviewed = arguments
+            if case .load(let url) = navigation { reviewed["url"] = .string(url.absoluteString) }
+            if let refusal = await approvePluginMutation("navigate", arguments: reviewed, tab: tab, client: client, box: box) { return refusal }
+        }
         let written = arguments["url"] != nil
         var decision: AgentActivityEntry.Decision?
         if written, case .load(let url) = navigation {
@@ -451,7 +505,11 @@ import Foundation
         if client.kind == .inApp {
             if written, case .load(let url) = navigation { load = state.beginWrittenLoad(url, in: tab.id) } else { state.endWrittenLoad(in: tab.id) }
         }
-        host.navigate(tab.id, navigation)
+        if tab.agentOwnerID == client.id {
+            host.navigate(tab.id, navigation)
+        } else if !host.navigatePluginTab(tab.id, navigation) {
+            return Self.notAvailable("This tab cannot be navigated by the plugin.")
+        }
         var outcome = await finishLoad(of: tab.id, handle: handle, load: load, client, state: state, box: box, since: before, opened: false,
                                        history: navigation == .back || navigation == .forward, decision: decision)
         if case .load(let url) = navigation { outcome.site = AgentActivityEntry.site(of: url) }
@@ -470,7 +528,9 @@ import Foundation
         var decision = decision
         defer { if let load { state.stopAwaiting(load, in: tabID) } }
         while true {
+            let activity = beginActing(on: tabID)
             let loaded = await waitForLoad(of: tabID, load: load, client, state: state, since: before)
+            acting?.finish(activity)
             if Task.isCancelled { return Self.ended }
             guard let current = load, let question = state.takeHeldHop(of: current, in: tabID) else {
                 var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history)
@@ -484,7 +544,7 @@ import Foundation
                 return outcome
             }
             asked += 1
-            guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == client.id else {
+            guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == client.id, isInScope(tab, client) else {
                 var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history)
                 outcome.decision = decision
                 return outcome
@@ -493,7 +553,8 @@ import Foundation
             case .value(let answered): decision = answered ?? decision
             case .outcome(let refusal): return refusal
             }
-            guard !Task.isCancelled, client.isCurrent, host.tabs(withIDs: [tabID]).first?.agentOwnerID == client.id else { return Self.ended }
+            guard !Task.isCancelled, client.isCurrent, let currentTab = host.tabs(withIDs: [tabID]).first,
+                  currentTab.agentOwnerID == client.id, isInScope(currentTab, client) else { return Self.ended }
             before = state.activity(of: tabID)
             load = state.beginWrittenLoad(question.url, in: tabID)
             host.navigate(tabID, .load(question.url))
@@ -526,7 +587,7 @@ import Foundation
         if let ended = answerOutcome(answer, card: card, handle: handle ?? "", client: client) { return .outcome(ended) }
         guard !Task.isCancelled, client.isCurrent else { return .outcome(Self.ended) }
         owner.scope.add(question.url)
-        return .value(card.needsAuthentication ? .approvedWithTouchID : .approved)
+        return .value(approvalDecision(card))
     }
 
     /// An address the agent wrote, as rule P16 lets it open: http or https, with a host, on a site not excluded from AI.
@@ -570,7 +631,8 @@ import Foundation
             let activity = state.activity(of: tabID)
             let isHeld = load != nil && state.heldHops[tabID]?.loadID == load
             if activity.documents > before.documents || activity.stops > before.stops || activity.refusals > before.refusals || activity.isGone || isHeld { return true }
-            return host.tabs(withIDs: [tabID]).first?.agentOwnerID != client.id
+            guard let tab = host.tabs(withIDs: [tabID]).first else { return true }
+            return !client.isCurrent || !mayNavigate(tab, client) || !isInScope(tab, client) || (tab.agentOwnerID != client.id && !tab.isLoading)
         }
     }
 
@@ -580,7 +642,7 @@ import Foundation
         guard let tab = host.tabs(withIDs: [tabID]).first else {
             return Outcome(result: AgentToolResult(status: .error, code: "tabNotFound", text: "\(handle) closed before its page loaded."), reportedTabID: tabID)
         }
-        guard tab.agentOwnerID == client.id else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle)), reportedTabID: tabID) }
+        guard mayNavigate(tab, client), isInScope(tab, client) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle)), reportedTabID: tabID) }
         if activity.refusals > before.refusals {
             return Outcome(result: Self.refusal(.p16, "Arch stopped \(handle)'s navigation at an address that agents do not open: a site excluded from AI, an internal page, a file, or another app's link.",
                                                 handle: handle), reportedTabID: tabID)
@@ -613,7 +675,9 @@ import Foundation
         case .outcome(let failure): return failure
         }
         guard client.isCurrent else { return Self.ended }
-        host.closeAgentTab(tab.id)
+        if tab.agentOwnerID == client.id { host.closeAgentTab(tab.id) }
+        else if !host.closePluginTab(tab.id) { return Self.notAvailable("This tab cannot be closed by the plugin.") }
+        acting?.clear(tabID: tab.id)
         state.endWrittenLoad(in: tab.id)
         return Outcome(result: AgentToolResult(status: .ok, text: "Closed \(handle).", structured: ["tab": .string(handle), "closed": true]), site: tab.url.flatMap(AgentActivityEntry.site(of:)))
     }
@@ -672,6 +736,8 @@ import Foundation
         if case .refused(let rule, let sentence) = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
             return .outcome(Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle)))
         }
+        let activity = beginActing(on: tab.id)
+        defer { acting?.finish(activity) }
         let host = host
         let wait = scriptWait
         let reply = AgentOnce<Result<EngineReadableContent, any Error>>()
@@ -817,7 +883,13 @@ import Foundation
         var seen: Set<String> = []
         var rows: [AgentJSON] = []
         var lines: [String] = []
-        for page in await host.searchHistory(query, limit: AgentLimits.historyResults * 5, in: client.personaID) where rows.count < limit {
+        var pages: [AgentHistoryPage] = []
+        for persona in allowedPersonas(for: client) {
+            guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+            pages += await host.searchHistory(query, limit: AgentLimits.historyResults * 5, in: persona.id)
+            guard !Task.isCancelled, client.isCurrent, allowedPersonas(for: client).contains(where: { $0.id == persona.id }) else { return Self.ended }
+        }
+        for page in pages where rows.count < limit {
             guard AgentPolicy.showsTitle(of: page.url, allowsAI: allowsAI) else { continue }
             let address = AgentAddress.reduced(page.url).absoluteString
             guard address.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil || page.title.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil,
@@ -836,10 +908,14 @@ import Foundation
     // MARK: Tabs
 
     /// One of the grant's agent tabs by handle: not found for a handle this client was not given or a tab that closed, and refused (P17) for a tab the user took over.
+    func mayNavigate(_ tab: AgentTabInfo, _ client: AgentToolClient) -> Bool {
+        client.isCurrent && (tab.agentOwnerID == client.id || (client.pluginLevel == .actInAllTabs && tab.agentOwnerID == nil && userTabs(for: client).contains { $0.id == tab.id }))
+    }
+
     func agentTab(_ handle: String, _ client: AgentToolClient, state: AgentGrantState) -> Resolved<(AgentTabInfo, String)> {
         guard let id = state.handles.tabs.id(for: handle) else { return .outcome(Self.error("tabNotFound", "This client has no tab \(handle).")) }
         guard let tab = host.tabs(withIDs: [id]).first else { return .outcome(Self.error("tabNotFound", "\(handle) is closed.")) }
-        guard tab.agentOwnerID == client.id else { return .outcome(Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle))) }
+        guard mayNavigate(tab, client), isInScope(tab, client) else { return .outcome(Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle))) }
         return .value((tab, handle))
     }
 
@@ -853,6 +929,11 @@ import Foundation
 
     /// How the client may use the tab as it is now, on every call: its own agent tab while the tab is in its agent folder, and a tab the user shared while the tab is the user's. A shared tab that has moved into an agent folder is no longer shared, and leaves the shared list. A tab never changes Persona, and the user shared one of the grant's Persona.
     func access(to tab: AgentTabInfo, _ client: AgentToolClient, state: AgentGrantState) -> AgentTabAccess {
+        guard client.isCurrent, isInScope(tab, client) else { return .notTheClients }
+        if let level = client.pluginLevel, tab.agentOwnerID == nil {
+            guard userTabs(for: client).contains(where: { $0.id == tab.id }) else { return .notTheClients }
+            return .shared(acting: level == .actInAllTabs)
+        }
         let isShared = state.handles.sharedTabIDs.contains(tab.id)
         if isShared, tab.agentOwnerID != nil {
             state.handles.sharedTabIDs.removeAll { $0 == tab.id }
@@ -869,9 +950,35 @@ import Foundation
          "loading": .bool(tab.isLoading), "engine": .string(tab.engine.rawValue)]
     }
 
+    func allowedPersonas(for client: AgentToolClient) -> [AgentPersonaInfo] {
+        host.personas.filter { persona in
+            guard let scope = client.grantScope else { return persona.id == client.personaID }
+            return scope.personaIDs?.contains(persona.id) ?? true
+        }
+    }
+
+    func allowedSpaces(for client: AgentToolClient) -> [AgentSpaceInfo] {
+        allowedPersonas(for: client).flatMap { host.spaces(in: $0.id) }.filter { client.grantScope?.spaceIDs?.contains($0.id) ?? true }
+    }
+
+    func userTabs(for client: AgentToolClient) -> [AgentTabInfo] {
+        var seen: Set<UUID> = []
+        return allowedPersonas(for: client).flatMap { host.userTabs(in: $0.id) }.filter { isInScope($0, client) && seen.insert($0.id).inserted }
+    }
+
+    func isInScope(_ tab: AgentTabInfo, _ client: AgentToolClient) -> Bool {
+        // Legacy clients and sessions retain the host's existing Persona checks, including small windows without a space.
+        guard client.grantScope != nil else { return true }
+        guard let spaceID = tab.spaceID else {
+            guard client.grantScope?.spaceIDs == nil else { return false }
+            return allowedPersonas(for: client).contains { host.userTabs(in: $0.id).contains { $0.id == tab.id } }
+        }
+        return allowedSpaces(for: client).contains { $0.id == spaceID }
+    }
+
     /// The grant's or session's space, or the Persona's first space once that one is gone.
     func space(of client: AgentToolClient) -> AgentSpaceInfo? {
-        let spaces = host.spaces(in: client.personaID)
+        let spaces = allowedSpaces(for: client)
         return spaces.first { $0.id == client.spaceID } ?? spaces.first
     }
 
@@ -880,7 +987,8 @@ import Foundation
     }
 
     func personaName(of client: AgentToolClient) -> String {
-        host.personas.first { $0.id == client.personaID }?.name ?? "deleted"
+        let destination = space(of: client)?.id
+        return allowedPersonas(for: client).first { host.spaces(in: $0.id).contains { $0.id == destination } }?.name ?? "deleted"
     }
 
     func personaName(of grant: AgentGrant) -> String {
@@ -912,6 +1020,7 @@ import Foundation
         switch report {
         case .addressChanged, .loaded: approvals.withdraw(tab: tabID, owner: ownerID, document: state?.activity(of: tabID).pages ?? Int.max)
         case .closed, .takenOver:
+            acting?.clear(tabID: tabID)
             state?.endWrittenLoad(in: tabID)
             approvals.withdraw(tab: tabID, owner: ownerID, document: nil)
             if case .takenOver = report { releaseInputCheck(in: tabID) }
@@ -1199,6 +1308,31 @@ import Foundation
         error("notAvailable", text)
     }
 
+    func approvePluginMutation(_ tool: String, arguments: [String: AgentJSON], tab: AgentTabInfo, client: AgentToolClient, box: AgentCallBox) async -> Outcome? {
+        guard client.isCurrent, isInScope(tab, client),
+              tab.agentOwnerID == client.id || (tab.agentOwnerID == nil && client.pluginLevel == .actInAllTabs && userTabs(for: client).contains(where: { $0.id == tab.id })) else {
+            return Outcome(result: Self.refusal(.p17, AgentPolicy.entry(.p17).sentence))
+        }
+        guard AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI) else { return Outcome(result: Self.refusal(.p16, AgentPolicy.entry(.p16).sentence)) }
+        let action = tool == "navigate" ? "Navigate this tab" : tool == "close_tab" ? "Close this tab" : "Rename this tab"
+        var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: false, kind: .step, isSensitive: false,
+                                 offers: [.allowOnce, .deny, .denyAndStop], action: NSLocalizedString(action, bundle: host.grantLocalizationBundle, comment: ""),
+                                 tabID: tab.id, site: tab.url?.host, exactText: arguments["url"]?.stringValue ?? arguments["action"]?.stringValue ?? arguments["name"]?.stringValue,
+                                 createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.documentID = tab.documentID
+        box.approvalID = card.id
+        let answer = await request(card, for: client)
+        if let refusal = answerOutcome(answer, card: card, handle: "", client: client) { return refusal }
+        box.pluginDecision = approvalDecision(card)
+        guard client.isCurrent, !Task.isCancelled, let current = host.tabs(withIDs: [tab.id]).first,
+              current.showsSameDocument(as: tab), isInScope(current, client) else { return Self.ended }
+        return nil
+    }
+
+    func approvalDecision(_ card: AgentApproval) -> AgentActivityEntry.Decision {
+        approvals.wasAutomaticallyApproved(card.id) ? .auto : (card.needsAuthentication ? .approvedWithTouchID : .approved)
+    }
+
     /// Shows a card for the client's call and waits for the user's answer, at most until the call's deadline. A session an outside client started with `--deny-approvals` gets a denial at once, and no card opens; nor does one for a call whose session's turn ended or that the user took over.
     func request(_ card: AgentApproval, for client: AgentToolClient) async -> AgentApprovalAnswer {
         guard !client.deniesApprovals else { return .ended(Self.deniedApprovalsReason) }
@@ -1243,6 +1377,7 @@ struct AgentToolClient {
     /// The grant's or session's ID, which owns its agent tabs.
     var id: UUID
     var personaID: UUID
+    var grantScope: AgentGrantScope?
     /// The space where its agent folder goes; one that is gone falls back to the Persona's first.
     var spaceID: UUID
     var level: AgentAccessLevel
@@ -1257,6 +1392,9 @@ struct AgentToolClient {
     var isOutsideClient: Bool
     /// A session an outside client started with `--deny-approvals`: each card is denied at once, and none opens.
     var deniesApprovals = false
+    var pluginLevel: AgentPluginGrantChoice.Level?
+    var pluginAutomaticallyApproves = false
+    var pluginIsCurrent: (@MainActor () -> Bool)?
     /// Set for an in-app session.
     var session: Session?
     /// The in-app session itself, whose scope the host checks written addresses and redirect hops against and adds the addresses the user allows to.
@@ -1265,6 +1403,7 @@ struct AgentToolClient {
     init(grant: AgentGrant) {
         id = grant.id
         personaID = grant.personaID
+        grantScope = grant.scope
         spaceID = grant.spaceID
         level = grant.level
         scopes = grant.scopes
@@ -1272,6 +1411,14 @@ struct AgentToolClient {
         folderName = AgentToolHost.folderName(for: grant.client)
         kind = .outside
         isOutsideClient = true
+    }
+
+    @MainActor init(plugin access: AgentPluginAccess) {
+        self.init(grant: access.grant)
+        pluginLevel = access.record.choice.level
+        pluginAutomaticallyApproves = access.record.choice.approvals == .automatic
+        pluginIsCurrent = { access.isCurrent() }
+        isOutsideClient = false
     }
 
     /// An in-app session, whose `search_history` follows Let In-App Agents Search History and which starts no tasks of its own.
@@ -1295,6 +1442,7 @@ struct AgentToolClient {
 
     /// Whether the call's session still runs it: not ended, not taken over, and in the turn and take-over it arrived in. An outside client's grant always does.
     @MainActor var isCurrent: Bool {
+        if let pluginIsCurrent, !pluginIsCurrent() { return false }
         guard let owner = inAppSession, let session else { return true }
         return !owner.hasEnded && !owner.isTakenOver && owner.callEpoch == session.callEpoch && owner.takeoverGeneration == session.takeoverGeneration
     }
@@ -1407,11 +1555,16 @@ extension AgentToolHost {
         for space in spaces {
             let handle = handles.spaces.handle(for: space.id)
             let count = agentTabs.filter { $0.spaceID == space.id }.count
-            rows.append(["handle": .string(handle), "name": .string(space.name), "agentTabs": .number(Double(count))])
-            lines.append("\(handle)  \(space.name)  \(count == 1 ? "1 agent tab" : "\(count) agent tabs")")
+            var row: [String: AgentJSON] = ["handle": .string(handle), "name": .string(space.name), "agentTabs": .number(Double(count))]
+            let persona = allowedPersonas(for: client).first { host.spaces(in: $0.id).contains { $0.id == space.id } }?.name
+            if client.grantScope != nil { row["persona"] = persona.map(AgentJSON.string) }
+            rows.append(.object(row))
+            let place = client.grantScope != nil ? "\(persona ?? "") / \(space.name)" : space.name
+            lines.append("\(handle)  \(place)  \(count == 1 ? "1 agent tab" : "\(count) agent tabs")")
         }
         let persona = host.personas.first { $0.id == client.personaID }?.name ?? "deleted"
-        let summary = spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
+        let summary = client.grantScope != nil ? "This grant allows \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
+            : spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["spaces": .array(rows)])
     }
 

@@ -244,6 +244,10 @@ public struct AgentRunRequest: Sendable {
     public var grant: AgentRunGrant
     /// For an outside client's run, the run tabs the user shared with the client; the others are its agent tabs.
     public var sharedTabs: Set<UUID> = []
+    /// An outside run rechecks this scope when a tab moves during a provider call.
+    public var browserGrant: AgentGrant?
+    /// Plugin runs recheck their live grant before every page read and action.
+    public var isCurrent: (@MainActor @Sendable () -> Bool)?
     /// The shared run tabs the user let the client rename on P19's card, which the run renames without asking.
     public var renamingSharedTabs: Set<UUID> = []
 

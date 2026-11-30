@@ -108,7 +108,7 @@ struct ConnectedAgentRows: View {
     @ObservedObject var agents: AgentService
 
     var body: some View {
-        let connected = agents.connectedGrants
+        let connected = agents.connectedClients
         if !connected.isEmpty {
             VStack(spacing: 2) {
                 ForEach(connected) { ConnectedAgentRow(agents: agents, grant: $0) }
@@ -131,7 +131,7 @@ private struct ConnectedAgentRow: View {
         HStack(spacing: 8) {
             Button { windowModel.showClientPanel(grant.id) } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "terminal")
+                    Image(systemName: agents.pluginGrants.contains(where: { $0.id == grant.id }) ? "puzzlepiece.extension" : "terminal")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 18)
@@ -180,6 +180,7 @@ private struct AgentsIndicatorMenu: View {
     /// The cards that wait, which a client's row names, since a composer or a session in the column does not give way to a client's panel.
     @ObservedObject var approvals: AgentApprovals
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(agents: AgentService) {
         self.agents = agents
@@ -195,7 +196,7 @@ private struct AgentsIndicatorMenu: View {
                         windowModel.showAgentSession(session.id)
                     }
                 }
-                ForEach(agents.connectedGrants) { grant in
+                ForEach(agents.connectedClients) { grant in
                     let waits = approvals.pending.contains { $0.ownerID == grant.id }
                     Button(waits ? localized("\(grant.client.displayName) \u{2014} Waiting for You") : grant.client.displayName) { windowModel.showClientPanel(grant.id) }
                 }
@@ -204,7 +205,7 @@ private struct AgentsIndicatorMenu: View {
             } label: {
                 Image(systemName: "sparkles")
                     .font(.system(size: 11))
-                    .symbolEffect(.pulse)
+                    .symbolEffect(.pulse, isActive: !reduceMotion)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)

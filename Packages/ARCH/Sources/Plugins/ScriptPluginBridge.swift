@@ -23,6 +23,7 @@ final class ScriptPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
     /// Defines `arch` in the document's world. Each call sends `{call, args}` as JSON text and resolves with the JSON reply parsed, or rejects with an error whose message names the failure: a `PluginError` or `AIError` case, or `invalidCall` for a call the handler cannot read or a value the storage cannot hold. An argument left out or `undefined` is not sent, which tells `storage.set(key)`, which removes the key, from `storage.set(key, null)`. `ai.stream(request, onText)` asks for the reply's text with `ai.next` until the reply ends, waits for `onText` with each piece, and resolves as `ai.reply` does; when `onText` throws, it stops the request with `ai.cancel` and rejects with what `onText` threw. In the background document, the delivery function, `__archDeliver(kind, payload)`, runs the listener for a command, with an invocation whose `showPanel(itemId)` alone carries the run's gesture, or for a page script value and returns the value's reply as JSON text, or null; a command without a listener throws `noListener`. It runs an event's listeners one after another and returns null once the last one settles, or JSON text that names the failure: `{"noListener": true}` when the script set none for the kind, and `{"error": text}` with what a listener threw, so that `ScriptPlugin` reads the failure without WebKit's exception details.
     var script: String {
         let permitsAgent = (context as? any PluginAgentContext)?.permitsAgentRuns == true
+        let permitsBrowse = context.grant.permissions.contains(.agentBrowse)
         let listens = role == .background
         return #"""
     (() => {
@@ -91,7 +92,10 @@ final class ScriptPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
       }
       Object.defineProperty(window, "arch", {
         value: Object.freeze({
-          ...(\#(permitsAgent) ? { agent: Object.freeze({ run: (options) => call("agent.run", [options]) }) } : {}),
+          ...(\#(permitsAgent || permitsBrowse) ? { agent: Object.freeze({
+            ...(\#(permitsBrowse) ? { call: (name, args = {}) => call("agent.call", [name, args]) } : {}),
+            ...(\#(permitsAgent) ? { run: (options) => call("agent.run", [options]) } : {}),
+          }) } : {}),
           ai: Object.freeze({ reply: (request) => call("ai.reply", [request]), stream }),
           net: Object.freeze({ fetch: (url, options) => call("net.fetch", [url, ...given(options)]) }),
           ...(\#(listens) ? {
@@ -196,6 +200,25 @@ final class ScriptPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
             return replyHandler(nil, BridgeFailure.invalidCall.rawValue)
         }
         switch call.call {
+        case "agent.call":
+            guard call.args.count == 2, let name = try? call.text(0), case let .object(arguments)? = call.value(1) else {
+                return replyHandler(nil, BridgeFailure.invalidCall.rawValue)
+            }
+            guard context.grant.permissions.contains(.agentBrowse) else { return replyHandler(nil, "permissionDenied") }
+            let number = nextRequestNumber
+            nextRequestNumber += 1
+            waitsForArch?(true)
+            replies[number] = Task {
+                defer {
+                    waitsForArch?(false)
+                    replies[number] = nil
+                }
+                do {
+                    let result = try await context.callAgentTool(name, arguments: arguments)
+                    guard !hasEnded else { throw PluginError.stopped }
+                    Self.reply(.success(result), to: replyHandler)
+                } catch { Self.reply(.failure(error), to: replyHandler) }
+            }
         case "agent.run":
             guard let agent = context as? any PluginAgentContext, agent.permitsAgentRuns, call.args.count == 1,
                   let options = call.value(0) else { return replyHandler(nil, "permissionDenied") }

@@ -902,6 +902,23 @@ import Testing
         #expect(AgentPointerCheck.readSource(pid_t(Int32.max)) == nil)
     }
 
+    @Test func rejectedPointerAttemptsReportWithoutApproving() {
+        var approved = 0
+        var rejected = 0
+        let button = AgentPointerButton(title: "Allow", requiresPointer: true, onRejected: { rejected += 1 }) { approved += 1 }
+        let coordinator = button.makeCoordinator()
+        let view = AgentPointerNSButton(title: "Allow", target: coordinator, action: #selector(AgentPointerButton.Coordinator.press(_:)))
+        coordinator.press(view)
+        coordinator.press(nil)
+        #expect(approved == 0)
+        #expect(rejected == 2)
+
+        let cancel = AgentPointerButton(title: "Cancel", requiresPointer: false, onRejected: { rejected += 1 }) { approved += 1 }
+        cancel.makeCoordinator().press(nil)
+        #expect(approved == 1)
+        #expect(rejected == 2)
+    }
+
     @Test func onlyTheClickTheButtonTracksCounts() async throws {
         // The button reads the app's current event.
         // Regression check 76 covers its tracking loop, which takes events from the window server.

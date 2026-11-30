@@ -21,6 +21,8 @@ public final class AgentRunner: ObservableObject {
     private let host: any AgentBrowserHost
     private let client: any AIClient
     private let activity: AgentActivityLog?
+    weak var acting: AgentActingState?
+    var hookActivityName: ((UUID) -> String?)?
     private let resolve: (AIFeatureID, AIRouteChoice) throws -> [AIModelRef]
     private let provider: (AIProviderID) -> AIProviderConfiguration?
     private let allowsAI: (URL) -> Bool
@@ -33,7 +35,7 @@ public final class AgentRunner: ObservableObject {
     static let maximumRunning = 2
     private var slotsInUse = 0
     /// Each waiting run's continuation, which takes nil with the slot, or the result of a run that ended while it waited.
-    private var slotWaiters: [(id: UUID, continuation: CheckedContinuation<AgentRunResult?, Never>)] = []
+    private var slotWaiters: [(id: UUID, ownerID: UUID, tabIDs: Set<UUID>, continuation: CheckedContinuation<AgentRunResult?, Never>)] = []
     /// How many times each feature's kept runs were deleted with `deleteKeptRuns(of:)`. A run keeps its session only if the count has not changed since the run was requested.
     private var endings: [AIFeatureID: Int] = [:]
 
@@ -75,10 +77,30 @@ public final class AgentRunner: ObservableObject {
         for run in running.values {
             run.execution.active = false
             run.task.cancel()
+            acting?.clear(callID: run.execution.activityID)
         }
         let waiting = slotWaiters
         slotWaiters.removeAll()
         for waiter in waiting { waiter.continuation.resume(returning: AgentRunResult(status: .cancelled)) }
+    }
+
+    /// Stops matching bounded runs before another model tool can execute.
+    func cancel(ownerID: UUID, tabID: UUID? = nil) {
+        for run in running.values where run.execution.ownerID == ownerID && (tabID == nil || run.execution.tabs.contains { $0.id == tabID }) {
+            run.execution.active = false
+            run.task.cancel()
+            acting?.clear(callID: run.execution.activityID)
+        }
+        let waiting = slotWaiters.filter { $0.ownerID == ownerID && (tabID.map($0.tabIDs.contains) ?? true) }.map(\.id)
+        for id in waiting { withdrawWaiter(id, with: AgentRunResult(status: .cancelled)) }
+    }
+
+    func savedHook(for ownerID: UUID) -> UUID? {
+        guard let run = running.values.first(where: { $0.execution.ownerID == ownerID }) else { return nil }
+        switch run.execution.request.origin {
+        case .hook(let hook, _), .test(let hook, _): return hook
+        case .outsideClient: return nil
+        }
     }
 
     /// Checks the grant, tabs, site policy, route, and daily limit before one bounded run.
@@ -109,7 +131,7 @@ public final class AgentRunner: ObservableObject {
         }
         // A run beyond two waits for a slot within its time limit, so that hooks that fire together do not fail.
         let waitStarted = ContinuousClock.now
-        if let ended = await takeSlot(within: options.limits.timeout) { return ended }
+        if let ended = await takeSlot(within: options.limits.timeout, ownerID: Self.ownerID(of: request), tabIDs: Set(request.tabs)) { return ended }
         defer { releaseSlot() }
         let requested = Set(request.tabs)
         let open = request.tabs.compactMap { currentTab($0, of: request, personaID: personaID) }
@@ -157,6 +179,16 @@ public final class AgentRunner: ObservableObject {
 
         let id = UUID()
         let execution = Execution(request: request, personaID: personaID, tabs: selected, closed: closed, ending: ending, rename: rename)
+        if case .user = request.promptSource {
+            switch request.origin {
+            case .hook(let hook, _), .test(let hook, _): execution.hookName = hookActivityName?(hook)
+            case .outsideClient: break
+            }
+        }
+        // A run reads its tabs' titles into the first model message before any tool call.
+        for tab in selected {
+            _ = acting?.begin(tabID: tab.id, ownerID: execution.ownerID, name: execution.name, connectionID: nil, callID: execution.activityID)
+        }
         let cli = usesCLI == true
         let task = Task { await self.perform(execution, models: models, cli: cli) }
         execution.task = task
@@ -167,25 +199,27 @@ public final class AgentRunner: ObservableObject {
             try await Task.sleep(for: remaining)
             execution.timedOut = true
             execution.active = false
+            acting?.clear(callID: execution.activityID)
             task.cancel()
         }
         defer {
             timeout.cancel()
             running[id] = nil
             isRunning = !running.isEmpty
+            acting?.clear(callID: execution.activityID)
         }
         let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         return result
     }
 
     /// Takes a slot at once while fewer than two runs hold one, or waits for one in arrival order; nil once the slot is the run's, or the result of a run that its time limit, its caller, or Stop All Agents ended first.
-    private func takeSlot(within limit: Duration) async -> AgentRunResult? {
+    private func takeSlot(within limit: Duration, ownerID: UUID, tabIDs: Set<UUID>) async -> AgentRunResult? {
         if slotsInUse < Self.maximumRunning { slotsInUse += 1; return nil }
         let id = UUID()
         let timer = Task { try await Task.sleep(for: limit); self.withdrawWaiter(id, with: AgentRunResult(status: .timedOut, code: "timeout")) }
         defer { timer.cancel() }
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { slotWaiters.append((id, $0)) }
+            await withCheckedContinuation { slotWaiters.append((id, ownerID, tabIDs, $0)) }
         } onCancel: {
             Task { @MainActor in self.withdrawWaiter(id, with: AgentRunResult(status: .cancelled)) }
         }
@@ -206,12 +240,25 @@ public final class AgentRunner: ObservableObject {
         AgentRunResult(status: .refused, code: code, message: message)
     }
 
+    private static func ownerID(of request: AgentRunRequest) -> UUID {
+        switch request.origin {
+        case .outsideClient(let grant, _): return grant
+        case .hook(_, let run), .test(_, let run): return run
+        }
+    }
+
     /// A run tab as the host shows it now, while the run may still use it: a hook's open tab of the Persona that is no agent's, an outside client's own agent tab, or a tab the user shared with the client that no agent folder holds.
     private func currentTab(_ id: UUID, of request: AgentRunRequest, personaID: UUID) -> AgentTabInfo? {
+        guard request.isCurrent?() != false else { return nil }
         guard case .outsideClient(let grant, _) = request.origin else {
             return host.userTabs(in: personaID).first { $0.id == id && $0.agentOwnerID == nil }
         }
-        return host.tabs(withIDs: [id]).first { !$0.isPrivate && (request.sharedTabs.contains(id) ? $0.agentOwnerID == nil : $0.agentOwnerID == grant) }
+        return host.tabs(withIDs: [id]).first { tab in
+            if tab.isPrivate { return false }
+            if let browserGrant = request.browserGrant, browserGrant.scope != nil,
+               !AgentToolHost(host: host, allowsAI: allowsAI).isInScope(tab, AgentToolClient(grant: browserGrant)) { return false }
+            return request.sharedTabs.contains(id) ? tab.agentOwnerID == nil : tab.agentOwnerID == grant
+        }
     }
 
     /// Compares two page addresses while ignoring their fragments.
@@ -226,6 +273,7 @@ public final class AgentRunner: ObservableObject {
     /// The state of one run while it runs: its request, tabs, actions, messages, and limits.
     @MainActor
     private final class Execution {
+        let activityID = UUID()
         let request: AgentRunRequest
         let personaID: UUID
         let tabs: [AgentTabInfo]
@@ -240,9 +288,19 @@ public final class AgentRunner: ObservableObject {
         var timedOut = false
         /// The run's work, whose cancel takes effect before the task next runs.
         var task: Task<AgentRunResult, Never>?
+        var hookName: String?
+
+        var ownerID: UUID { AgentRunner.ownerID(of: request) }
+
+        var name: String {
+            switch request.promptSource {
+            case .user: return hookName.flatMap { $0.isEmpty ? nil : $0 } ?? "Arch"
+            case .program(let name): return name
+            }
+        }
 
         /// Whether a call may still act for the run: neither Stop All Agents nor the time limit ended it, its caller has not cancelled it, and the calling task is not cancelled. A request queued on the main actor before the run's task takes its cancel sees it here.
-        var isLive: Bool { active && task?.isCancelled != true && !Task.isCancelled }
+        var isLive: Bool { active && task?.isCancelled != true && !Task.isCancelled && request.isCurrent?() != false }
 
         init(request: AgentRunRequest, personaID: UUID, tabs: [AgentTabInfo], closed: AgentRunClosedTab?, ending: Int, rename: @escaping Rename) {
             self.request = request

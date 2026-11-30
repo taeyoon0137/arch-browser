@@ -258,6 +258,9 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func navigate(_ tabID: UUID, _ navigation: AgentNavigation)
     /// Closes an agent tab without asking its page; it joins neither the closed list nor the tab close log, and reports nothing.
     func closeAgentTab(_ tabID: UUID)
+    /// Mutations of a user tab after the tool host checks a plugin's All Tabs grant and approval.
+    func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool
+    func closePluginTab(_ tabID: UUID) -> Bool
     /// The tab's main frame text through `readableContent(limit:completion:)`, which may never answer while the page shows a dialog.
     func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void)
     /// Runs a function expression of the agents' page script in the tab's main frame, in the script world `world`, through `executeJavaScript(_:inWorld:completion:)`. A tab that no window shows gets a viewport of a window's size first, so that its page lays out. It may never answer while the page shows a dialog.
@@ -284,6 +287,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func searchHistory(_ query: String, limit: Int, in persona: UUID) async -> [AgentHistoryPage]
     /// Adds the Agents Persona, empty and with no sign-ins, and returns its ID.
     func makeAgentsPersona() -> UUID
+    /// Creates the client's dedicated space after the user approves the grant.
+    func makeAgentSpace(in personaID: UUID, named name: String) -> AgentSpaceInfo?
+    /// The app's catalog for the grant interface.
+    var grantLocalizationBundle: Bundle { get }
     /// The Persona whose profiles get no remembered permission answers and whose permission requests are denied without a card (agent decision 9), or nil for none.
     func setAgentOnlyPersona(_ id: UUID?)
     /// The front main window, opened if none is, for the grant sheet.
@@ -307,6 +314,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
 }
 
 public extension AgentBrowserHost {
+    func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool { false }
+    func closePluginTab(_ tabID: UUID) -> Bool { false }
+    func makeAgentSpace(in personaID: UUID, named name: String) -> AgentSpaceInfo? { nil }
+    var grantLocalizationBundle: Bundle { .module }
     var searchResultsAddress: AgentSearchResultsAddress? { nil }
     func trustedInput(of tabID: UUID) -> AgentTabInput? { nil }
 }

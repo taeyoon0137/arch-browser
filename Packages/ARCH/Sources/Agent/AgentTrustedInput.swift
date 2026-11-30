@@ -91,13 +91,14 @@ extension AgentToolHost {
 
     /// Runs an action as trusted input where the tab offers it, after any trusted action that still runs in the tab. Each call's preparation checks the element again, as `act` does, and arms the target check; the call then waits until the check has the call's events, cancelled ones included, so that an action whose events the check cancelled is `stale`, and one whose first event does not come within `inputCheckWait` is `stale` too, after which the tab acts through DOM events; a pointer move or a wheel turn that does not come goes again as DOM events instead. Once `type`'s text went, `didType` records the form for P5 at once, and a failure after it says that the field may hold the text.
     func trustedAction(_ tool: String, _ arguments: [String: AgentJSON], tab: AgentTabInfo, handle: String, access: AgentTabAccess, target: AgentRefTarget?, facts: AgentElementFacts?,
-                       state: AgentGrantState, didType: () -> Void) async -> TrustedInputOutcome {
+                       state: AgentGrantState, mayAct: () -> Bool, didType: () -> Void) async -> TrustedInputOutcome {
         guard access == .agentTab, (target?.frame ?? 0) == 0, let calls = Self.inputCalls(tool, arguments, facts: facts) else { return .useDOM }
         // The target check holds one action's check, which another action's arming would replace while the first one's events still come.
         while state.inputTabs.contains(tab.id) {
             try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled { return .ended(Self.ended) }
         }
+        guard mayAct() else { return .ended(Self.ended) }
         guard !state.domInputTabs.contains(tab.id), let input = host.trustedInput(of: tab.id) else { return .useDOM }
         state.inputTabs.insert(tab.id)
         defer { state.inputTabs.remove(tab.id) }
@@ -110,6 +111,7 @@ extension AgentToolHost {
             return .ended(outcome)
         }
         func enterThroughDOM() async -> TrustedInputOutcome {
+            guard mayAct() else { return end(Self.ended) }
             let outcome = await pressEnterThroughDOM(target, tab: tab, handle: handle, hit: hit)
             if case .ended(let failure) = outcome { return end(failure) }
             return outcome
@@ -119,6 +121,10 @@ extension AgentToolHost {
             switch await pageScript(.prepare(preparation(for: call, tool: tool, arguments: arguments, target: target, facts: facts)), in: tab, as: AgentInputReply.self, handle: handle) {
             case .outcome(let failure): return end(failure)
             case .value(let value): reply = value
+            }
+            guard mayAct() else {
+                if let token = reply.token { endCheckLater(token, in: tab) }
+                return end(Self.ended)
             }
             if let problem = reply.problem {
                 if ["noCheck", "inFrame", "noFocus", "noSelection", "readOnly", "inner"].contains(problem) { return index == 0 ? .useDOM : await enterThroughDOM() }
@@ -131,6 +137,7 @@ extension AgentToolHost {
             } catch EngineInputError.unsupported where call == .key(.space, []) && reply.editable == true {
                 // An engine that presses no Space types one into the field that would receive it.
                 guard case .value = await pageScript(.inputState(token: token, need: AgentInputNeed(text: 1), cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle),
+                      mayAct(),
                       (try? input.input.insertText(" ")) != nil else {
                     await endCheck(token, in: tab, handle: handle)
                     return .useDOM

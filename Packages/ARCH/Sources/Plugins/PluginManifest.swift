@@ -164,6 +164,8 @@ public enum PluginPermission: String, Hashable, Codable, Sendable, CaseIterable 
     case network
     /// Search the pages that the plugin's Persona visited (`PluginContext.history(matching:limit:)`).
     case history
+    /// Browser agent tools within the plugin's Persona, with the agent host's site checks and approvals.
+    case agentBrowse = "agent.browse"
 
     /// What the permission lets a plugin do, as a sentence that Settings shows.
     public var summary: String {
@@ -179,6 +181,7 @@ public enum PluginPermission: String, Hashable, Codable, Sendable, CaseIterable 
         case .notifications: return localized("Show notifications under the plugin's name")
         case .network: return localized("Send requests to the listed hosts")
         case .history: return localized("Search your browsing history in this Persona")
+        case .agentBrowse: return "Use agent tools to read and interact with websites in this Persona, signed in as you"
         }
     }
 }

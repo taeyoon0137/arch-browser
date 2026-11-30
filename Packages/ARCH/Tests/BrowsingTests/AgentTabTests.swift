@@ -24,6 +24,28 @@ import Testing
         return (tab, page)
     }
 
+    @Test func oneClientGetsASeparateFolderInEachAllowedSpace() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchAgentSpaces-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(testRegistry: registry, directory: directory)
+        let first = try #require(session.spaces.first)
+        let second = session.makeSpace(in: first.resolvedPersonaID, named: "Research")
+        let otherPersona = session.addPersona(named: "Work")
+        let third = try #require(session.spaces(in: otherPersona.id).first)
+        let address = try #require(URL(string: "https://fixture.invalid/task"))
+        let tabs = try [first, second, third].map { space in
+            try #require(session.openAgentTab(url: address, engine: .webKit, owner: owner, folderName: "Client", in: space.id))
+        }
+        #expect(tabs.map(\.spaceID) == [first.id, second.id, third.id])
+        #expect(tabs.map(\.personaID) == [first.resolvedPersonaID, first.resolvedPersonaID, otherPersona.id])
+        #expect(Set(tabs.compactMap(\.folderID)).count == 3)
+        let repeated = try #require(session.openAgentTab(url: address, engine: .webKit, owner: owner, folderName: "Client", in: second.id))
+        #expect(repeated.folderID == tabs[1].folderID)
+    }
+
     @Test func agentFoldersAndTheirTabsStayOutOfSessionJSONAndAreGoneAfterARelaunch() throws {
         let folders = Folders()
         let agentFolder = TabFolder(spaceID: space.id, name: "claude \u{00B7} Terminal", isPinned: false, agentSessionID: owner)

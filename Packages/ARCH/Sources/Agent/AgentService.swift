@@ -28,6 +28,7 @@ import Foundation
     @Published public private(set) var state: SettingsState
     /// Grants until Arch quits, which `agent.json` never keeps.
     @Published public private(set) var launchGrants: [AgentGrant] = []
+    private var onceConnections: [UUID: UUID] = [:]
     /// Why the control socket does not listen while it should, as when another Arch uses it.
     @Published public private(set) var channelProblem: String?
     /// Why the last change to `agent.json` was not written.
@@ -37,6 +38,7 @@ import Foundation
     /// In-app sessions in the order they started, until the user deletes them or Arch quits.
     @Published public private(set) var sessions: [AgentSession] = []
     public let activity: AgentActivityLog
+    public let acting = AgentActingState()
     private var hookCLIs: [UUID: AgentHookCLIRun] = [:]
     /// Shell hook runs by their run's ID, whose `arch-cli` presents `ARCH_HOOK_TICKET` (`docs/hooks.md`, Shell scripts).
     private var shellHookRuns: [UUID: ShellHookRunAccess] = [:]
@@ -48,7 +50,15 @@ import Foundation
     }
     private var runObserver: AnyCancellable?
     /// The agent runner, made at first use; tests give their own, over a scripted model.
-    var runService: AgentRunner?
+    var runService: AgentRunner? {
+        didSet {
+            runService?.acting = acting
+            runService?.hookActivityName = { [weak self] in self?.hookActivityName?($0) }
+        }
+    }
+    public var hookActivityName: ((UUID) -> String?)?
+    /// Ends a saved hook's permission and current work; the hook registry owns its persisted pause.
+    public var revokeHookAccess: ((UUID) -> Void)?
     public var runs: AgentRunner {
         if let runService { return runService }
         let runner = AgentRunner(host: host, ai: .shared, activity: activity)
@@ -114,7 +124,7 @@ import Foundation
     static let settingsFileName = "agent.json"
     static let activityFileName = "agent-activity.json"
 
-    private let dependencies: Dependencies
+    let dependencies: Dependencies
     private let file: AgentSettingsFile
     private var endpoint: AgentEndpoint?
     private var connections: [UUID: ClientConnection] = [:]
@@ -127,6 +137,11 @@ import Foundation
     private var questions: [AgentClientIdentity.Key: Task<AgentGrant?, Never>] = [:]
     /// What the tool host keeps for each grant in force since its first call this launch.
     private var states: [UUID: AgentGrantState] = [:]
+    @Published var pluginAccesses: [UUID: AgentPluginAccess] = [:]
+    @Published var launchPluginGrants: [AgentPluginGrant] = []
+    @Published public internal(set) var pluginGrantProblem: String?
+    var pluginGrantChanges: [AgentPluginGrantKey: UUID] = [:]
+    var oncePluginAccesses: [UUID: UUID] = [:]
     private var usedThisLaunch: Set<UUID> = []
     private var expiryTimer: Timer?
     /// The write that Settings' agent runs a day waits to make.
@@ -185,9 +200,11 @@ import Foundation
         unverifiedAgentsPersonaID = file.unverifiedAgentsPersonaID()
         state = FileManager.default.fileExists(atPath: file.fileURL.path) ? .reading : .ready
         applyAgentOnlyPersona()
+        configurePluginApprovals()
         host.personasDidChange = { [weak self] in self?.personasDidChange() }
         host.userDocumentDidEnd = { [weak self] tabID, documentID in
             guard let self else { return }
+            self.acting.clear(tabID: tabID)
             for card in self.approvals.pending where card.tabID == tabID && card.documentID == documentID {
                 self.approvals.withdraw(card.id)
             }
@@ -203,7 +220,10 @@ import Foundation
         }
         host.agentTabDidReport = { [weak self] owner, tab, report in self?.agentTab(tab, of: owner, didReport: report) }
         host.agentTabMayLoad = { [weak self] owner, tab, url, kind in self?.agentTab(tab, of: owner, mayLoad: url, kind: kind) ?? false }
-        host.agentTabMayDownload = { [weak self] owner, tab, url in self?.toolHost().tab(tab, mayDownload: url, state: self?.toolState(of: owner)) ?? false }
+        host.agentTabMayDownload = { [weak self] owner, tab, url in
+            guard let self, self.pluginTabIsInScope(tab, ownerID: owner) else { return false }
+            return self.toolHost().tab(tab, mayDownload: url, state: self.toolState(of: owner))
+        }
         host.agentTabChoosesFiles = { [weak self] owner, tab, chooser in
             guard let self else { return chooser.deny() }
             self.agentTab(tab, of: owner, choosesFiles: chooser)
@@ -315,6 +335,29 @@ import Foundation
         }
     }
 
+    /// Saves a reviewed plugin grant before enabling it; its caller checks whether it was revoked during authentication.
+    func persistPluginGrant(_ grant: AgentPluginGrant, revision: UUID) async throws -> Bool {
+        guard canChangeSettings else { throw SealedSettingsFileError.noKey }
+        try await file.prepareKey()
+        guard pluginGrantChanges[grant.key] == revision else { return false }
+        var changed = settings
+        changed.configuredPluginGrants.insert(grant.key)
+        changed.pluginGrants.removeAll { $0.key == grant.key }
+        if grant.isPersistent { changed.pluginGrants.append(grant) }
+        let record = try file.write(changed)
+        settings = changed
+        saveProblem = nil
+        watch(record)
+        return true
+    }
+
+    /// The denial marker is retained when the authority ends, so a later instance cannot renew it by calling a tool.
+    func persistPluginRevocation(_ key: AgentPluginGrantKey) {
+        settings.configuredPluginGrants.insert(key)
+        settings.pluginGrants.removeAll { $0.key == key }
+        save()
+    }
+
     /// Seals and writes agent settings, then updates the file watch or save error.
     private func write() {
         do {
@@ -392,14 +435,18 @@ import Foundation
         for state in states.values { state.cancelCalls(onConnection: id) }
         approvals.end(connection: id, because: reason)
         connections.removeValue(forKey: id)?.cancelCalls()
+        for grant in launchGrants where onceConnections[grant.id] == id {
+            end(grant, as: .expired, telling: "This one-time connection ended.", except: id)
+        }
     }
 
     /// Ends the sessions an outside client started, those of one grant or all of them, with their connections: a session never outlives the access that started it.
     private func endClientSessions(of grantID: UUID?, because reason: String) {
         for session in sessions where session.isFromOutsideClient && !session.hasEnded && (grantID == nil || session.grantID == grantID) {
             for connection in connections.values where connection.sessionID == session.id { endpoint?.close(connection.id) }
+            guard session.endAccess(because: reason) else { continue }
             Task {
-                await session.end(keepingThread: keepsCodexCopy, because: reason)
+                await session.finishEnding(keepingThread: keepsCodexCopy)
                 updateSessionsChannel()
             }
         }
@@ -413,6 +460,8 @@ import Foundation
 
     /// At quit: closes the grant sheets as Don't Allow, writes the grants' last-use dates, and removes the socket. Grants exist only once the key is in, so a launch without one writes nothing, and no write waits for the Keychain past quit. The Keychain may not record this last write's generation before Arch exits; the file before it then still opens, and it differs only in those dates, since every other change writes at once.
     public func stop() {
+        for id in Array(pluginAccesses.keys) { endPluginAccess(id) }
+        acting.clear()
         expiryTimer?.invalidate()
         runsPerDaySave?.cancel()
         dependencies.prompt.cancelAll()
@@ -438,16 +487,18 @@ import Foundation
     // MARK: Grants
 
     /// The grant in force for a client: same identity, not expired, bound to no process that has ended, and its Persona still there, so that a grant ends at once rather than at the next expiry check.
-    func grant(for identity: AgentClientIdentity) -> AgentGrant? {
+    func grant(for identity: AgentClientIdentity, connectionID: UUID? = nil) -> AgentGrant? {
         let isInForce = grantsInForce()
-        return grants.first { $0.client.key == identity.key && isInForce($0) }
+        return grants.first { $0.client.key == identity.key && isInForce($0) && ($0.expiry != .once || onceConnections[$0.id] == connectionID) }
     }
 
     /// Whether a grant is in force now, as `grant(for:)` reads it, for the grants that events and hooks reach between expiry checks.
     func grantsInForce() -> (AgentGrant) -> Bool {
-        let personas = Set(host.personas.map(\.id))
         let now = dependencies.now()
-        return { [unowned self] in !$0.hasExpired(at: now) && !hasProcessEnded($0) && personas.contains($0.personaID) }
+        return { [unowned self] grant in
+            !grant.hasExpired(at: now) && !hasProcessEnded(grant) && !grant.allowedSpaces(in: host).isEmpty
+                && (grant.expiry != .once || onceConnections[grant.id].flatMap { connections[$0] } != nil)
+        }
     }
 
     /// Settings' Revoke.
@@ -480,16 +531,19 @@ import Foundation
     /// Ends a grant: its running calls stop, the client's connections get `revoked` and close, and its handles and events go. Its agent tabs stay in their folder, unsaved, until the user closes or keeps them or Arch quits.
     private func end(_ grant: AgentGrant, as event: AgentActivityEntry.Event, telling message: String, except connectionID: UUID? = nil) {
         let wasKept = settings.grants.contains { $0.id == grant.id }
+        let onceConnection = onceConnections[grant.id]
         settings.grants.removeAll { $0.id == grant.id }
         launchGrants.removeAll { $0.id == grant.id }
+        onceConnections[grant.id] = nil
         states[grant.id]?.cancelCalls()
+        runService?.cancel(ownerID: grant.id)
         states[grant.id] = nil
         programGrantDidEnd(grant.id)
         approvals.end(owner: grant.id, because: message)
         if wasKept { save() }
         record(event, grant: grant)
         endClientSessions(of: grant.id, because: message)
-        for connection in connections.values where connection.identity?.key == grant.client.key && connection.id != connectionID {
+        for connection in connections.values where connection.identity?.key == grant.client.key && connection.id != connectionID && (grant.expiry != .once || connection.id == onceConnection) {
             endpoint?.send(.notification(method: AgentControlMethod.revokedNotification, params: ["message": .string(message)]), to: connection.id)
             endpoint?.close(connection.id)
         }
@@ -498,8 +552,9 @@ import Foundation
 
     /// Ends grants whose time is up and grants bound to a process that has ended.
     func expireGrants() {
+        expirePluginGrants()
         let now = dependencies.now()
-        for grant in grants where grant.hasExpired(at: now) || hasProcessEnded(grant) {
+        for grant in grants where grant.hasExpired(at: now) || hasProcessEnded(grant) || (grant.expiry == .once && onceConnections[grant.id].flatMap { connections[$0] } == nil) {
             end(grant, as: .expired, telling: "This client's access to Arch expired.")
         }
     }
@@ -521,7 +576,8 @@ import Foundation
         // A rename changes the destination shown by an open draft or conversation.
         objectWillChange.send()
         let personas = Set(host.personas.map(\.id))
-        for grant in grants where !personas.contains(grant.personaID) {
+        expirePluginGrants()
+        for grant in grants where grant.allowedSpaces(in: host).isEmpty {
             end(grant, as: .revoked, telling: "The Persona of this client's access was deleted.")
         }
         sessionsPlacesDidChange(personas: personas)
@@ -537,7 +593,7 @@ import Foundation
 
     /// The grant for a call from a client without one: the sheet, one at a time and at most once a minute after a refusal, then Touch ID where the choice needs it. Replies the error itself when there is none.
     private func grantForCall(from connection: ClientConnection, _ identity: AgentClientIdentity, requestID: AgentRPCID, call: ConnectionCall? = nil) async -> AgentGrant? {
-        if let grant = grant(for: identity) { return grant }
+        if let grant = grant(for: identity, connectionID: connection.id) { return grant }
         guard acceptsOutsideClients else {
             replyError(connection, requestID, Self.noGrantError("Outside access is off. Turn on Allow Outside Clients in Settings \u{25B8} AI \u{25B8} Agents."))
             return nil
@@ -562,7 +618,7 @@ import Foundation
             question = waiting
         } else {
             question = Task {
-                let grant = await self.askForGrant(identity)
+                let grant = await self.askForGrant(identity, connectionID: connection.id)
                 self.questions[identity.key] = nil
                 return grant
             }
@@ -573,15 +629,20 @@ import Foundation
             if call?.isCancelled != true { replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.displayName) to use Arch.")) }
             return nil
         }
+        guard grant.expiry != .once || onceConnections[grant.id] == connection.id else {
+            replyError(connection, requestID, Self.noGrantError("This one-time grant belongs to another connection. Try again after it ends."))
+            return nil
+        }
         return grant
     }
 
     /// Shows one grant request with available Personas and spaces and returns the approved grant.
-    private func askForGrant(_ identity: AgentClientIdentity) async -> AgentGrant? {
+    private func askForGrant(_ identity: AgentClientIdentity, connectionID: UUID) async -> AgentGrant? {
         let agentsID = settings.agentsPersonaID.flatMap { id in host.personas.contains { $0.id == id } ? id : nil }
         let personas = host.personas.filter { $0.id != agentsID }
         let request = AgentGrantRequest(client: identity, personas: personas, agentsSpaces: agentsID.map(host.spaces(in:)) ?? [],
-                                        spacesByPersona: Dictionary(personas.map { ($0.id, host.spaces(in: $0.id)) }, uniquingKeysWith: { first, _ in first }))
+                                        spacesByPersona: Dictionary(personas.map { ($0.id, host.spaces(in: $0.id)) }, uniquingKeysWith: { first, _ in first }),
+                                        agentsPersona: host.personas.first { $0.id == agentsID }, personaOrder: host.personas.map(\.id))
         let answer = await dependencies.prompt.ask(request)
         // A sheet that closed because outside access went off records no decline and asks for no Touch ID.
         guard acceptsOutsideClients else { return nil }
@@ -596,7 +657,7 @@ import Foundation
             }
         }
         // Outside access, or the Persona chosen, may have gone while the sheet showed.
-        guard acceptsOutsideClients, let grant = makeGrant(choice, for: identity) else { return nil }
+        guard acceptsOutsideClients, connections[connectionID] != nil, let grant = makeGrant(choice, for: identity, connectionID: connectionID) else { return nil }
         // The client shows as connected now, also when the only call that waited on the sheet was cancelled meanwhile.
         updateConnectedGrants()
         toolsDidChange(for: identity.key)
@@ -617,23 +678,45 @@ import Foundation
         activity.record(AgentActivityEntry(date: dependencies.now(), event: .declined, clientName: identity.displayName))
     }
 
-    /// Creates a grant for the selected Persona, space, access, scopes, and expiry.
-    private func makeGrant(_ choice: AgentGrantChoice, for identity: AgentClientIdentity) -> AgentGrant? {
-        let personaID: UUID
+    /// Creates only the scope the user approved; deleted selected IDs never widen it.
+    private func makeGrant(_ choice: AgentGrantChoice, for identity: AgentClientIdentity, connectionID: UUID) -> AgentGrant? {
+        let personaIDs: Set<UUID>?
         switch choice.persona {
-        case .agents:
-            // The grant's own write records it.
-            personaID = agentsPersona(saving: false)
-        case .existing(let id):
-            guard host.personas.contains(where: { $0.id == id }) else { return nil }
-            personaID = id
+        case .agents: personaIDs = [agentsPersona(saving: false)]
+        case .existing(let id): personaIDs = [id]
+        case .selected(let ids): personaIDs = ids
+        case .all: personaIDs = nil
         }
-        let spaces = host.spaces(in: personaID)
-        guard let spaceID = spaces.first(where: { $0.id == choice.spaceID })?.id ?? spaces.first?.id else { return nil }
+        let personas = host.personas.filter { personaIDs?.contains($0.id) ?? true }
+        guard let personaID = personas.first?.id,
+              personaIDs == nil || Set(personas.map(\.id)) == personaIDs else { return nil }
+        let available = personas.flatMap { host.spaces(in: $0.id) }
+        let spaces: [AgentSpaceInfo]
+        let scope: AgentGrantScope?
+        switch choice.spaces {
+        case .own:
+            guard let own = host.makeAgentSpace(in: personaID, named: identity.shortName) else { return nil }
+            spaces = [own]
+            scope = AgentGrantScope(personaIDs: personaIDs, spaceIDs: [own.id])
+        case .selected(let ids):
+            spaces = available.filter { ids.contains($0.id) }
+            guard !ids.isEmpty, Set(spaces.map(\.id)) == ids else { return nil }
+            scope = AgentGrantScope(personaIDs: personaIDs, spaceIDs: ids)
+        case .all:
+            spaces = available
+            scope = AgentGrantScope(personaIDs: personaIDs, spaceIDs: nil)
+        case nil:
+            spaces = available
+            scope = choice.persona == .existing(personaID) || choice.persona == .agents ? nil : AgentGrantScope(personaIDs: personaIDs, spaceIDs: nil)
+        }
+        guard let destination = spaces.first(where: { $0.id == choice.spaceID }) ?? spaces.first,
+              let destinationPersona = personas.first(where: { host.spaces(in: $0.id).contains(where: { $0.id == destination.id }) }) else { return nil }
         let now = dependencies.now()
-        let grant = AgentGrant(client: identity, personaID: personaID, spaceID: spaceID, level: choice.level, scopes: choice.scopes, expiry: choice.duration.expiry(from: now), grantedAt: now)
-        if choice.duration == .untilQuit {
+        let grant = AgentGrant(client: identity, personaID: destinationPersona.id, spaceID: destination.id, level: choice.level, scopes: choice.scopes,
+                               expiry: choice.duration.expiry(from: now), grantedAt: now, scope: scope)
+        if choice.duration == .untilQuit || choice.duration == .once {
             launchGrants.append(grant)
+            if choice.duration == .once { onceConnections[grant.id] = connectionID }
         } else {
             settings.grants.append(grant)
         }
@@ -666,10 +749,46 @@ import Foundation
 
     /// A client's Stop, and Deny and Stop on one of its cards: cancels its running calls, denies its waiting cards, and disconnects it. Its grant stays.
     public func stopClient(_ grantID: UUID) {
+        if pluginAccesses[grantID] != nil { stopPluginAccess(grantID); return }
         states[grantID]?.cancelCalls()
         approvals.end(owner: grantID, because: "The user stopped this client's work in Arch.")
         guard let grant = grants.first(where: { $0.id == grantID }) else { return }
-        for connection in connections.values where connection.identity?.key == grant.client.key { endpoint?.close(connection.id) }
+        for connection in connections.values where connection.identity?.key == grant.client.key && (grant.expiry != .once || onceConnections[grant.id] == connection.id) { endpoint?.close(connection.id) }
+    }
+
+    /// The activity capsule's Stop leaves permission in place and cancels this owner's work on the tab.
+    public func stopActing(ownerID: UUID, tabID: UUID) {
+        runService?.cancel(ownerID: ownerID, tabID: tabID)
+        if let session = session(withID: ownerID) {
+            // The model's turn must stop too, or it could issue another call after its current one is cancelled.
+            session.stop()
+        } else if let state = pluginAccesses[ownerID]?.state ?? states[ownerID] {
+            for card in state.cancelCalls(onTab: tabID) { approvals.end(card, because: "The user stopped this agent's work on the tab.") }
+        }
+        acting.clear(ownerID: ownerID, tabID: tabID)
+    }
+
+    /// Ends the authority named by the capsule, including calls on its other tabs.
+    public func revokeActingAccess(ownerID: UUID, tabID: UUID) {
+        if let hook = runService?.savedHook(for: ownerID) { revokeHookAccess?(hook) }
+        runService?.cancel(ownerID: ownerID)
+        if let access = pluginAccesses[ownerID] {
+            revokePluginGrant(pluginID: access.record.pluginID, personaID: access.record.personaID)
+        } else if let session = session(withID: ownerID) {
+            if case .outsideClient(let grantID, _, _) = session.origin {
+                revoke(grantID)
+                return
+            }
+            guard session.endAccess(because: "The user revoked this session's access.") else { return }
+            for connection in connections.values where connection.sessionID == ownerID { endpoint?.close(connection.id) }
+            Task {
+                await session.finishEnding(keepingThread: keepsCodexCopy)
+                updateSessionsChannel()
+            }
+        } else {
+            revoke(ownerID)
+        }
+        acting.clear(ownerID: ownerID)
     }
 
     /// Shows a new card in the agent panel of the front main window, with its client's name, access, and place, and notifies while Arch is in the background, once while the client's cards wait.
@@ -702,6 +821,7 @@ import Foundation
     /// The tool host for a call on a connection, or for what agent tabs report, with the service's cards and waits.
     func toolHost(connectionID: UUID? = nil, callID: Int? = nil) -> AgentToolHost {
         var tools = AgentToolHost(host: host, allowsAI: dependencies.allowsAI, now: dependencies.now)
+        tools.acting = acting
         tools.approvals = approvals
         tools.answerWait = dependencies.answerWait
         tools.approvalWindow = dependencies.approvalWindow
@@ -717,7 +837,7 @@ import Foundation
 
     private func updateConnectedGrants() {
         let keys = Set(connections.values.compactMap(\.identity?.key))
-        connectedGrantIDs = Set(grants.filter { keys.contains($0.client.key) }.map(\.id))
+        connectedGrantIDs = Set(grants.filter { keys.contains($0.client.key) && ($0.expiry != .once || onceConnections[$0.id].flatMap { connections[$0] } != nil) }.map(\.id))
     }
 
     static func noGrantError(_ message: String) -> AgentRPCError {
@@ -909,6 +1029,8 @@ import Foundation
 
     /// Connects a session's attachment, mode, and task events to the service and its approvals.
     private func configure(_ session: AgentSession) {
+        session.toolState.acting = acting
+        session.toolState.actingOwnerID = session.id
         session.attachmentDidChange = { [weak approvals, id = session.id] tabID in
             guard let approvals else { return }
             for card in approvals.pending where card.ownerID == id {
@@ -984,6 +1106,8 @@ import Foundation
 
     /// Stop All Agents: every session's turn stops, its queued messages go, its running calls are cancelled, and its cards are denied; every outside client's running call is cancelled, every card that waits for the user is denied, which ends the calls waiting on it, and every outside client is disconnected; the grants stay.
     public func stopAllAgents() {
+        for id in Array(pluginAccesses.keys) { stopPluginAccess(id) }
+        acting.clear()
         runService?.cancelAll()
         for session in sessions where !session.hasEnded { session.stop() }
         for state in states.values { state.cancelCalls() }
@@ -997,7 +1121,7 @@ import Foundation
 
     /// Whether any agent acts now: a session's turn runs or an outside client is connected, for the bottom bar's indicator.
     public var isAnyAgentActing: Bool {
-        runService?.isRunning == true || sessions.contains { $0.isTurnRunning } || !connectedGrantIDs.isEmpty
+        runService?.isRunning == true || sessions.contains { $0.isTurnRunning } || !connectedGrantIDs.isEmpty || !pluginGrants.isEmpty
     }
 
     /// The spaces with a session that waits for the user, whose symbols in the bottom bar show a dot.
@@ -1462,11 +1586,12 @@ import Foundation
         }
         let plan: AgentTaskPlan
         do {
-            plan = try AgentTaskPlan.make(for: start, grant: grant, spaces: host.spaces(in: grant.personaID), models: dependencies.agentModels().filter { dependencies.subscriptionToolName($0.provider) != nil }, settingsDefault: newSessionMode)
+            plan = try AgentTaskPlan.make(for: start, grant: grant, spaces: grant.allowedSpaces(in: host), models: dependencies.agentModels().filter { dependencies.subscriptionToolName($0.provider) != nil }, settingsDefault: newSessionMode)
         } catch {
             return replyError(connection, requestID, .invalidParams((error as? AgentTaskPlan.Refusal)?.message ?? "\(error)"))
         }
-        var session = SessionStart(task: start.task, personaID: grant.personaID, spaceID: plan.spaceID, attachedTabIDs: [], mode: plan.mode, model: plan.model, effort: nil)
+        guard let personaID = grant.allowedPersonas(in: host).first(where: { host.spaces(in: $0.id).contains(where: { $0.id == plan.spaceID }) })?.id else { return replyError(connection, requestID, .invalidParams("The chosen space is no longer allowed.")) }
+        var session = SessionStart(task: start.task, personaID: personaID, spaceID: plan.spaceID, attachedTabIDs: [], mode: plan.mode, model: plan.model, effort: nil)
         session.origin = .outsideClient(grantID: grant.id, clientName: identity.displayName, deniesApprovals: start.deniesApprovals)
         do {
             let started = try startSession(session)
@@ -1483,7 +1608,7 @@ import Foundation
     }
 
     private func clientSessions(of connection: ClientConnection) -> [AgentSession]? {
-        guard let identity = connection.identity, let grant = grant(for: identity) else { return nil }
+        guard let identity = connection.identity, let grant = grant(for: identity, connectionID: connection.id) else { return nil }
         return sessions.filter { $0.grantID == grant.id }
     }
 
@@ -1540,7 +1665,7 @@ import Foundation
                 guard let session = session(withID: sessionID) else { return closeConnection(connection) }
                 return reply(connection, requestID, Self.json(AgentToolList(tools: listTools(for: session))))
             }
-            let grant = connection.identity.flatMap(grant(for:))
+            let grant = connection.identity.flatMap { grant(for: $0, connectionID: connection.id) }
             let tools = grant.map { AgentToolHost.tools(for: $0.level, scopes: $0.scopes) } ?? AgentToolHost.toolsBeforeGrant
             reply(connection, requestID, Self.json(AgentToolList(tools: tools.map(\.name) + Self.programTools(for: grant))))
         case (.ready, AgentControlMethod.toolsCall):
@@ -1570,10 +1695,10 @@ import Foundation
             runShellHookAgent(params, on: connection, requestID: requestID)
         case (.ready, AgentControlMethod.grantShow):
             // A session's connection is bound; it has no grant to show.
-            let answer = connection.identity.map(answer(for:)) ?? AgentHelloAnswer(version: version, status: .bound)
+            let answer = connection.identity.map { answer(for: $0, connectionID: connection.id) } ?? AgentHelloAnswer(version: version, status: .bound)
             reply(connection, requestID, Self.json(answer))
         case (.ready, AgentControlMethod.grantRelease):
-            guard let identity = connection.identity, let grant = grant(for: identity) else { return reply(connection, requestID, ["released": false]) }
+            guard let identity = connection.identity, let grant = grant(for: identity, connectionID: connection.id) else { return reply(connection, requestID, ["released": false]) }
             end(grant, as: .released, telling: "This client gave up its access to Arch.", except: connection.id)
             reply(connection, requestID, ["released": true])
         default:
@@ -1616,17 +1741,15 @@ import Foundation
         connection.identity = identity
         connection.stage = .ready
         updateConnectedGrants()
-        reply(connection, requestID, Self.json(answer(for: identity)))
+        reply(connection, requestID, Self.json(answer(for: identity, connectionID: connection.id)))
     }
 
     /// Builds the hello response from the client's current grant and Persona.
-    private func answer(for identity: AgentClientIdentity) -> AgentHelloAnswer {
-        guard let grant = grant(for: identity) else { return AgentHelloAnswer(version: version, status: .noGrant) }
-        let persona = host.personas.first { $0.id == grant.personaID }?.name ?? ""
-        // The grant's space, or the Persona's first space once that one is gone, as the tool host takes it.
-        let spaces = host.spaces(in: grant.personaID)
-        let space = (spaces.first { $0.id == grant.spaceID } ?? spaces.first)?.name
-        return AgentHelloAnswer(version: version, status: .granted(AgentGrantSummary(level: grant.level, persona: persona, space: space, expiry: grant.expiry)))
+    private func answer(for identity: AgentClientIdentity, connectionID: UUID) -> AgentHelloAnswer {
+        guard let grant = grant(for: identity, connectionID: connectionID) else { return AgentHelloAnswer(version: version, status: .noGrant) }
+        let destination = toolHost().space(of: grant)
+        let persona = toolHost().personaName(of: grant)
+        return AgentHelloAnswer(version: version, status: .granted(AgentGrantSummary(level: grant.level, persona: persona, space: destination?.name, expiry: grant.expiry)))
     }
 
     /// Checks and dispatches one outside-client tool call within the connection's limits.
@@ -1676,7 +1799,7 @@ import Foundation
             for card in state.cancelCall(cancel.call, onConnection: connection.id) { approvals.end(card, because: "The client cancelled the call.") }
         }
         // Handles are the grant's, so the call waited on is one of this client's.
-        if let handle = running.waitsOn, let grant = connection.identity.flatMap(grant(for:)), let card = states[grant.id]?.cancelPendingCall(handle) {
+        if let handle = running.waitsOn, let grant = connection.identity.flatMap { grant(for: $0, connectionID: connection.id) }, let card = states[grant.id]?.cancelPendingCall(handle) {
             approvals.end(card, because: "The client cancelled the call.")
         }
         reply(connection, .number(cancel.call), Self.json(AgentToolResult(status: .error, code: "cancelled", text: "The client cancelled the call, so Arch stopped it.")))
@@ -1684,7 +1807,7 @@ import Foundation
     }
 
     /// A call's entry in the activity log: its tool and class, the site, and the decision, the given one or else the refusal's or the outcome's.
-    private func recordCall(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant, client: String, decision given: AgentActivityEntry.Decision? = nil) {
+    func recordCall(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant, client: String, decision given: AgentActivityEntry.Decision? = nil) {
         let result = outcome.result
         let tool = AgentToolCatalog.tool(named: call.name)
         let decision = given ?? (result.status == .refused ? .refused : outcome.decision ?? .auto)
@@ -1696,7 +1819,7 @@ import Foundation
     // MARK: Agent tabs
 
     /// The tool host's record of a grant, made at its first call this launch with today's calls from the activity log.
-    private func state(for grant: AgentGrant) -> AgentGrantState {
+    func state(for grant: AgentGrant) -> AgentGrantState {
         if let state = states[grant.id] { return state }
         let state = AgentGrantState()
         let now = dependencies.now()
@@ -1707,11 +1830,16 @@ import Foundation
 
     /// What the tool host keeps for an owner of agent tabs: a grant's state from its first call, or a session's own.
     private func toolState(of ownerID: UUID) -> AgentGrantState? {
-        states[ownerID] ?? session(withID: ownerID)?.toolState
+        states[ownerID] ?? pluginAccesses[ownerID].flatMap { $0.isCurrent() ? $0.state : nil } ?? session(withID: ownerID)?.toolState
     }
 
     /// What an agent tab reported, for its owner's next result and cards. Each document a session's agent tab finishes is an address the session has seen (Site scope and navigation).
     private func agentTab(_ tabID: UUID, of ownerID: UUID, didReport report: AgentTabReport) {
+        switch report {
+        case .downloadAsked, .externalAppAsked:
+            guard pluginTabIsInScope(tabID, ownerID: ownerID) else { return }
+        default: break
+        }
         let session = session(withID: ownerID)
         switch report {
         case .takenOver, .closed, .loaded, .addressChanged:
@@ -1719,7 +1847,7 @@ import Foundation
         default: break
         }
         if let session, !session.hasEnded, case .loaded(let url?, _) = report { session.scope.see(url) }
-        let client = session.map { AgentToolClient(session: $0, searchesHistory: false) } ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
+        let client = session.map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
         var tools = toolHost()
         // A session's cards about its pages' downloads and links to other apps wait as long as its other cards.
         if session != nil { tools.approvalWindow = sessionQuestionWindow }
@@ -1728,9 +1856,10 @@ import Foundation
 
     /// A file chooser of a page in an agent tab, which asks on its owner's P7 card and waits as long as the owner's other cards that a page starts. A session that has ended gives the page no file.
     private func agentTab(_ tabID: UUID, of ownerID: UUID, choosesFiles chooser: AgentFileChooser) {
+        guard pluginTabIsInScope(tabID, ownerID: ownerID) else { return chooser.deny() }
         let session = session(withID: ownerID)
         if session?.hasEnded == true { return chooser.deny() }
-        let client = session.map { AgentToolClient(session: $0, searchesHistory: false) } ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
+        let client = session.map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
         var tools = toolHost()
         if session != nil { tools.approvalWindow = sessionQuestionWindow }
         tools.askAboutFileChooser(chooser, in: tabID, of: ownerID, state: toolState(of: ownerID), client: client)
@@ -1738,13 +1867,18 @@ import Foundation
 
     /// Lets the tool host decide whether an agent tab may load this address.
     private func agentTab(_ tabID: UUID, of ownerID: UUID, mayLoad url: URL, kind: AgentLoadKind) -> Bool {
-        toolHost().tab(tabID, mayLoad: url, kind: kind, state: toolState(of: ownerID), scope: session(withID: ownerID)?.scope)
+        if let access = pluginAccesses[ownerID] {
+            guard access.isCurrent() else { return false }
+            if let tab = host.tabs(withIDs: [tabID]).first,
+               !toolHost().isInScope(tab, AgentToolClient(plugin: access)) { return false }
+        }
+        return toolHost().tab(tabID, mayLoad: url, kind: kind, state: toolState(of: ownerID), scope: session(withID: ownerID)?.scope)
     }
 
     /// A call's step in the agent panel: the tool host's sentence for the user, or the tool and its tab, with how it ended.
-    private func recordStep(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant) {
+    func recordStep(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant) {
         let handle = call.arguments["tab"]?.stringValue ?? outcome.result.structured?["tab"]?.stringValue
-        let tabID = handle.flatMap { states[grant.id]?.handles.tabs.id(for: $0) }
+        let tabID = handle.flatMap { toolState(of: grant.id)?.handles.tabs.id(for: $0) }
         let name = call.name.replacingOccurrences(of: "_", with: " ")
         var sentence = outcome.step ?? (name.prefix(1).uppercased() + name.dropFirst() + (handle.map { " \($0)" } ?? "") + (outcome.site.map { " on \($0)" } ?? ""))
         if outcome.result.status != .ok { sentence += " \u{2014} \(outcome.result.status.rawValue)\(outcome.result.code.map { " (\($0))" } ?? "")" }
@@ -1988,12 +2122,14 @@ extension AgentService {
 
     /// Records the event in each watching grant's buffer and queues it for that grant's subscriptions that take it. While outside access is off, no grant records anything.
     private func deliver(_ event: BrowserEvent) {
+        deliverPluginEvent(event)
         guard acceptsOutsideClients else { return }
         // A grant whose time is up gets nothing more, also before the next expiry check ends it.
         let isInForce = grantsInForce()
         for grant in grants where grant.scopes.watchEvents && isInForce(grant) {
             let buffer = outsidePrograms.buffer(for: grant.id)
-            let reader = AgentEventReader(grant: grant, state: state(for: grant), buffer: buffer, ownTabs: Set(host.agentTabs(of: grant.id).map(\.id)), allowsAI: dependencies.allowsAI)
+            let reader = AgentEventReader(grant: grant, state: state(for: grant), buffer: buffer, ownTabs: Set(host.agentTabs(of: grant.id).map(\.id)), allowsAI: dependencies.allowsAI, personaID: event.personaID,
+                                          allowsPlace: { [host] persona, space in grant.allows(persona: persona, space: space, in: host) })
             guard let view = reader.view(of: event) else {
                 buffer.passed(event.sequence)
                 continue
@@ -2021,7 +2157,7 @@ extension AgentService {
                 return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Watch Browser Events. Revoke it in Settings \u{25B8} AI \u{25B8} Agents and allow it again with that scope."))
             }
             let match: AgentEventMatch
-            switch AgentEventMatch.make(subscribe.filter, spaces: host.spaces(in: grant.personaID)) {
+            switch AgentEventMatch.make(subscribe.filter, spaces: grant.allowedSpaces(in: host)) {
             case .success(let made): match = made
             case .failure(let error): return replyError(connection, requestID, error)
             }
@@ -2116,7 +2252,7 @@ extension AgentService {
                 }
                 let answer: AgentHookAddResult
                 do {
-                    let proposal = try AgentHookProposal.make(add, grant: grant, spaces: host.spaces(in: grant.personaID))
+                    let proposal = try AgentHookProposal.make(add, grant: grant, spaces: grant.allowedSpaces(in: host))
                     endpoint?.send(.notification(method: AgentControlMethod.progressNotification, params: ["call": requestID.json, "message": "Waiting for your approval in Arch\u{2026}"]), to: connection.id)
                     switch await registrar.propose(proposal, from: identity, grant: grant) {
                     case .added(let id): answer = AgentHookAddResult(status: .added, hook: id)
@@ -2214,13 +2350,16 @@ extension AgentService {
     }
 
     /// The run of an outside client's options: its tabs by the client's handles, or else every agent tab of the client and tab shared with it, the Standard tier, Keep Activity Only, tab access `title` with `rename_tab` or `page` with the read tools too, and the program's label. Each run tab's document is the address it has committed, as for `rename_tab`, so a tab that loads another address joins no run until the load commits; the shared tabs the user let the client rename on P19's card rename in the run too.
-    private func outsideRun(_ given: [String: AgentJSON], for grant: AgentGrant, identity: AgentClientIdentity, run: UUID) async -> AgentRunResult {
+    func outsideRun(_ given: [String: AgentJSON], for grant: AgentGrant, identity: AgentClientIdentity, run: UUID, plugin: AgentPluginAccess? = nil) async -> AgentRunResult {
         func refused(_ code: String, _ message: String) -> AgentRunResult { AgentRunResult(status: .refused, code: code, message: message) }
         var fields = given
-        let state = state(for: grant)
+        let state = plugin?.state ?? state(for: grant)
         let own = host.agentTabs(of: grant.id).filter { !$0.isPrivate }
-        let shared = host.tabs(withIDs: Set(state.handles.sharedTabIDs)).filter { !$0.isPrivate && $0.agentOwnerID == nil }
-        let reachable = own + shared
+        let shared = (plugin.map { toolHost().userTabs(for: AgentToolClient(plugin: $0)) }
+            ?? host.tabs(withIDs: Set(state.handles.sharedTabIDs)).filter { $0.agentOwnerID == nil })
+            .filter { !$0.isPrivate }
+        let allowedSpaces = Set(grant.allowedSpaces(in: host).map(\.id))
+        let reachable = (own + shared).filter { $0.spaceID.map(allowedSpaces.contains) ?? (grant.scope?.spaceIDs == nil) }
         var ids = reachable.map(\.id)
         if let value = fields.removeValue(forKey: "tabs") {
             guard case .array(let items) = value else { return refused("invalidArguments", "tabs takes a list of this client's tab handles, such as [\"t1\"].") }
@@ -2234,7 +2373,11 @@ extension AgentService {
         guard !ids.isEmpty else { return refused("noTab", "This client has no agent tab or shared tab to run on. Open one with open_tab first.") }
         let page = fields["tabAccess"] == .string(AgentRunTabAccess.page.rawValue)
         fields["tabAccess"] = fields["tabAccess"] ?? .string(AgentRunTabAccess.title.rawValue)
-        fields["tools"] = fields["tools"] ?? .array((page ? [AgentToolCatalog.renameTab.name, "read_text", "snapshot"] : [AgentToolCatalog.renameTab.name]).map(AgentJSON.string))
+        var defaultTools = page ? [AgentToolCatalog.renameTab.name, "read_text", "snapshot"] : [AgentToolCatalog.renameTab.name]
+        if let plugin, plugin.record.choice.level == .readOnly || plugin.record.choice.approvals == .ask {
+            defaultTools.removeAll { $0 == AgentToolCatalog.renameTab.name }
+        }
+        fields["tools"] = fields["tools"] ?? .array(defaultTools.map(AgentJSON.string))
         fields["record"] = fields["record"] ?? .string(AgentRunRecord.activity.rawValue)
         fields["model"] = fields["model"] ?? ["tier": .string(AIModelTier.standard.rawValue)]
         guard let options = try? AgentJSON.object(fields).decode(as: AgentRunOptions.self) else {
@@ -2251,9 +2394,26 @@ extension AgentService {
         }
         var request = AgentRunRequest(options: options, tabs: ids, allowedTabs: Set(reachable.map(\.id)), documents: documents, documentIDs: documentIDs, knownProviders: nil,
                                       origin: .outsideClient(grant: grant.id, run: run), promptSource: .program(name: identity.displayName), feature: .agentRun, grant: .forClient(grant))
+        if let plugin {
+            request.isCurrent = { plugin.isCurrent() }
+            if plugin.record.choice.level == .readOnly || plugin.record.choice.approvals == .ask {
+                request.grant.tools.remove(AgentToolCatalog.renameTab.name)
+            }
+        }
+        request.browserGrant = grant
         request.sharedTabs = Set(shared.map(\.id)).intersection(ids)
         request.renamingSharedTabs = state.handles.renamingSharedTabIDs.intersection(request.sharedTabs)
-        return await runs.run(request, personaID: grant.personaID) { id, name, document, applying in
+        if let plugin, plugin.record.choice.level == .actInAllTabs, plugin.record.choice.approvals == .automatic {
+            request.renamingSharedTabs = request.sharedTabs
+        }
+        let personas = grant.allowedPersonas(in: host).filter { persona in
+            let spaces = Set(host.spaces(in: persona.id).map(\.id))
+            return reachable.contains { tab in
+                ids.contains(tab.id) && (tab.spaceID.map(spaces.contains) ?? host.userTabs(in: persona.id).contains { $0.id == tab.id })
+            }
+        }
+        guard personas.count == 1, let personaID = personas.first?.id else { return refused("mixedPersonas", "An agent run needs tabs from exactly one allowed Persona.") }
+        return await runs.run(request, personaID: personaID) { id, name, document, applying in
             naming?.suggestName(name, forTab: id, showing: document, byGrant: grant.id, applying: applying) ?? false
         }
     }

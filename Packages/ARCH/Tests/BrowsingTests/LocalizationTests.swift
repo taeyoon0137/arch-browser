@@ -42,4 +42,18 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(strings["Yesterday"], "어제")
         XCTAssertEqual(strings["All History"], "모든 방문 기록")
     }
+
+    func testAgentGrantFeedbackHasKorean() throws {
+        let strings = try koreanStrings(of: "Browsing")
+        for key in ["Host: %@", "Choose at least one Persona.", "Choose at least one space.",
+                    "A selected Persona is no longer available. Choose another Persona.",
+                    "Choose the Agents Persona to create a space.",
+                    "A selected space is no longer available in these Personas. Choose another space.",
+                    "No spaces are available. Choose a new space for this client.",
+                    "Click Allow or press Return yourself. Automated clicks and key presses cannot grant access."] {
+            let translation = try XCTUnwrap(strings[key], key)
+            XCTAssertFalse(translation.isEmpty, key)
+            XCTAssertNotEqual(translation, key)
+        }
+    }
 }

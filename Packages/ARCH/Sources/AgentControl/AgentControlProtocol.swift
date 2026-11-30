@@ -125,6 +125,8 @@ public enum AgentAccessLevel: String, Codable, Sendable, CaseIterable {
 
 /// When a grant ends, encoded as `"quit"`, `"revoke"`, or an ISO 8601 date.
 public enum AgentGrantExpiry: Equatable, Sendable {
+    /// One outside-client connection, including its approval waits.
+    case once
     case whenArchQuits
     case at(Date)
     case whenRevoked
@@ -135,6 +137,7 @@ extension AgentGrantExpiry: Codable {
     public init(from decoder: Decoder) throws {
         let text = try decoder.singleValueContainer().decode(String.self)
         switch text {
+        case "once": self = .once
         case "quit": self = .whenArchQuits
         case "revoke": self = .whenRevoked
         default:
@@ -149,6 +152,7 @@ extension AgentGrantExpiry: Codable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
+        case .once: try container.encode("once")
         case .whenArchQuits: try container.encode("quit")
         case .whenRevoked: try container.encode("revoke")
         case .at(let date): try container.encode(ISO8601DateFormatter().string(from: date))
@@ -346,7 +350,7 @@ public enum AgentEventLine {
         if let window = event["window"]?.stringValue {
             func side(_ value: AgentJSON?) -> String? {
                 guard let value else { return nil }
-                return value["space"]?.stringValue ?? (value["otherPersona"] == .bool(true) ? "another Persona" : nil)
+                return value["space"]?.stringValue ?? (value["outsideScope"] == .bool(true) ? "outside the granted scope" : value["otherPersona"] == .bool(true) ? "another Persona" : nil)
             }
             words.append(window)
             if let to = side(event["to"]) { words.append((side(event["from"]).map { "\($0) \u{2192} " } ?? "\u{2192} ") + to) }

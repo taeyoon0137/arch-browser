@@ -82,6 +82,8 @@ public protocol PluginContext: AnyObject {
     func notify(title: String, body: String) throws
     /// Sends one bounded HTTPS request to a host in the `network` grant, without browser cookies or credentials.
     func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    /// Needs `agent.browse`. Calls the same browser tool host as outside agents, within this Persona. History also needs `history`; this grants no agent runs or event subscription.
+    func callAgentTool(_ name: String, arguments: [String: PluginValue]) async throws -> PluginValue
     /// Needs `tabs.manage`. Opens a tab at the web address, `http` or `https`, in the space the options name, which must be one of the Persona's, or else in the last main window's space while it is the Persona's, or the Persona's first space, in the engine they name or the default engine, where a new tab that the user opens goes, and selects it unless they say not to, as `selectTab(_:)` does. Returns its identifier. The tab's opening, its selection with the space switch that the selection brings, and its first address and first load come with the plugin as their cause, and the plugin hears of them, as a web extension hears of the tabs it creates. Until the user acts in the tab's page, as with a click there, or loads an address in it, it downloads no file without asking, and at a file's address it closes without downloading. Throws `PluginError.invalidAddress` for any other address, `notGranted` for a space that is not the Persona's, `tooManyTabs` once the plugin has opened 10 tabs within the last minute, and `closed` once the Persona is gone.
     func openTab(_ url: URL, _ options: PluginOpenTabOptions) throws -> PluginTab.ID
     /// Needs `tabs.manage`. Closes one of the tabs the plugin reaches without asking its page, as a web extension's `tabs.remove` does: a pinned tab unloads and keeps its place, a favorite's tab ends, and any other tab joins the closed list, from which Reopen Last Closed Tab and the Library reopen it; ⌘Z then reopens none of the tabs that the user closed before it, as after a page's own close. The close, and the selection of another tab in each window that had the tab selected, come with the plugin as their cause, and the plugin hears of them. Throws `PluginError.notGranted` for any other tab, and `stopped` for the event's tab of a hook step of the plugin once the scheduler has stopped the step, since the tab can show another document by then; a script plugin's panel closes outside any step.
@@ -113,6 +115,7 @@ extension PluginContext {
     public func history(matching text: String, limit: Int) async throws -> [PluginHistoryEntry] { throw PluginError.permissionDenied(.history) }
     public func notify(title: String, body: String) throws { throw PluginError.permissionDenied(.notifications) }
     public func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw PluginError.permissionDenied(.network) }
+    public func callAgentTool(_ name: String, arguments: [String: PluginValue]) async throws -> PluginValue { throw PluginError.permissionDenied(.agentBrowse) }
 
     /// A context that changes no tabs, such as a hook script's, refuses to open, close, select, and move them.
     public func openTab(_ url: URL, _ options: PluginOpenTabOptions) throws -> PluginTab.ID {
@@ -175,6 +178,11 @@ public protocol PluginBrowserHost: AnyObject {
     /// The Persona's history pages as `PluginContext.history(matching:limit:)` describes, at most `limit` of those whose address `isIncluded` accepts, which runs off the main actor.
     func history(matching text: String, limit: Int, in persona: PersonaID, where isIncluded: @escaping @Sendable (URL) -> Bool) async -> [PluginHistoryEntry]
     func postNotification(pluginName: String, title: String, body: String)
+    /// Runs an agent tool for one plugin instance. Only the manager supplies the instance's identity, Persona, and history permission.
+    func callAgentTool(_ name: String, arguments: [String: PluginValue], accessID: UUID, pluginID: PluginID, pluginName: String, in persona: PersonaID, searchesHistory: Bool) async throws -> PluginValue
+    /// Ends a plugin instance's calls and approvals and closes the agent tabs it owns.
+    func endAgentAccess(_ accessID: UUID)
+    func revokeAgentGrant(pluginID: PluginID, in persona: PersonaID)
     /// Sets the tab's suggested name under the AI hooks' rules (`docs/hooks.md`, hook decision 13): the name's first line, trimmed and cut to `PluginTab.maximumNameLength` characters, while the tab still shows `document`, ignoring the fragment, the user has not named it, and the user has not turned down a suggested name for that document. Nil removes a suggested name for the document. A nil `document` stands for the tab's committed address now. The change's events carry `cause`. With `applying` false, nothing changes and the answer says whether the tab would take it. False for a favorite's tab, which goes by its favorite's name, for an agent tab, and for a tab that is gone.
     func renameTab(_ id: UUID, to name: String?, showing document: URL?, cause: BrowserEventCause, applying: Bool) -> Bool
     /// The page of a tab that `tabs(in:)` lists, through which plugins run scripts in it and post to its page scripts; nil for an agent tab and for a tab that is gone.
@@ -198,6 +206,9 @@ extension PluginBrowserHost {
     public func renameDownload(_ id: UUID, to name: String, in persona: PersonaID) -> Bool { false }
     public func history(matching text: String, limit: Int, in persona: PersonaID, where isIncluded: @escaping @Sendable (URL) -> Bool) async -> [PluginHistoryEntry] { [] }
     public func postNotification(pluginName: String, title: String, body: String) {}
+    public func callAgentTool(_ name: String, arguments: [String: PluginValue], accessID: UUID, pluginID: PluginID, pluginName: String, in persona: PersonaID, searchesHistory: Bool) async throws -> PluginValue { throw PluginError.permissionDenied(.agentBrowse) }
+    public func endAgentAccess(_ accessID: UUID) {}
+    public func revokeAgentGrant(pluginID: PluginID, in persona: PersonaID) {}
     /// A host that keeps no pinned tabs, such as a test's, pins none.
     public func setPinned(_ isPinned: Bool, tab id: UUID, cause: BrowserEventCause) -> Bool { false }
 }

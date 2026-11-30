@@ -53,6 +53,8 @@ struct AgentSnapshotRecord {
 
 /// A call that runs: its task, which Stop, Stop All Agents, revocation, expiry, and its connection's close cancel, and once it answered `approvalPending`, the outcome that `approval_wait` takes and the service records when it comes.
 @MainActor final class AgentCallBox {
+    let activityID = UUID()
+    var tabID: UUID?
     /// The connection the call came on, and its request ID there, which a client's `tools/cancel` names.
     let connectionID: UUID?
     let callID: Int?
@@ -60,6 +62,7 @@ struct AgentSnapshotRecord {
     private(set) var outcome: AgentToolHost.Outcome?
     /// The card the call waits on.
     var approvalID: UUID?
+    var pluginDecision: AgentActivityEntry.Decision?
     private var finished: [(AgentToolHost.Outcome) -> Void] = []
 
     init(connectionID: UUID?, callID: Int? = nil) {
@@ -168,6 +171,8 @@ struct AgentTabActivity: Equatable {
 
 /// What the tool host keeps for one grant or in-app session during the launch: handles, events, call counts, snapshots, and the user's allowances.
 @MainActor final class AgentGrantState {
+    weak var acting: AgentActingState?
+    var actingOwnerID: UUID?
     var handles = AgentGrantHandles()
     private(set) var events: [AgentEvent] = []
     private var sequence = 0
@@ -280,13 +285,28 @@ struct AgentTabActivity: Equatable {
 
     /// Cancels the calls that still run, or those of one connection: each answers that the client's work ended at its next step, and opens no card.
     func cancelCalls(onConnection connectionID: UUID? = nil) {
+        if let actingOwnerID { acting?.clear(ownerID: actingOwnerID, connectionID: connectionID) }
         for call in runningCalls where connectionID == nil || call.connectionID == connectionID { call.task?.cancel() }
+    }
+
+    /// Stops this owner's calls on one tab, including calls waiting on cards, without ending its grant.
+    func cancelCalls(onTab tabID: UUID) -> [UUID] {
+        if let actingOwnerID { acting?.clear(ownerID: actingOwnerID, tabID: tabID) }
+        var cards: [UUID] = []
+        for call in runningCalls where call.tabID == tabID {
+            call.task?.cancel()
+            if let approvalID = call.approvalID { cards.append(approvalID) }
+        }
+        endWrittenLoad(in: tabID)
+        snapshots.remove(tabID)
+        return cards
     }
 
     /// A client's `tools/cancel`: cancels the call with that request ID on the connection, which then runs no further step and opens no card, and returns the card it waits on, for the service to withdraw.
     func cancelCall(_ callID: Int, onConnection connectionID: UUID) -> [UUID] {
         var cards: [UUID] = []
         for call in runningCalls where call.connectionID == connectionID && call.callID == callID {
+            acting?.clear(callID: call.activityID)
             call.task?.cancel()
             if let approvalID = call.approvalID { cards.append(approvalID) }
         }
@@ -296,6 +316,7 @@ struct AgentTabActivity: Equatable {
     /// A client's `tools/cancel` of an `approval_wait`: cancels the call that waits for the user under `handle`, which then runs no further step, and returns the card it waits on, for the service to withdraw. A call that has ended is left alone.
     func cancelPendingCall(_ handle: String) -> UUID? {
         guard let call = pendingCalls[handle], call.outcome == nil else { return nil }
+        acting?.clear(callID: call.activityID)
         call.task?.cancel()
         return call.approvalID
     }

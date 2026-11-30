@@ -158,17 +158,18 @@ struct AgentSettingsPage: View {
     }
 
     private func details(of grant: AgentGrant) -> String {
-        let persona = service.host.personas.first { $0.id == grant.personaID }?.name ?? localized("Deleted Persona")
-        let spaces = service.host.spaces(in: grant.personaID)
-        let space = (spaces.first { $0.id == grant.spaceID } ?? spaces.first)?.name
+        let persona = grant.scope != nil && grant.scope?.personaIDs == nil ? String(localized: "All Personas", bundle: service.host.grantLocalizationBundle) : grant.allowedPersonas(in: service.host).map(\.name).joined(separator: ", ")
+        let spaces = grant.allowedSpaces(in: service.host)
+        let space = grant.scope?.spaceIDs == nil ? String(localized: "All Spaces", bundle: service.host.grantLocalizationBundle) : spaces.map(\.name).joined(separator: ", ")
         // A Persona's place reads as "Persona / Space".
-        var parts = [grant.level.localizedTitle, space.map { "\(persona) / \($0)" } ?? persona]
+        var parts = [grant.level.localizedTitle, "\(persona) / \(space)"]
         if grant.scopes.searchHistory { parts.append(localized("searches history")) }
         if grant.scopes.startTasks { parts.append(localized("starts agent tasks")) }
         if grant.scopes.watchEvents { parts.append(localized("watches browser events")) }
         switch grant.expiry {
+        case .once: parts.append(String(localized: "Once", bundle: service.host.grantLocalizationBundle))
         case .whenArchQuits: parts.append(localized("until Arch quits"))
-        case .whenRevoked: parts.append(localized("until revoked"))
+        case .whenRevoked: parts.append(String(localized: "Always", bundle: service.host.grantLocalizationBundle))
         case .at(let date): parts.append(localized("until \(date.formatted(date: .abbreviated, time: .shortened))"))
         }
         parts.append(grant.lastUsedAt.map { localized("last used \($0.formatted(date: .abbreviated, time: .shortened))") } ?? localized("not used yet"))

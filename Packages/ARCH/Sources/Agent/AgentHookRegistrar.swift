@@ -65,7 +65,7 @@ public struct AgentHookProposal: Sendable {
         case .failure(let error): throw AgentHookRefusal(error.message)
         }
         match.kinds = [event]
-        let scope: BrowserEventScope = match.spaceIDs.map { ids in .places(spaces.filter { ids.contains($0.id) }.map { .space($0.id) }) } ?? .places([.persona(grant.personaID)])
+        let scope: BrowserEventScope = match.spaceIDs.map { ids in .places(spaces.filter { ids.contains($0.id) }.map { .space($0.id) }) } ?? (grant.scope == nil ? .places([.persona(grant.personaID)]) : .places(spaces.map { .space($0.id) }))
         let filter = BrowserEventFilter(kinds: [event], scope: scope, sites: match.sites, exceptSites: match.exceptSites, engines: match.engines, tabKinds: match.tabKinds)
         let script = Data(add.script.utf8)
         guard script.count <= AgentHookAdd.scriptBytes else { throw AgentHookRefusal("A hook's script may hold at most 256 KB.") }

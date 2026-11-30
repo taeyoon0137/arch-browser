@@ -408,6 +408,11 @@ struct FavoritesGridView: View {
         FavoriteTileView(favorite: favorite, isActive: favorite.id == selected, isOpen: session.hasOpenPage(favorite),
                          prompts: session.prompts, tab: session.favoriteTabs[favorite.id],
                          storedIcon: session.siteIcons.icon(for: favorite.url, in: personaID))
+            .overlay {
+                if let acting = session.agents?.acting, let tab = session.favoriteTabs[favorite.id] {
+                    AgentActingGlow(acting: acting, tabID: tab.id, cornerRadius: 10)
+                }
+            }
             // The release that ends a drag does not also open the favorite.
             .onTapGesture { if sidebarDrag.item == nil { windowModel.openFavorite(favorite) } }
             .accessibilityAction { windowModel.openFavorite(favorite) }

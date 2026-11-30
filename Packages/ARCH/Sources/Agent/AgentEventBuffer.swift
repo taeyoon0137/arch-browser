@@ -198,14 +198,18 @@ struct AgentEventMatch: Equatable {
     /// The grant's agent tabs as the host lists them, and the event's own tab when its folder is the grant's, since a tab's `tabOpened` comes before the host lists it.
     private var ownTabs: Set<UUID>
     private let check: (URL) -> Bool
+    private let allowsPlace: (UUID, UUID?) -> Bool
+    private let hasExplicitScope: Bool
 
-    init(grant: AgentGrant, state: AgentGrantState, buffer: AgentEventBuffer, ownTabs: Set<UUID>, allowsAI: @escaping (URL) -> Bool) {
+    init(grant: AgentGrant, state: AgentGrantState, buffer: AgentEventBuffer, ownTabs: Set<UUID>, allowsAI: @escaping (URL) -> Bool, personaID: UUID? = nil, allowsPlace: ((UUID, UUID?) -> Bool)? = nil) {
         grantID = grant.id
-        personaID = grant.personaID
+        self.personaID = personaID ?? grant.personaID
         self.state = state
         self.buffer = buffer
         self.ownTabs = ownTabs
         check = allowsAI
+        self.allowsPlace = allowsPlace ?? { persona, _ in persona == grant.personaID }
+        hasExplicitScope = grant.scope != nil
     }
 
     func name(ofTab id: UUID) -> BrowserEventOutsideTab {
@@ -222,6 +226,18 @@ struct AgentEventMatch: Equatable {
 
     /// The event as this grant sees it, as JSON with ISO 8601 dates, or nil when it does not reach the grant, as another agent's tab's events do not.
     func view(of event: BrowserEvent) -> AgentJSON? {
+        if case .spaceSwitched(let window, let space, let persona, let previousSpace, let previousPersona) = event.payload {
+            let toAllowed = allowsPlace(persona, space)
+            let fromAllowed = previousPersona.map { allowsPlace($0, previousSpace) } ?? false
+            guard toAllowed || fromAllowed else { return nil }
+            let outside: AgentJSON = hasExplicitScope ? ["outsideScope": true] : ["otherPersona": true]
+            var value: [String: AgentJSON] = ["seq": .number(Double(event.sequence)), "kind": .string(event.kind.rawValue),
+                                             "date": .string(ISO8601DateFormatter().string(from: event.date)), "window": .string(handle(ofWindow: window)),
+                                             "to": toAllowed ? ["space": .string(handle(ofSpace: space))] : outside]
+            if let previousSpace { value["from"] = fromAllowed ? ["space": .string(handle(ofSpace: previousSpace))] : outside }
+            return .object(value)
+        }
+        guard allowsPlace(event.personaID, event.spaceID) else { return nil }
         if let tab = event.tab, tab.agentOwnerID == grantID { ownTabs.insert(tab.id) }
         if let tab = event.tab, tab.kind == .agent, !ownTabs.contains(tab.id) { return nil }
         guard let view = event.view(self) else { return nil }
