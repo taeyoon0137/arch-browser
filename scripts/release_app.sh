@@ -1,5 +1,5 @@
 #!/bin/sh
-# Make an update release of a built Arch.app for Sparkle (`docs/updates.md`): the update archive, its EdDSA signature, and the appcast, in `build/release/<build number>/`. With `ARCH_NOTARY_PROFILE`, a `notarytool` keychain profile, the app is notarized and stapled first; it must then come from `ARCH_HARDENED_RUNTIME=1 ./scripts/bundle_app.sh release`. Only `--publish` uploads the archive and the appcast as a GitHub release of the project; without it the script prints what it would upload.
+# Make a Sparkle update release from a built Arch.app (`docs/updates.md`): a signed DMG and its appcast in `build/release/<build number>/`. When `ARCH_NOTARY_PROFILE` names a `notarytool` keychain profile, notarize and staple the app, then the DMG; the app must come from `ARCH_HARDENED_RUNTIME=1 ./scripts/bundle_app.sh release`. Only `--publish` uploads the DMG and appcast as a GitHub release of the project; otherwise, print what would be uploaded.
 # Usage: scripts/release_app.sh [--publish] [path/to/Arch.app]
 # `sign_update` reads the private key from the file at `ARCH_SPARKLE_KEY_FILE`, or from the login Keychain under the account `ARCH_SPARKLE_KEY_ACCOUNT`. Either comes from the environment or from `.release.env` at the repository root, which git ignores, so the repository never says where the key is.
 set -eu
@@ -31,6 +31,16 @@ COMMIT="$(info ArchBuildCommit)"
 [ -n "$BUILD" ] && [ -n "$VERSION" ] && [ -n "$MIN_MACOS" ] || fail "the app's Info.plist lacks its version, build number, or minimum system"
 [ -n "$FEED_URL" ] && [ -n "$PUBLIC_KEY" ] || fail "the app has no SUFeedURL or SUPublicEDKey, so it could not check or install an update; docs/updates.md says how to set the public key"
 codesign --verify --deep --strict "$SOURCE" || fail "the app's signature does not verify; run scripts/bundle_app.sh again"
+# Use the app's signing identity unless the caller supplies one. Ad-hoc bundles also support a local dry run.
+IDENTITY="${ARCH_SIGN_IDENTITY:-}"
+if [ -z "$IDENTITY" ]; then
+  APP_SIGNATURE="$(codesign -d --verbose=2 "$SOURCE" 2>&1)"
+  IDENTITY="$(printf '%s\n' "$APP_SIGNATURE" | sed -n 's/^Authority=//p' | head -n 1)"
+  if [ -z "$IDENTITY" ] && printf '%s\n' "$APP_SIGNATURE" | grep -q '^Signature=adhoc$'; then
+    IDENTITY="-"
+  fi
+fi
+[ -n "$IDENTITY" ] || fail "cannot read the app's signing identity; set ARCH_SIGN_IDENTITY"
 # Notarization requires the hardened runtime on every executable, so a release to notarize stops before it starts when any Mach-O file in the bundle lacks it.
 if [ -n "${ARCH_NOTARY_PROFILE:-}" ]; then
   UNHARDENED="$(find "$SOURCE" -type f -print | while IFS= read -r file; do
@@ -44,14 +54,17 @@ fi
 
 TAG="v$VERSION-$BUILD"
 OUT="$ROOT/build/release/$BUILD"
-NAME="Arch-$VERSION-$BUILD.zip"
+NAME="Arch-$VERSION-$BUILD.dmg"
 ARCHIVE="$OUT/$NAME"
 APPCAST="$OUT/appcast.xml"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 # A copy, so that stapling leaves the built app as it is.
-APP="$OUT/Arch.app"
+STAGING="$OUT/dmg"
+mkdir -p "$STAGING"
+APP="$STAGING/Arch.app"
 ditto "$SOURCE" "$APP"
+ln -s /Applications "$STAGING/Applications"
 
 if [ -n "${ARCH_NOTARY_PROFILE:-}" ]; then
   ditto -c -k --keepParent "$APP" "$OUT/notarization.zip"
@@ -64,8 +77,20 @@ else
   echo "warning: ARCH_NOTARY_PROFILE is not set, so the app is not notarized, and Gatekeeper blocks a copy downloaded from the release page; docs/updates.md says how to make the profile" >&2
 fi
 
-ditto -c -k --keepParent "$APP" "$ARCHIVE"
-rm -rf "$APP"
+hdiutil create -volname "Arch" -srcfolder "$STAGING" -format UDZO "$ARCHIVE"
+rm -rf "$STAGING"
+# Disable timestamping for a dry run without notarization to avoid contacting Apple.
+TIMESTAMP="--timestamp"
+if [ "$PUBLISH" -eq 0 ] && [ -z "${ARCH_NOTARY_PROFILE:-}" ]; then
+  TIMESTAMP="--timestamp=none"
+fi
+codesign --force --sign "$IDENTITY" "$TIMESTAMP" "$ARCHIVE"
+codesign --verify --strict "$ARCHIVE"
+if [ -n "${ARCH_NOTARY_PROFILE:-}" ]; then
+  xcrun notarytool submit "$ARCHIVE" --keychain-profile "$ARCH_NOTARY_PROFILE" ${ARCH_NOTARY_KEYCHAIN:+--keychain "$ARCH_NOTARY_KEYCHAIN"} --wait
+  xcrun stapler staple "$ARCHIVE"
+fi
+
 if [ -n "${ARCH_SPARKLE_KEY_FILE:-}" ] && [ -f "$ARCH_SPARKLE_KEY_FILE" ]; then
   SIGNATURE="$("$TOOLS/sign_update" --ed-key-file "$ARCH_SPARKLE_KEY_FILE" -p "$ARCHIVE")"
 elif [ -n "${ARCH_SPARKLE_KEY_ACCOUNT:-}" ]; then
@@ -119,6 +144,6 @@ if [ "$PUBLISH" -eq 1 ]; then
   gh release create "$TAG" "$ARCHIVE" "$APPCAST" --repo "$REPO" --target "$TARGET" --title "Arch $VERSION ($BUILD)" --notes "$NOTES" --latest
 else
   [ -n "$TARGET" ] || echo "warning: the build's commit (${COMMIT:-unknown}) is not a commit of this repository, or the tree had uncommitted changes, so --publish would stop" >&2
-  echo "dry run; with --publish, this uploads the archive and the appcast as the latest release of $REPO:"
+  echo "dry run; with --publish, this uploads the DMG and the appcast as the latest release of $REPO:"
   echo "  gh release create $TAG $ARCHIVE $APPCAST --repo $REPO --target ${TARGET:-<commit>} --title \"Arch $VERSION ($BUILD)\" --notes \"$NOTES\" --latest"
 fi
