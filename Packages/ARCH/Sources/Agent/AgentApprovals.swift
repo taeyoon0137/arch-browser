@@ -32,6 +32,8 @@ public enum AgentApprovalKind: Equatable, Sendable {
     case renameSharedTab
     /// The first sidebar tool call of a session or grant (docs/agents.md, Tools ▸ Sidebar).
     case organizeSidebar
+    /// A call of a tool on one of the user's own MCP servers, which Claude Code asks Arch about before it runs; the exact text is the call's input.
+    case toolServerCall
 }
 
 /// How a card ended.
@@ -187,7 +189,7 @@ public struct AgentApproval: Identifiable {
     var onlyAsksPermission: Bool {
         switch kind {
         case .question, .handToUser, .requestTab, .shareSessionTab, .fileChooser: return false
-        case .step, .requested, .download, .externalApp, .renameSharedTab, .organizeSidebar: return true
+        case .step, .requested, .download, .externalApp, .renameSharedTab, .organizeSidebar, .toolServerCall: return true
         }
     }
 

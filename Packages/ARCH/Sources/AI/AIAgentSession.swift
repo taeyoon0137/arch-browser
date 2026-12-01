@@ -61,6 +61,8 @@ public struct AIAgentSessionRequest: Sendable {
     public var ephemeral: Bool
     /// The hook's approved executable paths and invocation digests.
     public var knownProviders: [AIProviderID: String]? = nil
+    /// Claude Code also loads the user's own MCP servers, and asks `AIAgentSession.toolPermission` before each call of their tools. Codex ignores it.
+    public var usesToolServers = false
 
     public init(feature: AIFeatureID = .agent, model: AIModelRef? = nil, route: AIRouteChoice? = nil, instructions: String, toolServer: AIAgentToolServer,
                 id: UUID = UUID(), folder: URL? = nil, effort: String? = nil, skills: AIAgentSkills? = nil, maxTurns: Int? = nil, ephemeral: Bool = false) {
@@ -75,6 +77,34 @@ public struct AIAgentSessionRequest: Sendable {
         self.skills = skills
         self.maxTurns = maxTurns
         self.ephemeral = ephemeral
+    }
+}
+
+/// A call of a tool on one of the user's own MCP servers, which Claude Code asks Arch about before it runs.
+public struct AIAgentToolPermission: Sendable, Equatable {
+    /// The tool's full name, as `mcp__claude_ai_Notion__notion-search`.
+    public var tool: String
+    /// The server's name as the tool lists it, as "claude.ai Notion".
+    public var server: String
+    /// The tool's own name on its server, as `notion-search`.
+    public var name: String
+    /// The tool's name for people, as "Notion-Search", when it gives one.
+    public var displayName: String?
+    /// The call's input as indented JSON.
+    public var input: String
+
+    public init(tool: String, server: String, name: String, displayName: String?, input: String) {
+        self.tool = tool
+        self.server = server
+        self.name = name
+        self.displayName = displayName
+        self.input = input
+    }
+
+    public enum Answer: Sendable, Equatable {
+        case allow
+        /// The sentence the model reads.
+        case deny(String)
     }
 }
 
@@ -118,6 +148,14 @@ enum AIAgentStreamEvent {
     case usage(AIUsage)
     case turnEnded(AIAgentTurnEnd)
     case turnFailed(AIError)
+    /// Claude Code's `can_use_tool` request: a call of one of the user's servers' tools, or nil for one Arch denies without asking.
+    case permission(requestID: String, permission: AIAgentToolPermission?, input: [String: Any])
+}
+
+/// A control request's input, which goes back unchanged in an allow answer.
+struct AIAgentSendable: @unchecked Sendable {
+    let value: [String: Any]
+    init(_ value: [String: Any]) { self.value = value }
 }
 
 /// Runs CLI agent turns and translates their output into session events.
@@ -139,6 +177,8 @@ public final class AIAgentSession {
     public private(set) var hasEnded = false
     /// Called right after each CLI process starts, with its process ID, so that the `Agent` module reads its start time for the ticket check as close to the start as it can.
     public var processDidStart: ((pid_t) -> Void)?
+    /// Answers a call of a tool on one of the user's own MCP servers (`AIAgentSessionRequest.usesToolServers`); without it, every such call is denied.
+    public var toolPermission: ((AIAgentToolPermission) async -> AIAgentToolPermission.Answer)?
 
     /// Output must start within this and continue within `outputTimeout`; the latter pauses while a host tool call runs.
     var firstOutputTimeout: Duration = .seconds(120)
@@ -581,15 +621,17 @@ public final class AIAgentSession {
             throw AIError.providerUnavailable(candidate.provider.id, detail: localized("The session folder could not be written."))
         }
         offeredTools = [currentTools]
-        let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills))
+        let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills, usesToolServers: request.usesToolServers))
         claude = ClaudeCodeStreamDecoder(check: check, provider: candidate.provider.id)
         codex = nil
         // The tool's conversation ended with the previous process, so the new one starts from Arch's transcript.
         needsEarlierConversation = transcript.count > 1
         let arguments = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: configuration, instructions: request.instructions,
-                                                         model: candidate.model.name, effort: request.effort, skills: request.skills, maxTurns: request.maxTurns)
+                                                         model: candidate.model.name, effort: request.effort, skills: request.skills, maxTurns: request.maxTurns,
+                                                         usesToolServers: request.usesToolServers)
         try startProcess(kind: .claudeCode, executable: tool.executable, arguments: arguments,
-                         environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills), input: Data(), keepsInputOpen: true)
+                         environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills, usesToolServers: request.usesToolServers),
+                         input: Data(), keepsInputOpen: true)
     }
 
     /// Starts one CLI process for a new or resumed conversation turn.
@@ -684,8 +726,26 @@ public final class AIAgentSession {
         }
     }
 
+    /// Asks for a call of one of the user's servers' tools and writes the answer to the process that asked; the idle timer pauses while the user decides.
+    private func answerPermission(requestID: String, permission: AIAgentToolPermission?, input: [String: Any]) {
+        let run = processRun
+        let input = AIAgentSendable(input)
+        toolCallDidStart()
+        Task { [weak self] in
+            var answer = AIAgentToolPermission.Answer.deny("Arch does not allow this tool in this session.")
+            if let permission, let ask = self?.toolPermission { answer = await ask(permission) }
+            guard let self else { return }
+            defer { self.toolCallDidEnd() }
+            guard run == self.processRun, let process = self.process else { return }
+            process.write(ClaudeCodeAgent.permissionResponse(requestID: requestID, answer: answer, input: input.value))
+        }
+    }
+
     /// Applies a decoded CLI event to the current turn and emits public events.
     private func handle(_ event: AIAgentStreamEvent) {
+        if case .permission(let requestID, let permission, let input) = event {
+            return answerPermission(requestID: requestID, permission: permission, input: input)
+        }
         guard let turn else { return }
         switch event {
         case .started(let thread):
@@ -739,6 +799,8 @@ public final class AIAgentSession {
             }
         case .turnFailed(let error):
             complete(.failed(error))
+        case .permission:
+            break
         }
     }
 

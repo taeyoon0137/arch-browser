@@ -28,6 +28,106 @@ private let agentFeature = AIFeature(id: .agent, name: "Agent", summary: "", tri
 private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHook.test"), name: "Hook Test", summary: "", trigger: .automatic, data: .textOnly,
                                               requirements: [.agent], routing: .perRequest)
 
+// MARK: - The user's own MCP servers
+
+/// Claude Code sessions with Let In-App Agents Use Claude Code's Own MCP Servers: the arguments, the start check, and the `can_use_tool` requests that Arch answers on standard input. The request and init shapes are those Claude Code 2.1.332 printed for a claude.ai connector.
+@Suite(.timeLimit(.minutes(1))) @MainActor struct AgentToolServerTests {
+    private static let notionCall = #"{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"mcp__claude_ai_Notion__notion-get-self","mcp_server":{"name":"claude.ai Notion","source":"claudeai"},"display_name":"Notion-Get-Self","input":{"verbose":true},"tool_use_id":"toolu_1"}}"#
+
+    private static func withToolServers(_ initLine: Substring) throws -> String {
+        var event = try #require(try JSONSerialization.jsonObject(with: Data(initLine.utf8)) as? [String: Any])
+        event["permissionMode"] = "default"
+        event["tools"] = (event["tools"] as? [String] ?? []) + ["mcp__claude_ai_Notion__notion-get-self"]
+        event["mcp_servers"] = (event["mcp_servers"] as? [[String: Any]] ?? []) + [["name": "claude.ai Notion", "status": "connected"], ["name": "claude.ai Figma", "status": "pending"]]
+        event["slash_commands"] = (event["slash_commands"] as? [String] ?? []) + ["mcp__claude_ai_Notion__make-this-a-notion-page"]
+        return String(decoding: try JSONSerialization.data(withJSONObject: event), as: UTF8.self)
+    }
+
+    @Test func theArgumentsLoadTheUsersServersAndSendPromptsToArch() {
+        let folder = URL(fileURLWithPath: "/tmp/session/mcp.json")
+        let on = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: folder, instructions: "", model: "", effort: nil, skills: nil, usesToolServers: true)
+        #expect(!on.contains("--strict-mcp-config"))
+        #expect(on.contains("--mcp-config") && on.contains("--restricted"))
+        #expect(on.firstIndex(of: "--tools").map { on[$0 + 1] } == "")
+        #expect(on.firstIndex(of: "--allowedTools").map { on[$0 + 1] } == "mcp__arch__*")
+        #expect(on.firstIndex(of: "--permission-mode").map { on[$0 + 1] } == "default")
+        #expect(on.firstIndex(of: "--permission-prompts").map { on[$0 + 1] } == "host")
+        #expect(on.firstIndex(of: "--permission-prompt-tool").map { on[$0 + 1] } == "stdio")
+        let off = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: folder, instructions: "", model: "", effort: nil, skills: nil)
+        #expect(off.contains("--strict-mcp-config") && !off.contains("--permission-prompt-tool"))
+        #expect(ClaudeCodeAgent.sessionEnvironment([:], skills: nil, usesToolServers: true)["MCP_CONNECTION_NONBLOCKING"] == "false")
+        #expect(ClaudeCodeAgent.sessionEnvironment([:], skills: nil)["MCP_CONNECTION_NONBLOCKING"] == nil)
+    }
+
+    @Test func theStartCheckAcceptsTheUsersServersOnlyWhenAsked() throws {
+        let text = try String(contentsOf: agentFixtures.appendingPathComponent("claude-session.stdout.jsonl"), encoding: .utf8)
+        let line = try #require(text.split(separator: "\n").first { $0.contains(#""subtype":"init""#) })
+        let event = try #require(try JSONSerialization.jsonObject(with: Data(try Self.withToolServers(line).utf8)) as? [String: Any])
+        let tools = ["click", "list_tabs", "session_info"]
+        let on = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [tools], usesToolServers: true))
+        #expect(on.failure(of: event, isFirst: true) == nil)
+        let off = try #require(ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [tools])).failure(of: event, isFirst: true))
+        #expect(off.contains("mcp__claude_ai_Notion__notion-get-self") && off.contains("the server claude.ai Notion") && off.contains("the permission mode default"))
+        // Still refused with the setting: a built-in tool, an unlisted tool of Arch's server, and the mode that skips prompts.
+        for (field, value, named) in [("tools", ["Bash"], "Bash"), ("tools", ["mcp__arch__type"], "mcp__arch__type")] {
+            var other = event
+            other[field] = (event[field] as? [String] ?? []) + value
+            #expect(on.failure(of: other, isFirst: true)?.contains(named) == true)
+        }
+        var skipping = event
+        skipping["permissionMode"] = "dontAsk"
+        #expect(on.failure(of: skipping, isFirst: true)?.contains("the permission mode dontAsk") == true)
+        #expect(ClaudeCodeStartCheck.isToolServerName("mcp__claude_ai_Slack__slack_send_message"))
+        #expect(!ClaudeCodeStartCheck.isToolServerName("mcp__arch__click") && !ClaudeCodeStartCheck.isToolServerName("mcp__lonely") && !ClaudeCodeStartCheck.isToolServerName("Bash"))
+    }
+
+    @Test func aRequestForAnotherToolIsDeniedWithoutAsking() throws {
+        var decoder = ClaudeCodeStreamDecoder(check: ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [], usesToolServers: true)), provider: AIProviderID())
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(Self.notionCall.utf8)) as? [String: Any])
+        guard case .permission("req-1", let permission?, _) = try #require(try decoder.decode(object).first) else { Issue.record("no permission"); return }
+        #expect(permission == AIAgentToolPermission(tool: "mcp__claude_ai_Notion__notion-get-self", server: "claude.ai Notion", name: "notion-get-self",
+                                                     displayName: "Notion-Get-Self", input: "{\n  \"verbose\" : true\n}"))
+        for tool in ["Bash", "mcp__arch__click"] {
+            var request = object
+            request["request"] = ["subtype": "can_use_tool", "tool_name": tool, "input": [:]]
+            guard case .permission(_, nil, _) = try #require(try decoder.decode(request).first) else { Issue.record("\(tool) was not denied"); continue }
+        }
+        var without = ClaudeCodeStreamDecoder(check: ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [])), provider: AIProviderID())
+        guard case .permission(_, nil, _) = try #require(try without.decode(object).first) else { Issue.record("allowed without the setting"); return }
+    }
+
+    @Test func theAnswerReachesClaudeCodeOnStandardInput() async throws {
+        var turns = try claudeTurns("claude-session")
+        var lines = turns[0].split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        let initIndex = try #require(lines.firstIndex { $0.contains(#""subtype":"init""#) })
+        lines[initIndex] = try Self.withToolServers(Substring(lines[initIndex]))
+        lines.insert(Self.notionCall, at: initIndex + 1)
+        lines.insert(Self.notionCall.replacingOccurrences(of: "req-1", with: "req-2"), at: initIndex + 2)
+        turns[0] = lines.joined(separator: "\n") + "\n"
+        let cli = try FakeCLI.claude(turns: turns)
+        let fixture = try AgentFixture(cli: cli, model: "haiku")
+        let session = try fixture.start(usesToolServers: true)
+        var asked: [AIAgentToolPermission] = []
+        session.toolPermission = { permission in
+            asked.append(permission)
+            return asked.count == 1 ? .allow : .deny("No.")
+        }
+        let log = AgentEventLog(session)
+        try session.send("Call session_info.")
+        try await log.wait { $0.contains("finished:completed") }
+        for _ in 0..<500 where !cli.text("stdin.log").contains("req-2") { try await Task.sleep(for: .milliseconds(10)) }
+        await session.end()
+        #expect(asked.map(\.server) == ["claude.ai Notion", "claude.ai Notion"])
+        let call = try #require(cli.calls().last)
+        #expect(!call.contains("--strict-mcp-config") && call.contains("--permission-prompt-tool"))
+        #expect(cli.environment()["MCP_CONNECTION_NONBLOCKING"] == "false")
+        let answers = cli.text("stdin.log").split(separator: "\n").filter { $0.contains("control_response") }
+        #expect(answers.count == 2)
+        #expect(answers[0].contains(#""request_id":"req-1""#) && answers[0].contains(#""behavior":"allow""#) && answers[0].contains(#""updatedInput":{"verbose":true}"#))
+        #expect(answers[1].contains(#""request_id":"req-2""#) && answers[1].contains(#""behavior":"deny""#) && answers[1].contains(#""message":"No.""#))
+    }
+}
+
 // MARK: - Arguments and environment
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct AgentArgumentTests {
@@ -1397,11 +1497,13 @@ private struct AgentFixture {
     /// The first provider's model as a route, which a `perRequest` feature's session needs.
     var firstModelRoute: AIRouteChoice { .models([AIModelRef(provider: provider.id, model: provider.models[0].name)]) }
 
-    func start(effort: String? = nil, skills: AIAgentSkills? = nil, route: AIRouteChoice? = nil, maxTurns: Int? = nil, ephemeral: Bool = false, known: [AIProviderID: String]? = nil) throws -> AIAgentSession {
+    func start(effort: String? = nil, skills: AIAgentSkills? = nil, route: AIRouteChoice? = nil, maxTurns: Int? = nil, ephemeral: Bool = false, known: [AIProviderID: String]? = nil,
+               usesToolServers: Bool = false) throws -> AIAgentSession {
         try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
         var request = AIAgentSessionRequest(feature: feature.id, route: route, instructions: harness, toolServer: ticketServer, folder: folder,
                                             effort: effort, skills: skills, maxTurns: maxTurns, ephemeral: ephemeral)
         request.knownProviders = known
+        request.usesToolServers = usesToolServers
         return try service.startAgentSession(request)
     }
 }

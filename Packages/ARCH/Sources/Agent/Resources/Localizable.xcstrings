@@ -31,6 +31,16 @@
         }
       }
     },
+    "%@ on %@ was denied" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 거부됨"
+          }
+        }
+      }
+    },
     "%@ runs scripts, and this access covers every script it runs." : {
       "localizations" : {
         "ko" : {
@@ -3011,12 +3021,32 @@
         }
       }
     },
+    "Use %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 사용"
+          }
+        }
+      }
+    },
     "Use the Agents Persona" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트 페르소나 사용"
+          }
+        }
+      }
+    },
+    "Used %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 사용함"
           }
         }
       }

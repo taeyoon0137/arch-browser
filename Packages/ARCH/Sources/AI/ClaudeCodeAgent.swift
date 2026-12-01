@@ -18,15 +18,17 @@ enum ClaudeCodeAgent {
 
     // MARK: Arguments
 
-    /// One long-lived session process (agent decision 11). With `skills`, the skill tool, the session's skill folder, and `skillSettings` replace `--disable-slash-commands` (agent decision 16).
-    static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, maxTurns: Int? = nil) -> [String] {
+    /// One long-lived session process (agent decision 11). With `skills`, the skill tool, the session's skill folder, and `skillSettings` replace `--disable-slash-commands` (agent decision 16). With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
+    static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, maxTurns: Int? = nil,
+                                 usesToolServers: Bool = false) -> [String] {
         var arguments = ["-p", "--verbose",
                          "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
                          "--no-session-persistence", "--session-id", sessionID.uuidString.lowercased(),
-                         "--restricted", "--tools", skills == nil ? "" : "Skill",
-                         "--strict-mcp-config", "--mcp-config", configuration.path,
-                         "--allowedTools", skills == nil ? "mcp__\(serverName)__*" : "mcp__\(serverName)__*,Skill",
-                         "--permission-mode", "dontAsk", "--permission-prompts", "none"]
+                         "--restricted", "--tools", skills == nil ? "" : "Skill"]
+        arguments += usesToolServers ? ["--mcp-config", configuration.path] : ["--strict-mcp-config", "--mcp-config", configuration.path]
+        arguments += ["--allowedTools", skills == nil ? "mcp__\(serverName)__*" : "mcp__\(serverName)__*,Skill"]
+        arguments += usesToolServers ? ["--permission-mode", "default", "--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
+                                     : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]
         if let skills {
             arguments += ["--plugin-dir", skills.folder.path, "--settings", skillSettings]
         } else {
@@ -57,10 +59,12 @@ enum ClaudeCodeAgent {
     }
 
     /// The MCP timeouts bound the server's start and sit above the approval wait. With skills, the bundled and policy skills, `doctor`, the extra usage commands, and fast mode stay out, so only the session's skills and the reviewed built-in commands remain.
-    static func sessionEnvironment(_ base: [String: String], skills: AIAgentSkills?) -> [String: String] {
+    /// With `usesToolServers`, `MCP_CONNECTION_NONBLOCKING=false` makes the tool connect the user's servers before `init`, which otherwise lists none of them.
+    static func sessionEnvironment(_ base: [String: String], skills: AIAgentSkills?, usesToolServers: Bool = false) -> [String: String] {
         var environment = ordinaryEnvironment(base)
         environment["MCP_TIMEOUT"] = "20000"
         environment["MCP_TOOL_TIMEOUT"] = "900000"
+        if usesToolServers { environment["MCP_CONNECTION_NONBLOCKING"] = "false" }
         if skills != nil {
             environment["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] = "1"
             environment["CLAUDE_CODE_DISABLE_POLICY_SKILLS"] = "1"
@@ -81,6 +85,16 @@ enum ClaudeCodeAgent {
     static func userMessage(_ text: String) -> Data {
         let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
         return jsonLine(message)
+    }
+
+    /// The answer to a `can_use_tool` control request: allow with the call's own input, or deny with a sentence the model reads.
+    static func permissionResponse(requestID: String, answer: AIAgentToolPermission.Answer, input: [String: Any]) -> Data {
+        let response: [String: Any]
+        switch answer {
+        case .allow: response = ["behavior": "allow", "updatedInput": input]
+        case .deny(let message): response = ["behavior": "deny", "message": message]
+        }
+        return jsonLine(["type": "control_response", "response": ["subtype": "success", "request_id": requestID, "response": response]])
     }
 
     /// Stops the turn; the process stays for the next message.
@@ -137,6 +151,8 @@ struct ClaudeCodeStartCheck {
         /// The server's `tools/list` answers on the session's connection, the first one first, by MCP name.
         var offeredTools: [[String]]
         var skills: AIAgentSkills?
+        /// The user's own MCP servers may load: their tools, their prompts as `mcp__<server>__<prompt>` commands, and the permission mode `default`, whose prompts come to Arch.
+        var usesToolServers = false
     }
 
     /// Whether `event` passes; otherwise the sentence the user sees. `isFirst` is true for the process's first `init`, which must list every tool of the first `tools/list` answer.
@@ -154,6 +170,8 @@ struct ClaudeCodeStartCheck {
                 listed.insert(String(tool.dropFirst(prefix.count)))
             } else if tool == "Skill", session?.skills != nil {
                 continue
+            } else if session?.usesToolServers == true, Self.isToolServerName(tool) {
+                continue
             } else {
                 extra.append(tool)
             }
@@ -168,7 +186,9 @@ struct ClaudeCodeStartCheck {
             let arch = servers.filter { $0["name"] as? String == ClaudeCodeAgent.serverName }
             if arch.count != 1 || arch.first?["status"] as? String != "connected" { disconnected = true }
         }
-        extra += servers.compactMap { $0["name"] as? String }.filter { session == nil || $0 != ClaudeCodeAgent.serverName }.map { localized("the server \($0)") }
+        if session?.usesToolServers != true {
+            extra += servers.compactMap { $0["name"] as? String }.filter { session == nil || $0 != ClaudeCodeAgent.serverName }.map { localized("the server \($0)") }
+        }
 
         // Skills, commands, plugins, and agent types.
         let skills = session?.skills
@@ -176,7 +196,9 @@ struct ClaudeCodeStartCheck {
         let listedSkills = event["skills"] as? [String] ?? []
         extra += listedSkills.filter { !allowedSkills.contains($0) }.map { localized("the skill \($0)") }
         let allowedCommands = skills == nil ? Set<String>() : Set(listedSkills).union(Self.reviewedCommands)
-        extra += (event["slash_commands"] as? [String] ?? []).filter { !allowedCommands.contains($0) }.map { localized("the command /\($0)") }
+        let usesToolServers = session?.usesToolServers == true
+        extra += (event["slash_commands"] as? [String] ?? []).filter { !allowedCommands.contains($0) && !(usesToolServers && Self.isToolServerName($0)) }
+            .map { localized("the command /\($0)") }
         for plugin in event["plugins"] as? [[String: Any]] ?? [] {
             let name = plugin["name"] as? String ?? "?"
             let path = plugin["path"] as? String
@@ -187,7 +209,8 @@ struct ClaudeCodeStartCheck {
         extra += (event["agents"] as? [String] ?? []).filter { !Self.reviewedAgentTypes.contains($0) }.map { localized("the agent type \($0)") }
 
         // Settings that must hold.
-        if let mode = event["permissionMode"] as? String, mode != "dontAsk" { extra.append(localized("the permission mode \(mode)")) }
+        let mode = usesToolServers ? "default" : "dontAsk"
+        if let listed = event["permissionMode"] as? String, listed != mode { extra.append(localized("the permission mode \(listed)")) }
         if event["permissionMode"] == nil { extra.append(localized("an unknown permission mode")) }
         if Self.hasMemory(event["memory_paths"]) { extra.append(localized("its memory")) }
         if event["analytics_disabled"] as? Bool != true { extra.append(localized("its telemetry")) }
@@ -195,6 +218,12 @@ struct ClaudeCodeStartCheck {
         if !extra.isEmpty { return localized("Claude Code started with tools Arch did not ask for: \(extra.joined(separator: ", ")).") }
         if disconnected { return localized("Arch's tools did not connect.") }
         return nil
+    }
+
+    /// A tool or prompt of one of the user's servers, `mcp__<server>__<name>`, and not of Arch's.
+    static func isToolServerName(_ name: String) -> Bool {
+        guard name.hasPrefix("mcp__"), !name.hasPrefix("mcp__\(ClaudeCodeAgent.serverName)__") else { return false }
+        return name.dropFirst(5).contains("__")
     }
 
     /// `memory_paths` is absent or null while no memory loads, and an object such as `{"auto": "<folder>"}` when it does.
@@ -242,6 +271,8 @@ struct ClaudeCodeStreamDecoder {
             return hasPassedInit ? [] : [.started(threadID: nil)]
         case "stream_event":
             return streamEvent(object["event"] as? [String: Any] ?? [:])
+        case "control_request":
+            return permissionRequest(object)
         case "assistant":
             return Self.reportedModel((object["message"] as? [String: Any])?["model"])
         case "rate_limit_event":
@@ -256,6 +287,23 @@ struct ClaudeCodeStreamDecoder {
         default:
             return []
         }
+    }
+
+    /// A `can_use_tool` request for a tool of one of the user's servers goes to Arch's answer; any other control request is denied without asking.
+    private func permissionRequest(_ object: [String: Any]) -> [AIAgentStreamEvent] {
+        guard let requestID = object["request_id"] as? String else { return [] }
+        let request = object["request"] as? [String: Any] ?? [:]
+        let tool = request["tool_name"] as? String ?? ""
+        let input = request["input"] as? [String: Any] ?? [:]
+        guard request["subtype"] as? String == "can_use_tool", check.session?.usesToolServers == true, ClaudeCodeStartCheck.isToolServerName(tool) else {
+            return [.permission(requestID: requestID, permission: nil, input: input)]
+        }
+        let parts = tool.dropFirst(5).components(separatedBy: "__")
+        let server = (request["mcp_server"] as? [String: Any])?["name"] as? String ?? parts[0]
+        let name = parts.dropFirst().joined(separator: "__")
+        let shown = (try? JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let permission = AIAgentToolPermission(tool: tool, server: server, name: name, displayName: request["display_name"] as? String, input: shown)
+        return [.permission(requestID: requestID, permission: permission, input: input)]
     }
 
     private static func reportedModel(_ value: Any?) -> [AIAgentStreamEvent] {

@@ -1054,8 +1054,16 @@ import Foundation
         let folder = dependencies.sessionFolder(session.id)
         let skills = AgentSessionSkills.skills(inSessionFolder: folder)
         let server = AIAgentToolServer(executable: dependencies.mcpExecutable, arguments: ["--session"], environment: [AgentMCPServer.ticketVariable: ticket.text], tools: session.reportedTools)
-        let request = AIAgentSessionRequest(model: session.requestedModel, instructions: AgentHarness.sessionInstructions, toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
-        let runner = try dependencies.startRunner(request)
+        var request = AIAgentSessionRequest(model: session.requestedModel, instructions: AgentHarness.sessionInstructions, toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
+        request.usesToolServers = settings.inAppAgentsUseToolServers
+        var runner = try dependencies.startRunner(request)
+        if var commandLine = runner as? any AgentCommandLineRunning {
+            commandLine.toolPermission = { [weak self, weak session] permission in
+                guard let self, let session else { return .deny("The session ended.") }
+                return await self.answerToolServerCall(permission, in: session)
+            }
+            runner = commandLine
+        }
         do {
             try AgentSessionSkills.write(skills)
         } catch {
@@ -1249,6 +1257,13 @@ import Foundation
     public func setKeepsCodexCopy(_ isOn: Bool) {
         guard canChangeSettings else { return }
         settings.keepsCodexCopy = isOn
+        save()
+    }
+
+    /// Takes effect for sessions that start, or whose Claude Code process starts again, after the change.
+    public func setInAppAgentsUseToolServers(_ isOn: Bool) {
+        guard canChangeSettings else { return }
+        settings.inAppAgentsUseToolServers = isOn
         save()
     }
 
