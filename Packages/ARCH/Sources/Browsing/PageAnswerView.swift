@@ -171,7 +171,9 @@ enum PageReply {
     /// The reply with inline Markdown (emphasis, code, and links) and its line breaks kept. A link's address follows its text and is what opens it.
     static func text(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        guard let parsed = try? AttributedString(markdown: markdown, options: options) else { return AttributedString(markdown) }
+        guard var parsed = try? AttributedString(markdown: closingStrongEmphasis(markdown), options: options) else { return AttributedString(markdown) }
+        // The marks that let the emphasis close leave no trace in the reply.
+        while let mark = parsed.range(of: Self.emphasisMark) { parsed.removeSubrange(mark) }
         var reply = AttributedString()
         for (link, range) in parsed.runs[\.link] {
             var piece = AttributedString(parsed[range])
@@ -185,6 +187,24 @@ enum PageReply {
         }
         reply.imageURL = nil
         return reply
+    }
+
+    static let emphasisMark = "\u{200B}"
+
+    /// `**` that touches punctuation on its inside, as in `**"Name"**입니다`, where CommonMark would not close the emphasis because a letter follows the closing quote and marks: a zero-width space between them lets it close, as it does in English text, where a space or punctuation follows. Code spans stay as they are.
+    static func closingStrongEmphasis(_ markdown: String) -> String {
+        guard markdown.contains("**") else { return markdown }
+        var result = ""
+        for (index, part) in markdown.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 { result += "`" }
+            // Odd parts are inside a code span.
+            guard index % 2 == 0 else { result += part; continue }
+            var text = String(part)
+            text = text.replacingOccurrences(of: #"(?<=[\p{P}\p{S}])\*\*"#, with: emphasisMark + "**", options: .regularExpression)
+            text = text.replacingOccurrences(of: #"\*\*(?=[\p{P}\p{S}])"#, with: "**" + emphasisMark, options: .regularExpression)
+            result += text
+        }
+        return result
     }
 
     /// The model that answered, its tokens, and the estimated cost when the model has a price. A provider that reports no usage, such as a command-line tool covered by the user's subscription, shows only the model.

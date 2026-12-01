@@ -129,13 +129,16 @@ import Foundation
     func rows(in spaceID: UUID, pinned: Bool, hidingContentsOf hiddenID: UUID? = nil, showingInCollapsedFolders shows: (Tab) -> Bool = { _ in false }) -> [Row] {
         var rows: [Row] = []
         func add(_ folder: TabFolder, depth: Int) {
+            // An agent's internal tabs have no rows, and an agent folder that holds only such tabs has none either.
+            let inside = tabs(inside: folder.id)
+            if folder.isAgentFolder, !inside.isEmpty, !inside.contains(where: \.isListedInSidebar) { return }
             rows.append(.folder(folder, depth: depth))
             if folder.id == hiddenID { return }
             if folder.isCollapsed {
-                rows += tabs(inside: folder.id).filter(shows).map { .tab($0, depth: depth + 1) }
+                rows += inside.filter { $0.isListedInSidebar && shows($0) }.map { .tab($0, depth: depth + 1) }
             } else {
                 subfolders(of: folder.id).forEach { add($0, depth: depth + 1) }
-                rows += tabs(inFolder: folder.id).map { .tab($0, depth: depth + 1) }
+                rows += tabs(inFolder: folder.id).filter(\.isListedInSidebar).map { .tab($0, depth: depth + 1) }
             }
         }
         topFolders(in: spaceID, pinned: pinned).forEach { add($0, depth: 0) }

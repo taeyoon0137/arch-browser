@@ -15,7 +15,7 @@ extension AgentService {
         return AgentToolClient(plugin: access)
     }
 
-    /// Only an authenticated plugin grant may replace an approval card. Questions and handoffs still need human input.
+    /// An authenticated plugin grant with automatic approvals, or a session or grant the user set to Always Allow, may replace an approval card. Questions and handoffs still need human input.
     func configurePluginApprovals() {
         approvals.isPluginOwner = { [weak self] in self?.pluginAccesses[$0] != nil }
         approvals.pluginApprovalIsCurrent = { [weak self] card in
@@ -27,7 +27,9 @@ extension AgentService {
                 && AgentPolicy.showsTitle(of: tab.url, allowsAI: self.dependencies.allowsAI)
         }
         approvals.pluginAnswer = { [weak self] card in
-            guard let self, let access = self.pluginAccesses[card.ownerID], access.isCurrent(),
+            guard let self else { return nil }
+            guard let access = self.pluginAccesses[card.ownerID] else { return self.alwaysAllowAnswer(card) }
+            guard access.isCurrent(),
                   access.record.choice.approvals == .automatic, access.record.choice.level != .readOnly else { return nil }
             if let tabID = card.tabID {
                 guard let tab = self.host.tabs(withIDs: [tabID]).first,
@@ -47,6 +49,29 @@ extension AgentService {
                                                     tool: "plugin_approval", toolClass: "S", site: card.site, decision: .auto,
                                                     rule: card.rules.map(\.rawValue).joined(separator: ","), outcome: "approvedByPluginGrant"))
             return answer
+        }
+    }
+
+    /// A session or an outside client's grant in Always Allow answers its own cards that only ask for permission, sensitive ones included, and records each in the activity log. A question, a handoff, a tab to share, and files to pick still wait for the user.
+    func alwaysAllowAnswer(_ card: AgentApproval) -> AgentApprovalAnswer? {
+        let session = session(withID: card.ownerID)
+        let grant = session == nil ? grants.first(where: { $0.id == card.ownerID }) : nil
+        guard (session?.mode ?? grant?.level) == .alwaysAllow else { return nil }
+        guard card.onlyAsksPermission, let answer = card.narrowestAllowance else { return nil }
+        activity.record(AgentActivityEntry(date: dependencies.now(), event: .toolCall, grantID: grant?.id, sessionID: session?.id, clientName: card.clientName,
+                                           personaID: session?.personaID ?? grant?.personaID, tool: "always_allow", toolClass: "S", site: card.site, decision: .auto,
+                                           rule: card.rules.map(\.rawValue).joined(separator: ","), outcome: "approvedByAlwaysAllow"))
+        return answer
+    }
+
+    /// Always Allow on a card: offered on the permission cards of a session the user started in Arch, below Always Allow; choosing it switches the session's mode.
+    func configureAlwaysAllowCards() {
+        approvals.offersAlwaysAllow = { [weak self] card in
+            guard let session = self?.session(withID: card.ownerID), session.origin == .app, !session.hasEnded, session.mode != .alwaysAllow else { return false }
+            return card.onlyAsksPermission && card.narrowestAllowance != nil
+        }
+        approvals.didChooseAlwaysAllow = { [weak self] ownerID in
+            self?.session(withID: ownerID)?.setMode(.alwaysAllow)
         }
     }
 

@@ -156,7 +156,7 @@ struct SessionFolderStepLine: View {
     /// The first waiting card's sentence and how many of the owner's cards wait, or nil when none does.
     static func waitingStep(in approvals: AgentApprovals, of ownerID: UUID) -> (sentence: String, count: Int)? {
         let waiting = approvals.pending.filter { $0.ownerID == ownerID }
-        return waiting.first.map { ($0.action, waiting.count) }
+        return waiting.first.map { ($0.shownAction, waiting.count) }
     }
 }
 

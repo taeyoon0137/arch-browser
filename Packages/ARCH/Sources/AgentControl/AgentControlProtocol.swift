@@ -113,12 +113,15 @@ public enum AgentAccessLevel: String, Codable, Sendable, CaseIterable {
     case readOnly
     case askBeforeActing
     case actInAgentTabs
+    /// The user's choice to let the agent go ahead without cards: every card that only asks for permission answers itself, sensitive ones included. Refusals stay, and cards that need the user's own input (a question, a handoff, a tab to share, files to pick) still wait.
+    case alwaysAllow
 
     public var title: String {
         switch self {
         case .readOnly: return "Read Only"
         case .askBeforeActing: return "Ask Before Acting"
         case .actInAgentTabs: return "Act in Agent Tabs"
+        case .alwaysAllow: return "Always Allow"
         }
     }
 }

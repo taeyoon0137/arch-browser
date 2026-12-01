@@ -583,9 +583,11 @@ private final class MediaDouble: EngineMediaSession {
 final class NavigationDouble: EngineNavigationController, EngineBackForwardList {
     /// The reloads asked for, in order: `reload` or `reloadWithoutCache`.
     private(set) var reloads: [String] = []
+    /// The addresses `load` was asked for, in order.
+    private(set) var loads: [URL?] = []
     var backForwardList: any EngineBackForwardList { self }
     let backList: [any EngineBackForwardListItem] = []
-    func load(_ request: URLRequest) {}
+    func load(_ request: URLRequest) { loads.append(request.url) }
     func reload() { reloads.append("reload") }
     func reloadWithoutCache() { reloads.append("reloadWithoutCache") }
     func stop() {}

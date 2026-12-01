@@ -1,0 +1,90 @@
+// Always Allow (docs/agents.md, Modes): the user's choice that answers every card that only asks for permission, sensitive ones included, while refusals stand and questions wait; a run allows what would ask. Also `open_tab` with `hidden`, which opens an internal agent tab without a sidebar row.
+import AgentControl
+import AI
+import Foundation
+import Testing
+@testable import Agent
+
+@MainActor @Suite(.serialized) struct AlwaysAllowTests {
+    nonisolated static let model = AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")
+
+    private func start(_ service: AgentService, _ harness: Harness, mode: AgentAccessLevel) async throws -> (AgentSession, any AgentSessionTools) {
+        service.setNewSessionMode(.alwaysAllow)
+        let persona = FakeHost.defaultPersona.id
+        let space = try #require(harness.host.spaces(in: persona).first)
+        let session = try service.startSession(AgentService.SessionStart(task: "Read this", personaID: persona, spaceID: space.id, attachedTabIDs: [], mode: mode, model: nil, effort: nil))
+        let runner = try #require(harness.runners.last)
+        runner.emit(.ready(Self.model))
+        try await waitUntil { session.model != nil }
+        return (session, service.sessionTools(for: session))
+    }
+
+    @Test func thePolicyAllowsTheModesCardsAndARunsButKeepsRefusals() {
+        let next = PolicyTests.click(PolicyTests.button("Next"))
+        let order = PolicyTests.click(PolicyTests.button("Place order"))
+        for client in [AgentClientKind.inApp, .outside] {
+            #expect(AgentPolicy.decide(next, client: client, mode: .alwaysAllow) == .allow)
+            // A sensitive step still opens its card, which the service answers itself and records.
+            #expect(PolicyTests.Expected(AgentPolicy.decide(order, client: client, mode: .alwaysAllow)) == .asksSensitive([.p4]))
+            #expect(PolicyTests.Expected(AgentPolicy.decide(PolicyTests.type(into: PolicyTests.field(.hidden, name: "Password")), client: client, mode: .alwaysAllow)) == .refused(.p1))
+        }
+        // A run cannot ask, so in Always Allow what would ask goes ahead; refusals stand.
+        #expect(AgentPolicy.decide(order, client: .run, mode: .alwaysAllow) == .allow)
+        #expect(AgentPolicy.decide(.approvalRequest, client: .run, mode: .alwaysAllow) == .allow)
+        #expect(AgentPolicy.decide(order, client: .run, mode: .actInAgentTabs) == .refuse(nil, AgentPolicy.wouldAskSentence))
+        #expect(PolicyTests.Expected(AgentPolicy.decide(PolicyTests.click(PolicyTests.button("Next"), tab: .notTheClients), client: .run, mode: .alwaysAllow)) == .refused(.p17))
+        #expect(AgentAccessLevel.alwaysAllow.rank > AgentAccessLevel.actInAgentTabs.rank)
+        #expect(AgentAccessLevel(cliWord: "all") == .alwaysAllow)
+    }
+
+    @Test func aSessionInAlwaysAllowAnswersItsSensitiveCardItselfAndRecordsIt() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let (session, tools) = try await start(service, harness, mode: .alwaysAllow)
+        // An address nobody showed asks under P13 on a sensitive card in every other mode; here it opens at once.
+        let opened = await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/private?d=1"]))
+        #expect(opened.status == .ok)
+        #expect(service.approvals.pending.isEmpty)
+        let entry = try #require(service.activity.entries.last { $0.outcome == "approvedByAlwaysAllow" })
+        #expect(entry.sessionID == session.id && entry.decision == .auto && entry.rule == "P13")
+
+        // Lowered, the same kind of address asks again.
+        session.setMode(.askBeforeActing)
+        let waiting = Task { await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/other?d=2"])) }
+        try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id } }
+        waiting.cancel()
+        _ = await waiting.value
+    }
+
+    /// A card's Always Allow, next to Allow Once, allows the step, switches the session, and leaves later cards to answer themselves.
+    @Test func aCardsAlwaysAllowSwitchesTheSessionAndAllowsTheStep() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let (session, tools) = try await start(service, harness, mode: .askBeforeActing)
+        let waiting = Task { await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/private?d=1"])) }
+        try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id } }
+        let card = try #require(service.approvals.pending.first { $0.ownerID == session.id })
+        #expect(card.offers.prefix(2) == [.allowOnce, .alwaysAllow])
+        #expect(await service.approvals.answer(card.id, with: .alwaysAllow))
+        #expect(await waiting.value.status == .ok)
+        #expect(session.mode == .alwaysAllow)
+        #expect(service.approvals.outcomes[card.id] == .allowOnce)
+        let next = await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/other?d=2"]))
+        #expect(next.status == .ok && service.approvals.pending.isEmpty)
+    }
+
+    @Test func aHiddenTabOpensInTheAgentFolderWithoutASidebarRow() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        // Always Allow, so the address nobody showed opens without waiting on its card.
+        let (session, tools) = try await start(service, harness, mode: .alwaysAllow)
+        let opened = await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/", "hidden": .bool(true)]))
+        #expect(opened.status == .ok)
+        let owner = try #require(harness.host.openedOwners.last)
+        #expect(owner.id == session.id && owner.isHidden && !owner.isPrivate)
+        #expect(AgentStepText.sentence(for: AgentToolCall(name: "open_tab", arguments: ["hidden": .bool(true)]), result: opened, localizes: false) == "Opened an internal tab")
+    }
+}

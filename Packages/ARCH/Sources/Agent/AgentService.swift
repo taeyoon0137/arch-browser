@@ -206,6 +206,7 @@ import Foundation
         state = FileManager.default.fileExists(atPath: file.fileURL.path) ? .reading : .ready
         applyAgentOnlyPersona()
         configurePluginApprovals()
+        configureAlwaysAllowCards()
         host.personasDidChange = { [weak self] in self?.personasDidChange() }
         host.userDocumentDidEnd = { [weak self] tabID, documentID in
             guard let self else { return }
@@ -1407,7 +1408,7 @@ import Foundation
         let result = outcome.result
         let tool = AgentToolCatalog.sessionTool(named: call.name)
         let tabHandle = result.structured?["tab"]?.stringValue ?? call.arguments["tab"]?.stringValue
-        session.record(AgentStepText.step(for: call, result: result, tabHandle: tabHandle, tabID: tabHandle.flatMap(session.handles.tabs.id(for:)), hostStep: outcome.step))
+        session.record(AgentStepText.step(for: call, result: result, tabHandle: tabHandle, tabID: tabHandle.flatMap(session.handles.tabs.id(for:)), hostStep: outcome.step, shownStep: outcome.shownStep))
         let decision: AgentActivityEntry.Decision
         switch (call.name, result.status) {
         case (_, .refused): decision = .refused
@@ -1916,8 +1917,8 @@ import Foundation
     func recordStep(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant) {
         let handle = call.arguments["tab"]?.stringValue ?? outcome.result.structured?["tab"]?.stringValue
         let tabID = handle.flatMap { toolState(of: grant.id)?.handles.tabs.id(for: $0) }
-        // The same plain sentence a session's transcript shows, in Arch's language, without handles or rule codes; the line adds the plain words for a step that did not go through.
-        let sentence = AgentStepText.sentence(for: call, result: AgentToolResult(status: .ok, text: ""), hostStep: outcome.step)
+        // The same plain sentence a session's transcript shows, in Arch's language, without handles or rule codes, saying why a step did not go through.
+        let sentence = AgentStepText.sentence(for: call, result: outcome.result, hostStep: outcome.shownStep ?? outcome.step)
         panel.record(AgentStepRecord(date: dependencies.now(), sentence: sentence, tabID: tabID, tabHandle: handle, status: outcome.result.status,
                                      addressesAgents: outcome.result.structured?["addressesAgents"] == .bool(true), tool: call.name), for: grant.id)
     }

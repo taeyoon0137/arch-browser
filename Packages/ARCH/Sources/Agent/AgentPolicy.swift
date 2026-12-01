@@ -234,9 +234,14 @@ public enum AgentPolicy {
 
     // MARK: Decisions
 
-    /// The decision for a step: refusals first, then sensitive cards, which no allowance covers, then the cards the mode asks for, which earlier allowances cover. No mode, grant, or setting turns a rule into an automatic approval.
+    /// The decision for a step: refusals first, then sensitive cards, which no allowance covers, then the cards the mode asks for, which earlier allowances cover. Only Always Allow, which the user chooses, answers cards without the user (`AgentService.alwaysAllowAnswer(_:)`).
     public static func decide(_ step: AgentPolicyStep, client: AgentClientKind, mode: AgentAccessLevel, allowances: AgentAllowances = AgentAllowances()) -> AgentDecision {
-        if client == .run { return runDecision(decide(step, client: .outside, mode: mode, allowances: allowances)) }
+        if client == .run {
+            // A run cannot ask, so its cards are refusals, except in Always Allow, where the user approved them ahead.
+            let decision = decide(step, client: .outside, mode: mode, allowances: allowances)
+            if mode == .alwaysAllow, case .ask = decision { return .allow }
+            return runDecision(decision)
+        }
         switch step {
         case .interaction(let interaction): return decide(interaction, client: client, mode: mode, allowances: allowances)
         case .navigation(let facts):
@@ -300,6 +305,8 @@ public enum AgentPolicy {
             return .refuse(nil, readOnlySentence)
         case .askBeforeActing:
             return allowances.page || allowances.site ? .allow : .ask(AgentAsk(rules: [], isSensitive: false, offersPage: true, offersSite: true))
+        case .alwaysAllow:
+            return .allow
         case .actInAgentTabs:
             guard client == .inApp, !step.siteInScope else { return .allow }
             return allowances.site ? .allow : .ask(AgentAsk(rules: step.tool == "type" ? [.p14] : [], isSensitive: false, offersSite: true))

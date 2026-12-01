@@ -6,7 +6,7 @@ import Testing
 @Suite struct CatalogTests {
     @Test func theCatalogHoldsTheDesignsToolsWithTheirClassesAndNotes() {
         let expected: [(String, AgentToolClass, AgentTool.Traits)] = [
-            ("session_info", .reads, []), ("list_spaces", .reads, []), ("list_tabs", .reads, []), ("request_tab", .reads, [.waitsForUser]),
+            ("session_info", .reads, []), ("begin_stage", .reads, []), ("list_spaces", .reads, []), ("list_tabs", .reads, []), ("request_tab", .reads, [.waitsForUser]),
             ("open_tab", .navigates, []), ("navigate", .navigates, []), ("close_tab", .navigates, [.destructive]),
             ("snapshot", .reads, []), ("read_text", .reads, []), ("screenshot", .reads, []),
             ("click", .interacts, []), ("type", .interacts, []), ("press", .interacts, []), ("select_option", .interacts, []),

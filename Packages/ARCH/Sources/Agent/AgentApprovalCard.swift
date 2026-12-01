@@ -47,7 +47,7 @@ struct AgentApprovalCard: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(localized(String.LocalizationValue(approval.action)))
+            Text(approval.shownAction)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             // A session the user started in Arch is the panel's own conversation, so only an outside client's card names who asks.
@@ -213,8 +213,57 @@ struct AgentApprovalCard: View {
         }
     }
 
+    /// A permission card's buttons as one block across the card: its first allowance and Always Allow side by side across the card, the other allowances behind one full-width menu, and the answers that do not allow in one row of equal buttons, or two columns when the row does not fit. Other cards keep one row at the trailing edge, or a column when it does not fit.
+    @ViewBuilder private var buttons: some View {
+        if approval.onlyAsksPermission {
+            permissionButtons.controlSize(.regular)
+        } else {
+            answerButtons
+        }
+    }
+
+    private var permissionButtons: some View {
+        let allows = approval.offers.filter(\.allows)
+        let primary = allows.filter { $0 == allows.first || $0 == .alwaysAllow }
+        let others = allows.filter { !primary.contains($0) }
+        let refusals = approval.offers.filter { !$0.allows }
+        return VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(Array(primary.enumerated()), id: \.offset) { _, offer in offerButton(offer) }
+            }
+            if !others.isEmpty {
+                // A pull-down push button, so that it fills the width as the buttons around it do; these allowances are never on a sensitive card.
+                AgentPullDownButton(title: localized("More Ways to Allow"), items: others.map { offer in
+                    (offer.title(site: approval.site), { answer(offer) })
+                })
+                .frame(maxWidth: .infinity)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(Array(refusals.enumerated()), id: \.offset) { _, offer in offerButton(offer) }
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                    ForEach(Array(refusals.enumerated()), id: \.offset) { _, offer in offerButton(offer) }
+                }
+            }
+        }
+    }
+
+    /// One answer as a button that fills its share of the width; Allow on a sensitive card takes only a real click.
+    @ViewBuilder private func offerButton(_ offer: AgentApprovalAnswer) -> some View {
+        if case .reply = offer {
+            AgentPointerButton(title: isReplying ? localized("Send Reply") : offer.title(site: approval.site), requiresPointer: false, fillsWidth: true) {
+                if isReplying, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { answer(.reply(reply)) } else { isReplying = true }
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, fillsWidth: true, inWindow: { answer(offer, in: $0) })
+                .frame(maxWidth: .infinity)
+        }
+    }
+
     /// One row of buttons at the trailing edge, or a column of them when one row does not fit the column.
-    private var buttons: some View {
+    private var answerButtons: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 Spacer(minLength: 0)
@@ -279,20 +328,23 @@ struct AgentPointerButton: NSViewRepresentable {
     let title: String
     var keyEquivalent = ""
     let requiresPointer: Bool
+    /// Stretches to the width SwiftUI offers, as the buttons of a permission card do, instead of hugging its title.
+    var fillsWidth = false
     /// Explains a rejected approval attempt without changing which clicks are accepted.
     let onRejected: () -> Void
     /// What the press does, with the window of the pressed button.
     let action: (NSWindow?) -> Void
 
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
-        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, onRejected: onRejected, inWindow: { _ in action() })
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
+        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, fillsWidth: fillsWidth, onRejected: onRejected, inWindow: { _ in action() })
     }
 
     /// A button whose action receives the window it was pressed in.
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.requiresPointer = requiresPointer
+        self.fillsWidth = fillsWidth
         self.onRejected = onRejected
         self.action = action
     }
@@ -301,7 +353,10 @@ struct AgentPointerButton: NSViewRepresentable {
         let button = AgentPointerNSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press(_:)))
         button.bezelStyle = .push
         button.refusesFirstResponder = true
-        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentHuggingPriority(fillsWidth ? .defaultLow : .required, for: .horizontal)
+        // A long title shortens in the middle rather than widening the card.
+        button.lineBreakMode = .byTruncatingMiddle
+        button.setContentCompressionResistancePriority(fillsWidth ? .defaultLow : .required, for: .horizontal)
         updateNSView(button, context: context)
         return button
     }
@@ -423,5 +478,47 @@ enum AgentPointerCheck {
               SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
               SecCodeCopySigningInformation(staticCode, [], &information) == errSecSuccess else { return Source(userID: userID, appleIdentifier: nil) }
         return Source(userID: userID, appleIdentifier: (information as? [String: Any])?[kSecCodeInfoIdentifier as String] as? String)
+    }
+}
+
+/// A pull-down push button across its width that lists `items` and runs the chosen one's action.
+struct AgentPullDownButton: NSViewRepresentable {
+    let title: String
+    let items: [(String, () -> Void)]
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        button.bezelStyle = .push
+        button.refusesFirstResponder = true
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
+        updateNSView(button, context: context)
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.items = items
+        button.removeAllItems()
+        // A pull-down's first item is its title.
+        button.addItem(withTitle: title)
+        for (index, item) in items.enumerated() {
+            button.addItem(withTitle: item.0)
+            button.lastItem?.tag = index
+            button.lastItem?.target = context.coordinator
+            button.lastItem?.action = #selector(Coordinator.choose(_:))
+        }
+        (button.cell as? NSPopUpButtonCell)?.alignment = .center
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor final class Coordinator: NSObject {
+        var items: [(String, () -> Void)] = []
+
+        @objc func choose(_ sender: NSMenuItem) {
+            guard items.indices.contains(sender.tag) else { return }
+            items[sender.tag].1()
+        }
     }
 }

@@ -1,8 +1,8 @@
 // An in-app session's site scope and the addresses it has seen (docs/agents.md, Permissions, approvals, and injection defenses ▸ Site scope and navigation; rule P13). The scope holds registrable domains: the sites of tabs attached at the start or shared later, of addresses the user wrote in the task or a later message, and of addresses the user allowed. The search engine joins only through its results address. A link the agent follows opens without asking, since the page wrote its address. An address the agent writes opens without asking only when the session has seen it verbatim, when it is the search engine's results address, or when it is the bare origin of a host the session has seen or of a site in scope's own name (the registrable domain or `www.` before it), since a host's label can carry data as a query can; any other written address asks in every mode, because its host, path, query, or fragment can carry what the agent read elsewhere, and the card marks the parts no page or the user showed. A redirect hop of a written address's navigation to a site outside the scope asks with the hop's full address. Site exclusions (rule P16) are the policy's and apply before the scope.
 import Foundation
 
-/// Sites as the scope counts them: a host's registrable domain, the part a registrant controls, such as `example.co.uk` for `shop.example.co.uk`.
-enum AgentSite {
+/// Sites as the scope counts them: a host's registrable domain, the part a registrant controls, such as `example.co.uk` for `shop.example.co.uk`. Automatic Peek compares sites the same way (`PeekPolicy`).
+public enum AgentSite {
     /// Two-label suffixes under which different owners register names: country codes' second levels and hosting platforms that give each customer a subdomain. macOS has no public interface to the Public Suffix List, so this list covers the common cases; a suffix it lacks counts a platform's customers as one site, which widens the scope's bare origins and redirect hops but never lets a written address with a path, query, or fragment open without asking.
     static let sharedSuffixes: Set<String> = [
         "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "sch.uk", "nhs.uk", "police.uk",
@@ -35,7 +35,7 @@ enum AgentSite {
     ]
 
     /// The site of an http or https address, or nil for another scheme or no host.
-    static func of(_ url: URL) -> String? {
+    public static func of(_ url: URL) -> String? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
         guard let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[].")), !host.isEmpty else { return nil }
         return registrableDomain(of: host)

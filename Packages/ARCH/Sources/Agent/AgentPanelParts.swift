@@ -36,19 +36,6 @@ enum AgentPanelFill {
 }
 
 extension AgentResultStatus {
-    /// What a step's result means, in words a person reads; nil for a step that went through.
-    var plainWords: String? {
-        switch self {
-        case .ok: return nil
-        case .denied: return localized("You declined")
-        case .refused: return localized("Not allowed")
-        case .stale: return localized("The page changed")
-        case .timeout: return localized("Timed out")
-        case .approvalPending: return localized("Waiting for you")
-        case .error: return localized("Didn\u{2019}t work")
-        }
-    }
-
     /// The step's mark: secondary for a step that went through, orange otherwise.
     var symbol: String {
         switch self {
@@ -180,9 +167,6 @@ struct AgentStepLine: View {
                 Text(sentence)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let words = status.plainWords {
-                    Text(words).foregroundStyle(.orange)
-                }
                 if addressesAgents {
                     Text("This page contains text addressed to AI agents.", bundle: .module).foregroundStyle(.orange)
                 }

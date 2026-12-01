@@ -771,6 +771,24 @@ public enum BrowserWindowKind {
         destination.focusPage()
     }
 
+    /// Whether Open Here can load the preview's page in the tab behind it: a tab of the same Persona, not an agent's.
+    var canOpenPreviewHere: Bool {
+        guard let preview, let tab = selectedTab else { return false }
+        return tab.personaID == preview.personaID && tab.agentOwnerID == nil && !tab.isPrivate
+    }
+
+    /// Open Here: the tab behind the preview loads the address the preview shows now, as a link followed in the tab would, and the preview closes.
+    func openPreviewHere() {
+        guard canOpenPreviewHere, let preview, let tab = selectedTab, !isPreviewDismissing else { return }
+        let url = preview.url
+        closePreview()
+        tab.forgetExternalAppDecline()
+        tab.userDidNavigate()
+        tab.pendingCause = nil
+        tab.webContents.navigationController.load(URLRequest(url: url))
+        focusPage()
+    }
+
     /// Moves the same live page into a new regular window in its space.
     func openPreviewInNewWindow() {
         guard let tab = takePreviewAsTab(), let spaceID = tab.spaceID else { return }

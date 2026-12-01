@@ -10,7 +10,7 @@ import Foundation
 /// Checks and runs the tool calls of every client against the browser host.
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
-    static let servedTools = ["session_info", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
+    static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
                               "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
                               "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
@@ -64,8 +64,10 @@ import Foundation
         var site: String?
         /// The tab whose load the call waited for and reported, whose load events it leaves out.
         var reportedTabID: UUID?
-        /// The step as the agent panel shows it to the user, such as "Clicked “Next” on example.org".
+        /// The step in English, for task events and the activity log, such as "Click “Next” on example.org".
         var step: String?
+        /// The step as the agent panel shows it, in the language Arch runs in; nil shows `step`.
+        var shownStep: String?
         /// How the user decided, for the activity log, when a card asked.
         var decision: AgentActivityEntry.Decision?
         /// For `approvalPending`, the call that goes on, whose outcome the service records when it comes.
@@ -224,6 +226,9 @@ import Foundation
         case "hand_to_user": return await handToUser(arguments, client, state: state, box: box)
         case "rename_tab" where client.session == nil: return await renameTab(arguments, client, state: state, box: box)
         case "guide": return Outcome(result: AgentHarness.guideResult(arguments: arguments, inSession: client.session != nil))
+        case "begin_stage":
+            guard let title = arguments["title"]?.stringValue.map(AgentStage.title(from:)), !title.isEmpty else { return Self.error("invalidArguments", "begin_stage needs a title.") }
+            return Outcome(result: AgentToolResult(status: .ok, text: "The panel now lists your steps under \u{201C}\(title)\u{201D}."))
         case let name where Self.sidebarToolNames.contains(name): return await sidebarTool(name, arguments, client, state: state, box: box)
         default: return Self.notAvailable("This build of Arch does not run \(tool.name) yet.")
         }
@@ -301,6 +306,7 @@ import Foundation
         case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are sensitive steps such as request_approval."
         case .askBeforeActing: interactions = "Each interaction asks the user first, and sensitive steps such as request_approval always ask."
         case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking; elsewhere they ask once per site, and sensitive steps such as request_approval always ask."
+        case .alwaysAllow: interactions = "The user chose Always Allow: interactions run without asking, and the cards of sensitive steps, request_approval included, approve themselves. Still call request_approval before an irreversible step, so that the user sees it in the transcript."
         }
         return [
             "Reading and navigating in your own agent tabs run without asking. \(interactions)",
@@ -435,7 +441,8 @@ import Foundation
             return full
         }
         let engine = arguments["engine"]?.stringValue.map { $0 == "webkit" ? EngineKind.webKit : EngineKind.chromium }
-        let owner = AgentTabOwner(id: client.id, spaceID: space.id, folderName: client.folderName, isPrivate: arguments["private"] == .bool(true))
+        let owner = AgentTabOwner(id: client.id, spaceID: space.id, folderName: client.folderName, isPrivate: arguments["private"] == .bool(true),
+                                  isHidden: arguments["hidden"] == .bool(true))
         guard let tab = host.openAgentTab(at: url, engine: engine, for: owner) else { return Self.error("noSpace", "Arch could not open an agent tab in this client's space.") }
         let handle = state.handles.tabs.handle(for: tab.id)
         let load = isWritten && client.kind == .inApp ? state.beginWrittenLoad(url, in: tab.id) : nil
@@ -585,6 +592,7 @@ import Foundation
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: ask.rules, isSensitive: ask.isSensitive,
                                  offers: offers, action: action, tabID: tab?.id, tabHandle: handle, site: question.url.host?.lowercased(), exactText: question.url.absoluteString,
                                  connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.displayAction = AgentCardText.address(handle: handle, isHop: isHop)
         card.exactTextNote = question.sentence
         card.addressQuestion = question
         box.approvalID = card.id
@@ -1545,6 +1553,7 @@ extension AgentToolHost {
         case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are sensitive steps such as request_approval."
         case .askBeforeActing: interactions = "Each interaction asks the user first, and sensitive steps such as request_approval always ask."
         case .actInAgentTabs: interactions = "Interactions in your agent tabs on sites in scope run without asking; on other sites they ask once per site, and sensitive steps such as request_approval always ask."
+        case .alwaysAllow: interactions = "The user chose Always Allow: interactions run without asking, and the cards of sensitive steps, request_approval included, approve themselves. Still call request_approval before an irreversible step, so that the user sees it in the transcript."
         }
         return [
             "Reading runs without asking, and so does following a link by its ref. An address you write opens without asking only when a page or the user showed it, when it is the search engine's results address, or when it is the bare origin of a site in scope; any other address asks the user in every mode, and so does a redirect of it to a site outside the scope. \(interactions)",

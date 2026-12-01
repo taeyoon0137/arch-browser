@@ -79,12 +79,15 @@ public struct AgentTabOwner: Equatable, Sendable {
     public var folderName: String
     /// Opens independent, in-memory storage without a Persona, space, or agent folder.
     public var isPrivate: Bool
+    /// Opens an internal tab without a row in the sidebar, for checking pages; it stays in the agent folder and closes with it.
+    public var isHidden: Bool
 
-    public init(id: UUID, spaceID: UUID, folderName: String, isPrivate: Bool = false) {
+    public init(id: UUID, spaceID: UUID, folderName: String, isPrivate: Bool = false, isHidden: Bool = false) {
         self.id = id
         self.spaceID = spaceID
         self.folderName = folderName
         self.isPrivate = isPrivate
+        self.isHidden = isHidden
     }
 }
 

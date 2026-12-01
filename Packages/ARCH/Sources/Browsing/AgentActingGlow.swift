@@ -1,12 +1,12 @@
 import Agent
 import SwiftUI
 
-/// An inset glow for a tab's row and viewport, independent of the engine and selection fill.
+/// A quiet inset glow for a tab's row and viewport, independent of the engine and selection fill: a thin edge and a short soft fade inward, breathing slowly.
 struct AgentActingGlow: View {
     @ObservedObject var acting: AgentActingState
     let tabID: UUID
     let cornerRadius: CGFloat
-    var depth: CGFloat = 6
+    var depth: CGFloat = 3
     @Environment(\.spaceTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -14,11 +14,11 @@ struct AgentActingGlow: View {
         Group {
             if acting.tabIDs.contains(tabID) {
                 if reduceMotion {
-                    glow(strength: 0.85)
+                    glow(strength: 0.5)
                 } else {
                     TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                        let phase = context.date.timeIntervalSinceReferenceDate * 2 * .pi / 3
-                        glow(strength: 0.8 + 0.15 * sin(phase))
+                        let phase = context.date.timeIntervalSinceReferenceDate * 2 * .pi / 4
+                        glow(strength: 0.45 + 0.08 * sin(phase))
                     }
                 }
             }
@@ -32,7 +32,7 @@ struct AgentActingGlow: View {
         let color = Self.color(contrasting: theme.tint, in: theme.colorScheme)
         return shape.stroke(color.opacity(strength), lineWidth: depth * 2)
             .blur(radius: depth)
-            .overlay(shape.strokeBorder(color.opacity(strength * 0.65), lineWidth: 1))
+            .overlay(shape.strokeBorder(color.opacity(strength * 0.8), lineWidth: 1))
             .clipShape(shape)
     }
 

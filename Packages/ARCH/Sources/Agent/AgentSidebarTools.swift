@@ -253,9 +253,10 @@ extension AgentToolHost {
         let action = client.level == .readOnly
             ? "See the tabs, folders, and favorites of your sidebar in \(place)"
             : "See and organize your tabs, folders, spaces, and favorites in \(place)"
-        let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .organizeSidebar, isSensitive: false,
+        var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .organizeSidebar, isSensitive: false,
                                  offers: [.allowForSession, .deny, .denyAndStop, .reply("")], action: action, connectionID: connectionID,
                                  createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.displayAction = AgentCardText.sidebar(readOnly: client.level == .readOnly, spaces: names)
         box.approvalID = card.id
         let answer = await request(card, for: client)
         if answer.allows {

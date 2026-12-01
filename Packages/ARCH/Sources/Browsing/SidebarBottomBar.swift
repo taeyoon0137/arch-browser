@@ -138,14 +138,13 @@ private struct EdgeShrink: ViewModifier {
     }
 }
 
-/// Separates two Personas' groups of space symbols: a 1-point line with 6 points of extra space around it.
-/// A middle dot between Personas' groups of space symbols.
+/// A middle dot between Personas' groups of space symbols. It takes back the strip's spacing, so a symbol sits about as far from the dot as from its neighbor, since each symbol already has room around it in its frame.
 private struct PersonaDivider: View {
     var body: some View {
         Circle()
             .fill(Color.primary.opacity(0.3))
             .frame(width: 3, height: 3)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, -2)
             .accessibilityHidden(true)
     }
 }

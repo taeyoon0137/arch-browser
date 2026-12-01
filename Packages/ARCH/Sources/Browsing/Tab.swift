@@ -16,6 +16,8 @@ import Foundation
     @Published public internal(set) var spaceID: UUID?
     /// Set while a small window shows the tab, which keeps it out of its space's list until Move to Main Window clears it.
     @Published public internal(set) var isInSmallWindow = false
+    /// An agent's internal tab, which `open_tab` with `hidden` opens for checking pages, without a row in the sidebar. It counts only while the tab is an agent's, so a tab the user keeps, or that leaves its agent folder, shows again.
+    @Published public internal(set) var isHiddenAgentTab = false
     /// The Persona of the space or favorite the tab opened in. It never changes, because the tab's pages keep one Persona's engine storage.
     public let personaID: UUID
     /// The in-memory window session, independent of every Persona and space. `personaID` is only an internal runtime lookup key for these tabs.
@@ -263,7 +265,7 @@ import Foundation
     }
 
     /// Whether its space's list shows the tab. Everything that lists, picks, or closes a space's tabs, such as the sidebar, ⌘-numbers, the tab switcher, the palette, Close Other Tabs, the selection after a tab closes, and archiving, passes over a tab it does not show.
-    var isListedInSidebar: Bool { !isInSmallWindow }
+    var isListedInSidebar: Bool { !isInSmallWindow && !(isHiddenAgentTab && agentOwnerID != nil) }
 
     /// The user's name for the tab, a hook's name for its page, or the page's title.
     public var displayTitle: String { Self.displayTitle(customTitle: customTitle, suggestedTitle: suggestedTitle, title: title, url: url) }

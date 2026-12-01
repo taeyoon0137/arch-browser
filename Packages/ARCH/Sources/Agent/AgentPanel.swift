@@ -73,9 +73,16 @@ public struct AgentSessionPanel: View {
             }
             Button(localized("Cancel"), role: .cancel) { raisingTo = nil }
         } message: {
-            Text(raisingTo == .actInAgentTabs
-                 ? localized("The agent then acts in its agent tabs on sites in scope without asking. Sensitive steps still ask.")
-                 : localized("The agent then asks before each action instead of being refused."))
+            Text(raisingTo.map(Self.raiseMessage) ?? "")
+        }
+    }
+
+    /// What raising to a mode lets the agent do, under the confirmation's title.
+    static func raiseMessage(_ level: AgentAccessLevel) -> String {
+        switch level {
+        case .alwaysAllow: return localized("The agent then goes ahead without asking, including sensitive steps such as purchases and submissions. Questions and handoffs still wait for you.")
+        case .actInAgentTabs: return localized("The agent then acts in its agent tabs on sites in scope without asking. Sensitive steps still ask.")
+        default: return localized("The agent then asks before each action instead of being refused.")
         }
     }
 
@@ -233,7 +240,7 @@ public struct AgentSessionPanel: View {
                 Text(session.mode.localizedTitle)
             }
             .font(.callout)
-            .foregroundStyle(session.mode == .actInAgentTabs ? Color.orange : Color.secondary)
+            .foregroundStyle(session.mode.rank >= AgentAccessLevel.actInAgentTabs.rank ? Color.orange : Color.secondary)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -265,11 +272,11 @@ public struct AgentSessionPanel: View {
         .padding(.vertical, 10)
     }
 
-    /// Shows transcript items and scrolls to the newest one when they change.
+    /// Shows transcript items and keeps the newest in view. A plain stack measures every row, so the scroller never jumps as estimated heights resolve, and the scroll view keeps its bottom in place as content grows instead of animating a scroll for each streamed change.
     private var transcript: some View {
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 22) {
                     ForEach(AgentTurn.turns(of: session.items)) { turn in
                         // A sent message rises from the message field, growing a little from its trailing corner on a spring; with Reduce Motion it only fades in.
                         turnView(turn)
@@ -285,14 +292,8 @@ public struct AgentSessionPanel: View {
             }
             // The scroller stays inside the faded edges, so the fade never covers it.
             .contentMargins(.vertical, Self.edgeFade, for: .scrollIndicators)
-            // Row IDs become scroll targets after the transcript has a viewport.
-            .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in
-                guard ready else { return }
-                proxy.scrollTo(Self.bottomID, anchor: .bottom)
-            }
-            .onChange(of: session.items.last) {
-                withAnimation(Self.arrival(reduceMotion)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-            }
+            .defaultScrollAnchor(.bottom)
+            .modifier(AgentBottomAnchor(proxy: proxy, bottomID: Self.bottomID, count: session.items.count, last: session.items.last))
         }
     }
 
@@ -314,7 +315,7 @@ public struct AgentSessionPanel: View {
 
     /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place.
     @ViewBuilder private func turnView(_ turn: AgentTurn) -> some View {
-        let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind { return step } else { return nil } }
+        let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
         let kept = Set([turn.answer?.id].compactMap { $0 } + turn.errors.map(\.id))
         let shown = turn.isFinished ? turn.body.filter { kept.contains($0.id) } : turn.body
         VStack(alignment: .leading, spacing: 14) {
@@ -329,19 +330,16 @@ public struct AgentSessionPanel: View {
                     AgentChangesCard(steps: steps).transition(.opacity)
                 }
             }
-            ForEach(AgentTurnSegment.segments(of: shown)) { segment in
+            let segments = AgentTurnSegment.segments(of: shown)
+            let running = !turn.isFinished && session.isTurnRunning
+            let lastStageID = segments.last { if case .stage(.some, _, _) = $0 { return true } else { return false } }?.id
+            ForEach(segments) { segment in
                 switch segment {
-                case .steps(let items):
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(items) { item in
-                            if case .step(let step) = item.kind {
-                                AgentActivityLine(step: step, showTab: actions.showTab)
-                                    .transition(.opacity.combined(with: .offset(y: 4)))
-                            }
-                        }
-                    }
-                    .font(.callout)
-                    .transition(.opacity)
+                case .stage(let title, let id, let items):
+                    // The stage the agent works in stays open with a spinner; an earlier one folds to its name.
+                    AgentStageGroup(title: title, items: items, isCurrent: running && id == lastStageID, formatReply: actions.formatReply, showTab: actions.showTab)
+                        .font(.callout)
+                        .transition(.opacity)
                 case .item(let item):
                     row(item).transition(.opacity.combined(with: .offset(y: 6)))
                 }
@@ -462,8 +460,10 @@ private struct AgentTranscriptRow: View {
                     .lineSpacing(4)
                     .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.accentColor.opacity(0.16)))
-                    .accessibilityLabel(localized("You: \(text)"))
             }
+            // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(localized("You: \(text)"))
         case .reply(let text):
             VStack(alignment: .leading, spacing: 8) {
                 AgentMarkdownText(text: text, inline: actions.formatReply)
@@ -583,6 +583,24 @@ extension View {
             Button(localized("Cancel"), role: .cancel) {}
         } message: { session in
             Text("This deletes “\(session.title)” and closes its remaining agent tabs. Tabs you kept stay open.", bundle: .module)
+        }
+    }
+}
+
+/// Keeps the transcript's bottom in view. From macOS 15 the scroll view holds its bottom as content grows; earlier, a new or changed last item scrolls there without animation, so scrolls never stack up while a reply streams.
+private struct AgentBottomAnchor: ViewModifier {
+    let proxy: ScrollViewProxy
+    let bottomID: String
+    let count: Int
+    let last: AgentTranscriptItem?
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .onChange(of: count) { proxy.scrollTo(bottomID, anchor: .bottom) }
+        } else {
+            content.onChange(of: last) { proxy.scrollTo(bottomID, anchor: .bottom) }
         }
     }
 }

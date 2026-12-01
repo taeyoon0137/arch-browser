@@ -110,12 +110,13 @@ extension AgentControlMethod {
 }
 
 extension AgentAccessLevel {
-    /// Read Only is the lowest and Act in Agent Tabs the highest.
+    /// Read Only is the lowest and Always Allow the highest.
     public var rank: Int {
         switch self {
         case .readOnly: return 0
         case .askBeforeActing: return 1
         case .actInAgentTabs: return 2
+        case .alwaysAllow: return 3
         }
     }
 
@@ -130,6 +131,7 @@ extension AgentAccessLevel {
         case "read": self = .readOnly
         case "ask": self = .askBeforeActing
         case "act": self = .actInAgentTabs
+        case "all": self = .alwaysAllow
         default: return nil
         }
     }
