@@ -64,7 +64,13 @@ import Foundation
         }
     }
     private var delegate: Delegate?
-    private var mirror = SyncMirror()
+    private var mirror = SyncMirror() {
+        didSet { mirrorRevision &+= 1 }
+    }
+    /// Counts the mirror's changes, so that a session save can tell whether the mirror changed since the last comparison.
+    private var mirrorRevision = 0
+    /// What the last comparison after a session save started from. A save that changes none of it compares to the same result, so it skips the comparison and the mirror's write. Most saves are such: the session saves a change of space or selected tab, which sync leaves out, and the comparison on the main thread would otherwise stall the space's slide.
+    private var lastSavedComparison: SavedComparison?
     private var durableSidebar: SidebarSyncState?
     private var refusedSaves: [String: SyncRecord] = [:]
     private static let offReasonKey = "ARCHSyncOffReason"
@@ -469,13 +475,28 @@ import Foundation
 
     private var bases: [SyncRecord] { mirror.records.values.compactMap(SyncCloudKitRecords.syncRecord(from:)) }
     /// Compares a newly saved sidebar and checkpoints changes when the engine can send them.
+    private struct SavedComparison: Equatable {
+        let state: SidebarSyncState
+        let mirrorRevision: Int
+        let choices: [Bool]
+        let refusedSaves: [String: SyncRecord]
+        let engineState: Data?
+    }
+
+    private func savedComparison(of state: SidebarSyncState) -> SavedComparison {
+        SavedComparison(state: state, mirrorRevision: mirrorRevision,
+                        choices: [isSidebarEnabled, isSettingsEnabled, isSiteRulesEnabled, isPluginsEnabled, canSendRecords],
+                        refusedSaves: refusedSaves, engineState: pendingState)
+    }
+
     private func sidebarSaved(_ state: SidebarSyncState) {
-        guard engine != nil, !applying else { return }
+        guard engine != nil, !applying, savedComparison(of: state) != lastSavedComparison else { return }
         durableSidebar = state
         do {
             try compareSidebar(state)
             try comparePlugins()
             if canSendRecords { persist() }
+            lastSavedComparison = savedComparison(of: state)
         } catch { lastError = localized("The saved sidebar could not be compared.") }
     }
 

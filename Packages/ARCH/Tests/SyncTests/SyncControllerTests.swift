@@ -187,6 +187,22 @@ import Testing
         #expect(f.engines.last?.pendingChanges.isEmpty == true)
     }
 
+    /// A session save that changes nothing sync keeps, such as one for a change of space, neither compares again nor writes the mirror. A later change still does both.
+    @Test func aSaveThatChangesNothingSyncedSkipsTheComparison() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        let engine = try await f.startAndSend()
+        try f.sidebar.saveNow().get()
+        #expect(FileManager.default.fileExists(atPath: f.file.path))
+        try FileManager.default.removeItem(at: f.file)
+        try f.sidebar.saveNow().get()
+        #expect(!FileManager.default.fileExists(atPath: f.file.path) && engine.pendingChanges.isEmpty)
+        f.sidebar.renameSpace("Edited")
+        try f.sidebar.saveNow().get()
+        #expect(engine.pendingChanges == [.saveRecord(f.space.id.uuidString)])
+        #expect(FileManager.default.fileExists(atPath: f.file.path))
+    }
+
     /// A record this build cannot apply, such as a space with a newer build's tint, waits on the server with the tab in it: the rest of the fetch applies, and a later save neither deletes nor overwrites them. A later launch that can apply them, as a newer build can, shows them instead of deleting them.
     @Test func aRecordThisBuildCannotApplyWaitsWhileTheRestSyncs() async throws {
         let f = Fixture()
