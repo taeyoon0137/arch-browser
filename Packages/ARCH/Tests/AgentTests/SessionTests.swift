@@ -1,4 +1,4 @@
-// In-app sessions (docs/agents.md, In-app sessions: tickets; In the browser; Site scope and navigation): a ticket binds `arch-mcp` only from the session's own process tree and only while the session lives, compared in constant time; the first message carries the task and tab handles but no page text; the session's calls wait for the model's first output and are refused after the wait; a mode change sends `tools/changed` and reports the next list to the runner; a deleted space ends its sessions, whose place still reads "Persona / Space"; and `arch-cli task` starts a session capped at the grant's level and the Settings default, in the grant's Persona, with no scope from the client's text.
+// In-app sessions (docs/agents.md, In-app sessions: tickets; In the browser; Site scope and navigation): a ticket binds `arch-mcp` only from the session's own process tree and only while the session lives, compared in constant time; the first message carries the task and tab handles but no page text; the session's calls wait for the model's first output and are refused after the wait; a mode change sends `tools/changed` and reports the next list to the runner; a deleted space ends its sessions, whose place still reads "Persona / Space"; and `arch-cli task` starts a session capped at the grant's level, in the grant's Persona, with no scope from the client's text.
 import AgentControl
 import AI
 import AppKit
@@ -490,6 +490,30 @@ import UserNotifications
         service.setNewSessionMode(.readOnly)
         let (session, _) = try start(service, harness, mode: .actInAgentTabs)
         #expect(session.mode == .actInAgentTabs)
+    }
+
+    /// The menu bar's Agent Mode sets the mode of what the panel shows at once, higher or lower: a session's, or the task form's choice; an ended session has none.
+    @Test func theMenuBarSetsThePanelsModeAtOnce() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        #expect(AgentService.panelModeTitles == AgentAccessLevel.allCases.map(\.localizedTitle))
+        let (session, _) = try start(service, harness, mode: .readOnly)
+        #expect(service.panelModeIndex(session: session.id, composer: nil) == 0)
+        service.setPanelMode(index: 3, session: session.id, composer: nil)
+        #expect(session.mode == .alwaysAllow)
+        service.setPanelMode(index: 1, session: session.id, composer: nil)
+        #expect(session.mode == .askBeforeActing && service.panelModeIndex(session: session.id, composer: nil) == 1)
+        let persona = FakeHost.defaultPersona.id
+        let space = try #require(harness.host.spaces(in: persona).first)
+        let context = AgentComposerContext(personaID: persona, spaceID: space.id, place: space.name, tab: nil)
+        service.setNewSessionMode(.askBeforeActing)
+        #expect(service.panelModeIndex(session: nil, composer: context) == 1)
+        service.setPanelMode(index: 2, session: nil, composer: context)
+        #expect(context.mode == .actInAgentTabs && service.panelModeIndex(session: nil, composer: context) == 2)
+        #expect(service.panelModeIndex(session: nil, composer: nil) == nil)
+        await service.deleteSession(session.id)
+        #expect(service.panelModeIndex(session: session.id, composer: nil) == nil)
     }
 
     @Test func theModelCannotExpandAReadRequestOrReuseARevokedHandle() async throws {

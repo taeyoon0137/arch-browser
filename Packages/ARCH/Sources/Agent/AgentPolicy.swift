@@ -23,6 +23,8 @@ public enum AgentRuleEffect: Equatable, Sendable {
     case leavesToUser
     /// Arch dismisses it and tells the agent.
     case dismisses
+    /// The session's mode decides, as for any step of its kind: the rule adds no card or refusal of its own in one mode, or denies, asks, or allows by the mode.
+    case followsMode
 }
 
 /// One policy rule's trigger, effect, and message.
@@ -187,7 +189,7 @@ public enum AgentPolicy {
 
     /// P1 to P19, in order.
     public static let table: [AgentRuleEntry] = [
-        AgentRuleEntry(rule: .p1, trigger: "Typing or pressing keys into a password, credential, one-time-code, or payment field, or a field whose label names a secret", effect: .asks(sensitive: false),
+        AgentRuleEntry(rule: .p1, trigger: "Typing or pressing keys into a password, credential, one-time-code, or payment field, or a field whose label names a secret", effect: .followsMode,
                        sentence: "Typing into a password, code, or payment field follows the session's mode, as any typing does."),
         AgentRuleEntry(rule: .p2, trigger: "Typing into a personal-data field", effect: .asks(sensitive: true), sentence: "Typing into a field for personal data asks the user, who sees the exact text."),
         AgentRuleEntry(rule: .p3, trigger: "Submitting a form that contains password, one-time-code, payment, or personal fields", effect: .asks(sensitive: true),
@@ -199,9 +201,9 @@ public enum AgentPolicy {
         AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false), sentence: "A download from an agent tab asks the user in Read Only and Ask Before Acting; the other modes allow it."),
         AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, whatever started it", effect: .asks(sensitive: false),
                        sentence: "A page's file chooser follows the session's mode: in Act in Agent Tabs and Always Allow the agent answers it with choose_files, and otherwise the user picks in Arch's panel."),
-        AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab", effect: .denies,
+        AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab", effect: .followsMode,
                        sentence: "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
-        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .leavesToUser, sentence: "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, or for a sign-in, leaves it to the user."),
+        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .followsMode, sentence: "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first."),
         AgentRuleEntry(rule: .p10, trigger: "An alert in an agent tab", effect: .dismisses, sentence: "Arch dismissed the alert."),
         AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true), sentence: "Opening another app asks the user in Read Only and Ask Before Acting; the other modes open it."),
         AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared", effect: .asks(sensitive: true), sentence: "Every action in a tab the user shared asks the user."),
@@ -213,7 +215,7 @@ public enum AgentPolicy {
                        effect: .refuses, sentence: excludedSentence),
         AgentRuleEntry(rule: .p17, trigger: "Closing a tab the session did not open; acting on a tab of another session or Persona", effect: .refuses,
                        sentence: "Agents close and act only in their own agent tabs and the tabs the user shared with them."),
-        AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .asks(sensitive: false), sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
+        AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .followsMode, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
         AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: the client's own agent tab freely, a tab the user shared after asking once per tab, and no other tab; a run renames its run tabs without asking", effect: .asks(sensitive: false),
                        sentence: "Renaming a tab the user shared asks the user once for that tab."),
     ]

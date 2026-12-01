@@ -485,6 +485,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     public func captureViewport(completion: @escaping (NSImage?) -> Void) {
         captureScreenshot(beyondViewport: false, completion: completion)
     }
+    /// The DevTools protocol's evaluation with `userGesture`, in an isolated world, gives the page's click the user's gesture.
+    public func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) {
+        guard let browser else { return completion(false) }
+        browser.evaluateInIsolatedWorld(withUserGesture: Self.gestureClickExpression(at: point)) { completion($0) }
+    }
     public func captureFullPage(completion: @escaping (NSImage?) -> Void) {
         captureScreenshot(beyondViewport: true, completion: completion)
     }

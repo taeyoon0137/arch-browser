@@ -521,6 +521,12 @@ extension AgentToolHost {
             trusted = isTrusted
         case .useDOM:
             guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
+            // A file input opens its chooser only for the user's gesture, which a DOM click lacks; where trusted input cannot reach the tab, as when no window shows it, Arch clicks it with the gesture, and the chooser comes to P7.
+            if tool == "click", access == .agentTab, facts?.isFileInput == true, let box = facts?.box,
+               await host.clickWithUserGesture(in: tab.id, at: CGPoint(x: box.x + box.w / 2, y: box.y + box.h / 2)) {
+                let text = "Clicked the file input in \(handle), which opens the page's file chooser. Answer it with choose_files, or the user picks where the session's mode asks."
+                return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "inputKind": "gesture"]), site: site)
+            }
             // Through DOM events too, a click or hover at a point glides the pointer there first, one move event per step, as the page would see a hand move the mouse.
             if let point, let visual {
                 let end = CGPoint(x: point.x, y: point.y)

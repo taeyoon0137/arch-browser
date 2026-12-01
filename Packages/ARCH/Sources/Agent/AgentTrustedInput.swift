@@ -32,12 +32,12 @@ extension AgentToolHost {
         case unseen
     }
 
-    /// The input types whose native controls can track modally on the main thread.
-    static let nativeControlTypes: Set<String> = ["file", "color", "date", "datetime-local", "month", "time", "week"]
+    /// The input types whose native controls can track modally on the main thread. A file input is not one of them: its chooser comes to Arch's own handling (P7), so a trusted click opens it as the user's would, which a DOM click without the user's gesture does not.
+    static let nativeControlTypes: Set<String> = ["color", "date", "datetime-local", "month", "time", "week"]
 
     /// The calls of an action as trusted input, or nil when it keeps DOM events.
     static func inputCalls(_ tool: String, _ arguments: [String: AgentJSON], facts: AgentElementFacts?) -> [AgentInputCall]? {
-        if let facts, facts.isSelect || facts.isFileInput || facts.inputType.map(nativeControlTypes.contains) == true { return nil }
+        if let facts, facts.isSelect || facts.inputType.map(nativeControlTypes.contains) == true { return nil }
         switch tool {
         case "click":
             guard let modifiers = modifiers(strings(arguments["modifiers"]) ?? []) else { return nil }

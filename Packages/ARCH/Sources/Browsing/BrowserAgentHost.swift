@@ -161,6 +161,14 @@ import Foundation
         runtime.browser.allCookies(completion: completion)
     }
 
+    public func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool {
+        guard let tab = agentTab(tabID) else { return false }
+        giveViewport(to: tab)
+        return await withCheckedContinuation { continuation in
+            tab.webContents.clickWithUserGesture(atCSSPoint: point) { continuation.resume(returning: $0) }
+        }
+    }
+
     public func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool {
         guard let tab = agentTab(tabID), tab.answerAgentSignIn(user: user, password: password) else { return false }
         session.prompts.dismiss(tabID: tabID) { $0 == .signIn }

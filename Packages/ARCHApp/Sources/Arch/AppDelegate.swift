@@ -468,6 +468,12 @@ import Terminal
         libraryItem.keyEquivalentModifierMask = [.command, .shift]
         viewMenu.addItem(withTitle: localized("Show Page Reader"), action: #selector(togglePageReader), keyEquivalent: "")
         viewMenu.addItem(withTitle: localized("Show Agent Panel"), action: #selector(toggleAgentPanel), keyEquivalent: "")
+        // The mode of what the agent panel shows, a session's or the task form's, as the panel's own menu sets it, from the menu bar and the keyboard too.
+        let agentModeMenu = NSMenu(title: localized("Agent Mode"))
+        for (index, title) in AgentService.panelModeTitles.enumerated() {
+            agentModeMenu.addItem(withTitle: title, action: #selector(setAgentMode(_:)), keyEquivalent: "").tag = index
+        }
+        viewMenu.addItem(submenu(agentModeMenu, title: localized("Agent Mode")))
         viewMenu.addItem(withTitle: localized("Picture in Picture"), action: #selector(startPictureInPicture), keyEquivalent: "")
         viewMenu.addItem(.separator())
         // Targeted, so that a focused web view, which answers `reload:` itself, cannot take it past the window's rules.
@@ -666,6 +672,20 @@ import Terminal
         (session.activeWindow ?? frontSidebarTarget()).showAgentComposer()
     }
     /// An open panel hides, and a draft shows, also once no model is connected.
+    /// What the front window's agent panel shows: a session, or the task form.
+    private func agentPanelTarget() -> (UUID?, AgentComposerContext?) {
+        switch (session?.activeWindow ?? session?.lastMainWindow)?.agentPanel {
+        case .session(let id)?: return (id, nil)
+        case .composer(let context)?: return (nil, context)
+        default: return (nil, nil)
+        }
+    }
+
+    @objc private func setAgentMode(_ item: NSMenuItem) {
+        let (sessionID, composer) = agentPanelTarget()
+        agents?.setPanelMode(index: item.tag, session: sessionID, composer: composer)
+    }
+
     @objc private func toggleAgentPanel() {
         guard session.activeWindow?.isPrivate != true else { return }
         let window = session.activeWindow ?? frontSidebarTarget()
@@ -1046,6 +1066,12 @@ import Terminal
             item.title = window?.agentPanel != nil ? localized("Hide Agent Panel") : localized("Show Agent Panel")
             item.isHidden = false
             return agents?.agentModels().isEmpty != false || window?.canToggleAgentPanel == true
+        }
+        if item.action == #selector(setAgentMode(_:)) {
+            let (sessionID, composer) = agentPanelTarget()
+            let current = agents?.panelModeIndex(session: sessionID, composer: composer)
+            item.state = current == item.tag ? .on : .off
+            return current != nil
         }
         if item.action == #selector(newAgentTask) {
             item.isHidden = false

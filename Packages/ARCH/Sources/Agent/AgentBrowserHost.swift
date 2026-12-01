@@ -288,6 +288,8 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void)
     /// Answers the HTTP sign-in waiting in the agent tab with a user name and password, and ends its card; false when none waits for the agent.
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool
+    /// Clicks the element at a point of the agent tab's viewport, in CSS pixels, with the user's gesture, so that its file input opens the page's chooser where trusted input cannot reach the tab; false when the click did not run.
+    func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool
     /// Stores cookies in the tab's Persona and engine.
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void)
     /// Deletes the cookies `shouldRemove` accepts from the tab's Persona and engine.
@@ -349,6 +351,7 @@ public extension AgentBrowserHost {
     func trustedInput(of tabID: UUID) -> AgentTabInput? { nil }
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool { false }
+    func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool { false }
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }
