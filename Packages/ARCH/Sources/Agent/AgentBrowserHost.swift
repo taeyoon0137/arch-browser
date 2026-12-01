@@ -122,6 +122,10 @@ public enum AgentTabReport: Equatable, Sendable {
     case takenOver
     /// Rule P8 denied a permission request without asking.
     case permissionDenied([EnginePermissionType])
+    /// The session's mode granted a permission request (P8).
+    case permissionGranted([EnginePermissionType])
+    /// The session's mode accepted a dialog, with the page's text and, for a prompt, the text Arch answered with (P9).
+    case dialogAccepted(AgentDialogKind, message: String, frame: URL? = nil)
     /// Rule P9: a dialog waits for the user on Arch's own card over the tab, with the page's text and the origin of the frame that shows it, or the site for a sign-in.
     case dialogWaiting(AgentDialogKind, message: String, frame: URL? = nil)
     /// Rule P10 dismissed an alert, with its text and the origin of the frame that showed it.
@@ -270,6 +274,12 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func runPageScript(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void)
     /// The tab's viewport, or its whole page, as an image; nil when the engine gives none, as Chromium may for a tab that no window shows.
     func capture(_ tabID: UUID, fullPage: Bool, completion: @escaping (NSImage?) -> Void)
+    /// The cookies the tab's Persona keeps in the tab's engine, for every site.
+    func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void)
+    /// Stores cookies in the tab's Persona and engine.
+    func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void)
+    /// Deletes the cookies `shouldRemove` accepts from the tab's Persona and engine.
+    func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void)
     /// An agent tab's trusted input, which the action tools use where it exists (docs/agents.md, Actions); nil for a tab of the user's and for an engine that offers none.
     func trustedInput(of tabID: UUID) -> AgentTabInput?
     /// The user's own open tabs of a Persona, without agent tabs, in sidebar order, which `request_tab` offers.
@@ -314,6 +324,8 @@ public struct AgentHistoryPage: Equatable, Sendable {
     var agentTabMayDownload: ((_ ownerID: UUID, _ tabID: UUID, _ url: URL) -> Bool)? { get set }
     /// Set by the service; the host hands it every file chooser of a page in an agent tab before any panel opens, and the service ends the chooser through its card (P7). Without it, the page gets no file.
     var agentTabChoosesFiles: ((_ ownerID: UUID, _ tabID: UUID, _ chooser: AgentFileChooser) -> Void)? { get set }
+    /// Set by the service; the host asks it what the session's mode decides about a permission request or a dialog of a page in an agent tab (P8, P9). Without it, the request is denied and the dialog waits for the user.
+    var agentTabDecides: ((_ ownerID: UUID, _ tabID: UUID, _ step: AgentPolicyStep) -> AgentDecision)? { get set }
 }
 
 public extension AgentBrowserHost {
@@ -323,6 +335,9 @@ public extension AgentBrowserHost {
     var grantLocalizationBundle: Bundle { .module }
     var searchResultsAddress: AgentSearchResultsAddress? { nil }
     func trustedInput(of tabID: UUID) -> AgentTabInput? { nil }
+    func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
+    func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
+    func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }
 
 public extension EnginePermissionType {

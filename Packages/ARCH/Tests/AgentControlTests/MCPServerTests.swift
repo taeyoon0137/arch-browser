@@ -147,7 +147,7 @@ private let notRunning = AgentClientError.notRunning.message
         var transcript = Transcript()
         transcript.initialize()
         // An unknown tool and a malformed call never reach Arch. A known tool goes to Arch whatever its arguments, since the tool host checks them.
-        #expect(transcript.client(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_script","arguments":{}}}"#) == [#"client <- {"error":{"code":-32602,"message":"Unknown tool: run_script"},"id":1,"jsonrpc":"2.0"}"#])
+        #expect(transcript.client(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"evaluate","arguments":{}}}"#) == [#"client <- {"error":{"code":-32602,"message":"Unknown tool: evaluate"},"id":1,"jsonrpc":"2.0"}"#])
         #expect(transcript.client(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"arguments":{}}}"#) == [#"client <- {"error":{"code":-32602,"message":"tools/call needs a tool name."},"id":2,"jsonrpc":"2.0"}"#])
         #expect(transcript.client(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"click","arguments":["t1"]}}"#) == [#"client <- {"error":{"code":-32602,"message":"A tool's arguments must be an object."},"id":3,"jsonrpc":"2.0"}"#])
         #expect(transcript.client(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"click","arguments":{"tab":"nine"}}}"#) == [outsideHello])

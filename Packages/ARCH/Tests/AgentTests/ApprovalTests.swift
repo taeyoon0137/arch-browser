@@ -583,7 +583,7 @@ import Testing
         #expect(ending.received == [nil] && ending.windows.isEmpty)
 
         // No result names a file or a path.
-        // No tool takes one.
+        // No tool takes one; set_cookie's path is a cookie's address path, not a file's.
         for result in [first, second2, third] {
             let json = String(describing: result.structured)
             for name in ["scan-2026", "photo.png", "/Users/someone", "Private", "elsewhere.example", "report"] {
@@ -591,7 +591,25 @@ import Testing
             }
         }
         for tool in AgentToolCatalog.tools {
-            #expect(!tool.parameters.contains { ["path", "file", "files", "filename"].contains($0.name) }, "\(tool.name)")
+            let fileNames: Set = tool.name == "set_cookie" ? ["file", "files", "filename"] : ["path", "file", "files", "filename"]
+            #expect(!tool.parameters.contains { fileNames.contains($0.name) }, "\(tool.name)")
+        }
+    }
+
+    /// Act in Agent Tabs and Always Allow open a page's link to another app with no P11 card, and the agent hears that Arch opened it.
+    @Test func aLinkToAnotherAppOpensWithoutACardWhereTheModeActs() async throws {
+        for level in [AgentAccessLevel.actInAgentTabs, .alwaysAllow] {
+            let fixture = Fixture(level: level)
+            let opened = await fixture.call("open_tab", ["url": "https://docs.example/files"])
+            let handle = try #require(opened.structured?["tab"]?.stringValue)
+            let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
+            let mail = URL(string: "mailto:dana@example.org")!
+            fixture.host.report(.externalAppAsked(mail), in: tabID)
+            try await waitUntil { fixture.host.openedExternally == [mail] }
+            #expect(fixture.toolHost.approvals.pending.isEmpty, "\(level)")
+            let events = await fixture.call("list_tabs")
+            #expect(events.text.contains("Arch opened the link from \(handle) in Mail, as the session's mode allows."), "\(level)")
+            #expect(!events.text.contains("dana@example.org"))
         }
     }
 

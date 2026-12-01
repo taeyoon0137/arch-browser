@@ -191,13 +191,16 @@ enum PageReply {
 
     static let emphasisMark = "\u{200B}"
 
-    /// Every `~` outside code spans as a literal character: models write ranges such as `3~5개` and `10:00~12:00`, which Markdown would turn into strikethrough. Replies have no strikethrough.
+    /// Every single `~` outside code spans as a literal character: models write ranges such as `3~5개` and `10:00~12:00`, which Markdown would turn into strikethrough. A pair, as in `~~struck~~`, strikes through, as GitHub's Markdown does.
     static func literalTildes(_ markdown: String) -> String {
         guard markdown.contains("~") else { return markdown }
+        let pair = "\u{E000}"
         var result = ""
         for (index, part) in markdown.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
             if index > 0 { result += "`" }
-            result += index % 2 == 0 ? part.replacingOccurrences(of: "~", with: "\\~") : String(part)
+            result += index % 2 == 0
+                ? part.replacingOccurrences(of: "~~", with: pair).replacingOccurrences(of: "~", with: "\\~").replacingOccurrences(of: pair, with: "~~")
+                : String(part)
         }
         return result
     }
@@ -211,8 +214,9 @@ enum PageReply {
             // Odd parts are inside a code span.
             guard index % 2 == 0 else { result += part; continue }
             var text = String(part)
-            text = text.replacingOccurrences(of: #"(?<=[\p{P}\p{S}])\*\*"#, with: emphasisMark + "**", options: .regularExpression)
-            text = text.replacingOccurrences(of: #"\*\*(?=[\p{P}\p{S}])"#, with: "**" + emphasisMark, options: .regularExpression)
+            // An asterisk next to the marks belongs to them, as in ***bold italic***, so it is not the punctuation that needs the mark.
+            text = text.replacingOccurrences(of: #"(?<=[[\p{P}\p{S}]&&[^*]])\*\*"#, with: emphasisMark + "**", options: .regularExpression)
+            text = text.replacingOccurrences(of: #"\*\*(?=[[\p{P}\p{S}]&&[^*]])"#, with: "**" + emphasisMark, options: .regularExpression)
             result += text
         }
         return result

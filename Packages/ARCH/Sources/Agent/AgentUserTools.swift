@@ -291,6 +291,10 @@ extension AgentToolHost {
     func askAboutExternalApp(_ url: URL, in tabID: UUID, of ownerID: UUID, state: AgentGrantState, client: AgentToolClient?) {
         let handle = state.handles.tabs.handle(for: tabID)
         guard let app = host.appName(forOpening: url) else { return }
+        if let client, AgentPolicy.decide(.externalApp, client: client.kind, mode: client.level) == .allow {
+            host.openExternally(url)
+            return state.record(.decided("Arch opened the link from \(handle) in \(app), as the session's mode allows."), tab: tabID)
+        }
         guard client?.deniesApprovals != true else {
             return state.record(.decided("Arch did not open the link from \(handle) in \(app): this task was started with approvals denied."), tab: tabID)
         }

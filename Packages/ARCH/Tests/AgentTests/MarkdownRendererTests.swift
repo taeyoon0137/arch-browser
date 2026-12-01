@@ -1,0 +1,179 @@
+// Tests the panel's reply renderer (docs/agents.md, Agent panel): the blocks GitHub's Markdown draws, inline and display LaTeX through SwiftMath, copying a formula as its LaTeX, and HTML output that runs its scripts.
+import AppKit
+import Foundation
+import Testing
+import WebKit
+@testable import Agent
+
+@MainActor @Suite struct MarkdownRendererTests {
+    typealias M = AgentMarkdownText
+
+    @Test func theBlocksGitHubDraws() {
+        let text = """
+        Title
+        =====
+
+        Subtitle
+        --------
+
+        | Cookie | Flags | Size |
+        |:---|:---:|---:|
+        | AID | `a\\|b` | 1 |
+        | V2 | HttpOnly |
+
+        - [x] done
+        - [ ] open
+          more of open
+        1. first
+
+        > one
+        > two
+
+        ***
+
+        ![chart](https://example.com/chart.png)
+
+            indented code
+
+        ~~~swift
+        let a = 1
+        ~~~
+
+        <div>raw</div>
+        """
+        let blocks = M.parse(text)
+        #expect(blocks[0] == .heading(1, "Title"))
+        #expect(blocks[1] == .heading(2, "Subtitle"))
+        #expect(blocks[2] == .table(header: ["Cookie", "Flags", "Size"], alignments: [.leading, .center, .trailing], rows: [["AID", "`a|b`", "1"], ["V2", "HttpOnly", ""]]))
+        #expect(blocks[3] == .task(checked: true, depth: 0, text: "done"))
+        #expect(blocks[4] == .task(checked: false, depth: 0, text: "open\nmore of open"))
+        #expect(blocks[5] == .item(marker: "1.", depth: 0, text: "first"))
+        #expect(blocks[6] == .quote("one\ntwo"))
+        #expect(blocks[7] == .rule)
+        #expect(blocks[8] == .image(alt: "chart", url: URL(string: "https://example.com/chart.png")!))
+        #expect(blocks[9] == .code(language: "", code: "indented code"))
+        #expect(blocks[10] == .code(language: "swift", code: "let a = 1"))
+        #expect(blocks[11] == .html("<div>raw</div>"))
+        #expect(blocks.count == 12)
+    }
+
+    @Test func displayMathHTMLFencesAndFootnotes() {
+        let text = """
+        Energy[^e] and time[^t], again energy[^e].
+
+        $$E = mc^2$$
+
+        $$
+        \\int_0^1 x\\,dx
+        $$
+
+        \\[\\sum_{i=1}^n i\\]
+
+        ```math
+        \\frac{1}{2}
+        ```
+
+        ```html
+        <b>bold</b>
+        ```
+
+        [^t]: Time note.
+        [^e]: Energy note.
+        """
+        let blocks = M.parse(text)
+        #expect(blocks[0] == .paragraph("Energy\u{00B9} and time\u{00B2}, again energy\u{00B9}."))
+        #expect(blocks[1] == .math("E = mc^2"))
+        #expect(blocks[2] == .math("\n\\int_0^1 x\\,dx\n"))
+        #expect(blocks[3] == .math("\\sum_{i=1}^n i"))
+        #expect(blocks[4] == .math("\\frac{1}{2}"))
+        #expect(blocks[5] == .code(language: "html", code: "<b>bold</b>"))
+        #expect(blocks[6] == .html("<b>bold</b>"))
+        #expect(blocks[7] == .footnotes(["Energy note.", "Time note."]))
+        #expect(blocks.count == 8)
+    }
+
+    /// A reply still streaming keeps its open fence as code, and the blocks the panel drew before stay as they were.
+    @Test func theEarlierBlocksStayAsTheyWere() {
+        #expect(M.parse("```py\nprint(1)") == [.code(language: "py", code: "print(1)")])
+        #expect(M.parse("## Plan\n- a\n  - b\n\nText\nmore") == [.heading(2, "Plan"), .item(marker: "\u{2022}", depth: 0, text: "a"), .item(marker: "\u{2022}", depth: 1, text: "b"), .paragraph("Text\nmore")])
+        #expect(M.spacing(before: .item(marker: "\u{2022}", depth: 0, text: ""), after: .task(checked: false, depth: 0, text: "")) == 4)
+        #expect(M.spacing(before: .heading(1, ""), after: .paragraph("")) == 18)
+        #expect(M.spacing(before: .table(header: [], alignments: [], rows: []), after: .paragraph("")) == 12)
+    }
+
+    @Test func inlineLaTeXIsFoundAndPricesStayText() {
+        typealias S = AgentInlineMath.Segment
+        #expect(AgentInlineMath.segments(of: "Mass $E=mc^2$ and \\(a^2\\).") == [S.text("Mass "), .math("E=mc^2"), .text(" and "), .math("a^2"), .text(".")])
+        #expect(!AgentInlineMath.contains("It costs $5 and $10 now."))
+        #expect(!AgentInlineMath.contains("Price: $ 5 $"))
+        #expect(!AgentInlineMath.contains("Escaped \\$x\\$ and `$code$`."))
+        #expect(AgentInlineMath.contains("Inline $x_1$ here"))
+    }
+
+    @Test func formulasSitOnTheBaselineAndCopyAsLaTeX() throws {
+        let attachment = AgentMathAttachment(latex: "\\frac{a}{b}", fontSize: 13, isSecondary: false)
+        #expect(attachment.bounds.width > 0 && attachment.bounds.height > 13)
+        #expect(attachment.bounds.minY < 0)
+        #expect(agentMathLabel("\\frac{", fontSize: 13, mode: .text, isSecondary: false) == nil)
+        // The formula draws in each appearance's label color: dark on light, light on dark.
+        for (name, isLight) in [(NSAppearance.Name.aqua, true), (.darkAqua, false)] {
+            let image = try #require(attachment.image)
+            let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(image.size.width * 2), pixelsHigh: Int(image.size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            bitmap.size = image.size
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+                image.draw(in: NSRect(origin: .zero, size: image.size))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            var inked: [Double] = []
+            for x in 0 ..< bitmap.pixelsWide { for y in 0 ..< bitmap.pixelsHigh { if let color = bitmap.colorAt(x: x, y: y), color.alphaComponent > 0.5 { inked.append(Double(color.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0)) } } }
+            #expect(!inked.isEmpty, "\(name.rawValue)")
+            let brightness = inked.reduce(0, +) / Double(max(inked.count, 1))
+            #expect(isLight ? brightness < 0.5 : brightness > 0.5, "\(name.rawValue)")
+        }
+
+        let text = AgentMathText(text: "Sum $\\sum x$ is **big**", inline: { (try? AttributedString(markdown: $0)) ?? AttributedString($0) }, textStyle: .body)
+        let content = text.attributedText()
+        #expect(content.string.contains("\u{FFFC}"))
+        let font = try #require(content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        #expect(font.pointSize == NSFont.preferredFont(forTextStyle: .body).pointSize)
+        let paragraph = try #require(content.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(paragraph.lineSpacing == 4)
+        let bold = try #require(content.attribute(.font, at: content.length - 1, effectiveRange: nil) as? NSFont)
+        #expect(bold.fontDescriptor.symbolicTraits.contains(.bold))
+
+        let view = AgentMathTextView(usingTextLayoutManager: true)
+        view.textStorage?.setAttributedString(content)
+        view.setSelectedRange(NSRange(location: 0, length: content.length))
+        let board = NSPasteboard(name: NSPasteboard.Name("ArchMathTest-\(UUID().uuidString)"))
+        #expect(view.writeSelection(to: board, types: [.string]))
+        #expect(board.string(forType: .string) == "Sum $\\sum x$ is big")
+        board.releaseGlobally()
+    }
+
+    @Test func unreadableLaTeXShowsAsWritten() {
+        let text = AgentMathText(text: "Bad $\\frac{$ end", inline: { AttributedString($0) }, textStyle: .body)
+        #expect(text.attributedText().string == "Bad $\\frac{$ end")
+    }
+
+    /// HTML output runs its scripts and reports the height its page grows to.
+    @Test func htmlOutputRunsItsScripts() async throws {
+        final class Heights: NSObject, WKScriptMessageHandler {
+            var values: [Double] = []
+            func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+                if let value = message.body as? NSNumber { values.append(value.doubleValue) }
+            }
+        }
+        let heights = Heights()
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.addUserScript(WKUserScript(source: AgentHTMLWebView.heightScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        configuration.userContentController.add(heights, name: "height")
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 100), configuration: configuration)
+        view.loadHTMLString(AgentHTMLWebView.document("<div id=\"box\" style=\"height: 10px\"></div><script>document.getElementById('box').style.height = '150px'</script>"), baseURL: nil)
+        try await waitUntil { (heights.values.last ?? 0) >= 150 }
+        #expect(AgentHTMLWebView.document("<html><body>x</body></html>") == "<html><body>x</body></html>")
+    }
+}

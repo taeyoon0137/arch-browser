@@ -393,7 +393,7 @@ import Testing
         let window = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: home.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         let page = browser.openTab(url: URL(string: "https://fixture.invalid/plans"), in: home.id, select: false)
         let session = try service.startSession(.init(task: "Research the plans", personaID: home.resolvedPersonaID, spaceID: home.id, attachedTabIDs: [page.id],
-                                                     mode: .readOnly, model: StartedFolderClient.model, effort: nil))
+                                                     mode: .askBeforeActing, model: StartedFolderClient.model, effort: nil))
         try #require(await eventually { session.model != nil })
         let tools = service.sessionTools(for: session)
 
@@ -409,7 +409,7 @@ import Testing
         #expect(folder.name == session.title && folder.spaceID == home.id && tab.folderID == folder.id)
         #expect(window.agentSession(of: folder) === session)
 
-        // A written address no page showed waits on a card, whose step the line under the folder's row names.
+        // In Ask Before Acting, a written address no page showed waits on a card, whose step the line under the folder's row names.
         let navigation = Task { await tools.run(AgentToolCall(name: "navigate", arguments: ["tab": .string(handle), "url": "https://fixture.invalid/plans?d=1"])) }
         try #require(await eventually { service.approvals.pending.contains { $0.ownerID == session.id } })
         let card = try #require(service.approvals.pending.first { $0.ownerID == session.id })

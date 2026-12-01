@@ -11,7 +11,7 @@ import Foundation
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
     static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
-                              "select_option", "scroll", "hover", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
+                              "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
                               "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
                               "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
@@ -80,9 +80,9 @@ import Foundation
     }
 
     /// The served tools that a grant of `level` with `scopes` can ever call, in catalog order, for `tools/list`: Read Only leaves out interactions other than `scroll` and `hover` and sensitive steps, and `search_history` needs its scope.
-    static func tools(for level: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {
+    static func tools(for level: AgentAccessLevel, scopes: AgentGrantScopes, served: [String] = servedTools) -> [AgentTool] {
         AgentToolCatalog.tools.filter { tool in
-            guard servedTools.contains(tool.name) else { return false }
+            guard served.contains(tool.name) else { return false }
             if tool.traits.contains(.needsHistoryScope), !scopes.searchHistory { return false }
             switch tool.toolClass {
             case .reads, .navigates: return true
@@ -209,12 +209,19 @@ import Foundation
         switch tool.name {
         case "session_info": return Outcome(result: client.session != nil ? sessionInfo(ofSession: client, handles: &state.handles) : sessionInfo(client, state: state))
         case "list_spaces": return Outcome(result: client.session != nil ? listSpaces(ofSession: client, handles: &state.handles) : listSpaces(client, state: state))
+        case "list_tabs" where arguments["scope"]?.stringValue == "all":
+            guard client.session != nil else { return Self.error("notAvailable", "list_tabs with scope all is for sessions started in Arch.") }
+            return Outcome(result: listAllTabs(ofSession: client, handles: &state.handles))
         case "list_tabs": return Outcome(result: client.session != nil ? listTabs(shared: shared, ofSession: client, handles: &state.handles) : listTabs(shared: shared, client, state: state))
         case "open_tab": return await openTab(arguments, client, state: state, box: box)
         case "navigate": return await navigate(arguments, client, state: state, box: box)
         case "close_tab": return closeTab(arguments, client, state: state)
         case "read_text": return await readText(arguments, client, state: state)
         case "wait_for": return await waitFor(arguments, client, state: state)
+        case "run_script": return await runScript(arguments, client, state: state, box: box)
+        case "read_cookies": return await readCookies(arguments, client, state: state)
+        case "set_cookie": return await setCookie(arguments, client, state: state, box: box)
+        case "delete_cookies": return await deleteCookies(arguments, client, state: state, box: box)
         case "list_downloads": return listDownloads(client)
         case "search_history": return await searchHistory(arguments, client)
         case "snapshot": return await snapshot(arguments, client, state: state)
@@ -954,7 +961,8 @@ import Foundation
             state.handles.renamingSharedTabIDs.remove(tab.id)
         }
         if tab.agentOwnerID == client.id { return .agentTab }
-        guard !tab.isPrivate, isShared, tab.agentOwnerID == nil else { return .notTheClients }
+        let isListed = client.session != nil && state.handles.listedUserTabIDs.contains(tab.id) && host.userTabs(in: client.personaID).contains { $0.id == tab.id }
+        guard !tab.isPrivate, isShared || isListed, tab.agentOwnerID == nil else { return .notTheClients }
         return .shared(acting: state.handles.actingSharedTabIDs.contains(tab.id))
     }
 
@@ -1143,6 +1151,21 @@ import Foundation
             json["rule"] = "P8"
             json["permissions"] = .array(types.map { .string($0.agentName) })
             line = "\(handle) asked for \(types.map(\.agentName).joined(separator: " and ")), which Arch denied (P8). \(AgentPolicy.permissionSentence)"
+        case .report(.permissionGranted(let types)):
+            json["kind"] = "permissionGranted"
+            json["rule"] = "P8"
+            json["permissions"] = .array(types.map { .string($0.agentName) })
+            line = "\(handle) asked for \(types.map(\.agentName).joined(separator: " and ")), which Arch granted for this page, as the session's mode allows (P8)."
+        case .report(.dialogAccepted(let kind, let message, let frame)):
+            json["kind"] = "dialogAccepted"
+            json["rule"] = "P9"
+            json["dialog"] = .string(kind.rawValue)
+            let text = dialogText(message, frame: frame)
+            if let text { json["message"] = .string(text) }
+            switch kind {
+            case .leavePage: line = "\(handle) asked whether to leave its page, and Arch left it, as the session's mode allows (P9)."
+            default: line = "Arch accepted a \(kind.rawValue) dialog in \(handle), as the session's mode allows (P9)" + (text.map { ": \($0)" } ?? ".")
+            }
         case .report(.dialogWaiting(let kind, let message, let frame)):
             json["kind"] = "dialogWaiting"
             json["rule"] = "P9"
@@ -1466,11 +1489,11 @@ struct AgentToolClient {
 /// An in-app session's calls (docs/agents.md, In-app sessions; Site scope and navigation): every tool runs on the grant's path (`run(_:for:state:)`) with the session's own tool state (`AgentSession.toolState`), the session as the agent folder's owner, its site scope for written addresses and redirect hops (P13), and its cards in its panel. The session's details, lists, and guide are its own, a question waits only during a turn, and Take Over shows the tab a read is using.
 extension AgentToolHost {
     /// The tools an in-app session runs: every served tool but `approval_wait`, since a session's call waits on its card instead of answering `approvalPending`.
-    static let sessionServedTools = servedTools.filter { $0 != "approval_wait" }
+    static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_sessions", "read_session"]
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {
-        tools(for: mode, scopes: scopes).filter { sessionServedTools.contains($0.name) } + [AgentToolCatalog.proposeHook]
+        tools(for: mode, scopes: scopes, served: sessionServedTools) + [AgentToolCatalog.proposeHook]
     }
 
     func run(_ call: AgentToolCall, in session: AgentSession, searchesHistory: Bool) async -> AgentToolResult {
@@ -1620,6 +1643,34 @@ extension AgentToolHost {
         default: summary = "\(tabs.count) \(kind) tabs."
         }
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["scope": .string(kind), "tabs": .array(rows)])
+    }
+
+    /// Every tab of the session's Persona, the user's and the agent's, with a handle each; the user's tabs become readable to the session without sharing.
+    private func listAllTabs(ofSession client: AgentToolClient, handles: inout AgentGrantHandles) -> AgentToolResult {
+        let tabs = host.userTabs(in: client.personaID) + host.agentTabs(of: client.id)
+        var rows: [AgentJSON] = []
+        var lines: [String] = []
+        for tab in tabs {
+            let handle = handles.tabs.handle(for: tab.id)
+            let isUsers = tab.agentOwnerID == nil
+            if isUsers { handles.listedUserTabIDs.insert(tab.id) }
+            let excluded = !AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI)
+            var row: [String: AgentJSON] = ["handle": .string(handle), "owner": .string(isUsers ? "user" : "agent"), "excluded": .bool(excluded)]
+            var line = "\(handle)  \(isUsers ? "user" : "agent")"
+            if excluded {
+                line += "  (a page agents do not read)"
+            } else {
+                let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
+                let address = tab.url.map { AgentAddress.reduced($0).absoluteString }
+                row["title"] = .string(title)
+                row["url"] = address.map(AgentJSON.string) ?? .null
+                line += "  \(title)  \(address ?? "")"
+            }
+            rows.append(.object(row))
+            lines.append(line)
+        }
+        let summary = "\(tabs.count) tabs in the session's Persona. Read any of them with snapshot, read_text, screenshot, read_cookies, or wait_for; to act in one of the user's tabs, call request_tab."
+        return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["scope": "all", "tabs": .array(rows)])
     }
 
 }

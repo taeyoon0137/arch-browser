@@ -222,7 +222,7 @@ struct AgentStageGroup: View {
                     AgentActivityLine(step: step, showTab: showTab)
                         .transition(.opacity.combined(with: .offset(y: 4)))
                 case .reply(let text):
-                    AgentMarkdownText(text: text, inline: formatReply)
+                    AgentMarkdownText(text: text, inline: formatReply, isSecondary: true)
                         .foregroundStyle(.secondary)
                 case .thinking(let text), .notice(let text):
                     Text(text)
@@ -376,25 +376,42 @@ struct AgentChangesCard: View {
     }
 }
 
-/// Block Markdown: paragraphs, headings, bullet and numbered lists, quotes, and fenced code blocks, each block's text with inline Markdown.
+/// Block Markdown as CommonMark and GitHub draw it: paragraphs, headings (`#` and underlined), bullet, numbered, and task lists, quotes, fenced and indented code, tables, rules, images, footnotes, LaTeX, and HTML, each block's text with inline Markdown. A paragraph with inline LaTeX is drawn by TextKit with the formula in the line (`AgentMathText`); a formula on its own line by SwiftMath (`AgentMathBlock`); and HTML in a web view of its own, only where its output goes (`AgentHTMLOutput`).
 struct AgentMarkdownText: View {
     let text: String
     let inline: (String) -> AttributedString
+    /// Text in the secondary color, as in a stage's notes.
+    var isSecondary = false
+    @Environment(\.font) private var font
 
     enum Block: Hashable {
         case paragraph(String)
         case heading(Int, String)
         case item(marker: String, depth: Int, text: String)
+        /// A task list item: its box, ticked or not, in place of the bullet.
+        case task(checked: Bool, depth: Int, text: String)
         case quote(String)
         case code(language: String, code: String)
+        /// A table: its header cells, each column's alignment, and its rows, each with as many cells as the header.
+        case table(header: [String], alignments: [ColumnAlignment], rows: [[String]])
+        case rule
+        case image(alt: String, url: URL)
+        /// A formula on its own line: `$$ … $$`, `\[ … \]`, or a `math` fence.
+        case math(String)
+        /// HTML that runs where it stands: an HTML block, or the output of an `html` fence under its code.
+        case html(String)
+        /// The footnotes the text defined, in the order it first cited them.
+        case footnotes([String])
     }
 
+    enum ColumnAlignment: Hashable { case leading, center, trailing }
+
     var body: some View {
-        let blocks = Self.blocks(of: text)
+        let parsed = Self.parse(text)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+            ForEach(Array(parsed.enumerated()), id: \.offset) { index, block in
                 view(for: block)
-                    .padding(.top, index == 0 ? 0 : Self.spacing(before: block, after: blocks[index - 1]))
+                    .padding(.top, index == 0 ? 0 : Self.spacing(before: block, after: parsed[index - 1]))
             }
         }
         .textSelection(.enabled)
@@ -403,16 +420,23 @@ struct AgentMarkdownText: View {
     /// The space above a block: paragraphs and code apart by 12 points, list items by 4, headings with more room above them.
     static func spacing(before block: Block, after previous: Block) -> CGFloat {
         switch (previous, block) {
-        case (.item, .item): return 4
+        case (.item, .item), (.task, .task), (.item, .task), (.task, .item): return 4
         case (_, .heading(let level, _)): return level <= 1 ? 18 : 14
         case (.heading, _): return 8
         default: return 12
         }
     }
 
-    /// The inline text with code spans in a monospaced font on a light fill and strong emphasis in semibold.
+    /// The text style the panel gives this text, which TextKit's paragraphs follow: Callout in a stage's notes, Body otherwise.
+    private var textStyle: NSFont.TextStyle { font == .callout ? .callout : .body }
+
+    /// The inline text with code spans on a light fill, strong emphasis in semibold, strikethrough struck, footnote marks raised, and bare addresses as links.
     private func styled(_ text: String) -> AttributedString {
-        var styled = inline(text)
+        Self.styled(inline(text))
+    }
+
+    static func styled(_ source: AttributedString) -> AttributedString {
+        var styled = source
         for run in styled.runs {
             guard let intent = run.inlinePresentationIntent else { continue }
             if intent.contains(.code) {
@@ -422,49 +446,141 @@ struct AgentMarkdownText: View {
             } else if intent.contains(.stronglyEmphasized) {
                 styled[run.range].font = .body.weight(.semibold)
             }
+            if intent.contains(.strikethrough) {
+                styled[run.range].strikethroughStyle = .single
+            }
         }
+        Self.linkBareAddresses(in: &styled)
         return styled
+    }
+
+    /// Addresses written without Markdown, as GitHub links them: http, https, and www. addresses outside code spans and links.
+    static func linkBareAddresses(in text: inout AttributedString) {
+        let plain = String(text.characters)
+        guard plain.contains("http") || plain.contains("www."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
+        for match in detector.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
+            guard let url = match.url, ["http", "https"].contains(url.scheme ?? ""), let range = Range(match.range, in: plain),
+                  let lower = AttributedString.Index(range.lowerBound, within: text), let upper = AttributedString.Index(range.upperBound, within: text) else { continue }
+            let found = text[lower ..< upper]
+            guard found.runs.allSatisfy({ $0.link == nil && $0.backgroundColor == nil }) else { continue }
+            text[lower ..< upper].link = url
+        }
+    }
+
+    /// A text block: SwiftUI's own text, or TextKit's when the text holds inline LaTeX.
+    @ViewBuilder private func textView(_ text: String, emphasis: AgentMathText.Emphasis = .none, secondary: Bool = false) -> some View {
+        if AgentInlineMath.contains(text) {
+            AgentMathText(text: text, inline: inline, textStyle: textStyle, emphasis: emphasis, isSecondary: isSecondary || secondary)
+        } else {
+            Text(styled(text))
+                .lineSpacing(emphasis == .title ? 2 : 4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder private func view(for block: Block) -> some View {
         switch block {
         case .paragraph(let text):
-            Text(styled(text))
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
+            textView(text)
         case .heading(let level, let text):
-            Text(styled(text))
+            textView(text, emphasis: level <= 2 ? .title : .headline)
                 .font(level <= 2 ? .title3.weight(.semibold) : .headline)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
         case .item(let marker, let depth, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: marker)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .frame(width: marker.count > 1 ? 20 : 10, alignment: .trailing)
-                Text(styled(text))
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
+                textView(text)
+            }
+            .padding(.leading, CGFloat(depth) * 16)
+        case .task(let checked, let depth, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Image(systemName: checked ? "checkmark.square.fill" : "square"))
+                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                    .accessibilityLabel(checked ? localized("Done") : localized("Not done"))
+                textView(text)
             }
             .padding(.leading, CGFloat(depth) * 16)
         case .quote(let text):
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Color(nsColor: .tertiaryLabelColor)).frame(width: 3)
-                Text(styled(text))
-                    .lineSpacing(4)
+                textView(text, secondary: true)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         case .code(let language, let code):
             AgentCodeBlock(language: language, code: code)
+        case .table(let header, let alignments, let rows):
+            table(header: header, alignments: alignments, rows: rows)
+        case .rule:
+            Divider()
+        case .image(let alt, let url):
+            AsyncImage(url: url) { image in
+                image.resizable().aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } placeholder: {
+                Text(verbatim: alt.isEmpty ? url.absoluteString : alt).foregroundStyle(.tertiary)
+            }
+            .accessibilityLabel(Text(verbatim: alt))
+        case .math(let latex):
+            AgentMathBlock(latex: latex, textStyle: textStyle, isSecondary: isSecondary)
+        case .html(let html):
+            AgentHTMLOutput(html: html)
+        case .footnotes(let notes):
+            VStack(alignment: .leading, spacing: 4) {
+                Divider().opacity(0.5)
+                ForEach(Array(notes.enumerated()), id: \.offset) { index, note in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: "\(index + 1).").monospacedDigit().frame(width: 20, alignment: .trailing)
+                        textView(note, secondary: true)
+                    }
+                }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
     }
 
-    static let headingPattern = try! NSRegularExpression(pattern: "^(#{1,6})\\s+(.*)$")
+    /// A table on the code block's fill: the header in semibold, a hairline under it and between the rows, and each cell's text wrapping within its column.
+    private func table(header: [String], alignments: [ColumnAlignment], rows: [[String]]) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(header.enumerated()), id: \.offset) { column, cell in
+                    tableCell(cell, alignment: alignments[column]).fontWeight(.semibold)
+                }
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                Divider().opacity(0.5).gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                        tableCell(cell, alignment: alignments[column])
+                    }
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+    }
+
+    private func tableCell(_ text: String, alignment: ColumnAlignment) -> some View {
+        let frameAlignment: Alignment = alignment == .trailing ? .trailing : alignment == .center ? .center : .leading
+        return textView(text)
+            .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
+            .frame(maxWidth: .infinity, alignment: frameAlignment)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+    }
+
+    static let headingPattern = try! NSRegularExpression(pattern: "^(#{1,6})\\s+(.*?)(\\s+#+\\s*)?$")
     static let bulletPattern = try! NSRegularExpression(pattern: "^[-*+]\\s+(.*)$")
+    static let taskPattern = try! NSRegularExpression(pattern: "^[-*+]\\s+\\[([ xX])\\]\\s+(.*)$")
     static let numberPattern = try! NSRegularExpression(pattern: "^(\\d+)[.)]\\s+(.*)$")
     static let quotePattern = try! NSRegularExpression(pattern: "^>\\s?(.*)$")
+    static let rulePattern = try! NSRegularExpression(pattern: "^(?:(?:-\\s*){3,}|(?:\\*\\s*){3,}|(?:_\\s*){3,})$")
+    static let imagePattern = try! NSRegularExpression(pattern: "^!\\[([^\\]]*)\\]\\(<?([^)\\s>]+)>?(?:\\s+\"[^\"]*\")?\\)$")
+    static let footnoteDefinitionPattern = try! NSRegularExpression(pattern: "^\\[\\^([^\\]]+)\\]:\\s?(.*)$")
+    static let footnoteReferencePattern = try! NSRegularExpression(pattern: "\\[\\^([^\\]\\s]+)\\]")
+    static let htmlBlockPattern = try! NSRegularExpression(pattern: "^<(?:!--|/?[A-Za-z][A-Za-z0-9-]*(?:\\s|/?>|$))")
 
     /// The capture groups of a whole-line match, or nil.
     static func match(_ pattern: NSRegularExpression, _ line: String) -> [String]? {
@@ -475,40 +591,240 @@ struct AgentMarkdownText: View {
         }
     }
 
+    /// The blocks of the text, with footnote marks numbered in the order they are first cited and their notes gathered at the end.
+    static func parse(_ text: String) -> [Block] {
+        var blocks = blocks(of: text)
+        // Footnote definitions leave the flow; each mark becomes its note's number, raised.
+        var definitions: [String: String] = [:]
+        blocks.removeAll { block in
+            guard case .paragraph(let paragraph) = block else { return false }
+            let lines = paragraph.components(separatedBy: "\n")
+            guard match(footnoteDefinitionPattern, lines[0]) != nil else { return false }
+            // Each line that starts with [^id]: starts a note; the lines after it, until the next, continue it.
+            var current: String?
+            for line in lines {
+                if let definition = match(footnoteDefinitionPattern, line) {
+                    current = definition[0]
+                    definitions[definition[0]] = definition[1]
+                } else if let id = current {
+                    definitions[id, default: ""] += "\n" + line
+                }
+            }
+            return true
+        }
+        guard !definitions.isEmpty else { return blocks }
+        var order: [String] = []
+        func numbered(_ text: String) -> String {
+            let matches = footnoteReferencePattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            // Numbers go to marks from the left; the replacements then run from the right, so the earlier ranges stay valid.
+            for match in matches {
+                guard let idRange = Range(match.range(at: 1), in: text) else { continue }
+                let id = String(text[idRange])
+                if definitions[id] != nil, !order.contains(id) { order.append(id) }
+            }
+            var result = text
+            for match in matches.reversed() {
+                guard let range = Range(match.range, in: text), let idRange = Range(match.range(at: 1), in: text),
+                      let number = order.firstIndex(of: String(text[idRange])) else { continue }
+                result.replaceSubrange(range, with: superscript(number + 1))
+            }
+            return result
+        }
+        // Marks are numbered in reading order, so the blocks are read from the first.
+        blocks = blocks.map { block in
+            switch block {
+            case .paragraph(let text): return .paragraph(numbered(text))
+            case .heading(let level, let text): return .heading(level, numbered(text))
+            case .item(let marker, let depth, let text): return .item(marker: marker, depth: depth, text: numbered(text))
+            case .task(let checked, let depth, let text): return .task(checked: checked, depth: depth, text: numbered(text))
+            case .quote(let text): return .quote(numbered(text))
+            case .table(let header, let alignments, let rows): return .table(header: header.map(numbered), alignments: alignments, rows: rows.map { $0.map(numbered) })
+            default: return block
+            }
+        }
+        let notes = order.compactMap { definitions[$0] }
+        return notes.isEmpty ? blocks : blocks + [.footnotes(notes)]
+    }
+
+    /// A number in superscript digits, as a footnote mark.
+    static func superscript(_ number: Int) -> String {
+        let digits: [Character] = ["\u{2070}", "\u{00B9}", "\u{00B2}", "\u{00B3}", "\u{2074}", "\u{2075}", "\u{2076}", "\u{2077}", "\u{2078}", "\u{2079}"]
+        return String(String(number).compactMap { $0.wholeNumberValue.map { digits[$0] } })
+    }
+
+    /// A table line's cells: the text between unescaped pipes, without the outer pipes, trimmed, with `\|` read as a pipe.
+    static func cells(of line: String) -> [String] {
+        var body = line.trimmingCharacters(in: .whitespaces)
+        if body.hasPrefix("|") { body.removeFirst() }
+        if body.hasSuffix("|"), !body.hasSuffix("\\|") { body.removeLast() }
+        var cells: [String] = []
+        var cell = ""
+        var escaped = false
+        var inCode = false
+        for character in body {
+            if escaped {
+                if character != "|" { cell.append("\\") }
+                cell.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "`" {
+                inCode.toggle()
+                cell.append(character)
+            } else if character == "|", !inCode {
+                cells.append(cell.trimmingCharacters(in: .whitespaces))
+                cell = ""
+            } else {
+                cell.append(character)
+            }
+        }
+        if escaped { cell.append("\\") }
+        cells.append(cell.trimmingCharacters(in: .whitespaces))
+        return cells
+    }
+
+    /// The alignments a table's delimiter row gives, or nil when the line is not one: cells of dashes with optional colons.
+    static func alignments(ofDelimiter line: String) -> [ColumnAlignment]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("-"), trimmed.contains("|") else { return nil }
+        var result: [ColumnAlignment] = []
+        for cell in cells(of: trimmed) {
+            guard !cell.isEmpty, cell.allSatisfy({ $0 == "-" || $0 == ":" }), cell.contains("-") else { return nil }
+            switch (cell.hasPrefix(":"), cell.hasSuffix(":")) {
+            case (true, true): result.append(.center)
+            case (false, true): result.append(.trailing)
+            default: result.append(.leading)
+            }
+        }
+        return result
+    }
+
     static func blocks(of text: String) -> [Block] {
         var blocks: [Block] = []
         var paragraph: [String] = []
-        var code: [String]?
-        var language = ""
         func flush() {
             if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
             paragraph = []
         }
-        for line in text.components(separatedBy: "\n") {
+        let lines = text.components(separatedBy: "\n")
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            index += 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
-                if let lines = code {
-                    blocks.append(.code(language: language, code: lines.joined(separator: "\n")))
-                    code = nil
+            // A fenced block runs to its closing fence or the end of the text, as while a reply streams.
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                flush()
+                let fence = String(trimmed.prefix { $0 == trimmed.first })
+                let language = String(trimmed.dropFirst(fence.count)).trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces).first?.lowercased() ?? ""
+                var code: [String] = []
+                while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
+                    code.append(lines[index])
+                    index += 1
+                }
+                index += 1
+                let body = code.joined(separator: "\n")
+                if ["math", "latex", "tex", "katex"].contains(language) {
+                    blocks.append(.math(body))
                 } else {
-                    flush()
-                    code = []
-                    language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                    blocks.append(.code(language: language, code: body))
+                    if ["html", "htm", "svg"].contains(language), !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { blocks.append(.html(body)) }
                 }
                 continue
             }
-            if code != nil {
-                code?.append(line)
-                continue
+            // A formula on lines of its own, between $$ or \[ and \].
+            if paragraph.isEmpty, trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[") {
+                let close = trimmed.hasPrefix("$$") ? "$$" : "\\]"
+                var body = String(trimmed.dropFirst(2))
+                if let end = body.range(of: close) {
+                    let rest = body[end.upperBound...].trimmingCharacters(in: .whitespaces)
+                    if rest.isEmpty {
+                        blocks.append(.math(String(body[..<end.lowerBound])))
+                        continue
+                    }
+                } else {
+                    var found = false
+                    var collected = [body]
+                    var lookahead = index
+                    while lookahead < lines.count {
+                        let next = lines[lookahead]
+                        lookahead += 1
+                        if let end = next.range(of: close) {
+                            collected.append(String(next[..<end.lowerBound]))
+                            found = next[end.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty
+                            break
+                        }
+                        collected.append(next)
+                    }
+                    if found {
+                        body = collected.joined(separator: "\n")
+                        blocks.append(.math(body))
+                        index = lookahead
+                        continue
+                    }
+                }
             }
             if trimmed.isEmpty {
                 flush()
                 continue
             }
+            // An indented code block: four spaces or a tab, not inside a paragraph or a list.
+            if paragraph.isEmpty, line.hasPrefix("    ") || line.hasPrefix("\t"), !(blocks.last.map(Self.isListItem) ?? false) {
+                var code = [String(line.dropFirst(line.hasPrefix("\t") ? 1 : 4))]
+                while index < lines.count, lines[index].hasPrefix("    ") || lines[index].hasPrefix("\t") || lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
+                    let next = lines[index]
+                    code.append(next.trimmingCharacters(in: .whitespaces).isEmpty ? "" : String(next.dropFirst(next.hasPrefix("\t") ? 1 : 4)))
+                    index += 1
+                }
+                while code.last?.isEmpty == true { code.removeLast() }
+                blocks.append(.code(language: "", code: code.joined(separator: "\n")))
+                continue
+            }
+            // A table: a line with pipes, then a delimiter row with as many cells, then rows until a line without a pipe.
+            if trimmed.contains("|"), index < lines.count, let alignments = alignments(ofDelimiter: lines[index]) {
+                let header = cells(of: trimmed)
+                if header.count == alignments.count {
+                    flush()
+                    index += 1
+                    var rows: [[String]] = []
+                    while index < lines.count {
+                        let row = lines[index].trimmingCharacters(in: .whitespaces)
+                        guard !row.isEmpty, row.contains("|") else { break }
+                        let cells = cells(of: row)
+                        rows.append(Array(cells.prefix(header.count)) + Array(repeating: "", count: max(0, header.count - cells.count)))
+                        index += 1
+                    }
+                    blocks.append(.table(header: header, alignments: alignments, rows: rows))
+                    continue
+                }
+            }
+            // An HTML block runs to a blank line.
+            if paragraph.isEmpty, match(htmlBlockPattern, trimmed) != nil {
+                var html = [line]
+                while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
+                    html.append(lines[index])
+                    index += 1
+                }
+                blocks.append(.html(html.joined(separator: "\n")))
+                continue
+            }
+            // A line of = or - under a paragraph line makes it a heading.
+            if !paragraph.isEmpty, !trimmed.isEmpty, trimmed.allSatisfy({ $0 == "=" }) || (trimmed.allSatisfy({ $0 == "-" }) && trimmed.count >= 2) {
+                let title = paragraph.joined(separator: " ")
+                paragraph = []
+                blocks.append(.heading(trimmed.first == "=" ? 1 : 2, title))
+                continue
+            }
             let indent = line.prefix { $0 == " " || $0 == "\t" }.count / 2
-            if let match = Self.match(Self.headingPattern, trimmed) {
+            if match(rulePattern, trimmed) != nil {
+                flush()
+                blocks.append(.rule)
+            } else if let match = Self.match(Self.headingPattern, trimmed) {
                 flush()
                 blocks.append(.heading(match[0].count, match[1]))
+            } else if let match = Self.match(Self.taskPattern, trimmed) {
+                flush()
+                blocks.append(.task(checked: match[0] != " ", depth: indent, text: match[1]))
             } else if let match = Self.match(Self.bulletPattern, trimmed) {
                 flush()
                 blocks.append(.item(marker: "\u{2022}", depth: indent, text: match[0]))
@@ -517,14 +833,34 @@ struct AgentMarkdownText: View {
                 blocks.append(.item(marker: "\(match[0]).", depth: indent, text: match[1]))
             } else if let match = Self.match(Self.quotePattern, trimmed) {
                 flush()
-                blocks.append(.quote(match[0]))
-            } else {
+                // Lines of one quote stay together, as one block.
+                if case .quote(let previous)? = blocks.last, index >= 2, lines[index - 2].trimmingCharacters(in: .whitespaces).hasPrefix(">") {
+                    blocks[blocks.count - 1] = .quote(previous + "\n" + match[0])
+                } else {
+                    blocks.append(.quote(match[0]))
+                }
+            } else if paragraph.isEmpty, let match = Self.match(Self.imagePattern, trimmed), let url = URL(string: match[1]), ["http", "https"].contains(url.scheme ?? "") {
+                blocks.append(.image(alt: match[0], url: url))
+            } else if !paragraph.isEmpty || !(blocks.last.map(Self.isListItem) ?? false) || indent == 0 {
                 paragraph.append(trimmed)
+            } else {
+                // A list item's continuation line joins its item.
+                switch blocks[blocks.count - 1] {
+                case .item(let marker, let depth, let text): blocks[blocks.count - 1] = .item(marker: marker, depth: depth, text: text + "\n" + trimmed)
+                case .task(let checked, let depth, let text): blocks[blocks.count - 1] = .task(checked: checked, depth: depth, text: text + "\n" + trimmed)
+                default: paragraph.append(trimmed)
+                }
             }
         }
-        if let lines = code { blocks.append(.code(language: language, code: lines.joined(separator: "\n"))) }
         flush()
         return blocks
+    }
+
+    static func isListItem(_ block: Block) -> Bool {
+        switch block {
+        case .item, .task: return true
+        default: return false
+        }
     }
 }
 

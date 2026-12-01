@@ -187,8 +187,8 @@ public enum AgentPolicy {
 
     /// P1 to P19, in order.
     public static let table: [AgentRuleEntry] = [
-        AgentRuleEntry(rule: .p1, trigger: "Typing or pressing keys into a password, credential, one-time-code, or payment field, or a field whose label names a secret", effect: .refuses,
-                       sentence: "Agents never type credentials, codes, or card details. Use hand_to_user."),
+        AgentRuleEntry(rule: .p1, trigger: "Typing or pressing keys into a password, credential, one-time-code, or payment field, or a field whose label names a secret", effect: .asks(sensitive: false),
+                       sentence: "Typing into a password, code, or payment field follows the session's mode, as any typing does."),
         AgentRuleEntry(rule: .p2, trigger: "Typing into a personal-data field", effect: .asks(sensitive: true), sentence: "Typing into a field for personal data asks the user, who sees the exact text."),
         AgentRuleEntry(rule: .p3, trigger: "Submitting a form that contains password, one-time-code, payment, or personal fields", effect: .asks(sensitive: true),
                        sentence: "Submitting a form with password, code, payment, or personal fields asks the user."),
@@ -196,14 +196,14 @@ public enum AgentPolicy {
                        sentence: "A control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user."),
         AgentRuleEntry(rule: .p5, trigger: "Submitting a form whose action is on a different site from the page, after the session typed into it", effect: .asks(sensitive: true),
                        sentence: "Submitting what the agent typed to another site asks the user."),
-        AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false), sentence: "A download from an agent tab asks the user."),
+        AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false), sentence: "A download from an agent tab asks the user in Read Only and Ask Before Acting; the other modes allow it."),
         AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, whatever started it", effect: .asks(sensitive: false),
                        sentence: "A page's file chooser asks the user, who picks in Arch's panel. Agents never name a file and learn only how many items the page received."),
         AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab", effect: .denies,
-                       sentence: "Arch denies permission requests in agent tabs. Hand the tab to the user with hand_to_user for a step that needs one."),
-        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .leavesToUser, sentence: "The dialog waits for the user in Arch."),
+                       sentence: "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
+        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .leavesToUser, sentence: "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, or for a sign-in, leaves it to the user."),
         AgentRuleEntry(rule: .p10, trigger: "An alert in an agent tab", effect: .dismisses, sentence: "Arch dismissed the alert."),
-        AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true), sentence: "Opening another app asks the user."),
+        AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true), sentence: "Opening another app asks the user in Read Only and Ask Before Acting; the other modes open it."),
         AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared", effect: .asks(sensitive: true), sentence: "Every action in a tab the user shared asks the user."),
         AgentRuleEntry(rule: .p13, trigger: "In-app navigation by a written address that is not a seen address, the search engine's results address, or the bare origin of a site in scope; a redirect hop of a written address's navigation to a site outside the scope",
                        effect: .asks(sensitive: true), sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
@@ -213,7 +213,7 @@ public enum AgentPolicy {
                        effect: .refuses, sentence: excludedSentence),
         AgentRuleEntry(rule: .p17, trigger: "Closing a tab the session did not open; acting on a tab of another session or Persona", effect: .refuses,
                        sentence: "Agents close and act only in their own agent tabs and the tabs the user shared with them."),
-        AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .refuses, sentence: "Hand the tab to the user."),
+        AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .asks(sensitive: false), sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
         AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: the client's own agent tab freely, a tab the user shared after asking once per tab, and no other tab; a run renames its run tabs without asking", effect: .asks(sensitive: false),
                        sentence: "Renaming a tab the user shared asks the user once for that tab."),
     ]
@@ -246,6 +246,7 @@ public enum AgentPolicy {
         case .interaction(let interaction): return decide(interaction, client: client, mode: mode, allowances: allowances)
         case .navigation(let facts):
             guard client == .inApp else { return .allow }
+            guard mode == .askBeforeActing else { return .allow }
             let unseen = facts.isWritten && !(facts.isSeen || facts.isSearchResults || facts.isBareOriginInScope)
             if (facts.isRedirectHop && facts.isWritten && !facts.siteInScope) || (!facts.isRedirectHop && unseen) { return .ask(AgentAsk(rules: [.p13], isSensitive: true)) }
             return .allow
@@ -253,12 +254,18 @@ public enum AgentPolicy {
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
             return .ask(AgentAsk(rules: [.p15], isSensitive: true))
         case .download:
+            if mode == .actInAgentTabs || mode == .alwaysAllow { return .allow }
             return allowances.downloads ? .allow : .ask(AgentAsk(rules: [.p6], isSensitive: false, offersDownloads: true))
         case .fileChooser: return .ask(AgentAsk(rules: [.p7], isSensitive: false))
-        case .permissionRequest: return .deny(.p8)
-        case .dialog: return .leaveToUser(.p9)
+        case .permissionRequest:
+            switch mode {
+            case .readOnly: return .deny(.p8)
+            case .askBeforeActing: return .ask(AgentAsk(rules: [.p8], isSensitive: false))
+            case .actInAgentTabs, .alwaysAllow: return .allow
+            }
+        case .dialog: return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .leaveToUser(.p9)
         case .alert: return .dismiss(.p10)
-        case .externalApp: return .ask(AgentAsk(rules: [.p11], isSensitive: true))
+        case .externalApp: return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p11], isSensitive: true))
         }
     }
 
@@ -278,13 +285,11 @@ public enum AgentPolicy {
                 if step.tool == "type" { return .refuse(.p7, fileInputSentence) }
                 if case .shared = step.tab, step.tool == "click" || (step.tool == "press" && pressActivates(step.text, on: element)) { return .refuse(.p7, sharedFileInputSentence) }
             }
-            if isChallenge(element) { return .refuse(.p18, entry(.p18).sentence) }
-            if step.entersText, element.valueClass == .hidden { return .refuse(.p1, entry(.p1).sentence) }
         }
         if mode == .readOnly, !changesNoData { return .refuse(nil, readOnlySentence) }
-        // Sensitive cards, which no allowance covers.
+        // Sensitive cards, which no allowance covers: Ask Before Acting's, and in Act in Agent Tabs only for a tab the user shared, which the mode leaves out. Always Allow asks nothing.
         var rules: [AgentRule] = []
-        if let element = step.element {
+        if mode == .askBeforeActing, let element = step.element {
             // Enter or Space on a control is a click on it, and a submit control's click submits its form.
             let clicks = step.tool == "click" || (step.tool == "press" && pressActivates(step.text, on: element))
             let submits = step.submits || (clicks && element.submitsForm)
@@ -296,7 +301,7 @@ public enum AgentPolicy {
             if control || submitter { rules.append(.p4) }
             if submits, step.typedIntoForm, let action = element.formActionHost, let page = step.pageHost, site(ofHost: action) != site(ofHost: page) { rules.append(.p5) }
         }
-        if case .shared = step.tab { rules.append(.p12) }
+        if case .shared = step.tab, mode == .askBeforeActing || mode == .actInAgentTabs { rules.append(.p12) }
         if !rules.isEmpty { return .ask(AgentAsk(rules: rules, isSensitive: true)) }
         if changesNoData { return .allow }
         // The mode's cards, which an earlier allowance covers.
@@ -308,8 +313,7 @@ public enum AgentPolicy {
         case .alwaysAllow:
             return .allow
         case .actInAgentTabs:
-            guard client == .inApp, !step.siteInScope else { return .allow }
-            return allowances.site ? .allow : .ask(AgentAsk(rules: step.tool == "type" ? [.p14] : [], isSensitive: false, offersSite: true))
+            return .allow
         }
     }
 

@@ -1,0 +1,456 @@
+// LaTeX and HTML in agent replies (docs/agents.md, Agent panel). A paragraph with inline LaTeX is drawn by TextKit 2 in the panel's font and line spacing, with each formula a SwiftMath view set on the line's baseline; copying it gives the formula's LaTeX. A formula on its own line is a SwiftMath view. HTML runs in a web view of its own only where its output goes, with its scripts and styles and without Arch's data.
+import AppKit
+import SwiftMath
+import SwiftUI
+import WebKit
+
+/// Finds inline LaTeX: `\( … \)`, and `$ … $` where the opening dollar sign is not followed by a space and the closing one is not preceded by one or followed by a digit, as in TeX and KaTeX, so that prices stay text. Code spans and escaped dollar signs stay text.
+enum AgentInlineMath {
+    enum Segment: Equatable {
+        case text(String)
+        case math(String)
+    }
+
+    static func contains(_ text: String) -> Bool {
+        guard text.contains("$") || text.contains("\\(") else { return false }
+        return segments(of: text).contains { if case .math = $0 { return true } else { return false } }
+    }
+
+    static func segments(of text: String) -> [Segment] {
+        let characters = Array(text)
+        var segments: [Segment] = []
+        var plain = ""
+        var index = 0
+        var inCode = false
+        func flushPlain() {
+            if !plain.isEmpty { segments.append(.text(plain)) }
+            plain = ""
+        }
+        while index < characters.count {
+            let character = characters[index]
+            if character == "`" {
+                inCode.toggle()
+                plain.append(character)
+                index += 1
+                continue
+            }
+            if !inCode, character == "\\", index + 1 < characters.count {
+                let next = characters[index + 1]
+                if next == "(", let end = find(["\\", ")"], in: characters, from: index + 2) {
+                    flushPlain()
+                    segments.append(.math(String(characters[(index + 2) ..< end])))
+                    index = end + 2
+                    continue
+                }
+                // An escaped character, such as \$, stays as Markdown wrote it.
+                plain.append(character)
+                plain.append(next)
+                index += 2
+                continue
+            }
+            if !inCode, character == "$", index + 1 < characters.count, characters[index + 1] != "$", !characters[index + 1].isWhitespace {
+                var end = index + 1
+                var found: Int?
+                while end < characters.count, characters[end] != "\n" || (end + 1 < characters.count && characters[end + 1] != "\n") {
+                    if characters[end] == "\\" { end += 2; continue }
+                    if characters[end] == "$" {
+                        let before = characters[end - 1]
+                        let after = end + 1 < characters.count ? characters[end + 1] : " "
+                        if !before.isWhitespace, !after.isNumber, after != "$" { found = end }
+                        break
+                    }
+                    end += 1
+                }
+                if let found, found > index + 1 {
+                    flushPlain()
+                    segments.append(.math(String(characters[(index + 1) ..< found])))
+                    index = found + 1
+                    continue
+                }
+            }
+            plain.append(character)
+            index += 1
+        }
+        flushPlain()
+        return segments
+    }
+
+    private static func find(_ pattern: [Character], in characters: [Character], from start: Int) -> Int? {
+        guard start <= characters.count - pattern.count else { return nil }
+        for position in start ... (characters.count - pattern.count) where Array(characters[position ..< position + pattern.count]) == pattern {
+            return position
+        }
+        return nil
+    }
+}
+
+/// A SwiftMath label for one formula, in the panel's label color, which it resolves each time it draws, so that it follows the appearance.
+@MainActor func agentMathLabel(_ latex: String, fontSize: CGFloat, mode: MTMathUILabelMode, isSecondary: Bool) -> MTMathUILabel? {
+    var error: NSError?
+    guard MTMathListBuilder.build(fromString: latex, error: &error) != nil, error == nil else { return nil }
+    let label = MTMathUILabel()
+    label.displayErrorInline = false
+    label.labelMode = mode
+    label.textAlignment = .left
+    if let font = MTFontManager().latinModernFont(withSize: fontSize) { label.font = font }
+    label.textColor = isSecondary ? .secondaryLabelColor : .labelColor
+    label.latex = latex
+    label.setAccessibilityElement(true)
+    label.setAccessibilityRole(.staticText)
+    label.setAccessibilityLabel(latex)
+    return label
+}
+
+// MARK: Inline LaTeX
+
+/// A formula in a line of text: its LaTeX, for copying, and its drawing, which SwiftMath makes each time TextKit draws the line, in the label color of the appearance the text shows in.
+final class AgentMathAttachment: NSTextAttachment {
+    let latex: String
+
+    @MainActor init(latex: String, fontSize: CGFloat, isSecondary: Bool) {
+        self.latex = latex
+        super.init(data: nil, ofType: nil)
+        guard let label = agentMathLabel(latex, fontSize: fontSize, mode: .text, isSecondary: isSecondary) else { return }
+        let size = label.fittingSize
+        label.frame = CGRect(origin: .zero, size: CGSize(width: ceil(size.width), height: ceil(size.height)))
+        label.layout()
+        // The formula sits on the baseline: its descent goes below the line, as a letter's does.
+        let descent = label.displayList?.descent ?? 0
+        bounds = CGRect(x: 0, y: -descent, width: label.frame.width, height: label.frame.height)
+        let drawing = NSImage(size: label.frame.size, flipped: false) { rect in
+            MainActor.assumeIsolated {
+                // The label's color is the system's dynamic label color, which resolves to the appearance drawing now.
+                label.layout()
+                label.draw(rect)
+            }
+            return true
+        }
+        drawing.cacheMode = .never
+        drawing.accessibilityDescription = latex
+        image = drawing
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+/// A text view that copies a formula as its LaTeX between dollar signs.
+final class AgentMathTextView: NSTextView {
+    var openLink: ((URL) -> Void)?
+
+    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let storage = textStorage else { return super.writeSelection(to: pboard, types: types) }
+        var text = ""
+        for value in selectedRanges {
+            let range = value.rangeValue
+            guard range.length > 0 else { continue }
+            storage.enumerateAttributes(in: range) { attributes, piece, _ in
+                if let math = attributes[.attachment] as? AgentMathAttachment {
+                    text += "$\(math.latex)$"
+                } else {
+                    text += storage.attributedSubstring(from: piece).string
+                }
+            }
+        }
+        pboard.clearContents()
+        return pboard.setString(text, forType: .string)
+    }
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    override func clicked(onLink link: Any, at charIndex: Int) {
+        if let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) { openLink?(url) }
+    }
+}
+
+/// A paragraph with inline LaTeX, drawn by TextKit 2 in the font and line spacing the panel's text uses and in its colors, so that it reads as the paragraphs around it.
+struct AgentMathText: NSViewRepresentable {
+    enum Emphasis { case none, title, headline }
+
+    let text: String
+    /// The inline Markdown of a piece of text, before the panel's styling.
+    let inline: (String) -> AttributedString
+    let textStyle: NSFont.TextStyle
+    var emphasis: Emphasis = .none
+    var isSecondary = false
+    @Environment(\.openURL) private var openURL
+
+    func makeNSView(context: Context) -> AgentMathTextView {
+        let view = AgentMathTextView(usingTextLayoutManager: true)
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.isRichText = true
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.isVerticallyResizable = false
+        view.isHorizontallyResizable = false
+        view.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
+        view.setContentHuggingPriority(.required, for: .vertical)
+        return view
+    }
+
+    func updateNSView(_ view: AgentMathTextView, context: Context) {
+        view.openLink = { openURL($0) }
+        let content = attributedText()
+        if view.textStorage?.isEqual(to: content) != true { view.textStorage?.setAttributedString(content) }
+        view.setAccessibilityLabel(text)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AgentMathTextView, context: Context) -> CGSize? {
+        let width = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 10_000
+        view.frame.size.width = width
+        view.textContainer?.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        guard let layout = view.textLayoutManager else { return nil }
+        layout.ensureLayout(for: layout.documentRange)
+        let used = layout.usageBoundsForTextContainer
+        let size = CGSize(width: proposal.width == nil ? ceil(used.width) : width, height: ceil(used.height))
+        view.frame.size = size
+        return size
+    }
+
+    /// The font the panel's text uses for this block: Body or Callout, or a heading's.
+    var baseFont: NSFont {
+        switch emphasis {
+        case .none: return NSFont.preferredFont(forTextStyle: textStyle)
+        case .title:
+            let title = NSFont.preferredFont(forTextStyle: .title3)
+            return NSFont.systemFont(ofSize: title.pointSize, weight: .semibold)
+        case .headline: return NSFont.preferredFont(forTextStyle: .headline)
+        }
+    }
+
+    func attributedText() -> NSAttributedString {
+        let font = baseFont
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = emphasis == .title ? 2 : 4
+        let color: NSColor = isSecondary ? .secondaryLabelColor : .labelColor
+        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+        let result = NSMutableAttributedString()
+        for segment in AgentInlineMath.segments(of: text) {
+            switch segment {
+            case .text(let piece):
+                // The spaces around a formula stay, whatever the inline parser does with a piece's ends.
+                let rendered = NSMutableAttributedString(attributedString: Self.appKitText(inline(piece), font: font, base: base))
+                let leading = String(piece.prefix { $0 == " " }), trailing = String(piece.reversed().prefix { $0 == " " })
+                if !leading.isEmpty, !rendered.string.hasPrefix(" ") { rendered.insert(NSAttributedString(string: leading, attributes: base), at: 0) }
+                if !trailing.isEmpty, !rendered.string.hasSuffix(" ") { rendered.append(NSAttributedString(string: trailing, attributes: base)) }
+                result.append(rendered)
+            case .math(let latex):
+                let attachment = AgentMathAttachment(latex: latex, fontSize: font.pointSize, isSecondary: isSecondary)
+                if attachment.bounds.width > 0 {
+                    let formula = NSMutableAttributedString(attachment: attachment)
+                    formula.addAttributes(base, range: NSRange(location: 0, length: formula.length))
+                    result.append(formula)
+                } else {
+                    // LaTeX that SwiftMath cannot read shows as written.
+                    result.append(NSAttributedString(string: "$\(latex)$", attributes: base))
+                }
+            }
+        }
+        Self.linkBareAddresses(in: result)
+        return result
+    }
+
+    /// The inline Markdown in AppKit's attributes, styled as the panel styles it: code spans on a light fill in the body font, strong emphasis in semibold, emphasis in italic, strikethrough struck, and links.
+    static func appKitText(_ text: AttributedString, font: NSFont, base: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for run in text.runs {
+            var attributes = base
+            let intent = run.inlinePresentationIntent ?? []
+            var runFont = font
+            if intent.contains(.stronglyEmphasized) { runFont = NSFont.systemFont(ofSize: font.pointSize, weight: .semibold) }
+            if intent.contains(.emphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask) }
+            attributes[.font] = runFont
+            if intent.contains(.code) { attributes[.backgroundColor] = NSColor.quaternarySystemFill }
+            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link { attributes[.link] = link }
+            result.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
+        }
+        return result
+    }
+
+    static func linkBareAddresses(in text: NSMutableAttributedString) {
+        let plain = text.string
+        guard plain.contains("http") || plain.contains("www."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
+        for match in detector.matches(in: plain, range: NSRange(location: 0, length: (plain as NSString).length)) {
+            guard let url = match.url, ["http", "https"].contains(url.scheme ?? "") else { continue }
+            var plainRun = true
+            text.enumerateAttributes(in: match.range) { attributes, _, _ in
+                if attributes[.link] != nil || attributes[.backgroundColor] != nil || attributes[.attachment] != nil { plainRun = false }
+            }
+            if plainRun { text.addAttribute(.link, value: url, range: match.range) }
+        }
+    }
+}
+
+// MARK: Display LaTeX
+
+/// A formula on its own line, 15 percent larger than the text, scrolling sideways when it is wider than the panel. LaTeX that SwiftMath cannot read shows as written, in the code font.
+struct AgentMathBlock: View {
+    let latex: String
+    let textStyle: NSFont.TextStyle
+    var isSecondary = false
+
+    var body: some View {
+        let size = (NSFont.preferredFont(forTextStyle: textStyle).pointSize * 1.15).rounded()
+        if agentMathLabel(latex, fontSize: size, mode: .display, isSecondary: isSecondary) != nil {
+            ScrollView(.horizontal) {
+                AgentMathLabelView(latex: latex, fontSize: size, isSecondary: isSecondary)
+                    .fixedSize()
+                    .padding(.vertical, 2)
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: latex))
+        } else {
+            Text(verbatim: latex)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct AgentMathLabelView: NSViewRepresentable {
+    let latex: String
+    let fontSize: CGFloat
+    let isSecondary: Bool
+
+    func makeNSView(context: Context) -> MTMathUILabel {
+        agentMathLabel(latex, fontSize: fontSize, mode: .display, isSecondary: isSecondary) ?? MTMathUILabel()
+    }
+
+    func updateNSView(_ label: MTMathUILabel, context: Context) {
+        if label.latex != latex { label.latex = latex }
+        label.textColor = isSecondary ? .secondaryLabelColor : .labelColor
+        label.invalidateIntrinsicContentSize()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView label: MTMathUILabel, context: Context) -> CGSize? {
+        let size = label.fittingSize
+        return CGSize(width: ceil(size.width), height: ceil(size.height))
+    }
+}
+
+// MARK: HTML output
+
+/// What an HTML block or an `html` fence produces, in a web view of its own the height of its page: its scripts and styles run there, with no storage that lasts, no link to Arch's pages or data, and links opening in Arch. Vertical scrolling goes on to the panel.
+struct AgentHTMLOutput: View {
+    let html: String
+    @Environment(\.openURL) private var openURL
+    @State private var height: CGFloat = 40
+
+    var body: some View {
+        AgentHTMLWebView(html: html, openLink: { openURL($0) }, height: $height)
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.5)))
+            .accessibilityLabel(localized("HTML output"))
+    }
+}
+
+final class AgentHTMLWKWebView: WKWebView {
+    override func scrollWheel(with event: NSEvent) {
+        if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
+    }
+}
+
+struct AgentHTMLWebView: NSViewRepresentable {
+    let html: String
+    let openLink: (URL) -> Void
+    @Binding var height: CGFloat
+
+    /// The page reports its height whenever it changes.
+    static let heightScript = """
+    (() => {
+      const report = () => window.webkit.messageHandlers.height.postMessage(Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)));
+      new ResizeObserver(report).observe(document.documentElement);
+      addEventListener("load", report);
+      report();
+    })();
+    """
+
+    /// The panel's light or dark appearance and its font, at the lowest precedence, so that a page that sets its own keeps them.
+    static let baseStyleScript = """
+    (() => {
+      const style = document.createElement("style");
+      style.textContent = ":where(html) { color-scheme: light dark; font: 13px -apple-system, sans-serif; }";
+      (document.head || document.documentElement).prepend(style);
+    })();
+    """
+
+    /// A fragment becomes a page in the panel's font and colors; a whole document stays as written.
+    static func document(_ html: String) -> String {
+        if html.range(of: "<html", options: .caseInsensitive) != nil { return html }
+        return #"<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>html,body{margin:0;padding:8px 12px;font:13px -apple-system,sans-serif}</style></head><body>"# + html + "</body></html>"
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let controller = WKUserContentController()
+        controller.addUserScript(WKUserScript(source: Self.baseStyleScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: Self.heightScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        controller.add(context.coordinator.handler, name: "height")
+        configuration.userContentController = controller
+        let view = AgentHTMLWKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = false
+        context.coordinator.loaded = html
+        view.loadHTMLString(Self.document(html), baseURL: nil)
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        guard context.coordinator.loaded != html else { return }
+        context.coordinator.loaded = html
+        view.loadHTMLString(Self.document(html), baseURL: nil)
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "height")
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var parent: AgentHTMLWebView
+        var loaded = ""
+        lazy var handler = AgentHTMLHeightHandler { [weak self] value in
+            guard let self else { return }
+            let height = min(max(value, 20), 4000)
+            if abs(height - self.parent.height) > 0.5 { self.parent.height = height }
+        }
+
+        init(_ parent: AgentHTMLWebView) { self.parent = parent }
+
+        /// The page itself and its frames load in place; a link the user follows opens in Arch.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            if action.navigationType == .linkActivated, let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") {
+                parent.openLink(url)
+                return decisionHandler(.cancel)
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") { parent.openLink(url) }
+            return nil
+        }
+    }
+}
+
+/// Receives the page's height; the content controller keeps its handler, so this one holds nothing else.
+final class AgentHTMLHeightHandler: NSObject, WKScriptMessageHandler {
+    let receive: @MainActor (CGFloat) -> Void
+    init(_ receive: @escaping @MainActor (CGFloat) -> Void) { self.receive = receive }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let value = message.body as? NSNumber else { return }
+        MainActor.assumeIsolated { receive(CGFloat(truncating: value)) }
+    }
+}

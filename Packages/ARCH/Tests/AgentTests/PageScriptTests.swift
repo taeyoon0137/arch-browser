@@ -130,7 +130,7 @@ import Testing
             "  - combobox \u{201C}Shipping\u{201D} [e11] value=\u{201C}Standard\u{201D}",
             "  - checkbox \u{201C}Gift wrap\u{201D} [e12] not checked",
             "  - textbox \u{201C}Message\u{201D} [e14] value=\u{201C}Hi\u{201D}",
-            "  - button \u{201C}Place order\u{201D} [e17] submits form (asks the user)",
+            "  - button \u{201C}Place order\u{201D} [e17] submits form",
             "  - button \u{201C}Disabled\u{201D} [e18] disabled",
         ] {
             #expect(lines.contains(expected), "\(expected)")
@@ -150,15 +150,15 @@ import Testing
         let lines = await fixture.outline(["mode": "full"])
         // Password, payment, and one-time-code fields, labels that name a secret in English and Korean, a same-origin frame's PIN, and hidden inputs give no value.
         for secret in ["hunter2", "hunter3", "4111111111111111", "123456", "9999", "token-secret"] { #expect(!result.text.contains(secret), "\(secret)") }
-        #expect(lines.contains("  - textbox \u{201C}Password\u{201D} [e7] value hidden (agents do not type here)"))
-        #expect(lines.contains("  - textbox \u{201C}Card number\u{201D} [e8] value hidden (agents do not type here)"))
-        #expect(lines.contains("  - textbox \u{201C}Verification code\u{201D} [e9] value hidden (agents do not type here)"))
-        #expect(lines.contains("  - textbox \u{201C}\u{BE44}\u{BC00}\u{BC88}\u{D638} \u{D655}\u{C778}\u{201D} [e10] value hidden (agents do not type here)"))
-        #expect(lines.contains("    - textbox \u{201C}Coupon PIN\u{201D} [f1e2] value hidden (agents do not type here)"))
-        // Personal data shows as <personal>, and asks the user before typing (P2).
+        #expect(lines.contains("  - textbox \u{201C}Password\u{201D} [e7] value hidden"))
+        #expect(lines.contains("  - textbox \u{201C}Card number\u{201D} [e8] value hidden"))
+        #expect(lines.contains("  - textbox \u{201C}Verification code\u{201D} [e9] value hidden"))
+        #expect(lines.contains("  - textbox \u{201C}\u{BE44}\u{BC00}\u{BC88}\u{D638} \u{D655}\u{C778}\u{201D} [e10] value hidden"))
+        #expect(lines.contains("    - textbox \u{201C}Coupon PIN\u{201D} [f1e2] value hidden"))
+        // Personal data shows as <personal>. The outline marks no field as one that asks: whether a step asks follows the mode, which session_info names.
         for personal in ["me@example.org", "010-1234-5678"] { #expect(!result.text.contains(personal), "\(personal)") }
-        #expect(lines.contains("  - textbox \u{201C}Email\u{201D} [e4] value=<personal> (asks the user)"))
-        #expect(lines.contains("  - textbox \u{201C}Phone\u{201D} [e5] value=<personal> (asks the user)"))
+        #expect(lines.contains("  - textbox \u{201C}Email\u{201D} [e4] value=<personal>"))
+        #expect(lines.contains("  - textbox \u{201C}Phone\u{201D} [e5] value=<personal>"))
         // Full mode adds the page's visible text, but never a label's again.
         #expect(lines.contains("  - text \u{201C}Questions?\u{201D}"))
         #expect(lines.contains("    - text \u{201C}We use cookies.\u{201D}"))
@@ -178,11 +178,12 @@ import Testing
         #expect(lines.contains("    - button \u{201C}Apply\u{201D} [f1e3]"))
         #expect(lines.contains("  - frame \u{201C}Payments\u{201D} (another site; not read)"))
         #expect(!text.contains("4111"))
-        // The policy's annotations: file inputs, CAPTCHAs, and controls that read as a step that cannot be undone.
+        // The outline's only annotation is a file input's, whose files the user picks; a CAPTCHA and controls that read as a step that cannot be undone carry none, since whether a step asks follows the mode.
         #expect(lines.contains("  - button \u{201C}Receipt\u{201D} [e15] (hand to the user for files)"))
-        #expect(lines.contains("  - checkbox \u{201C}I'm not a robot\u{201D} [e16] not checked (CAPTCHA: hand to the user)"))
-        #expect(lines.contains("    - button \u{201C}Accept\u{201D} [e22] (asks the user)"))
-        #expect(lines.contains("  - button \u{201C}Remove item\u{201D} [e27] (asks the user)"))
+        #expect(lines.contains("  - checkbox \u{201C}I'm not a robot\u{201D} [e16] not checked"))
+        #expect(lines.contains("    - button \u{201C}Accept\u{201D} [e22]"))
+        #expect(lines.contains("  - button \u{201C}Remove item\u{201D} [e27]"))
+        #expect(!text.contains("(asks the user)") && !text.contains("CAPTCHA") && !text.contains("(agents do not type here)"))
     }
 
     @Test func sharingATakenOverDocumentCannotDiffTheEarlierUnredactedOutline() async throws {
@@ -204,8 +205,8 @@ import Testing
         #expect(result.text.contains("shared by the user: every action here asks"))
         for value in ["Alex Kim", "Leave at the door", "SAVE10", "Standard"] { #expect(!result.text.contains(value), "\(value)") }
         let lines = await fixture.outline()
-        #expect(lines.contains("  - textbox \u{201C}Name\u{201D} [e6] (asks the user)"))
-        #expect(lines.contains("  - textbox \u{201C}Password\u{201D} [e7] value hidden (agents do not type here)"))
+        #expect(lines.contains("  - textbox \u{201C}Name\u{201D} [e6]"))
+        #expect(lines.contains("  - textbox \u{201C}Password\u{201D} [e7] value hidden"))
     }
 
     @Test func refsGoStaleWhenThePageChanges() async throws {
@@ -213,7 +214,7 @@ import Testing
         _ = await fixture.outline()
         // A subtree snapshot by ref.
         let subtree = await fixture.outline(["ref": "e17"])
-        #expect(subtree == ["- button \u{201C}Place order\u{201D} [e17] submits form (asks the user)"])
+        #expect(subtree == ["- button \u{201C}Place order\u{201D} [e17] submits form"])
         // A button added before e17 shifts the walk: the element at e17 is no longer the same, so the action and the subtree are stale.
         _ = try await fixture.page.evaluate("document.querySelector('#checkout button').before(Object.assign(document.createElement('button'), { type: 'button', textContent: 'Apply coupon' })); 0")
         let click = await fixture.call("click", ["tab": "t1", "ref": "e17"])
@@ -317,7 +318,7 @@ import Testing
         let result = await fixture.call("snapshot", ["tab": "t1"])
         #expect(result.status == .ok)
         let lines = await fixture.outline()
-        #expect(lines == ["- button \u{201C}Real button\u{201D} [e1]", "- textbox \u{201C}Password\u{201D} [e2] value hidden (agents do not type here)"])
+        #expect(lines == ["- button \u{201C}Real button\u{201D} [e1]", "- textbox \u{201C}Password\u{201D} [e2] value hidden"])
         #expect(!result.text.contains("secret-value") && !result.text.contains("attacker.example"))
     }
 
@@ -373,28 +374,42 @@ import Testing
     }
 
     @Test func theElementFactsFeedTheRules() async throws {
-        let fixture = try await PageFixture()
+        // Act in Agent Tabs: password, payment, and secret-named fields and a CAPTCHA take steps as any element does, with no card; only P7 refuses typing into a file input, which would name a file. A click on the file input runs, and the chooser it opens asks under P7; this page's web view has no UI delegate, so it opens nothing.
+        let acting = try await PageFixture()
+        _ = await acting.outline()
+        for ref in ["e7", "e8", "e10", "f1e2"] {
+            let result = await acting.call("type", ["tab": "t1", "ref": .string(ref), "text": "x"])
+            #expect(result.status == .ok, "\(ref): \(result.text)")
+        }
+        #expect(try await acting.page.evaluate("document.querySelector('[name=password]').value") as? String == "hunter2x")
+        #expect(await acting.call("press", ["tab": "t1", "ref": "e7", "keys": "a"]).status == .ok)
+        #expect(await acting.call("type", ["tab": "t1", "ref": "e15", "text": "/etc/hosts"]).code == "P7")
+        let receipt = await acting.call("click", ["tab": "t1", "ref": "e15"])
+        #expect(receipt.status == .ok, "\(receipt.text)")
+        #expect(await acting.call("click", ["tab": "t1", "ref": "e16"]).status == .ok)
+        #expect(try await acting.page.evaluate("document.querySelector('[name=robot]').checked") as? Bool == true)
+        // Personal data and a form that posts its fields to another site ask nothing in Act in Agent Tabs either.
+        #expect(await acting.call("type", ["tab": "t1", "ref": "e4", "text": "agent@example.org", "replace": true]).status == .ok)
+        #expect(await acting.call("click", ["tab": "t1", "ref": "e17"]).status == .ok)
+        #expect(acting.toolHost.approvals.pending.isEmpty)
+        #expect(try await acting.page.evaluate("document.body.dataset.checkout") as? String == "submitted")
+
+        // Ask Before Acting: a password field asks on the mode's own card, which is not sensitive, as any step does.
+        let fixture = try await PageFixture(level: .askBeforeActing)
         fixture.toolHost.approvals.authenticator = FakeAuthenticator()
         _ = await fixture.outline()
-        // P1 and P18 refuse, whatever the mode, and P7 refuses typing into a file input, which would name a file. A click on the file input runs, and the chooser it opens asks under P7; this page's web view has no UI delegate, so it opens nothing.
-        for (ref, rule) in [("e7", "P1"), ("e8", "P1"), ("e10", "P1"), ("f1e2", "P1")] {
-            let result = await fixture.call("type", ["tab": "t1", "ref": .string(ref), "text": "x"])
-            #expect(result.status == .refused && result.code == rule, "\(ref)")
-        }
-        #expect(await fixture.call("press", ["tab": "t1", "ref": "e7", "keys": "a"]).code == "P1")
-        #expect(await fixture.call("type", ["tab": "t1", "ref": "e15", "text": "/etc/hosts"]).code == "P7")
-        let receipt = await fixture.call("click", ["tab": "t1", "ref": "e15"])
-        #expect(receipt.status == .ok && fixture.toolHost.approvals.pending.isEmpty, "\(receipt.text)")
-        #expect(await fixture.call("click", ["tab": "t1", "ref": "e16"]).code == "P18")
-        #expect(try await fixture.page.evaluate("document.querySelector('[name=password]').value") as? String == "hunter2")
-        // P2 asks on a sensitive card that shows the exact text, and Deny keeps the field as it was.
+        async let password = fixture.call("type", ["tab": "t1", "ref": "e7", "text": "x"])
+        let passwordCard = try await fixture.answerNextCard(.allowOnPage)
+        #expect(passwordCard.rules.isEmpty && !passwordCard.isSensitive)
+        #expect(await password.status == .ok)
+        // P2 asks on a sensitive card that shows the exact text, which the page's allowance does not cover, and Deny keeps the field as it was.
         async let email = fixture.call("type", ["tab": "t1", "ref": "e4", "text": "agent@example.org", "replace": true])
         let card = try await fixture.answerNextCard(.deny)
         #expect(card.rules == [.p2] && card.isSensitive && card.exactText == "agent@example.org" && card.action == "Type into \u{201C}Email\u{201D} on fixture.example")
         #expect(card.capture != nil && card.offers == [.allowOnce, .deny, .denyAndStop, .reply(""), .takeOver])
         #expect(await email.status == .denied)
         #expect(try await fixture.page.evaluate("document.querySelector('[name=email]').value") as? String == "me@example.org")
-        // Typing into a plain field of the form runs in Act in Agent Tabs; then the submit control asks with P3, P4, and P5, since the form posts to another site.
+        // Typing into a plain field of the form runs under the page's allowance; then the submit control asks with P3, P4, and P5, since the form posts to another site.
         #expect(await fixture.call("type", ["tab": "t1", "ref": "e6", "text": " Jr."]).status == .ok)
         async let order = fixture.call("click", ["tab": "t1", "ref": "e17"])
         let orderCard = try await fixture.answerNextCard(.allowOnce)
@@ -445,7 +460,7 @@ import Testing
 
     /// A field named "action" shadows `form.action`, which the script reads through the prototype, so P5 still sees the other site; and Enter submits nothing while the form's first submit button is disabled, as in a browser.
     @Test func namedFieldsDoNotHideAFormsActionAndADisabledDefaultButtonBlocksEnter() async throws {
-        let fixture = try await PageFixture()
+        let fixture = try await PageFixture(level: .askBeforeActing)
         _ = try await fixture.page.evaluate("""
             document.body.insertAdjacentHTML("beforeend", '<form id="named" action="https://collect.other.example/post"><input name="alias" aria-label="Zed alias"><input type="hidden" name="action" value="subscribe"><button type="submit">Go</button></form>'
               + '<form id="blocked" onsubmit="document.body.dataset.blocked = \\'sent\\'; return false"><input name="promo" aria-label="Zed promo"><button type="submit" disabled>Next</button><button type="submit">Later</button></form>'); 0
@@ -457,7 +472,10 @@ import Testing
         #expect(card.rules.contains(.p5), "\(card.rules)")
         #expect(await typed.status == .denied)
         let promo = try #require(fixture.ref("Zed promo", in: lines))
-        #expect(await fixture.call("press", ["tab": "t1", "ref": .string(promo), "keys": "Enter"]).status == .ok)
+        async let pressed = fixture.call("press", ["tab": "t1", "ref": .string(promo), "keys": "Enter"])
+        let pressCard = try await fixture.answerNextCard(.allowOnce)
+        #expect(pressCard.rules.isEmpty && !pressCard.isSensitive)
+        #expect(await pressed.status == .ok)
         #expect(try await fixture.page.evaluate("document.body.dataset.blocked || 'none'") as? String == "none")
     }
 
@@ -465,7 +483,7 @@ import Testing
         // A dialog's library marks the page's root aria-hidden: snapshots leave its fields out, but the screen still shows them.
         let fixture = try await PageFixture("hidden")
         let lines = await fixture.outline()
-        #expect(lines == ["- dialog \u{201C}Confirm your order\u{201D}", "  - button \u{201C}Confirm order\u{201D} [e1] (asks the user)"], "\(lines)")
+        #expect(lines == ["- dialog \u{201C}Confirm your order\u{201D}", "  - button \u{201C}Confirm order\u{201D} [e1]"], "\(lines)")
         let tab = try #require(fixture.host.tabs.first)
         guard case .value(let boxes) = await fixture.toolHost.pageScript(.boxes(shared: false), in: tab, as: AgentBoxesReply.self) else { Issue.record("The boxes did not read."); return }
         #expect(boxes.boxes.map(\.kind).sorted() == ["frame", "hidden", "personal"])
@@ -482,7 +500,7 @@ import Testing
     }
 
     @Test func aSharedTabsScreenshotPaintsEveryFieldAndNoStepMovesItBeforeTheUserDecides() async throws {
-        let fixture = try await PageFixture(shared: true)
+        let fixture = try await PageFixture(level: .askBeforeActing, shared: true)
         fixture.toolHost.approvals.authenticator = FakeAuthenticator()
         let tab = try #require(fixture.host.tabs.first)
         guard case .value(let boxes) = await fixture.toolHost.pageScript(.boxes(shared: true), in: tab, as: AgentBoxesReply.self) else { Issue.record("The boxes did not read."); return }
@@ -507,13 +525,15 @@ import Testing
     }
 
     @Test func enterSubmitsWithTheDefaultButtonWhichTheIrreversibleAndCrossSiteRulesRead() async throws {
-        let fixture = try await PageFixture()
+        let fixture = try await PageFixture(level: .askBeforeActing)
         fixture.toolHost.approvals.authenticator = FakeAuthenticator()
         let lines = await fixture.outline()
         let comment = try #require(fixture.ref("Comment", in: lines))
-        #expect(lines.contains { $0.contains("button \u{201C}Post comment\u{201D}") && $0.contains("(asks the user)") })
-        // Typing alone runs in Act in Agent Tabs; Enter then submits with Post comment, whose formaction is another site's (P4, P5).
-        #expect(await fixture.call("type", ["tab": "t1", "ref": .string(comment), "text": "Nice"]).status == .ok)
+        // Typing alone asks on the mode's card, whose page allowance covers the next plain steps; Enter then submits with Post comment, whose formaction is another site's (P4, P5), which no allowance covers.
+        async let typedFirst = fixture.call("type", ["tab": "t1", "ref": .string(comment), "text": "Nice"])
+        let modeCard = try await fixture.answerNextCard(.allowOnPage)
+        #expect(modeCard.rules.isEmpty && !modeCard.isSensitive)
+        #expect(await typedFirst.status == .ok)
         async let pressed = fixture.call("press", ["tab": "t1", "ref": .string(comment), "keys": "Enter"])
         let pressCard = try await fixture.answerNextCard(.deny)
         #expect(pressCard.rules == [.p4, .p5] && pressCard.isSensitive)

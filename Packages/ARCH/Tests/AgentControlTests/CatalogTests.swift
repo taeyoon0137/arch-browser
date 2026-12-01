@@ -11,6 +11,8 @@ import Testing
             ("snapshot", .reads, []), ("read_text", .reads, []), ("screenshot", .reads, []),
             ("click", .interacts, []), ("type", .interacts, []), ("press", .interacts, []), ("select_option", .interacts, []),
             ("scroll", .interacts, [.allowedInReadOnly]), ("hover", .interacts, [.allowedInReadOnly]),
+            ("run_script", .interacts, []), ("read_cookies", .reads, []), ("set_cookie", .interacts, []), ("delete_cookies", .interacts, [.destructive]),
+            ("list_sessions", .reads, []), ("read_session", .reads, []),
             ("wait_for", .reads, []), ("list_downloads", .reads, []), ("search_history", .reads, [.needsHistoryScope]),
             ("ask_user", .reads, [.waitsForUser]), ("request_approval", .sensitive, [.waitsForUser]), ("hand_to_user", .reads, [.waitsForUser]),
             ("approval_wait", .reads, [.waitsForUser]), ("guide", .reads, []),
@@ -67,7 +69,7 @@ import Testing
             let annotations = tool.annotations
             #expect(annotations["readOnlyHint"] == .bool(tool.toolClass == .reads), "\(tool.name)")
             #expect(annotations["openWorldHint"] == .bool(tool.toolClass == .navigates || tool.toolClass == .interacts), "\(tool.name)")
-            #expect(annotations["destructiveHint"] == .bool(["close_tab", "delete_folder", "close_sidebar_tab", "delete_space", "remove_favorite"].contains(tool.name)), "\(tool.name)")
+            #expect(annotations["destructiveHint"] == .bool(["close_tab", "delete_cookies", "delete_folder", "close_sidebar_tab", "delete_space", "remove_favorite"].contains(tool.name)), "\(tool.name)")
             #expect(tool.mcpDefinition["name"] == .string(tool.name))
             #expect(tool.mcpDefinition["inputSchema"] == tool.inputSchema)
         }
@@ -102,11 +104,14 @@ import Testing
         #expect(select.inputSchema["properties"]?["values"]?["minItems"] == 1)
     }
 
-    @Test func noToolRunsCodeReadsFilesOrChangesSettings() {
-        // Agent decision 6: the catalog has no tool for code, fetches, files, cookies, passwords, the clipboard, or settings.
-        let forbidden = ["eval", "javascript", "script", "fetch", "file", "cookie", "password", "clipboard", "setting", "grant", "plugin", "persona"]
+    @Test func pageCodeAndCookiesHaveTheirOwnToolsAndNoToolReadsFilesOrChangesSettings() {
+        // Page code and cookies come only through run_script and the cookie tools; no tool reads files, passwords, or the clipboard, or changes settings, grants, plugins, or Personas.
+        let forbidden = ["eval", "javascript", "file", "password", "clipboard", "setting", "grant", "plugin", "persona"]
         for tool in AgentToolCatalog.tools {
             #expect(!forbidden.contains { tool.name.contains($0) }, "\(tool.name)")
         }
+        #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("script") || $0.contains("cookie") } == ["run_script", "read_cookies", "set_cookie", "delete_cookies"])
+        #expect(AgentToolCatalog.tool(named: "run_script")?.parameters.first { $0.name == "timeout_ms" }?.maximum == AgentLimits.toolWaitSeconds * 1000)
+        #expect(AgentToolCatalog.tool(named: "list_tabs")?.inputSchema["properties"]?["scope"]?["enum"] == ["agent", "shared", "all"])
     }
 }
