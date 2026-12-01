@@ -212,7 +212,7 @@ private struct PagingFixture: View {
             .frame(width: 260, height: 600)
             .coordinateSpace(name: BrowserWindowView.coordinateSpace)
             .environmentObject(drag)
-            .environmentObject(window)
+            .environmentObject(window).environmentObject(window.selectedTabChanges)
             .environment(\.sidebarWidth, 260)
             .onPreferenceChange(TabRowFramesKey.self) { frames.rows = $0 }
             .onPreferenceChange(SidebarItemFramesKey.self) { frames.items = $0 }

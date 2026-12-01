@@ -27,6 +27,8 @@ struct PageReaderColumn: View {
 private struct PageReaderPanel: View {
     @ObservedObject var assistant: PageAssistant
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    /// Observed for the selected tab's state, which this view reads through the window model.
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let tab: Tab?
 
     var body: some View {

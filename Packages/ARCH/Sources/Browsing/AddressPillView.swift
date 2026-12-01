@@ -7,6 +7,8 @@ import SwiftUI
 struct AddressPillView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    /// Observed for the selected tab's state, which this view reads through the window model.
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     /// `nil` when no tab is open.
     let tab: Tab?
     @Environment(\.colorScheme) private var colorScheme
@@ -205,6 +207,8 @@ struct AddressPillFrameKey: PreferenceKey {
 struct SiteSettingsView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    /// Observed for the selected tab's state, which this view reads through the window model.
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let tab: Tab?
     /// Closes the popover, so that it does not stay over the card it opens.
     var close: () -> Void = {}

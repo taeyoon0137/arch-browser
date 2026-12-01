@@ -86,7 +86,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             return event
         }
         // The model announces a change before it makes it, so the title is read on the next turn of the run loop.
-        titleObserver = Publishers.Merge3(model.objectWillChange, model.session.$spaces.map { _ in }, model.session.$personas.map { _ in })
+        titleObserver = Publishers.Merge4(model.objectWillChange, model.selectedTabChanges.objectWillChange, model.session.$spaces.map { _ in }, model.session.$personas.map { _ in })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.updateTitle() }
         updateTitle()

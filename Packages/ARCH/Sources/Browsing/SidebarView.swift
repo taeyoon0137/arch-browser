@@ -447,6 +447,8 @@ struct SidebarTopRow: View {
     }
 
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    /// Observed for the selected tab's state, which this view reads through the window model.
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let windowButtons: WindowButtonMetrics
     var tab: Tab?
 

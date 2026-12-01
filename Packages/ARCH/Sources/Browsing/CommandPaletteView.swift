@@ -15,6 +15,8 @@ struct CommandPaletteView: View {
     @ObservedObject private var aiSettings = AIService.shared.settings
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    /// Observed for the selected tab's state, which this view reads through the window model.
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let mode: CommandPaletteMode
     /// Set for the copy the window builds once at launch so the first palette the user opens is cheap to build. The copy stays hidden and takes no focus.
     var isWarmUp = false

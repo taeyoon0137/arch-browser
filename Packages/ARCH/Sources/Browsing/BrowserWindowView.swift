@@ -118,6 +118,7 @@ public struct BrowserWindowView: View {
         .coordinateSpace(name: Self.coordinateSpace)
         .environmentObject(sidebarDrag)
         .environmentObject(windowModel)
+        .environmentObject(windowModel.selectedTabChanges)
         .environment(\.addressPillPull, addressPillPull)
         .onPreferenceChange(AddressPillFrameKey.self) { addressPillFrame = $0 }
         .background(GeometryReader { proxy in
