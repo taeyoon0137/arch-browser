@@ -1,11 +1,12 @@
 // Peek reuses the preview panel for links and favorites. Its page belongs to no tab until promoted.
 // Open as Tab and Open in New Window transfer the live page, including its navigation and form state.
 import AppKit
+import Agent
 import ARCHEngine
 import QuartzCore
 import SwiftUI
 
-/// Automatic Peek applies to confirmed links leaving a pinned tab or favorite, and links opening another tab. Explicit Peek does not depend on the setting.
+/// Automatic Peek applies to confirmed links from a pinned tab or favorite to another site, whether the link opens in the tab or in a new one. Sites are registrable domains, so `api.slack.com` and `app.slack.com`, or `www.example.com` and `example.com`, are one site and never peek. Explicit Peek does not depend on the setting.
 enum PeekPolicy {
     static let automaticPeekKey = "ARCHAutomaticPeek"
     static let automaticPeekByDefault = true
@@ -17,14 +18,8 @@ enum PeekPolicy {
                            disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, enabled: Bool) -> Bool {
         guard enabled, isPinnedOrFavorite, isUserInitiatedLink,
               disposition == .currentTab || disposition == .newForegroundTab || disposition == .newBackgroundTab,
-              let source, let destination, let sourceHost = host(of: source), let destinationHost = host(of: destination) else { return false }
-        return disposition != .currentTab || sourceHost != destinationHost
-    }
-
-    private static func host(of url: URL) -> String? {
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[].")), !host.isEmpty else { return nil }
-        return host
+              let source, let destination, let sourceSite = AgentSite.of(source), let destinationSite = AgentSite.of(destination) else { return false }
+        return sourceSite != destinationSite
     }
 }
 
@@ -390,6 +385,9 @@ struct PagePreviewPanel: View {
         VStack(spacing: 10) {
             control(symbol: "xmark", label: localized("Close Preview"), action: windowModel.dismissPreview)
             control(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Open as Tab"), action: windowModel.openPreviewInTab)
+            if windowModel.canOpenPreviewHere {
+                control(symbol: "arrow.down.right.and.arrow.up.left.square", label: localized("Open Here"), action: windowModel.openPreviewHere)
+            }
             Button {
                 guard windowModel.preview === preview, preview.isPresentationReady, !windowModel.isPreviewDismissing else { return }
                 let menu = NSMenu()

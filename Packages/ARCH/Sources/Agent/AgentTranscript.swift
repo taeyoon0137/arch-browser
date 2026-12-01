@@ -160,8 +160,8 @@ struct AgentTranscript: Equatable {
 /// The step sentences of the tools this build's host runs, and a plain one for the rest.
 enum AgentStepText {
     /// `hostStep` is the tool host's sentence for a step that acts or navigates, such as "Clicked “Next” on example.org", whose page names stand in quotes.
-    static func step(for call: AgentToolCall, result: AgentToolResult, tabHandle: String?, tabID: UUID?, hostStep: String? = nil) -> AgentStep {
-        AgentStep(tool: call.name, sentence: sentence(for: call, result: result, hostStep: hostStep), tabHandle: tabHandle, tabID: tabID, status: result.status,
+    static func step(for call: AgentToolCall, result: AgentToolResult, tabHandle: String?, tabID: UUID?, hostStep: String? = nil, shownStep: String? = nil) -> AgentStep {
+        AgentStep(tool: call.name, sentence: sentence(for: call, result: result, hostStep: shownStep ?? hostStep), tabHandle: tabHandle, tabID: tabID, status: result.status,
                   sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false))
     }
 
@@ -170,6 +170,8 @@ enum AgentStepText {
         func text(_ key: String.LocalizationValue) -> String { localizes ? localized(key) : sourceText(key) }
         let done: String
         switch call.name {
+        // A stage's step reads as its name, which the panel shows as the heading of the steps under it.
+        case AgentStage.tool: done = call.arguments["title"]?.stringValue.map(AgentStage.title(from:)) ?? text("Began a stage")
         case "ask_user": done = text("Asked you a question")
         case "request_tab": done = text("Asked you to share a tab")
         case "read_text": done = text("Read the page text")
@@ -181,6 +183,7 @@ enum AgentStepText {
             // The model wrote the topic, so only a topic the guide has appears in the sentence.
             done = call.arguments["topic"]?.stringValue.flatMap(AgentGuideTopic.init(rawValue:)).map { text("Read the guide\u{2019}s \($0.rawValue) topic") } ?? text("Read the guide")
         // A step that did not happen reads as what the agent asked for, such as "Open a page: you said no".
+        case "open_tab" where call.arguments["hidden"] == .bool(true): done = result.status == .ok ? text("Opened an internal tab") : text("Open an internal tab")
         case "open_tab": done = result.status == .ok ? text("Opened a tab") : text("Open a tab")
         case "navigate": done = result.status == .ok ? text("Opened a page") : text("Open a page")
         case "close_tab": done = result.status == .ok ? text("Closed a tab") : text("Close a tab")
@@ -228,4 +231,21 @@ enum AgentStepText {
         case .error: return text("\(done): \(reason ?? text("failed"))")
         }
     }
+}
+
+/// A stage of a turn: the agent's `begin_stage` names it, and the panel lists the steps that follow under it (docs/agent-panel-design.md, As built).
+enum AgentStage {
+    static let tool = "begin_stage"
+
+    /// The title as the panel shows it: one line, at most 60 characters, without a final period.
+    static func title(from text: String) -> String {
+        var line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        line = line.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ".\u{3002}"))
+        return line.count > 60 ? String(line.prefix(59)) + "\u{2026}" : line
+    }
+}
+
+extension AgentStep {
+    /// Whether the step only names a stage, which the panel shows as a heading and counts with no other step.
+    var isStage: Bool { tool == AgentStage.tool }
 }

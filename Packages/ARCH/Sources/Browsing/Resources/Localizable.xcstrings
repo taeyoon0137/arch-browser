@@ -6351,6 +6351,16 @@
         }
       }
     },
+    "Open Here" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭에서 열기"
+          }
+        }
+      }
+    },
     "Open in Peek" : {
       "localizations" : {
         "ko" : {

@@ -20,7 +20,7 @@ struct AgentActingOverlay: View {
     var body: some View {
         GeometryReader { proxy in
             let isNarrow = proxy.size.width < 180
-            AgentActingGlow(acting: acting, tabID: tabID, cornerRadius: cornerRadius, depth: 10)
+            AgentActingGlow(acting: acting, tabID: tabID, cornerRadius: cornerRadius, depth: 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .topLeading) {
                     VStack(alignment: .leading, spacing: 6) {

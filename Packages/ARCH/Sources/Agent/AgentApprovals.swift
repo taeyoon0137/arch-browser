@@ -44,6 +44,8 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     case allowOnTab
     /// The sidebar card's allowance: the client uses the sidebar tools for the rest of the session or launch.
     case allowForSession
+    /// The card's Always Allow: the session switches to Always Allow, this card and the session's other waiting permission cards are allowed as narrowly as each offers, and later ones answer themselves. The call never receives it; it receives that narrowest allowance (`AgentApprovals.answer(_:with:in:)`).
+    case alwaysAllow
     case deny
     case denyAndStop
     /// An instruction in place of yes or no.
@@ -67,7 +69,7 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     /// Whether the answer lets the step go ahead.
     public var allows: Bool {
         switch self {
-        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession: return true
+        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow: return true
         default: return false
         }
     }
@@ -81,6 +83,7 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
         case .allowDownloadsFromSite: return localized("Allow Downloads from This Site for This Session")
         case .allowOnTab: return localized("Allow for This Tab")
         case .allowForSession: return localized("Allow for This Session")
+        case .alwaysAllow: return localized("Always Allow")
         case .deny: return localized("Deny")
         case .denyAndStop: return localized("Deny and Stop")
         case .reply: return localized("Reply\u{2026}")
@@ -111,6 +114,10 @@ public struct AgentApproval: Identifiable {
     public var offers: [AgentApprovalAnswer]
     /// The step in a sentence, as "Click “Place order” on shop.example".
     public var action: String
+    /// The sentence in the language Arch runs in, which the card, the Touch ID prompt, and the agent folder's row show (`AgentCardText`); nil shows `action` looked up in the string catalog.
+    public var displayAction: String?
+    /// What the card leads with.
+    public var shownAction: String { displayAction ?? localized(String.LocalizationValue(action)) }
     public var tabID: UUID?
     /// The tab's document the card is about: a new document there withdraws it, as when a shared tab reloads at the same address.
     var documentID: UUID?
@@ -171,6 +178,19 @@ public struct AgentApproval: Identifiable {
         return answer.allows && isSensitive
     }
 
+    /// The narrowest allowance the card offers, which Always Allow and its automatic answers give.
+    var narrowestAllowance: AgentApprovalAnswer? {
+        [AgentApprovalAnswer.allowOnce, .allowOnTab, .allowForSession, .allowDownloadsFromSite].first(where: offers.contains)
+    }
+
+    /// Whether the card only asks for permission, so that Always Allow may answer it: not a question, a handoff, a tab to pick, or files to pick.
+    var onlyAsksPermission: Bool {
+        switch kind {
+        case .question, .handToUser, .requestTab, .shareSessionTab, .fileChooser: return false
+        case .step, .requested, .download, .externalApp, .renameSharedTab, .organizeSidebar: return true
+        }
+    }
+
     /// The buttons of a step card: a sensitive one's, or with the allowances the policy offers.
     static func offers(for ask: AgentAsk) -> [AgentApprovalAnswer] {
         if ask.isSensitive { return [.allowOnce, .deny, .denyAndStop, .reply(""), .takeOver] }
@@ -199,6 +219,10 @@ public struct AgentApproval: Identifiable {
     var pluginAnswer: ((AgentApproval) -> AgentApprovalAnswer?)?
     var pluginApprovalIsCurrent: ((AgentApproval) -> Bool)?
     var isPluginOwner: ((UUID) -> Bool)?
+    /// Whether a card offers Always Allow: the service's answer for a session the user started in Arch, on a card that only asks for permission.
+    var offersAlwaysAllow: ((AgentApproval) -> Bool)?
+    /// The user chose Always Allow on a card of this owner: the service switches the session's mode.
+    var didChooseAlwaysAllow: ((UUID) -> Void)?
     private var automaticApprovals: [UUID] = []
 
     func wasAutomaticallyApproved(_ id: UUID) -> Bool { automaticApprovals.contains(id) }
@@ -238,6 +262,9 @@ public struct AgentApproval: Identifiable {
             let grouped: [AgentApprovalAnswer] = [.allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab]
             if approval.offers.contains(where: grouped.contains), !approval.offers.contains(.allowOnce) { approval.offers.insert(.allowOnce, at: 0) }
             approval.offers.removeAll(where: grouped.contains)
+        }
+        if offersAlwaysAllow?(approval) == true, !approval.offers.contains(.alwaysAllow), let first = approval.offers.firstIndex(where: \.allows) {
+            approval.offers.insert(.alwaysAllow, at: first + 1)
         }
         let id = approval.id
         guard pluginApprovalIsCurrent?(approval) != false else { return onAnswer(.ended("The plugin's grant ended."), nil) }
@@ -297,12 +324,22 @@ public struct AgentApproval: Identifiable {
         }
         if approval.needsAuthentication(for: answer) {
             // The sentence's page names stand in quotes whose closing quote inside is doubled (`AgentToolHost.actionSentence`), so a name cannot end the quote and add words of its own.
-            guard await authenticator.authenticate(reason: localized("allow \(approval.clientName) to \(approval.action.prefix(1).lowercased() + approval.action.dropFirst())")) else { return false }
+            guard await authenticator.authenticate(reason: localized("allow \(approval.clientName) to \(approval.shownAction.prefix(1).lowercased() + approval.shownAction.dropFirst())")) else { return false }
             guard isPending(id) else { return false }
         }
         guard pluginApprovalIsCurrent?(approval) != false else {
             finish(id, .ended("The plugin's grant ended."))
             return false
+        }
+        if answer == .alwaysAllow {
+            // The session goes ahead without cards from now on; this card and its other waiting permission cards get their own narrowest allowance.
+            didChooseAlwaysAllow?(approval.ownerID)
+            guard let allowance = approval.narrowestAllowance else { return false }
+            finish(id, allowance, window: window)
+            for other in pending where other.ownerID == approval.ownerID && other.offers.contains(.alwaysAllow) {
+                if let allowance = other.narrowestAllowance { finish(other.id, allowance) }
+            }
+            return true
         }
         finish(id, answer, window: window)
         let grouped = pending.filter { other in

@@ -102,7 +102,7 @@ import Foundation
     public func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo? {
         let opened = owner.isPrivate
             ? session.openPrivateAgentTab(url: url, engine: engine, owner: owner)
-            : session.openAgentTab(url: url, engine: engine, owner: owner.id, folderName: owner.folderName, in: owner.spaceID)
+            : session.openAgentTab(url: url, engine: engine, owner: owner.id, folderName: owner.folderName, in: owner.spaceID, hidden: owner.isHidden)
         guard let tab = opened else { return nil }
         follow(tab, owner: owner.id)
         return Self.info(of: tab)

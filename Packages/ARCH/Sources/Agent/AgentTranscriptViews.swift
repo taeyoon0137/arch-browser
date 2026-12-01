@@ -94,7 +94,8 @@ struct AgentActivityLine: View {
             Image(systemName: step.status == .ok ? step.symbol : step.status.symbol)
                 .frame(width: 16)
                 .accessibilityHidden(true)
-            Text(step.status == .ok ? step.sentence : [step.sentence, step.status.plainWords].compactMap { $0 }.joined(separator: " \u{00B7} "))
+            // The sentence already says why a step did not go through ("Open a tab: you said no").
+            Text(step.sentence)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let showTab, step.tabHandle != nil, let tabID = step.tabID {
@@ -115,32 +116,123 @@ enum AgentDuration {
     }
 }
 
-/// A run of a turn's items: consecutive steps sit close together as one list; anything else stands alone.
+/// A run of a turn's items. A stage the agent named with `begin_stage` holds the steps that follow it and the notes between them, up to the next stage; steps before any stage sit close together as one untitled list, which a note ends. The turn's last item, which may become its answer, and errors stand alone.
 enum AgentTurnSegment: Identifiable {
-    case steps([AgentTranscriptItem])
+    case stage(title: String?, id: UUID, items: [AgentTranscriptItem])
     case item(AgentTranscriptItem)
 
     var id: UUID {
         switch self {
-        case .steps(let items): return items[0].id
+        case .stage(_, let id, _): return id
         case .item(let item): return item.id
         }
     }
 
     static func segments(of items: [AgentTranscriptItem]) -> [AgentTurnSegment] {
         var result: [AgentTurnSegment] = []
-        for item in items {
-            if case .step = item.kind {
-                if case .steps(let run) = result.last {
-                    result[result.count - 1] = .steps(run + [item])
-                } else {
-                    result.append(.steps([item]))
-                }
-            } else {
+        func appendToLast(_ item: AgentTranscriptItem) {
+            guard case .stage(let title, let id, let run) = result.last else { return }
+            result[result.count - 1] = .stage(title: title, id: id, items: run + [item])
+        }
+        for (index, item) in items.enumerated() {
+            switch item.kind {
+            case .step(let step) where step.isStage:
+                result.append(.stage(title: step.sentence, id: item.id, items: []))
+            case .step:
+                if case .stage = result.last { appendToLast(item) } else { result.append(.stage(title: nil, id: item.id, items: [item])) }
+            case .reply, .thinking, .notice:
+                if case .stage(.some, _, _) = result.last, index < items.count - 1 { appendToLast(item) } else { result.append(.item(item)) }
+            default:
                 result.append(.item(item))
             }
         }
         return result
+    }
+}
+
+/// A stage of a turn: its name with a spinner while it runs and the steps under it, folded to one line once the next stage begins or the turn ends, which the user can open again. Steps before any stage show as a plain list.
+struct AgentStageGroup: View {
+    let title: String?
+    let items: [AgentTranscriptItem]
+    let isCurrent: Bool
+    let formatReply: (String) -> AttributedString
+    let showTab: (UUID) -> Void
+    /// The user's own choice to open or fold it, which outlasts the stage's end.
+    @State private var opened: Bool?
+
+    private var isOpen: Bool { opened ?? isCurrent }
+    private var steps: [AgentStep] {
+        items.compactMap { if case .step(let step) = $0.kind { return step } else { return nil } }
+    }
+
+    var body: some View {
+        if let title {
+            let failed = steps.filter { $0.status != .ok }.count
+            VStack(alignment: .leading, spacing: 7) {
+                // The spinner or mark stays outside the button, and the button names itself, so an assistive app never resolves the button's label through an AppKit view inside it, which recursed without end (crash reports of 1 December).
+                HStack(spacing: 6) {
+                    Group {
+                        if isCurrent {
+                            AgentSpinner()
+                        } else {
+                            Image(systemName: failed > 0 ? "exclamationmark.circle" : "checkmark.circle")
+                                .foregroundStyle(failed > 0 ? Color.orange : Color.secondary)
+                        }
+                    }
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) { opened = !isOpen }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(title)
+                                .foregroundStyle(isCurrent ? Color.primary : Color.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if !isOpen, !steps.isEmpty {
+                                Text(verbatim: "\u{00B7} " + (steps.count == 1 ? localized("1 step") : localized("\(steps.count) steps")))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: title))
+                    .accessibilityValue(Text(isCurrent ? localized("Working") : (steps.count == 1 ? localized("1 step") : localized("\(steps.count) steps"))))
+                    .help(title)
+                }
+                if isOpen, !items.isEmpty {
+                    lines.padding(.leading, 22).transition(.opacity)
+                }
+            }
+        } else {
+            lines
+        }
+    }
+
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(items) { item in
+                switch item.kind {
+                case .step(let step):
+                    AgentActivityLine(step: step, showTab: showTab)
+                        .transition(.opacity.combined(with: .offset(y: 4)))
+                case .reply(let text):
+                    AgentMarkdownText(text: text, inline: formatReply)
+                        .foregroundStyle(.secondary)
+                case .thinking(let text), .notice(let text):
+                    Text(text)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                default:
+                    EmptyView()
+                }
+            }
+        }
     }
 }
 
@@ -151,7 +243,7 @@ struct AgentWorkingLine: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.mini).frame(width: 16)
+            AgentSpinner().frame(width: 16)
             Text(localized("Working"))
             if stepCount > 0 {
                 Text(verbatim: "\u{00B7}").foregroundStyle(.tertiary)
@@ -186,7 +278,7 @@ struct AgentWorkSummary: View {
     @State private var isExpanded = false
 
     private var steps: [AgentStep] {
-        items.compactMap { if case .step(let step) = $0.kind { return step } else { return nil } }
+        items.compactMap { if case .step(let step) = $0.kind, !step.isStage { return step } else { return nil } }
     }
 
     var body: some View {
@@ -216,20 +308,14 @@ struct AgentWorkSummary: View {
             }
             .buttonStyle(.plain)
             if isExpanded {
+                // Each stage of the finished turn, folded until the user opens it.
                 VStack(alignment: .leading, spacing: 7) {
-                    ForEach(items) { item in
-                        switch item.kind {
-                        case .step(let step):
-                            AgentActivityLine(step: step, showTab: showTab)
-                        case .reply(let text):
-                            AgentMarkdownText(text: text, inline: formatReply)
-                                .foregroundStyle(.secondary)
-                        case .thinking(let text), .notice(let text):
-                            Text(text)
-                                .foregroundStyle(.tertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        default:
-                            EmptyView()
+                    ForEach(AgentTurnSegment.segments(of: items)) { segment in
+                        switch segment {
+                        case .stage(let title, _, let stageItems):
+                            AgentStageGroup(title: title, items: stageItems, isCurrent: false, formatReply: formatReply, showTab: showTab)
+                        case .item(let item):
+                            AgentStageGroup(title: nil, items: [item], isCurrent: false, formatReply: formatReply, showTab: showTab)
                         }
                     }
                 }
@@ -582,5 +668,31 @@ struct AgentCodeBlock: View {
             result[lower..<upper].foregroundColor = color
         }
         return result
+    }
+}
+
+/// A small turning arc drawn by SwiftUI for work in progress, steady with Reduce Motion. It stands in for `ProgressView`, whose AppKit indicator made an assistive app's reading of the panel recurse without end (crash reports of 1 December).
+struct AgentSpinner: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                arc(angle: .zero)
+            } else {
+                TimelineView(.animation) { context in
+                    arc(angle: .degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
+                }
+            }
+        }
+        .frame(width: 11, height: 11)
+        .accessibilityHidden(true)
+    }
+
+    private func arc(angle: Angle) -> some View {
+        Circle()
+            .trim(from: 0, to: 0.72)
+            .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            .rotationEffect(angle)
     }
 }

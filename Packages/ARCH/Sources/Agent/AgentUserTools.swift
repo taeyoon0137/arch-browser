@@ -36,7 +36,9 @@ extension AgentToolHost {
                                                 "title": .string(title), "host": tab.url?.host.map(AgentJSON.string) ?? .null]
         // An outside client's Share counted only after Touch ID or the login password (`AgentApproval.needsAuthentication(for:)`).
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: .object(structured)), site: tab.url.flatMap(AgentActivityEntry.site(of:)),
-                       step: "You shared \(handle) for \(acting ? "reading and acting" : "reading")", decision: card.needsAuthentication(for: answer) ? .approvedWithTouchID : .approved)
+                       step: "You shared \(handle) for \(acting ? "reading and acting" : "reading")",
+                       shownStep: acting ? localized("You shared \(handle) for reading and acting") : localized("You shared \(handle) for reading"),
+                       decision: card.needsAuthentication(for: answer) ? .approvedWithTouchID : .approved)
     }
 
     func askUser(_ arguments: [String: AgentJSON], _ client: AgentToolClient, box: AgentCallBox? = nil) async -> Outcome {
@@ -48,7 +50,7 @@ extension AgentToolHost {
         box?.approvalID = card.id
         let answer = await request(card, for: client)
         guard case .answer(let text) = answer else { return userEnded(answer, ask: "answer", decision: answer == .timedOut ? .timedOut : .denied) }
-        return Outcome(result: AgentToolResult(status: .ok, text: "The user answered: \(text)", structured: ["answer": .string(text)]), step: "You answered the agent's question", decision: .approved)
+        return Outcome(result: AgentToolResult(status: .ok, text: "The user answered: \(text)", structured: ["answer": .string(text)]), step: "You answered the agent's question", shownStep: localized("You answered the agent\u{2019}s question"), decision: .approved)
     }
 
     func requestApproval(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
@@ -68,13 +70,15 @@ extension AgentToolHost {
             }
             let what = Self.approvalKinds[kind] ?? "take a step"
             let sentence = "Approve the agent's request to \(what)" + (tab.flatMap { $0.url?.host }.map { " on \($0)" } ?? "")
-            let card: AgentApproval
+            var card: AgentApproval
             if let tab, let handle, AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI) {
-                card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil, exactText: nil, typing: false, agentSays: summary, kind: .requested(kind))
+                card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil, exactText: nil, typing: false, agentSays: summary, kind: .requested(kind),
+                                      shown: AgentCardText.requested(kind, host: tab.url?.host))
             } else {
                 card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requested(kind), rules: ask.rules,
                                      isSensitive: true, offers: AgentApproval.offers(for: ask), action: sentence, tabID: tab?.id, tabHandle: handle, agentSays: summary,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+                card.displayAction = AgentCardText.requested(kind, host: tab?.url?.host)
             }
             box.approvalID = card.id
             let answer = await request(card, for: client)
@@ -84,10 +88,11 @@ extension AgentToolHost {
                 let automatic = approvals.wasAutomaticallyApproved(card.id)
                 let text = automatic ? "The plugin grant approved: \(summary)" : "The user approved: \(summary)"
                 return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["decision": "approved"]),
-                               step: automatic ? NSLocalizedString("Approved by the plugin grant", bundle: host.grantLocalizationBundle, comment: "") : "You approved: \(summary)", decision: decision)
+                               step: automatic ? NSLocalizedString("Approved by the plugin grant", bundle: host.grantLocalizationBundle, comment: "") : "You approved: \(summary)",
+                               shownStep: automatic ? nil : localized("You approved: \(summary)"), decision: decision)
             case .reply(let text):
                 return Outcome(result: AgentToolResult(status: .ok, text: "The user did not approve the step as asked and wrote instead: \(text)", structured: ["decision": "instruction", "reply": .string(text)]),
-                               step: "You replied to the agent's request", decision: .denied)
+                               step: "You replied to the agent's request", shownStep: localized("You replied to the agent\u{2019}s request"), decision: .denied)
             default:
                 var outcome = answerOutcome(answer, card: card, handle: handle ?? "", client: client)
                     ?? Outcome(result: AgentToolResult(status: .denied, text: "The user denied the step."))
@@ -96,6 +101,7 @@ extension AgentToolHost {
                     outcome.result.structured = .object(structured)
                 }
                 outcome.step = "Not approved: \(summary)"
+                outcome.shownStep = localized("The agent asked you to approve: \(summary)")
                 return outcome
             }
         default:
@@ -115,9 +121,10 @@ extension AgentToolHost {
         let needs = ["sign_in": "sign in", "verification": "enter a verification code", "payment": "enter payment details"][reason] ?? "take a step"
         let site = tab.url.flatMap(AgentActivityEntry.site(of:))
         // The user acts in the page, which may load other documents meanwhile, so the card ends only when the tab closes or leaves the client.
-        let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .handToUser(reason), isSensitive: false,
+        var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .handToUser(reason), isSensitive: false,
                                  offers: [.done(""), .cancel("")], action: "The agent hands you \(handle)\(site.map { " on \($0)" } ?? "") to \(needs)", tabID: tab.id, tabHandle: handle, site: site,
                                  agentSays: message, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.displayAction = AgentCardText.handedTab(handle, site: site, reason: reason)
         box.approvalID = card.id
         guard !client.deniesApprovals else { return userEnded(.ended(Self.deniedApprovalsReason), ask: "finish the step", decision: .denied) }
         // The user acts in the tab once the agent's trusted action there ends, and the target check of one that ended `stale` cancels none of the user's input.
@@ -131,10 +138,10 @@ extension AgentToolHost {
         switch answer {
         case .done(let text):
             return Outcome(result: AgentToolResult(status: .ok, text: "The user finished in \(handle)" + (text.isEmpty ? "." : " and wrote: \(text)"), structured: ["tab": .string(handle), "done": true, "message": .string(text)]),
-                           site: site, step: "You finished the step in \(handle)", decision: .approved)
+                           site: site, step: "You finished the step in \(handle)", shownStep: localized("You finished the step in \(handle)"), decision: .approved)
         case .cancel(let text):
             return Outcome(result: AgentToolResult(status: .denied, text: "The user cancelled the step in \(handle)" + (text.isEmpty ? "." : " and wrote: \(text)"), structured: ["tab": .string(handle), "done": false, "message": .string(text)]),
-                           site: site, step: "You cancelled the step in \(handle)", decision: .denied)
+                           site: site, step: "You cancelled the step in \(handle)", shownStep: localized("You cancelled the step in \(handle)"), decision: .denied)
         default:
             var outcome = userEnded(answer, ask: "finish the step", decision: answer == .timedOut ? .timedOut : .denied)
             outcome.site = site
@@ -188,6 +195,7 @@ extension AgentToolHost {
                                      action: (name.isEmpty ? "Clear the suggested name of your tab \(named)" : "Rename your tab \(named)") + (site.map { " on \($0)" } ?? ""),
                                      tabID: id, tabHandle: handle, site: site, exactText: name.isEmpty ? nil : name, connectionID: connectionID,
                                      document: state.activity(of: id).pages, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+            card.displayAction = AgentCardText.rename(named, clears: name.isEmpty, site: site)
             // The page count groups the card with the tab's other cards of its page, as theirs do (`stepCard`). The user's tab reports no pages, so the card is about its document, whose end withdraws it.
             card.documentID = tab.documentID
             box.approvalID = card.id
@@ -249,9 +257,10 @@ extension AgentToolHost {
         }
         let site = url.host?.lowercased()
         let name = url.lastPathComponent.isEmpty ? (url.host ?? "a file") : url.lastPathComponent
-        let card = AgentApproval(ownerID: ownerID, clientName: client?.name ?? "", isOutsideClient: client?.isOutsideClient ?? true, kind: .download, rules: [.p6], isSensitive: false,
+        var card = AgentApproval(ownerID: ownerID, clientName: client?.name ?? "", isOutsideClient: client?.isOutsideClient ?? true, kind: .download, rules: [.p6], isSensitive: false,
                                  offers: [.allowOnce, .allowDownloadsFromSite, .deny], action: "Download \u{201C}\(Self.quoted(name))\u{201D}\(site.map { " from \($0)" } ?? "") in \(handle)",
                                  tabID: tabID, tabHandle: handle, site: site, exactText: url.absoluteString, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.displayAction = AgentCardText.download(name, site: site, handle: handle)
         let host = host
         approvals.open(card) { answer in
             switch answer {
@@ -286,9 +295,10 @@ extension AgentToolHost {
             return state.record(.decided("Arch did not open the link from \(handle) in \(app): this task was started with approvals denied."), tab: tabID)
         }
         let site = host.tabs(withIDs: [tabID]).first?.url?.host?.lowercased()
-        let card = AgentApproval(ownerID: ownerID, clientName: client?.name ?? "", isOutsideClient: client?.isOutsideClient ?? true, kind: .externalApp(app), rules: [.p11], isSensitive: true,
+        var card = AgentApproval(ownerID: ownerID, clientName: client?.name ?? "", isOutsideClient: client?.isOutsideClient ?? true, kind: .externalApp(app), rules: [.p11], isSensitive: true,
                                  offers: [.allowOnce, .deny, .denyAndStop, .takeOver], action: "Open a link in \(app) from \(handle)\(site.map { " on \($0)" } ?? "")",
                                  tabID: tabID, tabHandle: handle, site: site, exactText: url.absoluteString, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.displayAction = AgentCardText.externalApp(app, handle: handle, site: site)
         let host = host
         let stopClient = stopClient
         approvals.open(card) { answer in
@@ -322,6 +332,7 @@ extension AgentToolHost {
         var card = AgentApproval(ownerID: ownerID, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .fileChooser, rules: ask.rules, isSensitive: ask.isSensitive,
                                  offers: [.allowOnce, .deny, .denyAndStop], action: "\(Self.chooserAction(request.mode, asker: chooser.asker)) (\(handle))", tabID: tabID, tabHandle: handle,
                                  site: (request.origin ?? request.pageOrigin)?.host?.lowercased(), createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        card.displayAction = AgentCardText.chooser(request.mode, asker: chooser.asker, handle: handle)
         card.exactTextNote = Self.chooserNote(request)
         let cardID = card.id
         let host = host

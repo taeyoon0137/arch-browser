@@ -104,7 +104,27 @@ import Testing
         }
     }
 
-    @Test func automaticPeekUsesOutgoingLinksAndNewTabsFromPinnedTabsOrFavorites() {
+    /// Open Here loads the address the preview shows now in the tab behind it and closes the preview, adding no tab.
+    @Test func openHereLoadsThePreviewsAddressInTheTabBehindIt() throws {
+        try withSession { session, _, window in
+            window.openTab(url: URL(string: "https://source.example/")!)
+            let tab = try #require(window.selectedTab)
+            let navigation = try #require(tab.webContents.navigationController as? NavigationDouble)
+            let openedURL = URL(string: "https://other.example/start")!
+            let page = PageStub(engine: .chromium, url: openedURL)
+            window.showPreview(page, openedURL: openedURL, in: window.personaID, requestedEngine: .chromium, opener: tab.webContents)
+            page.report(url: URL(string: "https://other.example/moved"), title: "Moved")
+            #expect(window.canOpenPreviewHere)
+
+            window.openPreviewHere()
+
+            #expect(window.preview == nil)
+            #expect(navigation.loads == [URL(string: "https://other.example/moved")])
+            #expect(session.tabs.count == 1 && window.selectedTab === tab)
+        }
+    }
+
+    @Test func automaticPeekUsesLinksToAnotherSiteFromPinnedTabsOrFavorites() {
         let source = URL(string: "https://Example.COM./saved")!
         func peeks(_ destination: String, pinned: Bool = true, enabled: Bool = true, isUserInitiatedLink: Bool = true,
                    disposition: EngineNavigationDisposition = .newForegroundTab) -> Bool {
@@ -114,8 +134,13 @@ import Testing
         #expect(PeekPolicy.automaticPeekByDefault)
         #expect(peeks("https://other.example/path"))
         #expect(peeks("https://other.example/path", disposition: .newBackgroundTab))
-        #expect(peeks("http://example.com:8080/next"))
+        // One site never peeks, in the tab or in a new one: another port, `www.`, or another subdomain of the same registrable domain.
+        #expect(!peeks("http://example.com:8080/next"))
         #expect(!peeks("http://example.com:8080/next", disposition: .currentTab))
+        #expect(!peeks("https://www.example.com/next"))
+        #expect(!PeekPolicy.shouldPeek(from: URL(string: "https://api.slack.com/apps"), to: URL(string: "https://app.slack.com/client"), isPinnedOrFavorite: true,
+                                       disposition: .currentTab, isUserInitiatedLink: true, enabled: true))
+        #expect(peeks("https://example.org/next"))
         #expect(!peeks("https://other.example/path", pinned: false))
         #expect(!peeks("https://other.example/path", enabled: false))
         #expect(!peeks("https://other.example/path", isUserInitiatedLink: false))
@@ -184,9 +209,9 @@ import Testing
                 let sameSite = PageStub(engine: engine, url: URL(string: "https://source.example/another"))
                 source.webContents(source.webContents, didCreateNewWebContents: sameSite, targetURL: sameSite.url,
                                    disposition: .newBackgroundTab, isUserInitiatedLink: true)
-                #expect(window.preview?.webContents === sameSite && window.selectedTab === source)
-                #expect(!session.allTabs.contains { $0.webContents === sameSite })
-                window.closePreview()
+                // A link to the same site opens as a tab of its own, in Peek's place: Peek is for leaving the site.
+                #expect(window.preview == nil && window.selectedTab === source)
+                #expect(session.allTabs.contains { $0.webContents === sameSite })
             }
         }
     }

@@ -51,6 +51,16 @@
         }
       }
     },
+    "%@, then submit the form" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 후 양식 제출"
+          }
+        }
+      }
+    },
     "%@: %@" : {
       "localizations" : {
         "ko" : {
@@ -451,6 +461,16 @@
         }
       }
     },
+    "Always Allow" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 허용"
+          }
+        }
+      }
+    },
     "An agent is waiting for you in Arch" : {
       "localizations" : {
         "ko" : {
@@ -477,6 +497,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "답변"
+          }
+        }
+      }
+    },
+    "Approve the agent’s request to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 %@ 요청 승인"
+          }
+        }
+      }
+    },
+    "Approve the agent’s request to %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 에이전트의 %1$@ 요청 승인"
           }
         }
       }
@@ -541,6 +581,16 @@
         }
       }
     },
+    "Began a stage" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단계를 시작함"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "ko" : {
@@ -567,6 +617,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "브라우저를 바꿈"
+          }
+        }
+      }
+    },
+    "Choose %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 선택"
+          }
+        }
+      }
+    },
+    "Choose %@ in %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@에서 %2$@의 %1$@ 선택"
+          }
+        }
+      }
+    },
+    "Choose a file for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 보낼 파일 선택"
+          }
+        }
+      }
+    },
+    "Choose a folder for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 보낼 폴더 선택"
           }
         }
       }
@@ -607,6 +697,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "도구 호출을 지원하는 API 키 모델을 선택하거나, Arch 터미널에서 Claude Code 또는 Codex에 로그인하세요."
+          }
+        }
+      }
+    },
+    "Choose files for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 보낼 파일 선택"
+          }
+        }
+      }
+    },
+    "Choose where %@ saves a file" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 파일을 저장할 위치 선택"
+          }
+        }
+      }
+    },
+    "Clear the suggested name of your tab %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 탭 %@의 제안된 이름 지우기"
+          }
+        }
+      }
+    },
+    "Clear the suggested name of your tab %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에 있는 내 탭 %1$@의 제안된 이름 지우기"
+          }
+        }
+      }
+    },
+    "Click %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 클릭"
+          }
+        }
+      }
+    },
+    "Click %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 클릭"
           }
         }
       }
@@ -951,6 +1101,26 @@
         }
       }
     },
+    "Download %@ from %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@에서 %2$@의 %1$@ 다운로드"
+          }
+        }
+      }
+    },
+    "Download %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 다운로드"
+          }
+        }
+      }
+    },
     "Duration" : {
       "localizations" : {
         "ko" : {
@@ -1011,6 +1181,26 @@
         }
       }
     },
+    "Follow a redirect in %@ to a site outside the session’s scope" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 세션 범위 밖 사이트로 리디렉션 따라가기"
+          }
+        }
+      }
+    },
+    "Follow a redirect in a new agent tab to a site outside the session’s scope" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 에이전트 탭에서 세션 범위 밖 사이트로 리디렉션 따라가기"
+          }
+        }
+      }
+    },
     "For 24 Hours" : {
       "localizations" : {
         "ko" : {
@@ -1027,6 +1217,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "돌려주기"
+          }
+        }
+      }
+    },
+    "Hover over %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 위에 포인터 올리기"
+          }
+        }
+      }
+    },
+    "Hover over %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 위에 포인터 올리기"
           }
         }
       }
@@ -1211,6 +1421,16 @@
         }
       }
     },
+    "More Ways to Allow" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 허용 방법"
+          }
+        }
+      }
+    },
     "Moved %lld items" : {
       "localizations" : {
         "ko" : {
@@ -1351,6 +1571,26 @@
         }
       }
     },
+    "Open a link in %@ from %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@로 링크 열기"
+          }
+        }
+      }
+    },
+    "Open a link in %@ from %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@의 %2$@에서 %1$@로 링크 열기"
+          }
+        }
+      }
+    },
     "Open a page" : {
       "localizations" : {
         "ko" : {
@@ -1367,6 +1607,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 열기"
+          }
+        }
+      }
+    },
+    "Open an address in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 주소 열기"
+          }
+        }
+      }
+    },
+    "Open an address in a new agent tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 에이전트 탭에서 주소 열기"
+          }
+        }
+      }
+    },
+    "Open an internal tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내부 탭 열기"
           }
         }
       }
@@ -1411,6 +1681,16 @@
         }
       }
     },
+    "Opened an internal tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내부 탭을 엶"
+          }
+        }
+      }
+    },
     "Options" : {
       "localizations" : {
         "ko" : {
@@ -1447,6 +1727,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "개인"
+          }
+        }
+      }
+    },
+    "Press %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에 %1$@ 누르기"
+          }
+        }
+      }
+    },
+    "Press %@ in %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@에서 %2$@에 %1$@ 누르기"
           }
         }
       }
@@ -1527,6 +1827,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "가이드의 %@ 주제를 읽음"
+          }
+        }
+      }
+    },
+    "Read the outline of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 개요를 읽음"
+          }
+        }
+      }
+    },
+    "Read the outline of %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@의 개요를 읽음"
           }
         }
       }
@@ -1627,6 +1947,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "즐겨찾기에서 뺌"
+          }
+        }
+      }
+    },
+    "Rename your tab %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 탭 %@의 이름 바꾸기"
+          }
+        }
+      }
+    },
+    "Rename your tab %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에 있는 내 탭 %1$@의 이름 바꾸기"
           }
         }
       }
@@ -1761,12 +2101,72 @@
         }
       }
     },
+    "Scroll" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크롤"
+          }
+        }
+      }
+    },
+    "Scroll on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 스크롤"
+          }
+        }
+      }
+    },
+    "Scroll to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@까지 스크롤"
+          }
+        }
+      }
+    },
+    "Scroll to %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@까지 스크롤"
+          }
+        }
+      }
+    },
     "Search history" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "방문 기록 검색"
+          }
+        }
+      }
+    },
+    "See and organize your tabs, folders, spaces, and favorites in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 탭, 폴더, 스페이스, 즐겨찾기 보기와 정리"
+          }
+        }
+      }
+    },
+    "See the tabs, folders, and favorites of your sidebar in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 사이드바의 탭, 폴더, 즐겨찾기 보기"
           }
         }
       }
@@ -1857,6 +2257,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 공유"
+          }
+        }
+      }
+    },
+    "Share one of your tabs for the agent to read" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 읽을 내 탭 하나 공유"
+          }
+        }
+      }
+    },
+    "Share one of your tabs for the agent to read and act in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 읽고 작업할 내 탭 하나 공유"
           }
         }
       }
@@ -2151,6 +2571,46 @@
         }
       }
     },
+    "The agent asked you to approve: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 요청: %@"
+          }
+        }
+      }
+    },
+    "The agent asks you a question" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 질문"
+          }
+        }
+      }
+    },
+    "The agent hands you %@ on %@ to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@: 에이전트가 %2$@의 %1$@을(를) 넘김"
+          }
+        }
+      }
+    },
+    "The agent hands you %@ to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@: 에이전트가 %1$@을(를) 넘김"
+          }
+        }
+      }
+    },
     "The agent has no sites to work on yet." : {
       "localizations" : {
         "ko" : {
@@ -2187,6 +2647,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "그러면 에이전트가 거부되는 대신 각 동작 전에 묻습니다."
+          }
+        }
+      }
+    },
+    "The agent then goes ahead without asking, including sensitive steps such as purchases and submissions. Questions and handoffs still wait for you." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그러면 에이전트가 구매나 제출 같은 민감한 단계도 묻지 않고 진행합니다. 질문과 사용자에게 넘기는 단계는 계속 기다립니다."
           }
         }
       }
@@ -2421,6 +2891,26 @@
         }
       }
     },
+    "Took a screenshot of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 스크린샷을 찍음"
+          }
+        }
+      }
+    },
+    "Took a screenshot of %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@의 스크린샷을 찍음"
+          }
+        }
+      }
+    },
     "Tool’s default" : {
       "localizations" : {
         "ko" : {
@@ -2447,6 +2937,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "계속하려면 설정 ▸ AI ▸ 기능에서 에이전트 작업을 켜세요."
+          }
+        }
+      }
+    },
+    "Type into %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 입력"
+          }
+        }
+      }
+    },
+    "Type into %@ on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@에 입력"
           }
         }
       }
@@ -2611,12 +3121,42 @@
         }
       }
     },
+    "You answered the agent’s question" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 질문에 답함"
+          }
+        }
+      }
+    },
+    "You approved: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인함: %@"
+          }
+        }
+      }
+    },
     "You are in control" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "직접 제어 중"
+          }
+        }
+      }
+    },
+    "You cancelled the step in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 단계를 취소함"
           }
         }
       }
@@ -2631,12 +3171,52 @@
         }
       }
     },
+    "You finished the step in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 단계를 마침"
+          }
+        }
+      }
+    },
     "You have control" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "직접 제어 중"
+          }
+        }
+      }
+    },
+    "You replied to the agent’s request" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 요청에 답장함"
+          }
+        }
+      }
+    },
+    "You shared %@ for reading" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기용으로 %@을(를) 공유함"
+          }
+        }
+      }
+    },
+    "You shared %@ for reading and acting" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기와 작업용으로 %@을(를) 공유함"
           }
         }
       }
@@ -2711,6 +3291,46 @@
         }
       }
     },
+    "delete something" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "삭제"
+          }
+        }
+      }
+    },
+    "download a file" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 다운로드"
+          }
+        }
+      }
+    },
+    "enter a verification code" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인증 코드 입력"
+          }
+        }
+      }
+    },
+    "enter payment details" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결제 정보 입력"
+          }
+        }
+      }
+    },
     "failed" : {
       "localizations" : {
         "ko" : {
@@ -2727,6 +3347,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”에 에이전트 도구 접근 권한 부여"
+          }
+        }
+      }
+    },
+    "make a purchase" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구매"
           }
         }
       }
@@ -2781,12 +3411,62 @@
         }
       }
     },
+    "send a message" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 보내기"
+          }
+        }
+      }
+    },
+    "sign in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인"
+          }
+        }
+      }
+    },
     "stopped with the turn" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "턴과 함께 중단됨"
+          }
+        }
+      }
+    },
+    "submit a form" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "양식 제출"
+          }
+        }
+      }
+    },
+    "take a step" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 진행"
+          }
+        }
+      }
+    },
+    "the page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지"
           }
         }
       }
@@ -2807,6 +3487,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭이 사라짐"
+          }
+        }
+      }
+    },
+    "your spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 스페이스"
           }
         }
       }

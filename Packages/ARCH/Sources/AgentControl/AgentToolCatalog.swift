@@ -176,6 +176,9 @@ public enum AgentToolCatalog {
     /// Every tool, in the catalog's order.
     public static let tools: [AgentTool] = [
         AgentTool("session_info", .reads, [], "Describes this session: its mode, Persona, space, and site scope, its agent tabs, the limits left, and which steps ask the user. Call it first."),
+        AgentTool("begin_stage", .reads, [], "Names the stage of the task that your next calls serve, in a few words in the user's language, such as \u{201C}Check which tabs can close\u{201D}. Arch's panel lists the steps that follow under it and folds it when the next stage begins or your turn ends. It changes nothing in the browser.", [
+            AgentToolParameter("title", .string, required: true, "The stage's name, at most 60 characters, without a period."),
+        ]),
         AgentTool("list_spaces", .reads, [], "Lists the spaces of the session's Persona: handle, name, and number of agent tabs."),
         AgentTool("list_tabs", .reads, [], "Lists the session's agent tabs (handle, title, address, whether it is loading, and engine), or with scope shared, the tabs the user shared with the session (handle, title, and host).", [
             AgentToolParameter("scope", .choice(["agent", "shared"]), "Which tabs to list: agent, the default, or shared."),
@@ -191,6 +194,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("engine", .choice(["chromium", "webkit"]), "The new tab's engine; the default engine when absent."),
             AgentToolParameter("space", .string, "An allowed space handle from list_spaces; the client's default space when absent."),
             AgentToolParameter("private", .boolean, "Open in a private window with independent in-memory storage. Only this client or session can access this tab; false by default."),
+            AgentToolParameter("hidden", .boolean, "Open an internal tab without a row in the user's sidebar, for checking a page while you work, such as whether one of the user's tabs is still needed. It signs in as the user's tabs do, stays your agent tab, and closes with the others; false by default."),
         ]),
         AgentTool("navigate", .navigates, [], "Loads an address or a link from the tab's snapshot in an agent tab, or goes back, forward, or reloads, and returns the address and title once the document loads, or after 30 seconds.", [
             tab(),

@@ -1,0 +1,109 @@
+// The sentence a card leads with, in the language Arch runs in (docs/agent-panel-design.md, As built). The host keeps its English sentence (`AgentApproval.action`) for task events and logs; the card, the Touch ID prompt, and the agent folder's row show this one.
+import AgentControl
+import ARCHEngine
+import Foundation
+
+@MainActor enum AgentCardText {
+    /// An element as the card names it: its name in quotes whose closing quote inside is doubled, its role, or the page.
+    static func element(_ facts: AgentElementFacts?) -> String {
+        guard let facts else { return localized("the page") }
+        return facts.name.isEmpty ? facts.role : "\u{201C}\(AgentToolHost.quoted(facts.name))\u{201D}"
+    }
+
+    /// A page step: click, type, press, select, scroll, or hover, with its site and whether it submits the form.
+    static func action(_ tool: String, arguments: [String: AgentJSON], facts: AgentElementFacts?, site: String?, submits: Bool) -> String {
+        let element = element(facts)
+        let base: String
+        switch (tool, site) {
+        case ("click", let site?): base = localized("Click \(element) on \(site)")
+        case ("click", nil): base = localized("Click \(element)")
+        case ("type", let site?): base = localized("Type into \(element) on \(site)")
+        case ("type", nil): base = localized("Type into \(element)")
+        case ("press", let site?):
+            base = localized("Press \("\u{201C}\(AgentToolHost.quoted(arguments["keys"]?.stringValue ?? ""))\u{201D}") in \(element) on \(site)")
+        case ("press", nil): base = localized("Press \("\u{201C}\(AgentToolHost.quoted(arguments["keys"]?.stringValue ?? ""))\u{201D}") in \(element)")
+        case ("select_option", _):
+            let values = (AgentToolHost.strings(arguments["values"]) ?? []).map { "\u{201C}\(AgentToolHost.quoted($0))\u{201D}" }.joined(separator: ", ")
+            base = site.map { localized("Choose \(values) in \(element) on \($0)") } ?? localized("Choose \(values) in \(element)")
+        case ("scroll", _) where facts == nil: base = site.map { localized("Scroll on \($0)") } ?? localized("Scroll")
+        case ("scroll", _): base = site.map { localized("Scroll to \(element) on \($0)") } ?? localized("Scroll to \(element)")
+        default: base = site.map { localized("Hover over \(element) on \($0)") } ?? localized("Hover over \(element)")
+        }
+        return submits ? localized("\(base), then submit the form") : base
+    }
+
+    /// A P13 card: an address, or a redirect hop off the scope, in a tab or a new agent tab.
+    static func address(handle: String?, isHop: Bool) -> String {
+        switch (handle, isHop) {
+        case (let handle?, false): return localized("Open an address in \(handle)")
+        case (nil, false): return localized("Open an address in a new agent tab")
+        case (let handle?, true): return localized("Follow a redirect in \(handle) to a site outside the session\u{2019}s scope")
+        case (nil, true): return localized("Follow a redirect in a new agent tab to a site outside the session\u{2019}s scope")
+        }
+    }
+
+    /// `request_approval`'s card, by the kind of step.
+    static func requested(_ kind: String, host: String?) -> String {
+        let what: String
+        switch kind {
+        case "submit": what = localized("submit a form")
+        case "purchase": what = localized("make a purchase")
+        case "send": what = localized("send a message")
+        case "delete": what = localized("delete something")
+        case "download": what = localized("download a file")
+        default: what = localized("take a step")
+        }
+        return host.map { localized("Approve the agent\u{2019}s request to \(what) on \($0)") } ?? localized("Approve the agent\u{2019}s request to \(what)")
+    }
+
+    /// `hand_to_user`'s card.
+    static func handedTab(_ handle: String, site: String?, reason: String) -> String {
+        let needs: String
+        switch reason {
+        case "sign_in": needs = localized("sign in")
+        case "verification": needs = localized("enter a verification code")
+        case "payment": needs = localized("enter payment details")
+        default: needs = localized("take a step")
+        }
+        return site.map { localized("The agent hands you \(handle) on \($0) to \(needs)") } ?? localized("The agent hands you \(handle) to \(needs)")
+    }
+
+    /// P19's card for a tab the user shared.
+    static func rename(_ named: String, clears: Bool, site: String?) -> String {
+        switch (clears, site) {
+        case (false, let site?): return localized("Rename your tab \(named) on \(site)")
+        case (false, nil): return localized("Rename your tab \(named)")
+        case (true, let site?): return localized("Clear the suggested name of your tab \(named) on \(site)")
+        case (true, nil): return localized("Clear the suggested name of your tab \(named)")
+        }
+    }
+
+    /// P6's card.
+    static func download(_ name: String, site: String?, handle: String) -> String {
+        let quoted = "\u{201C}\(AgentToolHost.quoted(name))\u{201D}"
+        return site.map { localized("Download \(quoted) from \($0) in \(handle)") } ?? localized("Download \(quoted) in \(handle)")
+    }
+
+    /// P11's card.
+    static func externalApp(_ app: String, handle: String, site: String?) -> String {
+        site.map { localized("Open a link in \(app) from \(handle) on \($0)") } ?? localized("Open a link in \(app) from \(handle)")
+    }
+
+    /// P7's card.
+    static func chooser(_ mode: EngineFileChooserRequest.Mode, asker: String, handle: String) -> String {
+        let what: String
+        switch mode {
+        case .openFile: what = localized("Choose a file for \(asker)")
+        case .openFiles: what = localized("Choose files for \(asker)")
+        case .openFolder: what = localized("Choose a folder for \(asker)")
+        case .save: what = localized("Choose where \(asker) saves a file")
+        }
+        return "\(what) (\(handle))"
+    }
+
+    /// The sidebar's card for an outside client.
+    static func sidebar(readOnly: Bool, spaces: [String]) -> String {
+        let place = spaces.isEmpty ? localized("your spaces") : spaces.joined(separator: ", ")
+        return readOnly ? localized("See the tabs, folders, and favorites of your sidebar in \(place)") : localized("See and organize your tabs, folders, spaces, and favorites in \(place)")
+    }
+}

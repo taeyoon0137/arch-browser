@@ -265,6 +265,22 @@ import Testing
         #expect(dragged.isPinned && dragged.savedPage?.url == dragged.url && !dragged.isLoaded)
     }
 
+    /// An agent's internal tab (`open_tab` with `hidden`) has no row, and an agent folder holding only such tabs has none; a visible tab brings the folder back, and the internal tab shows once it leaves the agent's folder.
+    @Test func anAgentsInternalTabAndItsOnlyFolderHaveNoRows() throws {
+        let (session, space, directory) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let owner = UUID()
+        let hidden = try #require(session.openAgentTab(url: URL(string: "about:blank#check")!, engine: nil, owner: owner, folderName: "Task", in: space.id, hidden: true))
+        let o1 = tab("o1", pinned: false, in: session, space)
+        #expect(hidden.agentOwnerID == owner && hidden.isHiddenAgentTab && !hidden.isListedInSidebar)
+        #expect(session.folderTree.rows(in: space.id, pinned: false).map(\.id) == [o1.id])
+        let shown = try #require(session.openAgentTab(url: URL(string: "about:blank#page")!, engine: nil, owner: owner, folderName: "Task", in: space.id))
+        let folder = try #require(session.folders(in: space.id, pinned: false).first { $0.isAgentFolder })
+        #expect(session.folderTree.rows(in: space.id, pinned: false).map(\.id) == [folder.id, shown.id, o1.id])
+        session.moveTabToListEnd(hidden.id, pinned: false)
+        #expect(hidden.agentOwnerID == nil && hidden.isListedInSidebar)
+    }
+
     @Test func underTheDividerAPinnedTabUnpinsWhereNoRowTakesIt() throws {
         let (session, space, directory) = try makeSession()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -213,8 +213,11 @@ extension AgentToolHost {
         }
         let warns = AgentPolicy.addressesAgents(block)
         if warns { structured["addressesAgents"] = true }
-        return Outcome(result: AgentToolResult(status: .ok, text: text.joined(separator: "\n"), structured: .object(structured)), site: site,
-                       step: "Read the outline of \(handle) on \(site ?? "a page")" + (warns ? ". This page contains text addressed to AI agents." : ""))
+        var outcome = Outcome(result: AgentToolResult(status: .ok, text: text.joined(separator: "\n"), structured: .object(structured)), site: site,
+                              step: "Read the outline of \(handle) on \(site ?? "a page")" + (warns ? ". This page contains text addressed to AI agents." : ""))
+        let read = site.map { localized("Read the outline of \(handle) on \($0)") } ?? localized("Read the outline of \(handle)")
+        outcome.shownStep = warns ? read + " \u{00B7} " + localized("This page contains text addressed to AI agents.") : read
+        return outcome
     }
 
     /// The outline's lines from the script's nodes, with the policy's annotations. Interactive mode leaves out landmarks that hold nothing; a subtree starts at depth 0.
@@ -364,7 +367,9 @@ extension AgentToolHost {
         if let url = URL(string: capture.boxes.url) ?? tab.url { structured["url"] = .string(AgentAddress.reduced(url).absoluteString) }
         var result = AgentToolResult(status: .ok, text: text, structured: .object(structured))
         result.content.append(.image(shot.data, mimeType: "image/jpeg"))
-        return Outcome(result: result, site: site, step: "Took a screenshot of \(handle) on \(site ?? "a page")")
+        var outcome = Outcome(result: result, site: site, step: "Took a screenshot of \(handle) on \(site ?? "a page")")
+        outcome.shownStep = site.map { localized("Took a screenshot of \(handle) on \($0)") } ?? localized("Took a screenshot of \(handle)")
+        return outcome
     }
 
     // MARK: Actions
@@ -426,6 +431,7 @@ extension AgentToolHost {
         let step = AgentInteraction(tool: tool, tab: access, siteInScope: siteInScope, element: facts, text: text, submits: submits, typedIntoForm: typedIntoForm, pageHost: tab.url?.host)
         let allowances = AgentAllowances(page: state.pageAllowances[tab.id] == pages, site: site.map(state.siteAllowances.contains) ?? false)
         let sentence = Self.actionSentence(tool, arguments: arguments, facts: facts, site: site, submits: submits && tool != "click")
+        let shownSentence = AgentCardText.action(tool, arguments: arguments, facts: facts, site: site, submits: submits && tool != "click")
         var decision: AgentActivityEntry.Decision = .auto
         // The document the policy decides for, which a reload at the same address replaces.
         let document = tab.documentID
@@ -440,13 +446,15 @@ extension AgentToolHost {
             return Outcome(result: Self.refusal(rule, AgentPolicy.entry(rule).sentence, handle: handle), site: site)
         case .ask(let ask):
             let card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: facts?.box,
-                                      exactText: tool == "type" ? text : nil, typing: tool == "type")
+                                      exactText: tool == "type" ? text : nil, typing: tool == "type", shown: shownSentence)
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: handle, client: client) {
                 var outcome = ended
                 outcome.site = site
                 outcome.step = "\(answer.allows ? "Allowed" : "Not allowed"): \(sentence)"
+                // The panel's sentence ends with why the step did not go through.
+                outcome.shownStep = shownSentence
                 return outcome
             }
             decision = approvalDecision(card)
@@ -518,7 +526,9 @@ extension AgentToolHost {
         guard let afterPosition = host.tabs(withIDs: [tab.id]).first, mayStillRead(afterPosition, as: tab, handle: handle, client, state: state) else {
             return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
         }
-        return actionOutcome(tool, reply: reply, handle: handle, ref: target?.ref, tab: tab, site: site, step: sentence, decision: decision, trusted: trusted)
+        var acted = actionOutcome(tool, reply: reply, handle: handle, ref: target?.ref, tab: tab, site: site, step: sentence, decision: decision, trusted: trusted)
+        acted.shownStep = shownSentence
+        return acted
     }
 
     /// At most `AgentLimits.actionsPerSecond` actions a second: a faster one waits for its turn.
@@ -606,7 +616,7 @@ extension AgentToolHost {
 
     /// A card for a step the policy asks about, with the host's facts: the step, the tab and site, the element marked on a fresh capture of the viewport when the tab can be captured, and the exact text that would be sent.
     func stepCard(_ sentence: String, ask: AgentAsk, tab: AgentTabInfo, handle: String, client: AgentToolClient, state: AgentGrantState, element: AgentBox?, exactText: String?, typing: Bool,
-                  agentSays: String? = nil, kind: AgentApprovalKind = .step) async -> AgentApproval {
+                  agentSays: String? = nil, kind: AgentApprovalKind = .step, shown: String? = nil) async -> AgentApproval {
         let site = tab.url.flatMap(AgentActivityEntry.site(of:))
         // The page the card is about, as before the capture, so that a page that moves on meanwhile withdraws it.
         let pages = state.activity(of: tab.id).pages
@@ -615,6 +625,7 @@ extension AgentToolHost {
                                  offers: AgentApproval.offers(for: ask), action: sentence, tabID: tab.id, tabHandle: handle, site: site, exactText: exactText, agentSays: agentSays,
                                  capture: capture, connectionID: connectionID, document: pages, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.documentID = tab.documentID
+        card.displayAction = shown
         if typing, !ask.isSensitive { card.exactTextNote = "Allow on This Page or Allow on \(site ?? "this site") lets the site receive whatever the agent types there without asking again." }
         return card
     }
@@ -631,7 +642,7 @@ extension AgentToolHost {
     func answerOutcome(_ answer: AgentApprovalAnswer, card: AgentApproval, handle: String, client: AgentToolClient) -> Outcome? {
         let structured: AgentJSON = ["tab": .string(handle), "approval": .string(answer.title(site: card.site))]
         switch answer {
-        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession: return nil
+        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow: return nil
         case .deny: return Outcome(result: AgentToolResult(status: .denied, text: "The user denied this step in Arch.", structured: structured), decision: .denied)
         case .denyAndStop:
             stopClient?(client.id)

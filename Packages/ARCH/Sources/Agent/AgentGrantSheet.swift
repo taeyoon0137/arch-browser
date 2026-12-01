@@ -15,6 +15,7 @@ extension AgentAccessLevel {
         case .readOnly: return localized("Read Only")
         case .askBeforeActing: return localized("Ask Before Acting")
         case .actInAgentTabs: return localized("Act in Agent Tabs")
+        case .alwaysAllow: return localized("Always Allow")
         }
     }
 }
