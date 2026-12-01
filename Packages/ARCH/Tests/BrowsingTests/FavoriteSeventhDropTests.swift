@@ -40,7 +40,7 @@ import Testing
         let host = NSHostingView(rootView: SidebarSpaceContent(session: session, translation: 0)
             .frame(width: 260, height: height)
             .coordinateSpace(name: BrowserWindowView.coordinateSpace)
-            .environmentObject(drag).environmentObject(window).environment(\.sidebarWidth, 260)
+            .environmentObject(drag).environmentObject(window).environmentObject(window.selectedTabChanges).environment(\.sidebarWidth, 260)
             .defaultAppStorage(defaults)
             .onPreferenceChange(SidebarItemFramesKey.self) { frames.items = $0 }
             .transaction { $0.animation = nil; $0.disablesAnimations = true })

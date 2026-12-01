@@ -42,6 +42,7 @@ struct SmallWindowView: View {
         .overlay(alignment: .bottom) { SiteRuleToastView(window: windowModel) }
         .coordinateSpace(name: BrowserWindowView.coordinateSpace)
         .environmentObject(windowModel)
+        .environmentObject(windowModel.selectedTabChanges)
         .background(SpaceBackgroundView())
         .modifier(SpaceThemeModifier(tint: windowModel.currentSpace.tint))
         .background(WindowButtonsReader { windowButtons = $0 })

@@ -22,7 +22,7 @@ import Testing
             .frame(width: 260, height: 600)
             .padding(.top, 80)
             .coordinateSpace(name: BrowserWindowView.coordinateSpace)
-            .environmentObject(drag).environmentObject(window).environment(\.sidebarWidth, 260)
+            .environmentObject(drag).environmentObject(window).environmentObject(window.selectedTabChanges).environment(\.sidebarWidth, 260)
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
         host.frame = CGRect(x: 0, y: 0, width: 260, height: 680)
         func layout(until condition: () -> Bool) async throws {
@@ -79,7 +79,7 @@ import Testing
             .padding(.top, 80)
             .coordinateSpace(name: BrowserWindowView.coordinateSpace)
             .environmentObject(drag)
-            .environmentObject(window)
+            .environmentObject(window).environmentObject(window.selectedTabChanges)
             .environment(\.sidebarWidth, 260)
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
         host.frame = CGRect(x: 0, y: 0, width: 260, height: 680)

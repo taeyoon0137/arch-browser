@@ -244,9 +244,9 @@ public enum BrowserWindowKind {
         focusSelectedPane()
     }
 
-    /// Republishes changes from the selected tab through the window model.
+    /// Republishes changes from the selected tab through `selectedTabChanges`, not through the window model, so that a page's title or progress does not update every view of the window.
     private func followSelectedTab() {
-        selectedTabObserver = selectedTab?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        selectedTabObserver = selectedTab?.objectWillChange.sink { [weak self] _ in self?.selectedTabChanges.objectWillChange.send() }
     }
 
     // MARK: Spaces
@@ -324,6 +324,9 @@ public enum BrowserWindowKind {
         guard let tab, tab.isLoaded, tab.id != selectedTabID, !isShownInAnotherWindow(tab) else { return nil }
         return tab
     }
+
+    /// Announces each change of the selected tab. A view that reads the selected tab through this model, rather than observing the tab, observes this too (`SelectedTabRelay`).
+    public let selectedTabChanges = SelectedTabRelay()
 
     /// The page that waits behind the shown one during a swipe. It lives apart from this model, so that a change redraws only the page pane and not the whole window, which a swipe's start and end would otherwise pay for.
     let standby = StandbyPage()
@@ -2183,3 +2186,6 @@ public enum BrowserWindowKind {
 final class StandbyPage: ObservableObject {
     @Published fileprivate(set) var tab: Tab?
 }
+
+/// Announces the changes of a window's selected tab, for the views that read it through the window model: the address field, its site settings, the navigation row, the page reader, the space menu, and the command palette. Every other view of the window observes the window model alone, which a change in the page, such as its loading progress, would otherwise update in full, for about 30 milliseconds each time.
+public final class SelectedTabRelay: ObservableObject {}

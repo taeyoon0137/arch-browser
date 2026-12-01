@@ -281,7 +281,7 @@ import Testing
                 .frame(width: 260, height: 28)
                 .coordinateSpace(name: BrowserWindowView.coordinateSpace)
                 .environmentObject(drag)
-                .environmentObject(window)
+                .environmentObject(window).environmentObject(window.selectedTabChanges)
                 .environment(\.sidebarWidth, 260))
             host.frame = CGRect(x: 0, y: 0, width: 260, height: 28)
             host.layoutSubtreeIfNeeded()

@@ -1016,6 +1016,8 @@ struct SpaceHeaderView: View {
 struct SpaceMenuItems: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    /// Observed for the selected tab's state, which this view reads through the window model.
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let space: Space
 
     /// The spaces of the space's Persona, among which it moves.

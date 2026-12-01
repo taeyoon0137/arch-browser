@@ -24,7 +24,7 @@ import Testing
         let host = NSHostingView(rootView: SidebarSpaceContent(session: session, translation: 0)
             .frame(width: 260, height: 600)
             .coordinateSpace(name: BrowserWindowView.coordinateSpace)
-            .environmentObject(drag).environmentObject(window).environment(\.sidebarWidth, 260)
+            .environmentObject(drag).environmentObject(window).environmentObject(window.selectedTabChanges).environment(\.sidebarWidth, 260)
             .transaction { $0.animation = nil; $0.disablesAnimations = true })
         host.frame = CGRect(x: 0, y: 0, width: 260, height: 600)
         func layout(until condition: () -> Bool) async throws {
