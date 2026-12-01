@@ -34,6 +34,13 @@ import Testing
         return .declined("The program left.")
     }
 
+    private(set) var sessionProposals: [(AgentHookProposal, String)] = []
+
+    func proposeFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision {
+        sessionProposals.append((proposal, sessionTitle))
+        return decision
+    }
+
     func remove(_ id: UUID, addedBy client: AgentClientIdentity.Key) -> Bool {
         removed.append((id, client))
         return true

@@ -31,6 +31,9 @@ import MediaPlayer
     private var tabObservers: [UUID: AnyCancellable] = [:]
     /// When each tab last started or stopped playing sound. Tabs that never played sound have no entry.
     private var audibleChangedAt: [UUID: Date] = [:]
+    /// The tabs whose media plays away from the user: a tab the user left while its media played, or one that started playing while not focused. A tab the user left while nothing played, as after a page's sound effect, has no player; one whose media session ends leaves.
+    private var playingAway: Set<UUID> = []
+    private var focusedTabID: UUID?
     /// The tab whose media Now Playing shows.
     private weak var shownTab: Tab?
     /// Set once Now Playing has shown a tab. Until then the app leaves the system's Now Playing and the media keys to other apps.
@@ -46,13 +49,14 @@ import MediaPlayer
         session.$tabs.combineLatest(session.$favoriteTabs) { tabs, favoriteTabs in tabs + favoriteTabs.values }
             .sink { [weak self] tabs in self?.observe(tabs) }
             .store(in: &cancellables)
-        session.$focusedTabID.sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &cancellables)
+        session.$focusedTabID.sink { [weak self] id in self?.focusDidMove(to: id) }.store(in: &cancellables)
     }
 
     private func observe(_ tabs: [Tab]) {
         let ids = Set(tabs.map(\.id))
         tabObservers = tabObservers.filter { ids.contains($0.key) }
         audibleChangedAt = audibleChangedAt.filter { ids.contains($0.key) }
+        playingAway = playingAway.filter { ids.contains($0) }
         dismissedPlayback = dismissedPlayback.filter { ids.contains($0.key) }
         for tab in tabs where tabObservers[tab.id] == nil {
             // A tab that switches engines gets another web contents with its own media session.
@@ -79,6 +83,15 @@ import MediaPlayer
     }
 
     func mediaSessionDidChange(_ session: any EngineMediaSession) { scheduleUpdate() }
+
+    /// The tab the user leaves keeps a player only when its media plays at that moment.
+    private func focusDidMove(to id: UUID?) {
+        if let left = focusedTabID, left != id, let tab = session?.allTabs.first(where: { $0.id == left }) {
+            if tab.webContents.mediaSession.playbackState == .playing { playingAway.insert(left) } else { playingAway.remove(left) }
+        }
+        focusedTabID = id
+        scheduleUpdate()
+    }
 
     func dismiss(_ tab: Tab) {
         guard !tab.isPrivate, session?.allTabs.contains(where: { $0 === tab }) == true else { return }
@@ -121,8 +134,15 @@ import MediaPlayer
     }
 
     private func update() {
+        for tab in session?.allTabs ?? [] {
+            switch tab.webContents.mediaSession.playbackState {
+            case .none: playingAway.remove(tab.id)
+            case .playing where tab.id != focusedTabID: playingAway.insert(tab.id)
+            default: break
+            }
+        }
         let newItems = session?.allTabs.compactMap { tab -> Item? in
-            guard !tab.isPrivate, !isDismissed(tab), audibleChangedAt[tab.id] != nil else { return nil }
+            guard !tab.isPrivate, !isDismissed(tab), audibleChangedAt[tab.id] != nil, playingAway.contains(tab.id) || tab.id == focusedTabID else { return nil }
             let media = tab.webContents.mediaSession
             guard media.playbackState != .none else { return nil }
             let metadata = media.metadata

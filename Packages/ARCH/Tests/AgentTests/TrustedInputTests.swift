@@ -53,6 +53,42 @@ import Testing
         #expect(AgentToolHost.viewPoint(AgentPoint(x: 160, y: 90), in: pinched, zoomFactor: 1.25) == CGPoint(x: 112.5, y: 75))
     }
 
+    /// A glide ends exactly at the target, moves between 8 and 40 times by distance, and takes 180 to 650 milliseconds; a tiny move is the end alone.
+    @Test func aGlideEndsAtTheTargetInEasedSteps() {
+        var generator = SystemRandomNumberGenerator()
+        let short = AgentToolHost.glidePath(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 40, y: 30), using: &generator)
+        #expect(short.count == 8 && short.last?.point == CGPoint(x: 40, y: 30))
+        let long = AgentToolHost.glidePath(from: .zero, to: CGPoint(x: 1_200, y: 900), using: &generator)
+        #expect(long.count == 40 && long.last?.point == CGPoint(x: 1_200, y: 900))
+        let total = long.reduce(Duration.zero) { $0 + $1.wait }
+        #expect(total >= .milliseconds(600) && total <= .milliseconds(650))
+        // Eased: the first and last steps are shorter than the middle ones.
+        func length(_ index: Int) -> Double {
+            let a = index == 0 ? CGPoint.zero : long[index - 1].point, b = long[index].point
+            return ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot()
+        }
+        #expect(length(0) < length(20) && length(39) < length(20))
+        #expect(AgentToolHost.glidePath(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 6, y: 5), using: &generator).map(\.point) == [CGPoint(x: 6, y: 5)])
+    }
+
+    /// click with x and y reaches the control at that point as the user's own click at the point mapped to the view, after the pointer's glide; a point outside the viewport or with a ref is refused.
+    @Test func aClickAtAPointGoesAsTrustedInputThere() async throws {
+        let fixture = try await PageFixture("input", trustedInput: true, zoomFactor: 2)
+        let input = try #require(fixture.input)
+        _ = await fixture.outline()
+        let point = try await center(of: "go", in: fixture)
+        let click = await fixture.call("click", ["tab": "t1", "x": .number(point.x.rounded(.down)), "y": .number(point.y.rounded(.down))])
+        #expect(click.status == .ok && click.structured?["inputKind"] == "trusted", "\(click.text)")
+        #expect(input.calls.last == .click(CGPoint(x: point.x.rounded(.down) * 2, y: point.y.rounded(.down) * 2), count: 1, modifiers: []))
+        #expect(try await log(fixture).filter { $0.type == "click" } == [Logged(type: "click", trusted: true, target: "go")])
+        let outside = await fixture.call("click", ["tab": "t1", "x": 100_000, "y": 5])
+        #expect(outside.status == .error && outside.text.contains("outside"), "\(outside.text)")
+        let both = await fixture.call("click", ["tab": "t1", "x": 5, "y": 5, "ref": "e1"])
+        #expect(both.status == .error && both.code == "invalidArguments", "\(both.text)")
+        let half = await fixture.call("hover", ["tab": "t1", "x": 5])
+        #expect(half.status == .error, "\(half.text)")
+    }
+
     @Test func keysModifiersAndTextMapToTheEnginesInput() {
         #expect(AgentToolHost.key("Enter")?.0 == .enter && AgentToolHost.key("Enter")?.1 == [])
         #expect(AgentToolHost.key("Space")?.0 == .space && AgentToolHost.key(" ")?.0 == .space)

@@ -94,6 +94,9 @@ struct SidebarView: View {
             return
         }
         swipeTranslation = pageTranslation(for: travel)
+        // The neighbor the fingers move toward gets its page ready under the shown one, so that the switch at the end uncovers a page its engine has already drawn.
+        let neighbor = swipeTranslation < 0 ? currentIndex + 1 : swipeTranslation > 0 ? currentIndex - 1 : currentIndex
+        windowModel.prepareStandby(forSpace: neighbor != currentIndex && session.spaces.indices.contains(neighbor) ? session.spaces[neighbor].id : nil)
         let threshold = width / 2 + (swipePassesHalfway ? -6 : 6)
         let passesHalfway = abs(swipeTranslation) > threshold
         guard passesHalfway != swipePassesHalfway else { swipeFeedback.cancel(); return }
@@ -108,6 +111,7 @@ struct SidebarView: View {
         swipeFeedback.cancel()
         if isSwipingLibrary, let librarySwipe {
             isSwipingLibrary = false
+            windowModel.prepareStandby(forSpace: nil)
             librarySwipe.ended(travel, velocity)
             return
         }
@@ -115,6 +119,7 @@ struct SidebarView: View {
         guard !windowModel.isLibraryVisible else {
             swipeTranslation = 0
             swipePassesHalfway = false
+            windowModel.prepareStandby(forSpace: nil)
             return
         }
         let translation = pageTranslation(for: travel)
@@ -126,9 +131,11 @@ struct SidebarView: View {
             target -= 1
         }
         swipePassesHalfway = false
+        defer { windowModel.prepareStandby(forSpace: nil) }
+        // The space changes outside the spring, as it does from the bar: the page area shows the new space's tab in one step instead of laying out its web view through the spring, while the pages, the bar, and the tint keep their own animations of the change.
+        if target != currentIndex { windowModel.switchToSpace(session.spaces[target].id) }
         withAnimation(Self.pageSpring) {
             swipeTranslation = 0
-            if target != currentIndex { windowModel.switchToSpace(session.spaces[target].id) }
         }
     }
 

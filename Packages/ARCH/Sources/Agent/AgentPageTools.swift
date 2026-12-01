@@ -360,6 +360,10 @@ extension AgentToolHost {
         let what = full ? "the full page" : element != nil ? "the element \(area)" : "the viewport"
         var text = "\(handle): a screenshot of \(what), \(Self.number(shot.width)) \u{00D7} \(Self.number(shot.height)) pixels, JPEG."
         if shot.painted > 0 { text += " Arch painted over \(shot.painted == 1 ? "1 private field or frame" : "\(shot.painted) private fields and frames")." }
+        if !full, element == nil {
+            let viewport = capture.boxes.viewport
+            text += " The viewport is \(Self.number(Int(viewport.w))) \u{00D7} \(Self.number(Int(viewport.h))) CSS pixels; click and hover take x and y in them, so scale the image's pixels by \(String(format: "%.3g", viewport.w / Double(max(shot.width, 1))))."
+        }
         if shot.cutAtCSSHeight { text += " The page is taller than \(Self.number(AgentLimits.screenshotFullPageCSSHeight)) CSS pixels, so the image ends there." }
         var structured: [String: AgentJSON] = ["tab": .string(handle), "area": .string(area), "width": .number(Double(shot.width)), "height": .number(Double(shot.height)),
                                                "painted": .number(Double(shot.painted)), "cut": .bool(shot.cutAtCSSHeight), "mimeType": "image/jpeg"]
@@ -384,6 +388,14 @@ extension AgentToolHost {
         let site = tab.url.flatMap(AgentActivityEntry.site(of:))
         if tool == "scroll", (arguments["ref"] == nil) == (arguments["direction"] == nil) { return Self.error("invalidArguments", "scroll takes ref or direction.") }
         if tool == "scroll", arguments["amount"] != nil, arguments["direction"] == nil { return Self.error("invalidArguments", "scroll takes amount only with direction.") }
+        // `click` and `hover` take a ref, or a point of the viewport.
+        var point: AgentPoint?
+        if tool == "click" || tool == "hover" {
+            let x = arguments["x"].flatMap(Self.integer), y = arguments["y"].flatMap(Self.integer)
+            guard (x == nil) == (y == nil) else { return Self.error("invalidArguments", "\(tool) takes x and y together.") }
+            if let x, let y { point = AgentPoint(x: Double(x), y: Double(y)) }
+            guard (point == nil) == (arguments["ref"] != nil) else { return Self.error("invalidArguments", "\(tool) takes ref, or x and y.") }
+        }
         await keepActionRate(state)
         if Task.isCancelled { return Self.ended }
         guard let afterRate = host.tabs(withIDs: [tab.id]).first, mayStillRead(afterRate, as: tab, handle: handle, client, state: state) else {
@@ -399,7 +411,27 @@ extension AgentToolHost {
         let shared = access != .agentTab
         // The element's facts, which the policy reads; `press` without a ref reads the focused element. An agent tab scrolls the element into view to check that nothing covers it; a tab the user shared does not move before the user decides, and the action checks the cover once allowed.
         var facts: AgentElementFacts?
-        if target != nil || tool == "press" {
+        var visual: AgentVisualViewport?
+        if let point {
+            switch await pageScript(.elementAt(point), in: tab, as: AgentElementReply.self, handle: handle) {
+            case .outcome(var failure):
+                failure.site = site
+                return failure
+            case .value(let reply):
+                if let problem = reply.problem {
+                    let place = "(\(Self.number(Int(point.x))), \(Self.number(Int(point.y))))"
+                    let text = switch problem {
+                    case "offscreen": "\(place) is outside \(handle)'s viewport. Take a viewport screenshot for its size."
+                    case "inFrame": "\(place) in \(handle) is in a frame (\(reply.cover.map { AgentUntrusted.wrap($0, url: nil) } ?? "a frame")), which Arch does not click by position."
+                    case "disabled": "What lies at \(place) in \(handle) is disabled."
+                    default: "Nothing Arch can reach lies at \(place) in \(handle)."
+                    }
+                    return Outcome(result: AgentToolResult(status: .error, code: "notInteractable", text: text, structured: ["tab": .string(handle)]), site: site)
+                }
+                facts = reply.facts
+                visual = reply.visual
+            }
+        } else if target != nil || tool == "press" {
             switch await pageScript(.element(target, scroll: !shared), in: tab, as: AgentElementReply.self, handle: handle) {
             case .outcome(var failure):
                 failure.site = site
@@ -486,7 +518,7 @@ extension AgentToolHost {
             guard !Task.isCancelled, let current = host.tabs(withIDs: [tabID]).first else { return false }
             return mayStillRead(current, as: tab, handle: handle, client, state: state) && current.documentID == document && current.url == address
         }
-        switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: target, facts: facts, state: state, mayAct: mayAct, didType: recordTyping) {
+        switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: target, facts: facts, point: point, visual: visual, state: state, mayAct: mayAct, didType: recordTyping) {
         case .ended(var failure):
             failure.site = site
             return failure
@@ -495,11 +527,26 @@ extension AgentToolHost {
             trusted = isTrusted
         case .useDOM:
             guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
+            // Through DOM events too, a click or hover at a point glides the pointer there first, one move event per step, as the page would see a hand move the mouse.
+            if let point, let visual {
+                let end = CGPoint(x: point.x, y: point.y)
+                let start = state.domPointerPoints[tab.id] ?? Self.glideStart(toward: end, viewport: AgentVisualViewport(left: 0, top: 0, scale: 1, w: visual.w, h: visual.h), zoomFactor: 1)
+                var previous = start
+                for step in Self.glidePath(from: start, to: end) {
+                    guard mayAct() else { return Self.ended }
+                    let move = AgentPageAction(kind: "move", point: AgentPoint(x: step.point.x, y: step.point.y), from: AgentPoint(x: previous.x, y: previous.y))
+                    guard case .value = await pageScript(.act(move), in: tab, as: AgentActionReply.self, handle: handle) else { break }
+                    previous = step.point
+                    try? await Task.sleep(for: step.wait)
+                }
+                state.domPointerPoints[tab.id] = end
+                guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
+            }
             let action = AgentPageAction(kind: tool == "select_option" ? "select" : tool, ref: target, text: arguments["text"]?.stringValue, replace: arguments["replace"] == .bool(true) ? true : nil,
                                          submit: arguments["submit"] == .bool(true) ? true : nil, keys: arguments["keys"]?.stringValue,
                                          values: Self.strings(arguments["values"]), count: arguments["count"].flatMap(Self.integer),
                                          modifiers: Self.strings(arguments["modifiers"]), direction: arguments["direction"]?.stringValue,
-                                         amount: arguments["amount"].flatMap(Self.integer))
+                                         amount: arguments["amount"].flatMap(Self.integer), point: point)
             switch await pageScript(.act(action), in: tab, as: AgentActionReply.self, handle: handle) {
             case .value(let value): reply = value
             case .outcome(var failure):

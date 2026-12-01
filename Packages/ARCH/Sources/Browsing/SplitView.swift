@@ -211,7 +211,8 @@ private struct PagePaneView: View {
         // The preview panel floats over every pane.
         let isCovered = (isSelected && windowModel.internalPage != nil) || windowModel.preview != nil
         let showsCard = PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered) != nil
-        WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil)
+        WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
+                            standbyView: !isSplit && isSelected ? windowModel.standbyTab?.webContents.view : nil)
             .background(PageBackgroundView(isEmpty: false))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay { if isSelected { InternalPageOverlay() } }

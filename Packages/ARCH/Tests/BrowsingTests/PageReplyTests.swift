@@ -22,4 +22,12 @@ import Testing
         let code = PageReply.text("Run `a **\"b\"**c` now")
         #expect(String(code.characters) == "Run a **\"b\"**c now")
     }
+
+    /// A range such as 3~5 stays as written, a pair of tildes makes no strikethrough, and a code span keeps its tildes.
+    @Test func tildesStayLiteral() {
+        let reply = PageReply.text("탭 3~5개를 ~~닫음~~. 경로는 `~/Downloads`임.")
+        #expect(String(reply.characters) == "탭 3~5개를 ~~닫음~~. 경로는 ~/Downloads임.")
+        #expect(!reply.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
+        #expect(PageReply.literalTildes("`a~b` c~d") == "`a~b` c\\~d")
+    }
 }

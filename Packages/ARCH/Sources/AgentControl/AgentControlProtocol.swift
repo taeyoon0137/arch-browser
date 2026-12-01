@@ -411,11 +411,39 @@ public struct AgentHookAdd: Codable, Equatable, Sendable {
         self.record = record
     }
 
+    /// The proposal that `propose_hook`'s arguments describe, which the tool host has checked against the tool's parameters; agent options that are not a JSON object throw.
+    public static func fromToolArguments(_ arguments: [String: AgentJSON]) throws(AgentHookArgumentError) -> AgentHookAdd {
+        func strings(_ key: String) -> [String] {
+            guard case .array(let items)? = arguments[key] else { return [] }
+            return items.compactMap(\.stringValue)
+        }
+        func integer(_ key: String) -> Int? {
+            guard case .number(let number)? = arguments[key] else { return nil }
+            return Int(number)
+        }
+        var agent: AgentJSON?
+        if let text = arguments["agent_options"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let object = try? JSONDecoder().decode(AgentJSON.self, from: Data(text.utf8)), case .object = object else {
+                throw AgentHookArgumentError(message: "agent_options must be a JSON object, as arch.agent.run takes it.")
+            }
+            agent = object
+        }
+        let filter = AgentEventFilter(spaces: strings("spaces"), sites: strings("sites"), exceptSites: strings("except_sites"), engines: strings("engines"), tabKinds: strings("tab_kinds"))
+        return AgentHookAdd(name: arguments["name"]?.stringValue ?? "", event: arguments["event"]?.stringValue ?? "", loads: arguments["loads"]?.stringValue, filter: filter,
+                            delay: integer("delay_ms"), timeout: integer("timeout_s"), script: arguments["script"]?.stringValue ?? "",
+                            permissions: strings("permissions"), agent: agent, record: arguments["record"]?.stringValue)
+    }
+
     /// The largest script `hooks add` sends, as for every JavaScript hook.
     public static let scriptBytes = 256 * 1024
     public static let permissions = ["tabs.rename", "agent"]
     public static let loads = ["first", "new", "every"]
     public static let records = ["activity", "session"]
+}
+
+/// Why `propose_hook`'s arguments do not describe a proposal.
+public struct AgentHookArgumentError: Error, Equatable, Sendable {
+    public var message: String
 }
 
 /// `hooks/add`'s answer.

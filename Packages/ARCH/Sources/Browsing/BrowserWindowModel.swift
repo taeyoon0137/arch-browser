@@ -312,6 +312,27 @@ public enum BrowserWindowKind {
     }
 
     /// The first tab row of the space that the sidebar shows and no other window shows, open tabs before pinned ones (window rule 3). Only a space whose free tabs all sit in collapsed folders gives a hidden tab.
+    /// The tab a switch to the space would show, without opening a favorite or changing anything: the space's remembered tab, or its first free one; nil for a remembered favorite or empty selection, a tab another window shows, and a tab that is not loaded.
+    func tabShown(onSwitchTo id: UUID) -> Tab? {
+        guard let space = session.spaces.first(where: { $0.id == id }) else { return nil }
+        let tab: Tab?
+        switch spaceSelections[space.resolvedPersonaID]?[space.id] {
+        case .tab(let tabID)?: tab = session.tabs.first { $0.id == tabID && $0.spaceID == id && $0.isListedInSidebar }
+        case .favorite?, .empty?: tab = nil
+        case nil: tab = firstFreeTab(inSpace: id)
+        }
+        guard let tab, tab.isLoaded, tab.id != selectedTabID, !isShownInAnotherWindow(tab) else { return nil }
+        return tab
+    }
+
+    /// A tab whose page waits behind the shown one during a swipe toward its space, so that its engine draws it in the window before the switch and the page area only uncovers it then.
+    @Published private(set) var standbyTab: Tab?
+
+    func prepareStandby(forSpace id: UUID?) {
+        let tab = id.flatMap(tabShown(onSwitchTo:))
+        if standbyTab !== tab { standbyTab = tab }
+    }
+
     func firstFreeTab(inSpace id: UUID) -> Tab? {
         let tree = session.folderTree
         let spaceTabs = (tree.tabs(in: id, pinned: false) + tree.tabs(in: id, pinned: true)).filter { !isShownInAnotherWindow($0) }

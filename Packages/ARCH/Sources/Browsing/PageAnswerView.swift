@@ -171,7 +171,7 @@ enum PageReply {
     /// The reply with inline Markdown (emphasis, code, and links) and its line breaks kept. A link's address follows its text and is what opens it.
     static func text(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        guard var parsed = try? AttributedString(markdown: closingStrongEmphasis(markdown), options: options) else { return AttributedString(markdown) }
+        guard var parsed = try? AttributedString(markdown: closingStrongEmphasis(literalTildes(markdown)), options: options) else { return AttributedString(markdown) }
         // The marks that let the emphasis close leave no trace in the reply.
         while let mark = parsed.range(of: Self.emphasisMark) { parsed.removeSubrange(mark) }
         var reply = AttributedString()
@@ -190,6 +190,17 @@ enum PageReply {
     }
 
     static let emphasisMark = "\u{200B}"
+
+    /// Every `~` outside code spans as a literal character: models write ranges such as `3~5개` and `10:00~12:00`, which Markdown would turn into strikethrough. Replies have no strikethrough.
+    static func literalTildes(_ markdown: String) -> String {
+        guard markdown.contains("~") else { return markdown }
+        var result = ""
+        for (index, part) in markdown.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 { result += "`" }
+            result += index % 2 == 0 ? part.replacingOccurrences(of: "~", with: "\\~") : String(part)
+        }
+        return result
+    }
 
     /// `**` that touches punctuation on its inside, as in `**"Name"**입니다`, where CommonMark would not close the emphasis because a letter follows the closing quote and marks: a zero-width space between them lets it close, as it does in English text, where a space or punctuation follows. Code spans stay as they are.
     static func closingStrongEmphasis(_ markdown: String) -> String {

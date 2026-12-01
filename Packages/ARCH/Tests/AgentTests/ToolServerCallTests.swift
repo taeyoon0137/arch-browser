@@ -73,4 +73,28 @@ import Testing
         #expect(await service.approvals.answer(card2.id, with: .deny))
         guard case .deny = await second.value else { Issue.record("not denied"); return }
     }
+
+    /// propose_hook from an in-app session goes through the registry's session proposal with the session's title, and its arguments become the same proposal hooks add makes.
+    @Test func aSessionProposesAHookThatTheUserAllows() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let registrar = FakeRegistrar()
+        service.hookRegistrar = registrar
+        let (session, _) = try await start(service, harness, mode: .askBeforeActing)
+        let tools = service.sessionTools(for: session)
+        #expect(AgentToolHost.sessionTools(for: .readOnly, scopes: AgentGrantScopes()).contains { $0.name == "propose_hook" })
+        let result = await tools.run(AgentToolCall(name: "propose_hook", arguments: [
+            "name": "Mark docs", "event": "pageLoaded", "sites": ["docs.example"], "permissions": ["tabs.rename"],
+            "script": "arch.events.on(\"pageLoaded\", async (event) => { await arch.tabs.rename(event.tab.id, \"Docs\") })",
+        ]))
+        #expect(result.status == .ok, "\(result.text)")
+        let (proposal, title) = try #require(registrar.sessionProposals.first)
+        #expect(title == session.title && proposal.name == "Mark docs" && proposal.renamesTabs && proposal.event.rawValue == "pageLoaded")
+        // A refused part never reaches the registrar.
+        let refused = await tools.run(AgentToolCall(name: "propose_hook", arguments: ["name": "Bad", "event": "pageLoaded", "script": "x", "permissions": ["agent"]]))
+        #expect(refused.status == .refused && registrar.sessionProposals.count == 1, "\(refused.text)")
+        let bad = await tools.run(AgentToolCall(name: "propose_hook", arguments: ["name": "Bad", "event": "pageLoaded", "script": "x", "agent_options": "[1]"]))
+        #expect(bad.status == .error, "\(bad.text)")
+    }
 }
