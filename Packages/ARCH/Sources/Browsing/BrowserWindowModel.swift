@@ -122,7 +122,7 @@ public enum BrowserWindowKind {
     /// Where the open palette came from, which sets the direction it appears from.
     @Published public private(set) var commandPaletteOrigin = CommandPaletteOrigin.keyboard
     @Published public private(set) var isFindBarVisible = false
-    /// Counts the requests to focus the find bar's field, such as ⌘F while the bar is already open.
+    /// Counts the requests to focus the find bar's field, one for each time the bar opens.
     @Published public private(set) var findBarFocusRequests = 0
     /// The text in the find bar. Each change searches the selected tab while the bar is visible.
     @Published public var findText = "" {
@@ -1530,9 +1530,12 @@ public enum BrowserWindowKind {
 
     /// Opens the bar and searches the current text. While the bar is open, this only returns focus to its field without moving the match. The bar does not open under the preview panel, whose page it would not search, or while the page waits for the answer to its tab's prompt.
     public func showFindBar() {
+        // Find again, as a second ⌘F, closes the bar it opened.
+        if isFindBarVisible { return hideFindBar() }
         guard selectedTab != nil, preview == nil, !hasPromptOnSelectedTab else { return }
+        // The page's engine view keeps the keyboard unless it lets go first, and the bar's field could not take it.
+        nsWindow?.makeFirstResponder(nil)
         findBarFocusRequests += 1
-        guard !isFindBarVisible else { return }
         isFindBarVisible = true
         runFind(forward: true)
     }
