@@ -30,6 +30,22 @@ struct LibraryView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sidebarIsFloating) private var isFloating
+    /// The history the closed library keeps while the window moves to another Persona's space, until the pages' spring comes to rest. The closed library would otherwise build the other Persona's list in the middle of the move.
+    @State private var closedHistory: LibraryHistoryModel?
+    @State private var closedHistoryGeneration = 0
+
+    /// The history the list shows: the window's Persona's while the library is open, and the one it kept while closed.
+    private var shownHistory: LibraryHistoryModel {
+        windowModel.isLibraryVisible ? windowModel.libraryHistoryModel : closedHistory ?? windowModel.libraryHistoryModel
+    }
+
+    /// Whether this host shows the history list now: the open library in the sidebar's host for the window's state, docked or floating, on its History tab.
+    private var isHistoryHost: Bool {
+        shownHistory.persona == windowModel.personaID && windowModel.isLibraryVisible
+            && windowModel.libraryTab == .history && !windowModel.isPageFullscreen
+            && (isFloating ? !windowModel.isSidebarVisible : windowModel.isSidebarVisible)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -40,11 +56,26 @@ struct LibraryView: View {
                         .transition(.opacity)
                 } else {
                     // Keep the selected history list alive while its containing panel slides closed.
-                    LibraryHistoryView(model: windowModel.libraryHistoryModel)
-                        .id(windowModel.personaID)
+                    LibraryHistoryView(model: shownHistory, window: windowModel, isActiveHost: isHistoryHost)
+                        .equatable()
+                        .id(shownHistory.persona)
                         .transition(.opacity)
                 }
             }
+            // A closed library takes the new Persona's history once the move between spaces has come to rest.
+            .onChange(of: windowModel.personaID) { _, persona in
+                guard !windowModel.isLibraryVisible else { return }
+                closedHistoryGeneration &+= 1
+                let generation = closedHistoryGeneration
+                DispatchQueue.main.asyncAfter(deadline: .now() + SidebarView.pageSpringSettleDelay) {
+                    guard closedHistoryGeneration == generation, windowModel.personaID == persona else { return }
+                    closedHistory = windowModel.libraryHistoryModel
+                }
+            }
+            .onChange(of: windowModel.isLibraryVisible) { _, isVisible in
+                if !isVisible { closedHistory = windowModel.libraryHistoryModel }
+            }
+            .onAppear { closedHistory = windowModel.libraryHistoryModel }
             .frame(maxHeight: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: windowModel.libraryTab)
             Divider().padding(.horizontal, 10)
