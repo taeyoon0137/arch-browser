@@ -1,4 +1,4 @@
-// An in-app session's calls on the tool host's grant path (docs/agents.md, Site scope and navigation; Approval interface), through a fake host and the session's `AgentSessionTools`: the mode's tools; rule P13 at `open_tab`, `navigate`, and the redirect hops of a written address, at most three a call, in Read Only too, with a sensitive card that shows the full address with its unseen parts marked and whose Allow adds the address to the scope and is the activity entry's decision; hops checked per navigation, not per call: a popup is none, a hop once no call waits is refused with an event, and a commit ends the checks; the cards of one call ending at its deadline; agent tabs in the session's own folder and their limit after a card; a call held while the user has taken the session over until Hand Back, and no card from a call running then; Take Over on a card pausing the session; the 150 calls of a message; each call a step and an activity entry; a call waiting on a card withdrawn as denied, with nothing run, when its task is cancelled, at Stop All Agents, and at Deny and Stop; a dragged-out tab refused under P17; and the verified client's name, Touch ID, and `--deny-approvals` for a session an outside client started.
+// An in-app session's calls on the tool host's grant path (docs/agents.md, Site scope and navigation; Approval interface), through a fake host and the session's `AgentSessionTools`: the mode's tools; rule P13 at `open_tab`, `navigate`, and the redirect hops of a written address, at most three a call, only in Ask Before Acting (the other modes open such addresses without a card), with a sensitive card that shows the full address with its unseen parts marked and whose Allow adds the address to the scope and is the activity entry's decision; hops checked per navigation, not per call: a popup is none, a hop once no call waits is refused with an event, and a commit ends the checks; the cards of one call ending at its deadline; agent tabs in the session's own folder and their limit after a card; a call held while the user has taken the session over until Hand Back, and no card from a call running then; Take Over on a card pausing the session; the 150 calls of a message; each call a step and an activity entry; a call waiting on a card withdrawn as denied, with nothing run, when its task is cancelled, at Stop All Agents, and at Deny and Stop; a dragged-out tab refused under P17; and the verified client's name, Touch ID, and `--deny-approvals` for a session an outside client started.
 import AgentControl
 import AI
 import Foundation
@@ -8,9 +8,9 @@ import Testing
 @MainActor @Suite(.serialized) struct SessionToolTests {
     nonisolated static let model = AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")
     nonisolated static let readOnlyTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                            "scroll", "hover", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
+                                            "scroll", "hover", "read_cookies", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
     nonisolated static let askingTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {
@@ -61,12 +61,12 @@ import Testing
         await service.deleteSession(session.id)
     }
 
-    @Test func writtenAddressesOpenOnlyWhenSeenOrABareOriginInScopeAndAskOtherwiseEvenInReadOnly() async throws {
+    @Test func writtenAddressesOpenOnlyWhenSeenOrABareOriginInScopeAndAskOtherwiseInAskBeforeActing() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let attached = try userTab(harness)
-        let (session, _, tools) = try await start(service, harness, attaching: [attached.id], mode: .readOnly)
+        let (session, _, tools) = try await start(service, harness, attaching: [attached.id], mode: .askBeforeActing)
         #expect(session.siteScope == ["docs.example"])
         // The bare origin of a site in scope and an address a tab showed open without a card, in the session's own agent folder.
         let origin = await call(tools, "open_tab", ["url": "https://docs.example/"])
@@ -76,7 +76,7 @@ import Testing
         #expect(await call(tools, "open_tab", ["url": "https://docs.example/guide"]).status == .ok)
         #expect(harness.host.agentTabs(of: session.id).count == 2)
 
-        // The same site with a query no page showed asks, in Read Only too; the card leads with the step and shows the full address with its query marked.
+        // The same site with a query no page showed asks in Ask Before Acting; the card leads with the step and shows the full address with its query marked.
         let carrying = "https://docs.example/guide?d=secret"
         let denied = Task { await call(tools, "open_tab", ["url": .string(carrying)]) }
         let card = try await waitingCard(service, of: session)
@@ -107,6 +107,15 @@ import Testing
         #expect(harness.host.agentTabs(of: session.id).count == 3)
         // The activity log keeps the user's Allow, not a step that ran without asking.
         #expect(service.activity.entries.last?.tool == "open_tab" && service.activity.entries.last?.decision == .approved)
+
+        // Only the session's mode decides: Read Only, Act in Agent Tabs, and Always Allow open an address no page showed, off the scope too, without a card.
+        for (index, mode) in [AgentAccessLevel.readOnly, .actInAgentTabs, .alwaysAllow].enumerated() {
+            session.setMode(mode)
+            let unseen = "https://other\(index).example/private?d=\(index)"
+            #expect(await call(tools, "open_tab", ["url": .string(unseen)]).status == .ok, "\(mode)")
+            #expect(service.approvals.pending.isEmpty, "\(mode)")
+        }
+        #expect(harness.host.agentTabs(of: session.id).count == 6)
         await service.deleteSession(session.id)
     }
 
@@ -115,7 +124,7 @@ import Testing
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let attached = try userTab(harness)
-        let (session, _, tools) = try await start(service, harness, attaching: [attached.id], mode: .actInAgentTabs)
+        let (session, _, tools) = try await start(service, harness, attaching: [attached.id], mode: .askBeforeActing)
         let opened = await call(tools, "open_tab", ["url": "https://docs.example/"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let address = "https://docs.example/plans/next"
@@ -142,7 +151,7 @@ import Testing
         harness.host.redirects[written] = hop
         harness.host.redirects[URL(string: "https://docs.example/bad")!] = URL(string: "https://excluded.example/")
         // The user wrote the address, so it opens without asking; its redirect to another site does not.
-        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/out and https://docs.example/bad", mode: .readOnly)
+        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/out and https://docs.example/bad", mode: .askBeforeActing)
         let opening = Task { await call(tools, "open_tab", ["url": .string(written.absoluteString)]) }
         let card = try await waitingCard(service, of: session)
         #expect(card.rules == [.p13] && card.exactText == hop.absoluteString && card.addressQuestion?.isOutsideScope == true)
@@ -174,7 +183,7 @@ import Testing
         let service = try await harness.makeOpenService()
         let chain = ["https://docs.example/chain", "https://one.example/", "https://two.example/", "https://three.example/", "https://four.example/"].compactMap(URL.init(string:))
         for (from, to) in zip(chain, chain.dropFirst()) { harness.host.redirects[from] = to }
-        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/chain", mode: .readOnly)
+        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/chain", mode: .askBeforeActing)
         let opening = Task { await call(tools, "open_tab", ["url": .string(chain[0].absoluteString)]) }
         for hop in chain[1 ... 3] {
             let card = try await waitingCard(service, of: session)
@@ -294,7 +303,7 @@ import Testing
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
-        let (session, _, tools) = try await start(service, harness, mode: .readOnly, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
+        let (session, _, tools) = try await start(service, harness, mode: .askBeforeActing, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
         let opening = Task { await call(tools, "open_tab", ["url": "https://shop.example/?d=1"]) }
         let card = try await waitingCard(service, of: session)
         // The card and Touch ID name the client as Arch verified it, not the words of its task, which make the session's title.
@@ -310,7 +319,7 @@ import Testing
         await service.deleteSession(session.id)
 
         // With --deny-approvals, each card is denied at once and none opens.
-        let (denying, _, denyingTools) = try await start(service, harness, mode: .readOnly, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: true))
+        let (denying, _, denyingTools) = try await start(service, harness, mode: .askBeforeActing, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: true))
         let result = await call(denyingTools, "open_tab", ["url": "https://shop.example/?d=2"])
         #expect(result.status == .denied && result.code == "ended" && result.text.contains("approvals denied"))
         #expect(service.approvals.pending.isEmpty && harness.host.openedOwners.count == 1)
@@ -323,7 +332,7 @@ import Testing
         let service = try await harness.makeOpenService()
         let slow = try #require(URL(string: "https://docs.example/slow"))
         harness.host.hangingAddresses = [slow]
-        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/ and https://docs.example/slow", mode: .readOnly)
+        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/ and https://docs.example/slow", mode: .askBeforeActing)
         let opened = await call(tools, "open_tab", ["url": "https://docs.example/"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(session.handles.tabs.id(for: handle))
@@ -361,7 +370,7 @@ import Testing
         let service = try await harness.makeOpenService()
         let slow = try #require(URL(string: "https://docs.example/slow"))
         harness.host.hangingAddresses = [slow]
-        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/ and https://docs.example/slow", mode: .actInAgentTabs)
+        let (session, _, tools) = try await start(service, harness, task: "Open https://docs.example/ and https://docs.example/slow", mode: .askBeforeActing)
         let opened = await call(tools, "open_tab", ["url": "https://docs.example/"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(session.handles.tabs.id(for: handle))
@@ -392,7 +401,7 @@ import Testing
         let written = try #require(URL(string: "https://docs.example/out?d=1"))
         harness.host.redirects[written] = URL(string: "https://tracker.example/hop")
         let attached = try userTab(harness)
-        let (session, _, tools) = try await self.start(service, harness, attaching: [attached.id], mode: .readOnly)
+        let (session, _, tools) = try await self.start(service, harness, attaching: [attached.id], mode: .askBeforeActing)
         // A hop's card after the written address's card waits only for what is left of the call's time.
         let opening = Task { await call(tools, "open_tab", ["url": .string(written.absoluteString)]) }
         let first = try await waitingCard(service, of: session)

@@ -28,6 +28,7 @@ import Testing
     var agentTabMayLoad: ((UUID, UUID, URL, AgentLoadKind) -> Bool)?
     var agentTabMayDownload: ((UUID, UUID, URL) -> Bool)?
     var agentTabChoosesFiles: ((UUID, UUID, AgentFileChooser) -> Void)?
+    var agentTabDecides: ((UUID, UUID, AgentPolicyStep) -> AgentDecision)?
     var agentPanel: AgentPanelModel?
 
     init() {

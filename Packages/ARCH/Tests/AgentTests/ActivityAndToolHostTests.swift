@@ -136,9 +136,10 @@ import Testing
         let grant = grant(host)
         let state = AgentGrantState()
         for (call, problem) in [
-            (AgentToolCall(name: "list_tabs", arguments: ["scope": "all"]), "scope must be one of agent, shared."),
+            (AgentToolCall(name: "list_tabs", arguments: ["scope": "everything"]), "scope must be one of agent, shared, all."),
             (AgentToolCall(name: "list_tabs", arguments: ["tab": "t1"]), "list_tabs takes no argument named tab."),
             (AgentToolCall(name: "snapshot"), "snapshot needs tab."),
+            (AgentToolCall(name: "run_script", arguments: ["tab": "t1"]), "run_script needs script."),
             (AgentToolCall(name: "read_text", arguments: ["tab": "t1", "offset": -1]), "offset must be at least 0."),
             (AgentToolCall(name: "close_tab", arguments: ["tab": "tab1"]), "tab must look like t1."),
             (AgentToolCall(name: "navigate", arguments: ["tab": "t1"]), "navigate takes one of url, ref, or action."),
@@ -151,7 +152,7 @@ import Testing
             #expect(result.status == .error && result.code == "invalidArguments" && result.text == problem, "\(call.name)")
         }
         #expect(await toolHost.run(AgentToolCall(name: "guide"), for: grant, state: state).result.status == .ok)
-        #expect(await toolHost.run(AgentToolCall(name: "run_script"), for: grant, state: state).result.code == "unknownTool")
+        #expect(await toolHost.run(AgentToolCall(name: "execute_javascript"), for: grant, state: state).result.code == "unknownTool")
     }
 
     /// The harness's own test checks each topic and error; here only the host's routing.

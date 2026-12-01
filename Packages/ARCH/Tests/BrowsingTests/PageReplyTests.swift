@@ -23,11 +23,20 @@ import Testing
         #expect(String(code.characters) == "Run a **\"b\"**c now")
     }
 
-    /// A range such as 3~5 stays as written, a pair of tildes makes no strikethrough, and a code span keeps its tildes.
-    @Test func tildesStayLiteral() {
+    /// Bold italic between three asterisks loses its marks, also before punctuation.
+    @Test func boldItalicLosesItsMarks() {
+        let reply = PageReply.text("이 문장에는 ***굵은 기울임***, **굵게**와 *기울임*이 있음.")
+        #expect(String(reply.characters) == "이 문장에는 굵은 기울임, 굵게와 기울임이 있음.")
+        let both = reply.runs.filter { $0.inlinePresentationIntent == [.stronglyEmphasized, .emphasized] }.map { String(reply[$0.range].characters) }
+        #expect(both == ["굵은 기울임"])
+    }
+
+    /// A range such as 3~5 stays as written, a pair of tildes strikes through as GitHub's Markdown does, and a code span keeps its tildes.
+    @Test func singleTildesStayLiteralAndPairsStrikeThrough() {
         let reply = PageReply.text("탭 3~5개를 ~~닫음~~. 경로는 `~/Downloads`임.")
-        #expect(String(reply.characters) == "탭 3~5개를 ~~닫음~~. 경로는 ~/Downloads임.")
-        #expect(!reply.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true })
-        #expect(PageReply.literalTildes("`a~b` c~d") == "`a~b` c\\~d")
+        #expect(String(reply.characters) == "탭 3~5개를 닫음. 경로는 ~/Downloads임.")
+        let struck = reply.runs.filter { $0.inlinePresentationIntent?.contains(.strikethrough) == true }.map { String(reply[$0.range].characters) }
+        #expect(struck == ["닫음"])
+        #expect(PageReply.literalTildes("`a~b` c~d ~~e~~") == "`a~b` c\\~d ~~e~~")
     }
 }

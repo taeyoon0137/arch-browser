@@ -21,6 +21,7 @@ import Foundation
     public var agentTabDidReport: ((_ ownerID: UUID, _ tabID: UUID, _ report: AgentTabReport) -> Void)?
     public var agentTabMayLoad: ((_ ownerID: UUID, _ tabID: UUID, _ url: URL, _ kind: AgentLoadKind) -> Bool)?
     public var agentTabMayDownload: ((_ ownerID: UUID, _ tabID: UUID, _ url: URL) -> Bool)?
+    public var agentTabDecides: ((_ ownerID: UUID, _ tabID: UUID, _ step: AgentPolicyStep) -> AgentDecision)?
     public var agentTabChoosesFiles: ((_ ownerID: UUID, _ tabID: UUID, _ chooser: AgentFileChooser) -> Void)?
     public var agentPanel: AgentPanelModel?
     /// The addresses of the downloads each owner's tabs started once the user allowed them, which `list_downloads` follows in the session's downloads.
@@ -155,6 +156,21 @@ import Foundation
         tab.webContents.executeJavaScript(source, inWorld: world, completion: completion)
     }
 
+    public func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion([]) }
+        runtime.browser.allCookies(completion: completion)
+    }
+
+    public func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion() }
+        runtime.browser.setCookies(cookies, completion: completion)
+    }
+
+    public func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion() }
+        runtime.browser.removeCookies(where: shouldRemove, completion: completion)
+    }
+
     /// Gives a hidden tab a viewport and captures its page or viewport.
     public func capture(_ tabID: UUID, fullPage: Bool, completion: @escaping (NSImage?) -> Void) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(nil) }
@@ -270,6 +286,10 @@ extension BrowserAgentHost: AgentTabMonitor {
         guard agentTabMayDownload?(owner, tab.id, url) == true else { return false }
         downloadsByOwner[owner, default: []].append(url)
         return true
+    }
+
+    func agentTab(_ tab: Tab, owner: UUID, decides step: AgentPolicyStep) -> AgentDecision {
+        agentTabDecides?(owner, tab.id, step) ?? (step == .permissionRequest ? .deny(.p8) : .leaveToUser(.p9))
     }
 
     func agentTab(_ tab: Tab, owner: UUID, choosesFiles chooser: AgentFileChooser) {

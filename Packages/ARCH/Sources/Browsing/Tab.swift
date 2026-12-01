@@ -339,6 +339,8 @@ import Foundation
     func agentTab(_ tab: Tab, owner: UUID, mayLoad url: URL, kind: AgentLoadKind) -> Bool
     /// Whether a download the agent tab's page started from `url` may go ahead, because the user allowed it (rule P6).
     func agentTab(_ tab: Tab, owner: UUID, mayDownload url: URL) -> Bool
+    /// What the session's mode decides about a permission request or a dialog of the agent tab's page (rules P8 and P9).
+    func agentTab(_ tab: Tab, owner: UUID, decides step: AgentPolicyStep) -> AgentDecision
     /// The agent tab's page opened a file chooser, which the monitor ends through its P7 card before any panel opens (`AgentFileChooser`).
     func agentTab(_ tab: Tab, owner: UUID, choosesFiles chooser: AgentFileChooser)
     /// What happened in an agent tab, for its agent's next result.
@@ -432,9 +434,17 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         guard webContents === self.webContents else { return }
         takeReplacement?(replacement)
     }
-    /// An agent's tab gets no permission and asks nobody (rule P8): the agent hears of the request and can hand the tab to the user. Its denial leaves the Persona's kept answers as they were (`denyPermission`).
+    /// An agent's tab follows its session's mode (rule P8): Act in Agent Tabs and Always Allow grant the request for this page, Ask Before Acting asks the user as for any tab, and Read Only denies it without asking, which leaves the Persona's kept answers as they were (`denyPermission`). The agent hears what happened.
     public func webContents(_ webContents: any EngineWebContents, requestPermission request: EnginePermissionRequest, completion: @escaping (Bool) -> Void) {
-        if agentOwnerID != nil {
+        if let owner = agentOwnerID {
+            switch agentMonitor?.agentTab(self, owner: owner, decides: .permissionRequest) {
+            case .allow?:
+                reportToAgent(.permissionGranted(request.types))
+                return completion(true)
+            case .ask?:
+                if let requestPermission { return requestPermission(request, completion) }
+            default: break
+            }
             reportToAgent(.permissionDenied(request.types))
             guard let denyPermission else { return completion(false) }
             return denyPermission(request, completion)
@@ -512,14 +522,28 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         showPrompt(TabPromptContent.alert(message: message, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) { _ in completion() }
     }
 
-    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9).
+    /// Whether the agent tab's session accepts its page's dialogs without asking (rule P9).
+    private var agentAcceptsDialogs: Bool {
+        guard let owner = agentOwnerID else { return false }
+        return agentMonitor?.agentTab(self, owner: owner, decides: .dialog) == .allow
+    }
+
+    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9), unless the session's mode accepts it.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptConfirm message: String, frameOrigin: URL?, completion: @escaping (Bool) -> Void) {
+        if agentAcceptsDialogs {
+            reportToAgent(.dialogAccepted(.confirm, message: message, frame: frameOrigin))
+            return completion(true)
+        }
         reportToAgent(.dialogWaiting(.confirm, message: message, frame: frameOrigin))
         showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) { completion(TabPromptContent.confirmResult($0)) }
     }
 
     /// Shows a page's text prompt under its committed site's identity and reports an agent wait.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptPrompt message: String, defaultText: String?, frameOrigin: URL?, completion: @escaping (String?) -> Void) {
+        if agentAcceptsDialogs {
+            reportToAgent(.dialogAccepted(.prompt, message: message, frame: frameOrigin))
+            return completion(defaultText ?? "")
+        }
         reportToAgent(.dialogWaiting(.prompt, message: message, frame: frameOrigin))
         showPrompt(TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) {
             completion(TabPromptContent.textInputResult($0))
@@ -529,6 +553,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     /// Asks before the page is left. A page cannot choose this card's text, so the message is ignored, as in other browsers. Closing a background tab brings it forward so the question can show; an agent's tab stays where it is, and the agent hears that the question waits for the user (rule P9). Only Stay keeps the page, so a card that ends without the user, as when Arch quits, leaves it. An automatic unload stays without asking.
     public func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
         if answersBeforeUnloadWithStay { return completion(false) }
+        if agentAcceptsDialogs {
+            reportToAgent(.dialogAccepted(.leavePage, message: ""))
+            return completion(true)
+        }
         if agentOwnerID != nil {
             reportToAgent(.dialogWaiting(.leavePage, message: ""))
         } else {

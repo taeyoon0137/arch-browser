@@ -23,6 +23,7 @@ import Testing
     var agentTabMayLoad: ((_ ownerID: UUID, _ tabID: UUID, _ url: URL, _ kind: AgentLoadKind) -> Bool)?
     var agentTabMayDownload: ((_ ownerID: UUID, _ tabID: UUID, _ url: URL) -> Bool)?
     var agentTabChoosesFiles: ((_ ownerID: UUID, _ tabID: UUID, _ chooser: AgentFileChooser) -> Void)?
+    var agentTabDecides: ((_ ownerID: UUID, _ tabID: UUID, _ step: AgentPolicyStep) -> AgentDecision)?
     var agentPanel: AgentPanelModel?
     /// Real web contents behind some tabs, which the page script and captures reach, as in the page script tests.
     var webContents: [UUID: any EngineWebContents] = [:]

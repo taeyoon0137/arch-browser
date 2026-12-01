@@ -104,9 +104,15 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
             ("wait_for", "url", []),
             ("wait_for", "ref", []),
             ("wait_for", "load", []),
-            ("list_tabs", "scope", ["shared"]),
+            ("list_tabs", "scope", ["shared", "all"]),
             ("request_approval", "kind", ["purchase", "send", "delete", "download", "other"]),
-            ("hand_to_user", "reason", ["sign_in", "verification", "payment"]),
+            ("hand_to_user", nil, []),
+            ("run_script", nil, []),
+            ("read_cookies", nil, []),
+            ("set_cookie", nil, []),
+            ("delete_cookies", nil, []),
+            ("list_sessions", nil, []),
+            ("read_session", nil, []),
         ]
         for use in uses {
             let tool = try #require(AgentToolCatalog.tool(named: use.tool), "\(use.tool)")
@@ -131,11 +137,20 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
         }
     }
 
-    @Test func purchasesAndMessagesStopBeforeTheLastStep() {
+    @Test func purchasesAndMessagesCarryTheTaskThroughAndSignInThemselves() {
         let text = AgentHarness.text(for: .purchasesAndMessages)
-        #expect(text.contains("Prepare, never finish"))
+        #expect(text.contains("Carry the task through"))
+        #expect(text.contains("sign in yourself"))
+        #expect(text.contains("solve bot checks"))
         #expect(text.contains("request_approval"))
         #expect(text.contains("hand_to_user"))
+        #expect(!text.contains("Prepare, never finish"))
+        #expect(AgentGuideTopic.purchasesAndMessages.summary == "Purchases, bookings, payments, messages, posts, and deletions.")
+        // The instructions and guide topics no longer tell agents to hand secrets and CAPTCHAs to the user.
+        for text in [AgentHarness.instructions, AgentHarness.mcpInstructions] + AgentGuideTopic.allCases.map(\.text) {
+            #expect(!text.contains("never type passwords"))
+            #expect(!text.contains("never solve CAPTCHAs"))
+        }
     }
 
     @Test func theEntrySkillNamesArchCLIByItsPath() throws {

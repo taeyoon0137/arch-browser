@@ -20,6 +20,8 @@ struct AgentGrantHandles {
     var sharedTabIDs: [UUID] = []
     /// The shared tabs the user let the client act in; the others it only reads.
     var actingSharedTabIDs: Set<UUID> = []
+    /// The user's tabs that `list_tabs` with scope all named, which an in-app session reads without the user sharing them. Acting in one still needs request_tab.
+    var listedUserTabIDs: Set<UUID> = []
     /// The shared tabs the user let the client rename on P19's card, while they stay shared.
     var renamingSharedTabIDs: Set<UUID> = []
 }

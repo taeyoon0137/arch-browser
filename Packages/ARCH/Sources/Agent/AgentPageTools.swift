@@ -258,21 +258,15 @@ extension AgentToolHost {
         return line
     }
 
-    /// What the policy says of an element before the agent tries: P1's fields, file inputs, CAPTCHAs, and the elements a rule asks about. The mode's own cards are named once in `session_info`.
+    /// What the outline notes of an element before the agent tries: a file input, whose files the user picks. Whether a step asks follows the mode, which `session_info` names.
     private func annotation(for node: AgentOutlineNode, access: OutlineAccess) -> String? {
         guard node.ref != nil else { return nil }
         let facts = AgentElementFacts(tag: "", role: node.role, name: node.name ?? "", inputType: node.inputType, valueClass: node.valueClass, isEditable: node.isEditable ?? false,
                                       isFileInput: node.isFileInput ?? false, submitsForm: node.submits ?? false, formFields: node.formFields ?? [])
         // The user picks the files, through hand_to_user; a chooser the page opens asks the user (P7).
         if facts.isFileInput { return "(hand to the user for files)" }
-        if AgentPolicy.isChallenge(facts) { return "(CAPTCHA: hand to the user)" }
-        if facts.isEditable, facts.valueClass == .hidden { return "(agents do not type here)" }
-        if access == .run { return nil }
-        if access == .shared { return "(asks the user)" }
-        let asks = (facts.isEditable && facts.valueClass == .personal)
-            || (facts.submitsForm && !Set(facts.formFields).isDisjoint(with: [.password, .oneTimeCode, .payment, .personal]))
-            || ((node.role == "button" || node.role == "link") && AgentPolicy.readsAsIrreversible(facts.name))
-        return asks ? "(asks the user)" : nil
+        // Whether a step asks the user follows the session's mode, which `session_info` names; the outline marks no element for it.
+        return nil
     }
 
     /// Text a page chose, inside the outline's quotes.

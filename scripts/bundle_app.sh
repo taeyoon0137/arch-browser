@@ -102,8 +102,9 @@ done
 write_plist "$APP/Contents/Info.plist" "Arch" "xyz.taeyoon.arch" 0 "$APP_KEYS"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 cp "$SDEF" "$APP/Contents/Resources/Arch.sdef"
-# Each module's strings are in its own resource bundle, which the module looks for in Contents/Resources (`docs/localization.md`). The test targets' bundles stay out.
-for bundle in "$BIN"/ArchBrowser_*.bundle; do
+# Each module's strings are in its own resource bundle, which the module looks for in Contents/Resources (`docs/localization.md`), and so does SwiftMath for its math fonts, which agent replies draw LaTeX with. The test targets' bundles stay out.
+[ -d "$BIN/SwiftMath_SwiftMath.bundle" ] || { echo "missing SwiftMath's resource bundle in $BIN" >&2; exit 1; }
+for bundle in "$BIN"/ArchBrowser_*.bundle "$BIN/SwiftMath_SwiftMath.bundle"; do
   case "$bundle" in *Tests.bundle) continue ;; esac
   cp -R "$bundle" "$APP/Contents/Resources/"
 done

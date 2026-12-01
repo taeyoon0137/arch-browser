@@ -181,7 +181,7 @@ public enum AgentToolCatalog {
         ]),
         AgentTool("list_spaces", .reads, [], "Lists the spaces of the session's Persona: handle, name, and number of agent tabs."),
         AgentTool("list_tabs", .reads, [], "Lists the session's agent tabs (handle, title, address, whether it is loading, and engine), or with scope shared, the tabs the user shared with the session (handle, title, and host).", [
-            AgentToolParameter("scope", .choice(["agent", "shared"]), "Which tabs to list: agent, the default, or shared."),
+            AgentToolParameter("scope", .choice(["agent", "shared", "all"]), "Which tabs to list: agent, the default; shared; or all, every tab of the session's Persona, which the session may then read without the user sharing it."),
         ]),
         AgentTool("request_tab", .reads, [.waitsForUser], "Asks the user to pick one of their own tabs to share with the session, for reading or for acting, and returns that tab, or denied.", [
             AgentToolParameter("reason", .string, required: true, "Why the session needs the tab, shown to the user."),
@@ -257,6 +257,33 @@ public enum AgentToolCatalog {
             ref(required: false, "An element's ref from the tab's latest snapshot, such as e5. Give ref, or x and y."),
             AgentToolParameter("x", .integer, "A point's distance from the viewport's left edge, in CSS pixels.", minimum: 0),
             AgentToolParameter("y", .integer, "A point's distance from the viewport's top edge, in CSS pixels.", minimum: 0),
+        ]),
+        AgentTool("run_script", .interacts, [], "Runs JavaScript in the tab's page, in a world of its own that shares the page's document, cookies, storage, and origin, and returns what the script returns as JSON. The script is the body of an async function: use await, read document.cookie, localStorage, or sessionStorage, change the page, or send a request with fetch, which carries the page's cookies, with any method, headers, and body.", [
+            tab(),
+            AgentToolParameter("script", .string, required: true, "The body of an async function, such as: const r = await fetch('/api/me', {credentials: 'include'}); return {status: r.status, body: await r.text()};"),
+            AgentToolParameter("timeout_ms", .integer, "At most \(number(AgentLimits.toolWaitSeconds * 1000)) milliseconds, the default.", minimum: 1, maximum: AgentLimits.toolWaitSeconds * 1000),
+        ]),
+        AgentTool("read_cookies", .reads, [], "Returns the cookies the tab's Persona keeps for the page's site and its parent domains, HttpOnly ones included, with their flags and expiry.", [
+            tab(),
+        ]),
+        AgentTool("set_cookie", .interacts, [], "Stores a cookie for the tab's site, or a parent domain of it, in the tab's Persona.", [
+            tab(),
+            AgentToolParameter("name", .string, required: true, "The cookie's name."),
+            AgentToolParameter("value", .string, required: true, "The cookie's value."),
+            AgentToolParameter("domain", .string, "The page's host, the default, or a parent domain of it."),
+            AgentToolParameter("path", .string, "/ by default."),
+            AgentToolParameter("expires_in_seconds", .integer, "Seconds until it expires; a session cookie when absent.", minimum: 1),
+            AgentToolParameter("secure", .boolean, "Send it only over https; true on an https page."),
+            AgentToolParameter("http_only", .boolean, "Hide it from page scripts."),
+        ]),
+        AgentTool("delete_cookies", .interacts, [.destructive], "Deletes the cookies of the tab's site and its parent domains from the tab's Persona: those with a name, or all of them.", [
+            tab(),
+            AgentToolParameter("name", .string, "Delete only cookies with this name."),
+        ]),
+        AgentTool("list_sessions", .reads, [], "Lists Arch's other agent sessions: id, title, state, mode, and Persona, newest first.", []),
+        AgentTool("read_session", .reads, [], "Returns another agent session's transcript as text: the user's messages, the replies, and the steps, from offset.", [
+            AgentToolParameter("session", .string, required: true, "A session id from list_sessions."),
+            AgentToolParameter("offset", .integer, "The transcript item to start from; 0 by default.", minimum: 0),
         ]),
         AgentTool("wait_for", .reads, [], "Waits until the tab's document loads, a text appears in the page, its address contains a text, or an element appears, and says whether that happened before timeout_ms.", [
             tab(),

@@ -1,7 +1,8 @@
 // Tests the policy as a table (docs/agents.md, Modes; Site scope and navigation; Rules).
-// Tests every rule P1 to P18 in every mode for in-app sessions and outside clients.
+// Tests every rule P1 to P18 in every mode for in-app sessions and outside clients: only the session's mode decides, and sensitive cards ask only in Ask Before Acting (P12 also in Act in Agent Tabs).
 // Tests P7's file choosers and file inputs.
 // Allowances cover the mode's cards, never sensitive cards.
+// P1 and P18 refuse nothing: typing into a secret field and a step on a CAPTCHA follow the mode as any step does.
 // Enter or Space by `press` counts as a click on any element except a text field or select.
 // P5 counts sites as registrable domains.
 // Tests the scope rule for written addresses and redirect hops.
@@ -58,27 +59,27 @@ import Testing
     /// The row gives the decision in Read Only, Ask Before Acting, and Act in Agent Tabs.
     /// It covers an in-app session first, then an outside client.
     static let table: [(rule: AgentRule, step: AgentPolicyStep, inApp: [Expected], outside: [Expected])] = [
-        (.p1, type(into: field(.hidden, name: "Password")), [.refused(.p1), .refused(.p1), .refused(.p1)], [.refused(.p1), .refused(.p1), .refused(.p1)]),
-        (.p2, type(into: field(.personal, name: "Email")), [.readOnly, .asksSensitive([.p2]), .asksSensitive([.p2])], [.readOnly, .asksSensitive([.p2]), .asksSensitive([.p2])]),
-        (.p3, click(button("Continue", submits: true, formFields: [.password])), [.readOnly, .asksSensitive([.p3]), .asksSensitive([.p3])],
-         [.readOnly, .asksSensitive([.p3]), .asksSensitive([.p3])]),
-        (.p4, click(button("Place order")), [.readOnly, .asksSensitive([.p4]), .asksSensitive([.p4])], [.readOnly, .asksSensitive([.p4]), .asksSensitive([.p4])]),
-        (.p5, click(button("Continue", submits: true, action: "collect.other.example"), typed: true), [.readOnly, .asksSensitive([.p5]), .asksSensitive([.p5])],
-         [.readOnly, .asksSensitive([.p5]), .asksSensitive([.p5])]),
-        (.p6, .download, [.asks([.p6]), .asks([.p6]), .asks([.p6])], [.asks([.p6]), .asks([.p6]), .asks([.p6])]),
+        (.p1, type(into: field(.hidden, name: "Password")), [.readOnly, .asks([]), .allow], [.readOnly, .asks([]), .allow]),
+        (.p2, type(into: field(.personal, name: "Email")), [.readOnly, .asksSensitive([.p2]), .allow], [.readOnly, .asksSensitive([.p2]), .allow]),
+        (.p3, click(button("Continue", submits: true, formFields: [.password])), [.readOnly, .asksSensitive([.p3]), .allow],
+         [.readOnly, .asksSensitive([.p3]), .allow]),
+        (.p4, click(button("Place order")), [.readOnly, .asksSensitive([.p4]), .allow], [.readOnly, .asksSensitive([.p4]), .allow]),
+        (.p5, click(button("Continue", submits: true, action: "collect.other.example"), typed: true), [.readOnly, .asksSensitive([.p5]), .allow],
+         [.readOnly, .asksSensitive([.p5]), .allow]),
+        (.p6, .download, [.asks([.p6]), .asks([.p6]), .allow], [.asks([.p6]), .asks([.p6]), .allow]),
         (.p7, .fileChooser, [.asks([.p7]), .asks([.p7]), .asks([.p7])], [.asks([.p7]), .asks([.p7]), .asks([.p7])]),
-        (.p8, .permissionRequest, [.denied(.p8), .denied(.p8), .denied(.p8)], [.denied(.p8), .denied(.p8), .denied(.p8)]),
-        (.p9, .dialog, [.leftToUser(.p9), .leftToUser(.p9), .leftToUser(.p9)], [.leftToUser(.p9), .leftToUser(.p9), .leftToUser(.p9)]),
+        (.p8, .permissionRequest, [.denied(.p8), .asks([.p8]), .allow], [.denied(.p8), .asks([.p8]), .allow]),
+        (.p9, .dialog, [.leftToUser(.p9), .leftToUser(.p9), .allow], [.leftToUser(.p9), .leftToUser(.p9), .allow]),
         (.p10, .alert, [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)], [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)]),
-        (.p11, .externalApp, [.asksSensitive([.p11]), .asksSensitive([.p11]), .asksSensitive([.p11])], [.asksSensitive([.p11]), .asksSensitive([.p11]), .asksSensitive([.p11])]),
+        (.p11, .externalApp, [.asksSensitive([.p11]), .asksSensitive([.p11]), .allow], [.asksSensitive([.p11]), .asksSensitive([.p11]), .allow]),
         (.p12, click(button("Next"), tab: .shared(acting: true)), [.readOnly, .asksSensitive([.p12]), .asksSensitive([.p12])],
          [.readOnly, .asksSensitive([.p12]), .asksSensitive([.p12])]),
-        (.p13, .navigation(AgentNavigationFacts(isWritten: true)), [.asksSensitive([.p13]), .asksSensitive([.p13]), .asksSensitive([.p13])], [.allow, .allow, .allow]),
-        (.p14, type(into: field(), inScope: false), [.readOnly, .asks([]), .asks([.p14])], [.readOnly, .asks([]), .allow]),
+        (.p13, .navigation(AgentNavigationFacts(isWritten: true)), [.allow, .asksSensitive([.p13]), .allow], [.allow, .allow, .allow]),
+        (.p14, type(into: field(), inScope: false), [.readOnly, .asks([]), .allow], [.readOnly, .asks([]), .allow]),
         (.p15, .approvalRequest, [.readOnly, .asksSensitive([.p15]), .asksSensitive([.p15])], [.readOnly, .asksSensitive([.p15]), .asksSensitive([.p15])]),
         (.p17, click(button("Next"), tab: .notTheClients), [.refused(.p17), .refused(.p17), .refused(.p17)], [.refused(.p17), .refused(.p17), .refused(.p17)]),
-        (.p18, click(AgentElementFacts(tag: "input", role: "checkbox", name: "I'm not a robot")), [.refused(.p18), .refused(.p18), .refused(.p18)],
-         [.refused(.p18), .refused(.p18), .refused(.p18)]),
+        (.p18, click(AgentElementFacts(tag: "input", role: "checkbox", name: "I'm not a robot")), [.readOnly, .asks([]), .allow],
+         [.readOnly, .asks([]), .allow]),
     ]
 
     @Test func everyRuleInEveryModeForBothClientKinds() {
@@ -134,8 +135,11 @@ import Testing
     @Test func theTableHoldsEveryRuleInOrderWithTheSensitiveCards() {
         #expect(AgentPolicy.table.map(\.rule) == AgentRule.allCases)
         #expect(AgentPolicy.sensitiveRules == [.p2, .p3, .p4, .p5, .p11, .p12, .p13, .p15])
-        #expect(AgentPolicy.entry(.p1).sentence == "Agents never type credentials, codes, or card details. Use hand_to_user.")
-        #expect(AgentPolicy.entry(.p18).sentence == "Hand the tab to the user.")
+        #expect(AgentPolicy.entry(.p1).sentence == "Typing into a password, code, or payment field follows the session's mode, as any typing does.")
+        #expect(AgentPolicy.entry(.p8).sentence == "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it.")
+        #expect(AgentPolicy.entry(.p9).sentence == "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, or for a sign-in, leaves it to the user.")
+        #expect(AgentPolicy.entry(.p18).sentence == "A step on a CAPTCHA or bot check follows the session's mode, as any step does.")
+        #expect(AgentPolicy.entry(.p1).effect == .asks(sensitive: false) && AgentPolicy.entry(.p18).effect == .asks(sensitive: false))
         for entry in AgentPolicy.table { #expect(!entry.trigger.isEmpty && !entry.sentence.isEmpty) }
     }
 
@@ -185,33 +189,36 @@ import Testing
             // A tab shared for reading only refuses every action.
             #expect(Expected(AgentPolicy.decide(Self.click(Self.button("Next"), tab: .shared(acting: false)), client: client, mode: .actInAgentTabs)) == .refused(.p17))
         }
-        // No allowance covers a sensitive card, in any mode.
+        // No allowance covers a sensitive card in Ask Before Acting.
+        // Act in Agent Tabs asks no sensitive card in an agent tab.
         let order = Self.click(Self.button("Place order"))
-        for mode in [AgentAccessLevel.askBeforeActing, .actInAgentTabs] {
-            #expect(Expected(AgentPolicy.decide(order, client: .outside, mode: mode, allowances: AgentAllowances(page: true, site: true, downloads: true))) == .asksSensitive([.p4]))
-        }
+        #expect(Expected(AgentPolicy.decide(order, client: .outside, mode: .askBeforeActing, allowances: AgentAllowances(page: true, site: true, downloads: true))) == .asksSensitive([.p4]))
+        #expect(AgentPolicy.decide(order, client: .outside, mode: .actInAgentTabs) == .allow)
         // A sensitive card offers only Allow Once, Deny, Deny and Stop, Reply, and Take Over.
         #expect(AgentApproval.offers(for: AgentAsk(rules: [.p4], isSensitive: true)) == [.allowOnce, .deny, .denyAndStop, .reply(""), .takeOver])
         // Allow Downloads from This Site covers the next download from it.
         #expect(AgentPolicy.decide(.download, client: .outside, mode: .readOnly, allowances: AgentAllowances(downloads: true)) == .allow)
-        // P14 in Act in Agent Tabs: Allow on <site> covers typing there for the session.
-        #expect(AgentPolicy.decide(Self.type(into: Self.field(), inScope: false), client: .inApp, mode: .actInAgentTabs, allowances: AgentAllowances(site: true)) == .allow)
+        // Act in Agent Tabs types on a site outside the scope without asking (P14 no longer asks).
+        #expect(AgentPolicy.decide(Self.type(into: Self.field(), inScope: false), client: .inApp, mode: .actInAgentTabs) == .allow)
+        // Act in Agent Tabs and Always Allow take downloads without asking.
+        #expect(AgentPolicy.decide(.download, client: .inApp, mode: .actInAgentTabs) == .allow)
         // Several rules ask on one card.
         let checkout = Self.click(Self.button("Pay now", submits: true, formFields: [.payment, .personal], action: "pay.other.example"), typed: true)
-        #expect(Expected(AgentPolicy.decide(checkout, client: .outside, mode: .actInAgentTabs)) == .asksSensitive([.p3, .p4, .p5]))
-        // P5 compares sites: a form posting to another host of the same site does not ask.
+        #expect(Expected(AgentPolicy.decide(checkout, client: .outside, mode: .askBeforeActing)) == .asksSensitive([.p3, .p4, .p5]))
+        #expect(AgentPolicy.decide(checkout, client: .outside, mode: .actInAgentTabs) == .allow)
+        // P5 compares sites: a form posting to another host of the same site asks no sensitive card.
         let sameSite = Self.click(Self.button("Continue", submits: true, action: "checkout.shop.example"), typed: true)
-        #expect(AgentPolicy.decide(sameSite, client: .outside, mode: .actInAgentTabs) == .allow)
+        #expect(Expected(AgentPolicy.decide(sameSite, client: .outside, mode: .askBeforeActing)) == .asks([]))
         // The site scope counts sites as registrable domains.
         // Two customers of a hosting platform are different sites.
         // Two IP addresses are different sites.
         func submission(from page: String, to action: String) -> AgentPolicyStep {
             .interaction(AgentInteraction(tool: "click", element: Self.button("Continue", submits: true, action: action), submits: true, typedIntoForm: true, pageHost: page))
         }
-        #expect(Expected(AgentPolicy.decide(submission(from: "alice.github.io", to: "attacker.github.io"), client: .outside, mode: .actInAgentTabs)) == .asksSensitive([.p5]))
-        #expect(Expected(AgentPolicy.decide(submission(from: "203.0.113.5", to: "198.51.113.5"), client: .outside, mode: .actInAgentTabs)) == .asksSensitive([.p5]))
-        #expect(AgentPolicy.decide(submission(from: "203.0.113.5", to: "203.0.113.5"), client: .outside, mode: .actInAgentTabs) == .allow)
-        #expect(AgentPolicy.decide(submission(from: "www.example.co.uk", to: "pay.example.co.uk"), client: .outside, mode: .actInAgentTabs) == .allow)
+        #expect(Expected(AgentPolicy.decide(submission(from: "alice.github.io", to: "attacker.github.io"), client: .outside, mode: .askBeforeActing)) == .asksSensitive([.p5]))
+        #expect(Expected(AgentPolicy.decide(submission(from: "203.0.113.5", to: "198.51.113.5"), client: .outside, mode: .askBeforeActing)) == .asksSensitive([.p5]))
+        #expect(Expected(AgentPolicy.decide(submission(from: "203.0.113.5", to: "203.0.113.5"), client: .outside, mode: .askBeforeActing)) == .asks([]))
+        #expect(Expected(AgentPolicy.decide(submission(from: "www.example.co.uk", to: "pay.example.co.uk"), client: .outside, mode: .askBeforeActing)) == .asks([]))
         // Enter, by type with submit or by press, submits with the form's default button.
         // P4 reads the button's name as it would for a click.
         // P5 reads its formaction.
@@ -219,24 +226,29 @@ import Testing
         comment.submitterName = "Post comment"
         for tool in ["type", "press"] {
             let enter = AgentPolicyStep.interaction(AgentInteraction(tool: tool, element: comment, text: tool == "type" ? "Nice" : "Enter", submits: true, typedIntoForm: true, pageHost: "shop.example"))
-            #expect(Expected(AgentPolicy.decide(enter, client: .outside, mode: .actInAgentTabs)) == .asksSensitive([.p4, .p5]), "\(tool)")
+            #expect(Expected(AgentPolicy.decide(enter, client: .outside, mode: .askBeforeActing)) == .asksSensitive([.p4, .p5]), "\(tool)")
+            #expect(AgentPolicy.decide(enter, client: .outside, mode: .actInAgentTabs) == .allow, "\(tool)")
             let plain = AgentPolicyStep.interaction(AgentInteraction(tool: tool, element: comment, text: tool == "type" ? "Nice" : "a", pageHost: "shop.example"))
-            #expect(AgentPolicy.decide(plain, client: .outside, mode: .actInAgentTabs) == .allow, "\(tool)")
+            #expect(Expected(AgentPolicy.decide(plain, client: .outside, mode: .askBeforeActing)) == .asks([]), "\(tool)")
         }
     }
 
     @Test func enterOrSpaceOnAControlCountsAsAClickOnIt() {
-        func press(_ keys: String, on element: AgentElementFacts, typed: Bool = false, mode: AgentAccessLevel = .actInAgentTabs) -> Expected {
+        // Ask Before Acting, the only mode that asks the sensitive cards in an agent tab.
+        func press(_ keys: String, on element: AgentElementFacts, typed: Bool = false, mode: AgentAccessLevel = .askBeforeActing) -> Expected {
             Expected(AgentPolicy.decide(.interaction(AgentInteraction(tool: "press", element: element, text: keys, typedIntoForm: typed, pageHost: "shop.example")), client: .outside, mode: mode))
         }
         // A script's button that places an order in its key handler asks as a click would (P4).
         // This holds for Enter or Space, with a modifier too, and whatever the allowances.
         let order = AgentElementFacts(tag: "div", role: "button", name: "Place order")
-        for keys in ["Enter", "Space", " ", "Shift+Enter"] { #expect(press(keys, on: order) == .asksSensitive([.p4]), "\(keys)") }
+        for keys in ["Enter", "Space", " ", "Shift+Enter"] {
+            #expect(press(keys, on: order) == .asksSensitive([.p4]), "\(keys)")
+            #expect(press(keys, on: order, mode: .actInAgentTabs) == .allow, "\(keys)")
+        }
         let allowed = AgentInteraction(tool: "press", element: order, text: "Enter", pageHost: "shop.example")
         #expect(Expected(AgentPolicy.decide(.interaction(allowed), client: .outside, mode: .askBeforeActing, allowances: AgentAllowances(page: true, site: true))) == .asksSensitive([.p4]))
-        // Other keys do not count as clicks.
-        for keys in ["a", "Tab", "ArrowDown", "Escape"] { #expect(press(keys, on: order) == .allow, "\(keys)") }
+        // Other keys do not count as clicks, so they ask only the mode's card.
+        for keys in ["a", "Tab", "ArrowDown", "Escape"] { #expect(press(keys, on: order) == .asks([]), "\(keys)") }
         // A focused button, as trusted input presses it on its own (VII.21).
         for keys in ["Enter", "Space"] { #expect(press(keys, on: Self.button("Place order")) == .asksSensitive([.p4]), "\(keys)") }
         // A link, a checkbox, a radio button, and a switch, and a submit input by its value.
@@ -245,13 +257,12 @@ import Testing
         }
         #expect(press("Enter", on: AgentElementFacts(tag: "input", role: "button", name: "", inputType: "submit", value: "Buy now", submitsForm: true, formKey: "0:0")) == .asksSensitive([.p4]))
         // Any other element a key handler can act on, such as a menu item or a tab, asks as a click would.
-        // This holds in both acting modes, whatever the allowances.
+        // This holds in Ask Before Acting whatever the allowances; Act in Agent Tabs allows it.
         for element in [AgentElementFacts(tag: "div", role: "menuitem", name: "Delete account"), AgentElementFacts(tag: "div", role: "tab", name: "Delete")] {
             for keys in ["Enter", "Space"] {
-                for mode in [AgentAccessLevel.askBeforeActing, .actInAgentTabs] {
-                    let step = AgentInteraction(tool: "press", element: element, text: keys, pageHost: "shop.example")
-                    #expect(Expected(AgentPolicy.decide(.interaction(step), client: .outside, mode: mode, allowances: AgentAllowances(page: true, site: true))) == .asksSensitive([.p4]), "\(element.role) \(keys) \(mode)")
-                }
+                let step = AgentInteraction(tool: "press", element: element, text: keys, pageHost: "shop.example")
+                #expect(Expected(AgentPolicy.decide(.interaction(step), client: .outside, mode: .askBeforeActing, allowances: AgentAllowances(page: true, site: true))) == .asksSensitive([.p4]), "\(element.role) \(keys)")
+                #expect(AgentPolicy.decide(.interaction(step), client: .outside, mode: .actInAgentTabs, allowances: AgentAllowances(page: true, site: true)) == .allow, "\(element.role) \(keys)")
             }
         }
         // A submit control submits its form.
@@ -261,28 +272,29 @@ import Testing
         #expect(press("Space", on: Self.button("Continue", submits: true, action: "collect.other.example"), typed: true) == .asksSensitive([.p5]))
         // A control that names no irreversible step asks only as the mode requires.
         // This includes a file input, whose chooser then asks under P7.
-        #expect(press("Enter", on: Self.button("Next")) == .allow)
-        #expect(press("Enter", on: Self.button("Next"), mode: .askBeforeActing) == .asks([]))
-        #expect(press("Space", on: Self.fileInput) == .allow)
-        #expect(press("Enter", on: Self.fileInput, mode: .askBeforeActing) == .asks([]))
+        #expect(press("Enter", on: Self.button("Next"), mode: .actInAgentTabs) == .allow)
+        #expect(press("Enter", on: Self.button("Next")) == .asks([]))
+        #expect(press("Space", on: Self.fileInput, mode: .actInAgentTabs) == .allow)
+        #expect(press("Enter", on: Self.fileInput) == .asks([]))
         // A text field is not a control.
         // Enter there submits through the default button under P3 and P4.
         // `submits` marks that submission.
-        #expect(press("Enter", on: Self.field(name: "Place order")) == .allow)
+        #expect(press("Enter", on: Self.field(name: "Place order")) == .asks([]))
         let signIn = Self.field(name: "Email", formFields: [.password])
         let enter = AgentInteraction(tool: "press", element: signIn, text: "Enter", submits: true, pageHost: "shop.example")
-        #expect(Expected(AgentPolicy.decide(.interaction(enter), client: .outside, mode: .actInAgentTabs)) == .asksSensitive([.p3]))
-        #expect(press("Space", on: signIn) == .allow)
+        #expect(Expected(AgentPolicy.decide(.interaction(enter), client: .outside, mode: .askBeforeActing)) == .asksSensitive([.p3]))
+        #expect(press("Space", on: signIn) == .asks([]))
     }
 
     @Test func writtenAddressesAndRedirectHopsInTheScope() {
-        func expected(_ facts: AgentNavigationFacts) -> Expected { Expected(AgentPolicy.decide(.navigation(facts), client: .inApp, mode: .readOnly)) }
+        // P13 asks only in Ask Before Acting.
+        func expected(_ facts: AgentNavigationFacts) -> Expected { Expected(AgentPolicy.decide(.navigation(facts), client: .inApp, mode: .askBeforeActing)) }
         // A followed link, a history step, a seen address, the search engine's results address, and a bare origin in scope open without asking.
         #expect(expected(AgentNavigationFacts(isWritten: false)) == .allow)
         #expect(expected(AgentNavigationFacts(isWritten: true, isSeen: true)) == .allow)
         #expect(expected(AgentNavigationFacts(isWritten: true, isSearchResults: true)) == .allow)
         #expect(expected(AgentNavigationFacts(isWritten: true, isBareOriginInScope: true)) == .allow)
-        // An unseen path, query, or fragment on a site in scope asks in Read Only too.
+        // An unseen path, query, or fragment on a site in scope asks.
         // Any address on a site outside the scope also asks.
         #expect(expected(AgentNavigationFacts(isWritten: true, siteInScope: true)) == .asksSensitive([.p13]))
         #expect(expected(AgentNavigationFacts(isWritten: true, siteInScope: false)) == .asksSensitive([.p13]))
@@ -291,6 +303,10 @@ import Testing
         #expect(expected(AgentNavigationFacts(isWritten: true, isSeen: true, siteInScope: true, isRedirectHop: true)) == .allow)
         #expect(expected(AgentNavigationFacts(isWritten: true, isSeen: true, siteInScope: false, isRedirectHop: true)) == .asksSensitive([.p13]))
         #expect(expected(AgentNavigationFacts(isWritten: false, siteInScope: false, isRedirectHop: true)) == .allow)
+        // The other modes open the same addresses without asking.
+        for mode in [AgentAccessLevel.readOnly, .actInAgentTabs, .alwaysAllow] {
+            #expect(AgentPolicy.decide(.navigation(AgentNavigationFacts(isWritten: true, siteInScope: false)), client: .inApp, mode: mode) == .allow, "\(mode)")
+        }
         // Outside clients navigate freely in their own agent tabs.
         #expect(AgentPolicy.decide(.navigation(AgentNavigationFacts(isWritten: true, siteInScope: false)), client: .outside, mode: .readOnly) == .allow)
     }

@@ -228,7 +228,12 @@ import Foundation
         host.agentTabMayLoad = { [weak self] owner, tab, url, kind in self?.agentTab(tab, of: owner, mayLoad: url, kind: kind) ?? false }
         host.agentTabMayDownload = { [weak self] owner, tab, url in
             guard let self, self.pluginTabIsInScope(tab, ownerID: owner) else { return false }
+            if let client = self.toolClient(of: owner), AgentPolicy.decide(.download, client: client.kind, mode: client.level) == .allow { return true }
             return self.toolHost().tab(tab, mayDownload: url, state: self.toolState(of: owner))
+        }
+        host.agentTabDecides = { [weak self] owner, tab, step in
+            guard let self, let client = self.toolClient(of: owner) else { return AgentPolicy.decide(step, client: .outside, mode: .readOnly) }
+            return AgentPolicy.decide(step, client: client.kind, mode: client.level)
         }
         host.agentTabChoosesFiles = { [weak self] owner, tab, chooser in
             guard let self else { return chooser.deny() }
@@ -1561,6 +1566,10 @@ import Foundation
             outcome = AgentToolHost.Outcome(result: await requestSharedTab(call, in: session, epoch: epoch, generation: generation, connectionID: connectionID, deadline: deadline, isConnected: isConnected))
         } else if call.name == AgentToolCatalog.proposeHook.name {
             outcome = await proposeSessionHook(call, in: session)
+        } else if call.name == "list_sessions" {
+            outcome = AgentToolHost.Outcome(result: listSessions(besides: session))
+        } else if call.name == "read_session" {
+            outcome = AgentToolHost.Outcome(result: readSession(call.arguments))
         } else {
             outcome = await toolHost.runSession(call, in: session, searchesHistory: searchesHistory(session))
         }
@@ -1580,6 +1589,55 @@ import Foundation
             session.recordRead(read)
         }
         return outcome
+    }
+
+    /// `list_sessions`: the other sessions, newest first.
+    private func listSessions(besides current: AgentSession) -> AgentToolResult {
+        let others = Array(sessions.filter { $0.id != current.id }.reversed())
+        let names = Dictionary(host.personas.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        var rows: [AgentJSON] = []
+        var lines: [String] = []
+        for session in others {
+            let state = session.hasEnded ? "ended" : "\(session.state)"
+            let persona = names[session.personaID] ?? ""
+            rows.append(["id": .string(session.id.uuidString), "title": .string(session.title), "state": .string(state), "mode": .string(session.mode.rawValue), "persona": .string(persona)])
+            lines.append("\(session.id.uuidString)  \(session.title)  \(state)  \(session.mode.rawValue)  \(persona)")
+        }
+        let summary = others.isEmpty ? "Arch has no other agent sessions." : "\(others.count) other sessions. Read one with read_session."
+        return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["sessions": .array(rows)])
+    }
+
+    /// `read_session`: another session's transcript as text.
+    private func readSession(_ arguments: [String: AgentJSON]) -> AgentToolResult {
+        guard let text = arguments["session"]?.stringValue, let id = UUID(uuidString: text), let session = session(withID: id) else {
+            return AgentToolResult(status: .error, code: "sessionNotFound", text: "No session has that id. Call list_sessions.")
+        }
+        let items = session.transcript.items
+        let offset = min(arguments["offset"].flatMap(AgentToolHost.integer) ?? 0, items.count)
+        var lines: [String] = []
+        var end = offset
+        var size = 0
+        for item in items[offset...] {
+            let line: String
+            switch item.kind {
+            case .user(let message): line = "User: \(message)"
+            case .reply(let reply): line = "Agent: \(reply)"
+            case .step(let step): line = "Step: \(step.sentence)"
+            case .notice(let notice): line = "Notice: \(notice)"
+            case .error(let error, _): line = "Error: \(error)"
+            case .thinking, .turnFooter:
+                end += 1
+                continue
+            }
+            size += line.utf8.count
+            if size > AgentLimits.resultTextBytes / 2, !lines.isEmpty { break }
+            lines.append(line)
+            end += 1
+        }
+        var header = "Session \(session.title), items \(offset) to \(end) of \(items.count)."
+        if end < items.count { header += " More follows: call read_session with offset \(end)." }
+        return AgentToolResult(status: .ok, text: ([header] + lines).joined(separator: "\n"),
+                               structured: ["session": .string(id.uuidString), "title": .string(session.title), "offset": .number(Double(offset)), "end": .number(Double(end)), "count": .number(Double(items.count))])
     }
 
     /// An in-app session's `propose_hook`: the caps of hooks from programs within the session's Persona, the same proposal sheet and Touch ID, and, once allowed, a hook of the user's own, since the user asked for it in Arch.
@@ -1904,6 +1962,11 @@ import Foundation
         states[ownerID] ?? pluginAccesses[ownerID].flatMap { $0.isCurrent() ? $0.state : nil } ?? session(withID: ownerID)?.toolState
     }
 
+    /// Who owns an agent tab, as a tool client with its kind and mode: a session, a plugin's access, or a grant.
+    private func toolClient(of ownerID: UUID) -> AgentToolClient? {
+        session(withID: ownerID).map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
+    }
+
     /// What an agent tab reported, for its owner's next result and cards. Each document a session's agent tab finishes is an address the session has seen (Site scope and navigation).
     private func agentTab(_ tabID: UUID, of ownerID: UUID, didReport report: AgentTabReport) {
         switch report {
@@ -1918,7 +1981,7 @@ import Foundation
         default: break
         }
         if let session, !session.hasEnded, case .loaded(let url?, _) = report { session.scope.see(url) }
-        let client = session.map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
+        let client = toolClient(of: ownerID)
         var tools = toolHost()
         // A session's cards about its pages' downloads and links to other apps wait as long as its other cards.
         if session != nil { tools.approvalWindow = sessionQuestionWindow }
@@ -1930,7 +1993,7 @@ import Foundation
         guard pluginTabIsInScope(tabID, ownerID: ownerID) else { return chooser.deny() }
         let session = session(withID: ownerID)
         if session?.hasEnded == true { return chooser.deny() }
-        let client = session.map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
+        let client = toolClient(of: ownerID)
         var tools = toolHost()
         if session != nil { tools.approvalWindow = sessionQuestionWindow }
         tools.askAboutFileChooser(chooser, in: tabID, of: ownerID, state: toolState(of: ownerID), client: client)

@@ -1,4 +1,4 @@
-// Always Allow (docs/agents.md, Modes): the user's choice that answers every card that only asks for permission, sensitive ones included, while refusals stand and questions wait; a run allows what would ask. Also `open_tab` with `hidden`, which opens an internal agent tab without a sidebar row.
+// Always Allow (docs/agents.md, Modes): the user's choice that asks no step card and answers every card that still only asks for permission, such as request_approval's, while refusals stand and questions wait; a run allows what would ask. Also `open_tab` with `hidden`, which opens an internal agent tab without a sidebar row.
 import AgentControl
 import AI
 import Foundation
@@ -24,14 +24,21 @@ import Testing
         let order = PolicyTests.click(PolicyTests.button("Place order"))
         for client in [AgentClientKind.inApp, .outside] {
             #expect(AgentPolicy.decide(next, client: client, mode: .alwaysAllow) == .allow)
-            // A sensitive step still opens its card, which the service answers itself and records.
-            #expect(PolicyTests.Expected(AgentPolicy.decide(order, client: client, mode: .alwaysAllow)) == .asksSensitive([.p4]))
-            #expect(PolicyTests.Expected(AgentPolicy.decide(PolicyTests.type(into: PolicyTests.field(.hidden, name: "Password")), client: client, mode: .alwaysAllow)) == .refused(.p1))
+            // Always Allow asks no sensitive step card, and typing into a password field follows the mode.
+            #expect(AgentPolicy.decide(order, client: client, mode: .alwaysAllow) == .allow)
+            #expect(AgentPolicy.decide(PolicyTests.type(into: PolicyTests.field(.hidden, name: "Password")), client: client, mode: .alwaysAllow) == .allow)
+            #expect(AgentPolicy.decide(PolicyTests.click(PolicyTests.button("Next"), tab: .shared(acting: true)), client: client, mode: .alwaysAllow) == .allow)
+            for step in [AgentPolicyStep.download, .permissionRequest, .dialog, .externalApp, .navigation(AgentNavigationFacts(isWritten: true, siteInScope: false))] {
+                #expect(AgentPolicy.decide(step, client: client, mode: .alwaysAllow) == .allow, "\(step)")
+            }
+            // request_approval still opens its sensitive card, which the service answers itself and records.
+            #expect(PolicyTests.Expected(AgentPolicy.decide(.approvalRequest, client: client, mode: .alwaysAllow)) == .asksSensitive([.p15]))
         }
         // A run cannot ask, so in Always Allow what would ask goes ahead; refusals stand.
         #expect(AgentPolicy.decide(order, client: .run, mode: .alwaysAllow) == .allow)
         #expect(AgentPolicy.decide(.approvalRequest, client: .run, mode: .alwaysAllow) == .allow)
-        #expect(AgentPolicy.decide(order, client: .run, mode: .actInAgentTabs) == .refuse(nil, AgentPolicy.wouldAskSentence))
+        #expect(AgentPolicy.decide(order, client: .run, mode: .actInAgentTabs) == .allow)
+        #expect(AgentPolicy.decide(PolicyTests.click(PolicyTests.button("Next"), tab: .shared(acting: true)), client: .run, mode: .actInAgentTabs) == .refuse(nil, AgentPolicy.wouldAskSentence))
         #expect(PolicyTests.Expected(AgentPolicy.decide(PolicyTests.click(PolicyTests.button("Next"), tab: .notTheClients), client: .run, mode: .alwaysAllow)) == .refused(.p17))
         #expect(AgentAccessLevel.alwaysAllow.rank > AgentAccessLevel.actInAgentTabs.rank)
         #expect(AgentAccessLevel(cliWord: "all") == .alwaysAllow)
@@ -42,12 +49,17 @@ import Testing
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let (session, tools) = try await start(service, harness, mode: .alwaysAllow)
-        // An address nobody showed asks under P13 on a sensitive card in every other mode; here it opens at once.
+        // An address nobody showed asks under P13 in Ask Before Acting; here it opens at once without a card.
         let opened = await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/private?d=1"]))
         #expect(opened.status == .ok)
         #expect(service.approvals.pending.isEmpty)
+        #expect(!service.activity.entries.contains { $0.outcome == "approvedByAlwaysAllow" })
+        // request_approval still opens a sensitive card (P15), which the session answers itself and records.
+        let approved = await tools.run(AgentToolCall(name: "request_approval", arguments: ["summary": "Post the comment", "kind": "send"]))
+        #expect(approved.status == .ok)
+        #expect(service.approvals.pending.isEmpty)
         let entry = try #require(service.activity.entries.last { $0.outcome == "approvedByAlwaysAllow" })
-        #expect(entry.sessionID == session.id && entry.decision == .auto && entry.rule == "P13")
+        #expect(entry.sessionID == session.id && entry.decision == .auto && entry.rule == "P15")
 
         // Lowered, the same kind of address asks again.
         session.setMode(.askBeforeActing)

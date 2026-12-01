@@ -478,6 +478,14 @@ private final class MonitorDouble: AgentTabMonitor {
         allowedDownloads.contains(url)
     }
 
+    /// What the session's mode decides about permission requests and dialogs; the Read Only answers unless a test sets one.
+    var permissionDecision: AgentDecision = .deny(.p8)
+    var dialogDecision: AgentDecision = .leaveToUser(.p9)
+
+    func agentTab(_ tab: Tab, owner: UUID, decides step: AgentPolicyStep) -> AgentDecision {
+        step == .permissionRequest ? permissionDecision : dialogDecision
+    }
+
     private(set) var choosers: [AgentFileChooser] = []
 
     func agentTab(_ tab: Tab, owner: UUID, choosesFiles chooser: AgentFileChooser) {

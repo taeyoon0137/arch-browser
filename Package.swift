@@ -60,6 +60,8 @@ let package = Package(
     // Sparkle checks for and installs app updates from the project's GitHub Releases (`docs/updates.md`). Only the app target uses it, and the version is pinned.
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+        // SwiftMath typesets LaTeX in agent replies with Core Text, in the app's own views. Only the Agent module uses it, and the version is pinned.
+        .package(url: "https://github.com/mgriebling/SwiftMath", exact: "1.7.3"),
     ],
     targets: [
         .target(name: "ARCHEngine", path: "Packages/ARCHKit/Sources/ARCHEngine", resources: [.process("Resources")]),
@@ -90,7 +92,7 @@ let package = Package(
         .target(name: "Sync", dependencies: ["Browsing", "ARCHEngine", "Plugins"], path: "Packages/ARCH/Sources/Sync", resources: [.process("Resources")]),
         // libbsm reads process IDs from audit tokens.
         .target(name: "AgentControl", path: "Packages/ARCH/Sources/AgentControl", linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),
-        .target(name: "Agent", dependencies: ["ARCHEngine", "AI", "AgentControl", "Events"], path: "Packages/ARCH/Sources/Agent", resources: [.process("Resources")]),
+        .target(name: "Agent", dependencies: ["ARCHEngine", "AI", "AgentControl", "Events", .product(name: "SwiftMath", package: "SwiftMath")], path: "Packages/ARCH/Sources/Agent", resources: [.process("Resources")]),
         // `AI` gives site patterns and `AgentControl` the agent channel's address reduction and untrusted blocks, which the outside view uses.
         .target(name: "Events", dependencies: ["ARCHEngine", "AI", "AgentControl"], path: "Packages/ARCH/Sources/Events"),
         // `Agent` gives the agent run's values and the sealed file, `AgentControl` the JSON values that keep a later build's members of `hooks.json`, and `Plugins` the script runtime that JavaScript hooks run in.
