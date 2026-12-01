@@ -1,5 +1,6 @@
 // LaTeX and HTML in agent replies (docs/agents.md, Agent panel). A paragraph with inline LaTeX is drawn by TextKit 2 in the panel's font and line spacing, with each formula a SwiftMath view set on the line's baseline; copying it gives the formula's LaTeX. A formula on its own line is a SwiftMath view. HTML runs in a web view of its own only where its output goes, with its scripts and styles and without Arch's data.
 import AppKit
+import ARCHPrivateAPI
 import SwiftMath
 import SwiftUI
 import WebKit
@@ -346,8 +347,9 @@ struct AgentHTMLOutput: View {
         AgentHTMLWebView(html: html, openLink: { openURL($0) }, height: $height)
             .frame(height: height)
             .frame(maxWidth: .infinity)
+            // On the code block's fill, which shows through a page that sets no background of its own.
+            .background(Color(nsColor: .quaternarySystemFill))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.5)))
             .accessibilityLabel(localized("HTML output"))
     }
 }
@@ -373,11 +375,11 @@ struct AgentHTMLWebView: NSViewRepresentable {
     })();
     """
 
-    /// The panel's light or dark appearance and its font, at the lowest precedence, so that a page that sets its own keeps them.
+    /// The panel's light or dark appearance and its font, and no background, at the lowest precedence, so that a page that sets its own keeps them.
     static let baseStyleScript = """
     (() => {
       const style = document.createElement("style");
-      style.textContent = ":where(html) { color-scheme: light dark; font: 13px -apple-system, sans-serif; }";
+      style.textContent = ":where(html) { color-scheme: light dark; font: 13px -apple-system, sans-serif; background: transparent; }";
       (document.head || document.documentElement).prepend(style);
     })();
     """
@@ -402,6 +404,7 @@ struct AgentHTMLWebView: NSViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
+        AgentHTMLTransparency.apply(to: view)
         context.coordinator.loaded = html
         view.loadHTMLString(Self.document(html), baseURL: nil)
         return view
@@ -442,6 +445,26 @@ struct AgentHTMLWebView: NSViewRepresentable {
             if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") { parent.openLink(url) }
             return nil
         }
+    }
+}
+
+/// The private API that lets HTML output's web view draw no background of its own, so that the output stands on the code block's fill as the reply's other blocks do. Without it the web view draws its own background, light or dark.
+enum AgentHTMLTransparency {
+    static let apiID = "WKWebView.drawsBackground"
+    static let featureID = "agentHTMLOutputTransparency"
+
+    @MainActor static func register() {
+        let flags = PrivateAPIFlags.shared
+        flags.register(PrivateAPI(id: apiID, name: "WKWebView _setDrawsBackground:", framework: "WebKit") {
+            WKWebView.instancesRespond(to: NSSelectorFromString("_setDrawsBackground:"))
+        })
+        flags.register(PrivateAPIFeature(id: featureID, name: "Transparent HTML output in agent replies", apiIDs: [apiID]))
+    }
+
+    @MainActor static func apply(to webView: WKWebView) {
+        register()
+        guard PrivateAPIFlags.shared.allows(featureID) else { return }
+        webView.setValue(false, forKey: "drawsBackground")
     }
 }
 
