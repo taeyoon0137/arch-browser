@@ -1435,6 +1435,49 @@ extension HookRegistry: AgentHookRegistrar {
         return .added(hook.id)
     }
 
+    /// An in-app session's proposal: the same sheet, the minute after a decline, and Touch ID as a program's, with the session named as the client, and once allowed a hook of the user's own, since the user asked for it in Arch and may edit it freely.
+    public func proposeFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision {
+        guard isReady else { return .refused("Arch has not read its hooks yet. Try again in a moment.") }
+        let client = AgentClientIdentity(key: .unsigned(path: "arch-agent-session", codeHash: ""), name: sessionTitle,
+                                         executablePath: localized("A session in Arch\u{2019}s agent panel"), host: nil, isInterpreter: false)
+        if let declined = proposalDeclines[client.key], now().timeIntervalSince(declined) < Self.proposalInterval {
+            return .declined("The user did not allow a hook a moment ago. Arch asks again after a minute.")
+        }
+        if openProposals.contains(client.key) { return .declined("Arch is already showing a hook proposal. Wait for the answer to that one.") }
+        if let problem = HookScriptRunner.problem(in: proposal.script) { return .refused(problem) }
+        var hook: Hook
+        do {
+            hook = Self.hook(from: proposal, client: client)
+            hook.origin = .user
+            hook = try Self.checked(hook)
+        } catch {
+            return .refused(error.localizedDescription)
+        }
+        guard let proposalPrompt else { return .refused("Arch cannot show the proposal now.") }
+        openProposals.insert(client.key)
+        defer { openProposals.remove(client.key) }
+        var shown = review(of: hook, script: proposal.script, client: client)
+        shown.isFromSession = true
+        // The session's title as written, which a slash in it would cut as a path.
+        shown.clientName = client.name
+        shown.clientPath = client.executablePath
+        let allowed = await proposalPrompt.ask(shown)
+        guard allowed, !Task.isCancelled else {
+            proposalDeclines[client.key] = now()
+            return .declined(Task.isCancelled ? "The session's turn ended before the user answered." : "The user did not allow the hook \u{201C}\(hook.name)\u{201D}.")
+        }
+        guard await authenticator.authenticate(reason: localized("add the hook \u{201C}\(hook.name)\u{201D} from \u{201C}\(client.displayName)\u{201D}")) else {
+            proposalDeclines[client.key] = now()
+            return .declined("Arch did not add the hook, since Touch ID or the login password did not confirm it.")
+        }
+        do {
+            try add(hook, script: proposal.script)
+        } catch {
+            return .refused(error.localizedDescription)
+        }
+        return .added(hook.id)
+    }
+
     /// The hook a proposal describes: its event's trigger with the defaults, the proposal's filter, `tabs.rename` and `agent` with the proposal's agent grant, its agent run, record, delay, and time limit, which for an agent hook stays above the run's by 5 seconds, 200 runs a day, and the program as its origin.
     static func hook(from proposal: AgentHookProposal, client: AgentClientIdentity) -> Hook {
         let trigger: HookTrigger

@@ -104,6 +104,8 @@ enum AgentPageOperation: Encodable {
     case snapshot(full: Bool, ref: AgentRefTarget?, shared: Bool)
     /// The facts of an element, or of the focused element without a ref, and whether an action can reach it. With `scroll`, it scrolls into view first and must be on top at its center; without, the page stays where it is and only a detached, hidden, or disabled element is named.
     case element(AgentRefTarget?, scroll: Bool)
+    /// The control at a point of the viewport, or the element there when it is in none, for `click` and `hover` with `x` and `y`.
+    case elementAt(AgentPoint)
     /// The boxes a screenshot paints over, file inputs that hold files among them, and the viewport and page sizes; in a tab the user shared, every field's box too.
     case boxes(shared: Bool)
     case act(AgentPageAction)
@@ -115,7 +117,7 @@ enum AgentPageOperation: Encodable {
     case releaseInput
 
     /// The keys of the operation's JSON for the page script.
-    private enum Keys: String, CodingKey { case op, full, ref, shared, scroll, action, words, token, need, cancelRest, disarm }
+    private enum Keys: String, CodingKey { case op, full, ref, shared, scroll, action, words, token, need, cancelRest, disarm, point }
 
     /// Encodes the operation and the policy word lists for the page script.
     func encode(to encoder: Encoder) throws {
@@ -131,6 +133,9 @@ enum AgentPageOperation: Encodable {
             try container.encode("element", forKey: .op)
             try container.encodeIfPresent(ref, forKey: .ref)
             try container.encode(scroll, forKey: .scroll)
+        case .elementAt(let point):
+            try container.encode("elementAt", forKey: .op)
+            try container.encode(point, forKey: .point)
         case .boxes(let shared):
             try container.encode("boxes", forKey: .op)
             try container.encode(shared, forKey: .shared)
@@ -166,6 +171,9 @@ struct AgentInputPreparation: Encodable, Equatable {
     var need: AgentInputNeed
     /// How long the check stays armed, in milliseconds.
     var holdMs: Int
+    /// For `click` and `hover` with `x` and `y`: the point, whose control must still be the one the policy read (`expect`).
+    var point: AgentPoint? = nil
+    var expect: AgentFocusedElement? = nil
 }
 
 /// The focused element as the policy read it.
@@ -200,7 +208,7 @@ struct AgentVisualViewport: Decodable, Equatable {
 }
 
 /// A point in CSS pixels of the layout viewport.
-struct AgentPoint: Decodable, Equatable {
+struct AgentPoint: Codable, Equatable {
     var x: Double
     var y: Double
 }
@@ -246,6 +254,10 @@ struct AgentPageAction: Encodable, Equatable {
     var modifiers: [String]?
     var direction: String?
     var amount: Int?
+    /// For `click` and `hover` with `x` and `y`: the point, in CSS pixels of the viewport, whose control the events go to, at that point.
+    var point: AgentPoint? = nil
+    /// For `move`, one step of the pointer's glide through DOM events: where the previous step was, whose element gets `pointerout` and `pointerleave` when the pointer leaves it.
+    var from: AgentPoint? = nil
 }
 
 /// One line of the outline as the script reports it; the host writes the line and adds the policy's annotations.
@@ -293,6 +305,8 @@ struct AgentElementReply: Decodable {
     /// The element on top of it, as `button "Accept cookies"`.
     var cover: String?
     var viewport: AgentSize?
+    /// For `elementAt`: the visual viewport, which maps the point to the view for the pointer's glide.
+    var visual: AgentVisualViewport?
 }
 
 /// A width and height in CSS pixels.
@@ -881,6 +895,32 @@ public enum AgentPageScripts {
       return { problem: "covered", cover: describe(hit) };
     }
 
+    /// The element at a point of the viewport, through open shadow roots, and the control it is in, or the element itself when it is in none: what a press there reaches. A point outside the viewport, or one in a frame, is a problem, since the frame's page answers for itself.
+    function targetAt(point) {
+      if (!point || point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight) return { problem: "offscreen" };
+      let hit = document.elementFromPoint(point.x, point.y);
+      for (let depth = 0; hit && hit.shadowRoot && depth < 32; depth += 1) {
+        const inner = hit.shadowRoot.elementFromPoint(point.x, point.y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+      }
+      if (!hit) return { problem: "offscreen" };
+      if (tagOf(hit) === "iframe" || tagOf(hit) === "frame") return { problem: "inFrame", cover: describe(hit) };
+      let control = null;
+      for (let node = hit; node && node.nodeType === 1; node = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : node.parentNode && node.parentNode.host) {
+        if (isControl(node)) { control = node; break; }
+      }
+      const el = control || hit;
+      return { el, role: roleOf(el) || tagOf(el) };
+    }
+
+    function elementAt() {
+      const found = targetAt(op.point);
+      if (!found.el) return { url: location.href, problem: found.problem, cover: found.cover || null };
+      const facts = factsOf(found.el, found.role, 0, offsetOf(found.el));
+      return Object.assign({ url: location.href, facts, viewport: { w: innerWidth, h: innerHeight }, visual: visual() }, unusable(found.el) || {});
+    }
+
     function element() {
       if (!op.ref) {
         let el = document.activeElement;
@@ -928,10 +968,10 @@ public enum AgentPageScripts {
     const KEY_CODES = { Enter: "Enter", Escape: "Escape", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
       ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Space: "Space" };
 
-    function pointer(el, kinds, modifiers, detail) {
+    function pointer(el, kinds, modifiers, detail, at) {
       const win = windowOf(el);
       const rect = el.getBoundingClientRect();
-      const init = Object.assign({ bubbles: true, cancelable: true, composed: true, view: win, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+      const init = Object.assign({ bubbles: true, cancelable: true, composed: true, view: win, clientX: at ? at.x : rect.left + rect.width / 2, clientY: at ? at.y : rect.top + rect.height / 2,
         button: 0, detail: detail || 1, pointerId: 1, pointerType: "mouse", isPrimary: true }, modifiers);
       for (const kind of kinds) {
         const bubbles = !kind.endsWith("enter");
@@ -982,6 +1022,25 @@ public enum AgentPageScripts {
     function act() {
       const action = op.action;
       const reply = { url: location.href };
+      // One step of the pointer's glide: the element under the point gets a move, and over and enter when the pointer comes from another element, which gets out and leave.
+      if (action.kind === "move") {
+        const at = (p) => {
+          if (!p || p.x < 0 || p.y < 0 || p.x >= innerWidth || p.y >= innerHeight) return null;
+          let hit = document.elementFromPoint(p.x, p.y);
+          for (let depth = 0; hit && hit.shadowRoot && depth < 32; depth += 1) {
+            const inner = hit.shadowRoot.elementFromPoint(p.x, p.y);
+            if (!inner || inner === hit) break;
+            hit = inner;
+          }
+          return hit;
+        };
+        const el = at(action.point), before = at(action.from);
+        if (!el) return reply;
+        if (before && before !== el) pointer(before, ["pointerout", "pointerleave", "mouseout", "mouseleave"], {}, 0, action.point);
+        if (before !== el) pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter"], {}, 0, action.point);
+        pointer(el, ["pointermove", "mousemove"], {}, 0, action.point);
+        return reply;
+      }
       if (action.kind === "scroll" && !action.ref) {
         const amount = action.amount || Math.round((action.direction === "left" || action.direction === "right" ? innerWidth : innerHeight) * 0.8);
         const dx = action.direction === "left" ? -amount : action.direction === "right" ? amount : 0;
@@ -990,7 +1049,13 @@ public enum AgentPageScripts {
         return Object.assign(reply, { scrollX, scrollY });
       }
       let el = null;
-      if (action.ref) {
+      if (action.point) {
+        const found = targetAt(action.point);
+        if (!found.el) return Object.assign(reply, { problem: found.problem, cover: found.cover || null });
+        el = found.el;
+        const reason = unusable(el);
+        if (reason) return Object.assign(reply, reason);
+      } else if (action.ref) {
         const resolved = resolve(action.ref);
         if (!resolved.found) return Object.assign(reply, { problem: resolved.problem });
         el = resolved.found.el;
@@ -1005,17 +1070,18 @@ public enum AgentPageScripts {
       for (const name of action.modifiers || []) modifiers[MODIFIERS[name]] = true;
       switch (action.kind) {
         case "click": {
+          const at = action.point || null;
           for (let count = 1; count <= (action.count || 1); count += 1) {
-            pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown"], modifiers, count);
+            pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown"], modifiers, count, at);
             if (el.focus) el.focus();
-            pointer(el, ["pointerup", "mouseup"], modifiers, count);
-            if (Object.keys(modifiers).length || count > 1) pointer(el, ["click"], modifiers, count);
+            pointer(el, ["pointerup", "mouseup"], modifiers, count, at);
+            if (Object.keys(modifiers).length || count > 1 || at) pointer(el, ["click"], modifiers, count, at);
             else el.click();
           }
-          if ((action.count || 1) > 1) pointer(el, ["dblclick"], modifiers, 2);
+          if ((action.count || 1) > 1) pointer(el, ["dblclick"], modifiers, 2, at);
           break;
         }
-        case "hover": pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"], {}, 0); break;
+        case "hover": pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"], {}, 0, action.point || null); break;
         case "type": {
           if (!isEditable(el)) return Object.assign(reply, { problem: "notEditable" });
           typeInto(el, action.text || "", !!action.replace);
@@ -1123,6 +1189,20 @@ public enum AgentPageScripts {
         return reply;
       }
       let el = null, exact = false;
+      if (action.point) {
+        const found = targetAt(action.point);
+        if (!found.el) return Object.assign(reply, { problem: found.problem, cover: found.cover || null });
+        el = found.el;
+        const reason = unusable(el);
+        if (reason) return Object.assign(reply, reason);
+        // The control under the point must still be the one the policy read.
+        if (!action.expect || tagOf(el) !== action.expect.tag || found.role !== action.expect.role || nameOf(el, found.role) !== action.expect.name) return Object.assign(reply, { problem: "stale" });
+        reply.hit = describe(el);
+        reply.editable = false;
+        reply.point = { x: action.point.x, y: action.point.y };
+        reply.token = check.arm(el, false, action.kinds, action.need, action.holdMs);
+        return reply;
+      }
       if (action.ref) {
         const resolved = resolve(action.ref);
         if (!resolved.found) return Object.assign(reply, { problem: resolved.problem });
@@ -1178,7 +1258,7 @@ public enum AgentPageScripts {
       return { url: location.href };
     }
 
-    const operations = { snapshot, element, boxes, act, prepare, inputState, releaseInput };
+    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput };
     return JSON.stringify(operations[op.op]());
     """#
 }

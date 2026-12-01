@@ -1470,7 +1470,7 @@ extension AgentToolHost {
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {
-        tools(for: mode, scopes: scopes).filter { sessionServedTools.contains($0.name) }
+        tools(for: mode, scopes: scopes).filter { sessionServedTools.contains($0.name) } + [AgentToolCatalog.proposeHook]
     }
 
     func run(_ call: AgentToolCall, in session: AgentSession, searchesHistory: Bool) async -> AgentToolResult {

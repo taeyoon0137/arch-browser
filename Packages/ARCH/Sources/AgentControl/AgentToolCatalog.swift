@@ -221,9 +221,11 @@ public enum AgentToolCatalog {
             tab(),
             AgentToolParameter("area", .string, required: true, "viewport, full, or an element's ref."),
         ]),
-        AgentTool("click", .interacts, [], "Clicks an element and returns what it hit and the events that followed.", [
+        AgentTool("click", .interacts, [], "Clicks an element by its ref, or the point x, y of the viewport, as the user's mouse does, for what a snapshot gives no ref, such as a canvas or a map; returns what it hit and the events that followed.", [
             tab(),
-            ref(),
+            ref(required: false, "An element's ref from the tab's latest snapshot, such as e5. Give ref, or x and y."),
+            AgentToolParameter("x", .integer, "A point's distance from the viewport's left edge, in CSS pixels, as a viewport screenshot's text gives the viewport's size.", minimum: 0),
+            AgentToolParameter("y", .integer, "A point's distance from the viewport's top edge, in CSS pixels.", minimum: 0),
             AgentToolParameter("count", .integer, "1, the default, or 2 for a double click.", minimum: 1, maximum: 2),
             AgentToolParameter("modifiers", .list(["Shift", "Control", "Alt", "Meta"]), "Keys held during the click."),
         ]),
@@ -250,9 +252,11 @@ public enum AgentToolCatalog {
             AgentToolParameter("direction", .choice(["up", "down", "left", "right"]), "The direction to scroll the page."),
             AgentToolParameter("amount", .integer, "How far to scroll, in CSS pixels.", minimum: 1),
         ]),
-        AgentTool("hover", .interacts, [.allowedInReadOnly], "Moves the pointer over an element and returns the events that followed.", [
+        AgentTool("hover", .interacts, [.allowedInReadOnly], "Moves the pointer over an element by its ref, or to the point x, y of the viewport, and returns the events that followed.", [
             tab(),
-            ref(),
+            ref(required: false, "An element's ref from the tab's latest snapshot, such as e5. Give ref, or x and y."),
+            AgentToolParameter("x", .integer, "A point's distance from the viewport's left edge, in CSS pixels.", minimum: 0),
+            AgentToolParameter("y", .integer, "A point's distance from the viewport's top edge, in CSS pixels.", minimum: 0),
         ]),
         AgentTool("wait_for", .reads, [], "Waits until the tab's document loads, a text appears in the page, its address contains a text, or an element appears, and says whether that happened before timeout_ms.", [
             tab(),
@@ -379,6 +383,26 @@ public enum AgentToolCatalog {
         AgentToolParameter("timeout_ms", .integer, "How long to wait for a first event, at most \(number(AgentLimits.toolWaitSeconds * 1000)) milliseconds, the default.", minimum: 0, maximum: AgentLimits.toolWaitSeconds * 1000),
     ])
 
+    /// Proposes a hook as `arch-cli hooks add` does (`docs/hooks.md`, Hooks from outside programs): Arch shows the proposal sheet with the script, and the hook takes effect only after the user allows it with Touch ID or the login password. Offered to in-app sessions and to outside clients.
+    public static let proposeHook = AgentTool("propose_hook", .reads, [.waitsForUser], """
+        Proposes a browser hook that runs a JavaScript script on an event, as the user asked; call it only when the user's own message asks for a hook. Arch shows the proposal with its script to the user, who allows it with Touch ID, and the result says whether it was added, declined, or refused.         The script calls arch.events.on(event, async (event) => { … }) once when it loads; the run ends when the listener's promise settles. event.tab is the event's tab ({id, spaceId, kind, engine, isPinned, isSelected}, never its title or address) and event.hook.agent the agent options.         With the permission tabs.rename, await arch.tabs.rename(event.tab.id, name) suggests the tab's name. With the permission agent and agent_options, await arch.agent.run({ ...event.hook.agent, tabs: [event.tab.id] }) runs an agent that sees the tab's title and address and may call rename_tab.         A hook reaches only its event's tab and keeps at least its activity; a script of at most 256 KB with no network or storage.
+        """, [
+        AgentToolParameter("name", .string, required: true, "The hook's name, 1 to 100 characters."),
+        AgentToolParameter("event", .choice(AgentEventFilter.kinds), required: true, "The event that runs the hook."),
+        AgentToolParameter("loads", .choice(AgentHookAdd.loads), "For pageLoaded: the first load after the tab opens, a new address (the default), or every load."),
+        AgentToolParameter("spaces", .list(nil), "Space names, or Persona / Space names; the whole Persona when absent."),
+        AgentToolParameter("sites", .list(nil), "Site patterns such as example.com or *.example.com; all sites when absent."),
+        AgentToolParameter("except_sites", .list(nil), "Site patterns the hook skips."),
+        AgentToolParameter("engines", .list(["webkit", "chromium"]), "The engines whose tabs run the hook; both when absent."),
+        AgentToolParameter("tab_kinds", .list(nil), "Tab kinds, such as pinned or unpinned; all of the user's tabs when absent."),
+        AgentToolParameter("delay_ms", .integer, "The wait after the event, 0 to 60,000 milliseconds.", minimum: 0, maximum: 60_000),
+        AgentToolParameter("timeout_s", .integer, "The run's time limit, 1 to 600 seconds.", minimum: 1, maximum: 600),
+        AgentToolParameter("script", .string, required: true, "The JavaScript script."),
+        AgentToolParameter("permissions", .list(AgentHookAdd.permissions), "tabs.rename and agent."),
+        AgentToolParameter("agent_options", .string, #"With the agent permission: JSON as arch.agent.run takes it, such as {"prompt": "…", "model": {"tier": "fast"}, "tools": ["rename_tab"], "limits": {"timeout": 30, "rounds": 2, "toolCalls": 5}}. model is {"tier": "fast"|"standard"|"deep"}."#),
+        AgentToolParameter("record", .choice(AgentHookAdd.records), "activity, the default, logs each run; session also keeps the agent's conversation."),
+    ])
+
     /// The read-only tab request offered to an outside client's task session.
     public static let sessionTabRequest = AgentTool("request_tab", .reads, [.waitsForUser], "Asks the user to choose one tab to share for reading.", [
         AgentToolParameter("reason", .string, required: true, "Why this task needs another tab, shown to the user."),
@@ -397,6 +421,7 @@ public enum AgentToolCatalog {
     public static func tool(named name: String) -> AgentTool? {
         if name == renameTab.name { return renameTab }
         if name == watchEvents.name { return watchEvents }
+        if name == proposeHook.name { return proposeHook }
         return tools.first { $0.name == name }
     }
 

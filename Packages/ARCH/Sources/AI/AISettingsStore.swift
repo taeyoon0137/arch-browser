@@ -16,7 +16,8 @@ public final class AISettingsStore: ObservableObject {
 
     /// The contents of `ai.json`.
     private struct File: Codable {
-        static let currentVersion = 1
+        /// 2 added the preset's model names to a command-line preset that still listed only the tool's default.
+        static let currentVersion = 2
 
         var version = currentVersion
         var providers: [AIProviderConfiguration] = []
@@ -67,11 +68,21 @@ public final class AISettingsStore: ObservableObject {
                 isUnreadable = true
             }
         }
+        var topsUpPresets = false
+        if file.version < 2 {
+            for index in file.providers.indices {
+                guard case .commandLine(let tool) = file.providers[index].kind, let agent = tool.agent, !agent.presetModelNames.isEmpty,
+                      file.providers[index].models.map(\.name) == [""] else { continue }
+                file.providers[index].models += agent.presetModelNames.map { AIModelConfiguration(name: $0) }
+                topsUpPresets = true
+            }
+        }
         providers = file.providers
         routes = file.routes
         excludedSites = file.excludedSites
         limits = file.limits
         replacedUnreadableFile = isUnreadable
+        if topsUpPresets { scheduleSave() }
         // The AI module does not link AppKit, so it names the notification; a change made just before quitting still reaches the file.
         NotificationCenter.default.addObserver(forName: Notification.Name("NSApplicationWillTerminateNotification"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow() }

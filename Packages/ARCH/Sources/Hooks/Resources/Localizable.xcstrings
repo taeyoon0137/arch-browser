@@ -91,6 +91,16 @@
         }
       }
     },
+    "A session in Arch’s agent panel" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 에이전트 패널의 세션"
+          }
+        }
+      }
+    },
     "A test on a tab cannot stand in for a finished download." : {
       "localizations" : {
         "ko" : {
@@ -127,6 +137,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@”에서 훅 “%2$@” 추가를 허용하겠습니까?"
+          }
+        }
+      }
+    },
+    "Allowing asks for Touch ID or your login password. The hook becomes one of your own, which you can edit or remove in Settings ▸ AI ▸ Hooks." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용하려면 Touch ID 또는 로그인 암호가 필요합니다. 이 훅은 사용자의 훅이 되며, 설정 ▸ AI ▸ 훅에서 편집하거나 제거할 수 있습니다."
           }
         }
       }

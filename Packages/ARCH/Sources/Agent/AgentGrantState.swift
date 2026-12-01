@@ -213,6 +213,10 @@ struct AgentTabActivity: Equatable {
     var domInputTabs: Set<UUID> = []
     /// Agent tabs with a trusted action between its first `prepare` and its last read of the target check, whose next trusted action, and `hand_to_user`, wait for it.
     var inputTabs: Set<UUID> = []
+    /// Where trusted input last left the pointer in each tab's view, in points, from which the next glide starts.
+    var pointerPoints: [UUID: CGPoint] = [:]
+    /// Where the DOM events of a glide last left the pointer in each tab, in CSS pixels of the viewport.
+    var domPointerPoints: [UUID: CGPoint] = [:]
 
     /// The events of one launch stop growing past this many until the client calls again; the oldest go first.
     static let keptEvents = 200

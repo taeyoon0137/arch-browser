@@ -26,10 +26,18 @@ extension AIAgentKind {
         }
     }
 
-    /// A provider for the preset: the tool at `executable` with its own default model and two concurrent requests. Arch builds every argument, so the configuration has none.
+    /// A provider for the preset: the tool at `executable` with its own default model, the preset's model names, and two concurrent requests. Arch builds every argument, so the configuration has none.
     public func preset(executable: URL) -> AIProviderConfiguration {
         AIProviderConfiguration(name: title, kind: .commandLine(AICommandLineConfiguration(executable: executable, agent: self)),
-                                models: [AIModelConfiguration(name: "")], limits: .agentPreset)
+                                models: ([""] + presetModelNames).map { AIModelConfiguration(name: $0) }, limits: .agentPreset)
+    }
+
+    /// The model names the preset lists after the tool's default. Claude Code's `--model` takes these aliases for the latest model of each family (`claude --help`); with 2.1.332 they served claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5, and claude-haiku-5-5. Codex names its models in its own catalog, so its preset lists none.
+    public var presetModelNames: [String] {
+        switch self {
+        case .claudeCode: return ["fable", "opus", "sonnet", "haiku"]
+        case .codex: return []
+        }
     }
 
     /// The tool in the login shell's PATH, or in `searchPath` when given.

@@ -91,7 +91,7 @@ extension AgentToolHost {
 
     /// Runs an action as trusted input where the tab offers it, after any trusted action that still runs in the tab. Each call's preparation checks the element again, as `act` does, and arms the target check; the call then waits until the check has the call's events, cancelled ones included, so that an action whose events the check cancelled is `stale`, and one whose first event does not come within `inputCheckWait` is `stale` too, after which the tab acts through DOM events; a pointer move or a wheel turn that does not come goes again as DOM events instead. Once `type`'s text went, `didType` records the form for P5 at once, and a failure after it says that the field may hold the text.
     func trustedAction(_ tool: String, _ arguments: [String: AgentJSON], tab: AgentTabInfo, handle: String, access: AgentTabAccess, target: AgentRefTarget?, facts: AgentElementFacts?,
-                       state: AgentGrantState, mayAct: () -> Bool, didType: () -> Void) async -> TrustedInputOutcome {
+                       point: AgentPoint? = nil, visual: AgentVisualViewport? = nil, state: AgentGrantState, mayAct: () -> Bool, didType: () -> Void) async -> TrustedInputOutcome {
         guard access == .agentTab, (target?.frame ?? 0) == 0, let calls = Self.inputCalls(tool, arguments, facts: facts) else { return .useDOM }
         // The target check holds one action's check, which another action's arming would replace while the first one's events still come.
         while state.inputTabs.contains(tab.id) {
@@ -102,6 +102,17 @@ extension AgentToolHost {
         guard !state.domInputTabs.contains(tab.id), let input = host.trustedInput(of: tab.id) else { return .useDOM }
         state.inputTabs.insert(tab.id)
         defer { state.inputTabs.remove(tab.id) }
+        // A click or hover at a point glides the pointer there first, as a hand moves a mouse, before the target check is armed, so the moves over other elements on the way do not count against it. An engine that moves no pointer now, as WebKit outside the key window, skips the glide, and the click still goes.
+        if let point, let visual {
+            let end = Self.viewPoint(point, in: visual, zoomFactor: input.zoomFactor)
+            let start = state.pointerPoints[tab.id] ?? Self.glideStart(toward: end, viewport: visual, zoomFactor: input.zoomFactor)
+            for step in Self.glidePath(from: start, to: end) {
+                guard mayAct() else { return .ended(Self.ended) }
+                guard (try? input.input.movePointer(to: step.point, modifiers: [])) != nil else { break }
+                try? await Task.sleep(for: step.wait)
+            }
+            state.pointerPoints[tab.id] = end
+        }
         var hit: String?
         var typed = false
         func end(_ outcome: Outcome) -> TrustedInputOutcome {
@@ -118,7 +129,12 @@ extension AgentToolHost {
         }
         for (index, call) in calls.enumerated() {
             let reply: AgentInputReply
-            switch await pageScript(.prepare(preparation(for: call, tool: tool, arguments: arguments, target: target, facts: facts)), in: tab, as: AgentInputReply.self, handle: handle) {
+            var prepared = preparation(for: call, tool: tool, arguments: arguments, target: target, facts: facts)
+            if let point, let facts {
+                prepared.point = point
+                prepared.expect = AgentFocusedElement(facts)
+            }
+            switch await pageScript(.prepare(prepared), in: tab, as: AgentInputReply.self, handle: handle) {
             case .outcome(let failure): return end(failure)
             case .value(let value): reply = value
             }
@@ -166,6 +182,41 @@ extension AgentToolHost {
             }
         }
         return .done(AgentActionReply(url: tab.url?.absoluteString ?? "", hit: hit), trusted: true)
+    }
+
+    /// Where a glide starts in a tab the pointer has not been in yet: a third of the way in from the viewport's corner farther from the target, so the pointer still travels.
+    static func glideStart(toward end: CGPoint, viewport: AgentVisualViewport, zoomFactor: Double) -> CGPoint {
+        let width = viewport.w * viewport.scale * zoomFactor, height = viewport.h * viewport.scale * zoomFactor
+        return CGPoint(x: end.x > width / 2 ? width / 3 : width * 2 / 3, y: end.y > height / 2 ? height / 3 : height * 2 / 3)
+    }
+
+    /// The pointer's glide from `start` to `end`, in view points: a gentle curve to one side, eased in and out, with 8 to 40 moves over 180 to 650 milliseconds by distance, the last exactly at `end`. A move of less than 2 points is the end alone.
+    static func glidePath(from start: CGPoint, to end: CGPoint, using generator: inout some RandomNumberGenerator) -> [(point: CGPoint, wait: Duration)] {
+        let dx = end.x - start.x, dy = end.y - start.y
+        let distance = (dx * dx + dy * dy).squareRoot()
+        guard distance >= 2 else { return [(end, .milliseconds(10))] }
+        let steps = Int(min(max(distance / 12, 8), 40))
+        let total = min(max(150 + distance * 0.6, 180), 650)
+        // The curve's control points lie to one side of the line, by up to a sixth of its length.
+        let bend = Double.random(in: -1 ... 1, using: &generator) * distance / 6
+        let nx = -dy / distance, ny = dx / distance
+        let c1 = CGPoint(x: start.x + dx / 3 + nx * bend, y: start.y + dy / 3 + ny * bend)
+        let c2 = CGPoint(x: start.x + dx * 2 / 3 + nx * bend * 0.6, y: start.y + dy * 2 / 3 + ny * bend * 0.6)
+        var path: [(point: CGPoint, wait: Duration)] = []
+        for index in 1 ... steps {
+            let linear = Double(index) / Double(steps)
+            let t = linear * linear * (3 - 2 * linear)
+            let u = 1 - t
+            let x = u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x
+            let y = u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y
+            path.append((index == steps ? end : CGPoint(x: x, y: y), .milliseconds(Int(total / Double(steps)))))
+        }
+        return path
+    }
+
+    static func glidePath(from start: CGPoint, to end: CGPoint) -> [(point: CGPoint, wait: Duration)] {
+        var generator = SystemRandomNumberGenerator()
+        return glidePath(from: start, to: end, using: &generator)
     }
 
     /// A pointer move and a wheel turn give the page no activation, so one that reaches no check goes again as DOM events, and the tab keeps trusted input.

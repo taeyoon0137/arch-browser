@@ -11,6 +11,8 @@ struct WebContentsHostView: NSViewRepresentable {
     var onClick: (() -> Void)?
     /// Set while a prompt card covers the page, so that VoiceOver reads the card and not the page that waits under it.
     var hidesPageFromAccessibility = false
+    /// A page that waits under this one, at its size and in the window, which the engine draws ahead of a switch to it.
+    var standbyView: NSView? = nil
 
     func makeNSView(context: Context) -> ContainerView {
         let container = ContainerView()
@@ -25,6 +27,7 @@ struct WebContentsHostView: NSViewRepresentable {
         container.onClick = onClick
         container.hidesPageFromAccessibility = hidesPageFromAccessibility
         container.setContentView(contentView)
+        container.setStandbyView(standbyView === contentView ? nil : standbyView)
     }
 
     // The page leaves the window with its pane, as it does when another tab takes its place.
@@ -51,11 +54,26 @@ struct WebContentsHostView: NSViewRepresentable {
         func setContentView(_ view: NSView?) {
             guard requestedContentView !== view else { return }
             requestedContentView = view
-            subviews.forEach { $0.removeFromSuperview() }
+            // A page that waited under the shown one stays in the window and only comes to the front.
+            subviews.filter { $0 !== view }.forEach { $0.removeFromSuperview() }
+            if view === standbyView { standbyView = nil }
             guard let view else { return }
             // Keep the previous viewport until a newly created container receives its size.
             if !bounds.isEmpty { view.frame = bounds }
-            addSubview(view)
+            if view.superview === self { addSubview(view, positioned: .above, relativeTo: nil) } else { addSubview(view) }
+        }
+
+        private weak var standbyView: NSView?
+
+        /// Puts a page under the shown one, at its size, or takes the one there away. A page in another window, or the shown one, never waits here.
+        func setStandbyView(_ view: NSView?) {
+            guard standbyView !== view else { return }
+            if let old = standbyView, old !== requestedContentView, old.superview === self { old.removeFromSuperview() }
+            standbyView = nil
+            guard let view, view !== requestedContentView, view.superview == nil, let shown = requestedContentView, shown.superview === self else { return }
+            view.frame = bounds
+            addSubview(view, positioned: .below, relativeTo: shown)
+            standbyView = view
         }
 
         // The page under a card has no accessibility children, so VoiceOver cannot move into it.

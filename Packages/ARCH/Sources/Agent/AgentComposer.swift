@@ -286,14 +286,21 @@ public struct AgentComposer: View {
 
     private var modelMenu: some View {
         Menu {
-            ForEach(models, id: \.self) { model in
-                Button { context.model = model; context.effort = nil } label: {
-                    if model == selectedModel { Label(settings.title(of: model), systemImage: "checkmark") } else { Text(settings.title(of: model)) }
+            Picker(localized("Model"), selection: Binding(get: { selectedModel }, set: { context.model = $0; context.effort = nil })) {
+                ForEach(models, id: \.self) { model in Text(settings.title(of: model)).tag(Optional(model)) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            if !effortLevels.isEmpty {
+                Divider()
+                Picker(localized("Effort"), selection: $context.effort) {
+                    Text("Tool\u{2019}s default", bundle: .module).tag(String?.none)
+                    ForEach(effortLevels, id: \.self) { Text($0).tag(Optional($0)) }
                 }
+                .pickerStyle(.inline)
             }
         } label: {
-            // The provider's name alone, such as "Claude Code"; the menu lists each model in full.
-            Text(selectedModel.map { model in settings.providers.first { $0.id == model.provider }?.name ?? settings.title(of: model) } ?? localized("Choose a model…"))
+            Text(modelLabel)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -305,16 +312,18 @@ public struct AgentComposer: View {
         .help(localized("Model"))
     }
 
-    /// The Agents Persona and the effort, which a task rarely changes.
+    /// The chosen model, or the provider's name for the tool's default, then the chosen effort, such as "opus · high", which fits beside the mode; the menu lists each model in full.
+    private var modelLabel: String {
+        guard let model = selectedModel else { return localized("Choose a model…") }
+        var parts = [model.model.isEmpty ? settings.providers.first { $0.id == model.provider }?.name ?? settings.title(of: model) : model.model]
+        if let effort = context.effort, effortLevels.contains(effort) { parts.append(effort) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// The Agents Persona, which a task rarely changes.
     private var moreMenu: some View {
         Menu {
             Toggle(localized("Use the Agents Persona"), isOn: $context.usesAgentsPersona)
-            if !effortLevels.isEmpty {
-                Picker(localized("Effort"), selection: $context.effort) {
-                    Text("Tool\u{2019}s default", bundle: .module).tag(String?.none)
-                    ForEach(effortLevels, id: \.self) { Text($0).tag(Optional($0)) }
-                }
-            }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.callout)

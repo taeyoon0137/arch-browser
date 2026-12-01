@@ -381,4 +381,31 @@ private func answering(_ text: String) -> [Step] {
         }
         #expect(AIModelTier.allCases.map { AIFeatureID.tier($0).rawValue } == ["tier.fast", "tier.standard", "tier.deep"])
     }
+
+    /// The Claude Code preset lists the tool's default and the four family aliases; a file from before them gets them once, only where the preset still lists the default alone.
+    @Test func theClaudeCodePresetListsTheFamilyAliasesAndOldFilesGetThem() throws {
+        let preset = AIAgentKind.claudeCode.preset(executable: URL(fileURLWithPath: "/usr/bin/false"))
+        #expect(preset.models.map(\.name) == ["", "fable", "opus", "sonnet", "haiku"])
+        #expect(AIAgentKind.codex.preset(executable: URL(fileURLWithPath: "/usr/bin/false")).models.map(\.name) == [""])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var untouched = preset
+        untouched.models = [AIModelConfiguration(name: "")]
+        var chosen = preset
+        chosen.id = AIProviderID()
+        chosen.models = [AIModelConfiguration(name: ""), AIModelConfiguration(name: "claude-opus-5-5")]
+        let file = directory.appendingPathComponent("ai.json")
+        let data = try JSONEncoder().encode(["version": AnyEncodable(1), "providers": AnyEncodable([untouched, chosen])])
+        try data.write(to: file)
+        let store = AISettingsStore(fileURL: file, keys: InMemoryKeys())
+        #expect(store.providers[0].models.map(\.name) == ["", "fable", "opus", "sonnet", "haiku"])
+        #expect(store.providers[1].models.map(\.name) == ["", "claude-opus-5-5"])
+    }
+}
+
+private struct AnyEncodable: Encodable {
+    let value: any Encodable
+    init(_ value: any Encodable) { self.value = value }
+    func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
 }

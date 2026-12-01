@@ -263,7 +263,7 @@ private final class WaitLog: @unchecked Sendable {
         let data = try Data(contentsOf: store.fileURL)
         #expect(!String(decoding: data, as: UTF8.self).contains("secret-key"))
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(object["version"] as? Int == 1)
+        #expect(object["version"] as? Int == 2)
         #expect(object["excludedSites"] as? [String] == ["file:", "local-network"])
         let provider = try #require((object["providers"] as? [[String: Any]])?.first)
         let http = try #require((provider["kind"] as? [String: Any])?["http"] as? [String: Any])

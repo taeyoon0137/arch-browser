@@ -24,6 +24,8 @@ public struct HookProposalReview: Sendable {
     /// The agent run's instructions, which the program wrote; nil without `agent`.
     public var prompt: String?
     public var script: String
+    /// Proposed by an in-app agent session for the user, so the hook becomes the user's own and no program's access can pause it.
+    public var isFromSession = false
 
     /// What the sheet says about the names a hook gives (`docs/hooks.md`, Hooks from outside programs).
     public static let tabNamesSentence = localized("Names this hook gives your tabs are saved in Arch's session file, which other programs on this Mac can read.")
@@ -147,7 +149,8 @@ struct HookProposalSheetView: View {
             .frame(height: 220)
             .background(Color(nsColor: .textBackgroundColor))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
-            Text("Allowing asks for Touch ID or your login password. The hook pauses when this program's access ends.", bundle: .module)
+            Text(review.isFromSession ? localized("Allowing asks for Touch ID or your login password. The hook becomes one of your own, which you can edit or remove in Settings ▸ AI ▸ Hooks.")
+                                      : localized("Allowing asks for Touch ID or your login password. The hook pauses when this program's access ends."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

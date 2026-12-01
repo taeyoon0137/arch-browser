@@ -1559,6 +1559,8 @@ import Foundation
         let outcome: AgentToolHost.Outcome
         if call.name == "request_tab" {
             outcome = AgentToolHost.Outcome(result: await requestSharedTab(call, in: session, epoch: epoch, generation: generation, connectionID: connectionID, deadline: deadline, isConnected: isConnected))
+        } else if call.name == AgentToolCatalog.proposeHook.name {
+            outcome = await proposeSessionHook(call, in: session)
         } else {
             outcome = await toolHost.runSession(call, in: session, searchesHistory: searchesHistory(session))
         }
@@ -1578,6 +1580,22 @@ import Foundation
             session.recordRead(read)
         }
         return outcome
+    }
+
+    /// An in-app session's `propose_hook`: the caps of hooks from programs within the session's Persona, the same proposal sheet and Touch ID, and, once allowed, a hook of the user's own, since the user asked for it in Arch.
+    private func proposeSessionHook(_ call: AgentToolCall, in session: AgentSession) async -> AgentToolHost.Outcome {
+        if let problem = AgentToolHost.problem(with: call.arguments, for: AgentToolCatalog.proposeHook) { return AgentToolHost.error("invalidArguments", problem) }
+        guard let registrar = hookRegistrar else { return AgentToolHost.error("notAvailable", "Arch cannot reach its hooks now.") }
+        let add: AgentHookAdd
+        do { add = try AgentHookAdd.fromToolArguments(call.arguments) } catch { return AgentToolHost.error("invalidArguments", error.message) }
+        let identity = AgentClientIdentity(key: .unsigned(path: "arch-session:\(session.id.uuidString)", codeHash: ""), name: session.title,
+                                           executablePath: "", host: nil, isInterpreter: false)
+        let grant = AgentGrant(client: identity, personaID: session.personaID, spaceID: session.spaceID, level: session.mode, scopes: AgentGrantScopes(),
+                               expiry: .once, grantedAt: dependencies.now())
+        let answer = await proposeHook(add, registrar: registrar, grant: grant, propose: { proposal in
+            await registrar.proposeFromSession(proposal, sessionTitle: session.title)
+        })
+        return AgentToolHost.Outcome(result: Self.proposeHookResult(answer))
     }
 
     /// The card keeps local titles and addresses. Only the resulting read handle goes to the model.
@@ -2169,7 +2187,7 @@ extension AgentService {
 
     /// The tools of outside programs beside the tool host's: `watch_events` with Watch Browser Events, and before a grant, since the grant sheet may allow it.
     static func programTools(for grant: AgentGrant?) -> [String] {
-        [AgentToolCatalog.renameTab.name] + (grant.map { $0.scopes.watchEvents } ?? true ? [AgentToolCatalog.watchEvents.name] : [])
+        [AgentToolCatalog.renameTab.name] + (grant.map { $0.scopes.watchEvents } ?? true ? [AgentToolCatalog.watchEvents.name] : []) + [AgentToolCatalog.proposeHook.name]
     }
 
     /// Records the event in each watching grant's buffer and queues it for that grant's subscriptions that take it. While outside access is off, no grant records anything.
@@ -2302,26 +2320,60 @@ extension AgentService {
                 guard let add = try? params?.decode(as: AgentHookAdd.self) else {
                     return replyError(connection, requestID, .invalidParams("hooks/add takes the hook's name, event, filter, script, permissions, and agent options."))
                 }
-                let answer: AgentHookAddResult
-                do {
-                    let proposal = try AgentHookProposal.make(add, grant: grant, spaces: grant.allowedSpaces(in: host))
-                    endpoint?.send(.notification(method: AgentControlMethod.progressNotification, params: ["call": requestID.json, "message": "Waiting for your approval in Arch\u{2026}"]), to: connection.id)
-                    switch await registrar.propose(proposal, from: identity, grant: grant) {
-                    case .added(let id): answer = AgentHookAddResult(status: .added, hook: id)
-                    case .declined(let reason): answer = AgentHookAddResult(status: .declined, message: reason)
-                    case .refused(let reason): answer = AgentHookAddResult(status: .refused, message: reason)
-                    }
-                } catch {
-                    answer = AgentHookAddResult(status: .refused, message: (error as? AgentHookRefusal)?.message ?? "\(error)")
-                }
+                let answer = await proposeHook(add, registrar: registrar, grant: grant, waiting: { [weak self] in
+                    self?.endpoint?.send(.notification(method: AgentControlMethod.progressNotification, params: ["call": requestID.json, "message": "Waiting for your approval in Arch\u{2026}"]), to: connection.id)
+                }, propose: { proposal in
+                    await registrar.propose(proposal, from: identity, grant: grant)
+                })
                 guard connections[connection.id] != nil, !running.isCancelled else { return }
                 reply(connection, requestID, Self.json(answer))
             }
         }
     }
 
+    /// Checks a proposal against the caps of hooks from programs, within the grant's Persona and spaces, and returns the registrar's answer as `hooks/add` and `propose_hook` report it. `waiting` runs once the proposal passed the checks and the sheet is about to show.
+    func proposeHook(_ add: AgentHookAdd, registrar: any AgentHookRegistrar, grant: AgentGrant, waiting: () -> Void = {},
+                     propose: (AgentHookProposal) async -> AgentHookDecision) async -> AgentHookAddResult {
+        do {
+            let proposal = try AgentHookProposal.make(add, grant: grant, spaces: grant.allowedSpaces(in: host))
+            waiting()
+            switch await propose(proposal) {
+            case .added(let id): return AgentHookAddResult(status: .added, hook: id)
+            case .declined(let reason): return AgentHookAddResult(status: .declined, message: reason)
+            case .refused(let reason): return AgentHookAddResult(status: .refused, message: reason)
+            }
+        } catch {
+            return AgentHookAddResult(status: .refused, message: (error as? AgentHookRefusal)?.message ?? "\(error)")
+        }
+    }
+
+    /// `propose_hook`'s result: `ok` with the hook's ID once added, `denied` when the user did not allow it, `refused` with the rule's sentence.
+    static func proposeHookResult(_ answer: AgentHookAddResult) -> AgentToolResult {
+        switch answer.status {
+        case .added:
+            return AgentToolResult(status: .ok, text: "The user allowed the hook. It runs from now on.", structured: ["hook": .string(answer.hook?.uuidString ?? "")])
+        case .declined:
+            return AgentToolResult(status: .denied, text: answer.message ?? "The user did not allow the hook.")
+        case .refused:
+            return AgentToolResult(status: .refused, code: "hookRefused", text: answer.message ?? "Arch refused the hook.")
+        }
+    }
+
+    /// An outside client's `propose_hook`, as `hooks/add` with the client's identity and grant.
+    private func proposeHookCall(_ call: AgentToolCall, for grant: AgentGrant) async -> AgentToolHost.Outcome {
+        if let problem = AgentToolHost.problem(with: call.arguments, for: AgentToolCatalog.proposeHook) { return AgentToolHost.error("invalidArguments", problem) }
+        guard let registrar = hookRegistrar else { return AgentToolHost.error("notAvailable", "Arch cannot reach its hooks now.") }
+        let add: AgentHookAdd
+        do { add = try AgentHookAdd.fromToolArguments(call.arguments) } catch { return AgentToolHost.error("invalidArguments", error.message) }
+        let answer = await proposeHook(add, registrar: registrar, grant: grant, propose: { proposal in
+            await registrar.propose(proposal, from: grant.client, grant: grant)
+        })
+        return AgentToolHost.Outcome(result: Self.proposeHookResult(answer))
+    }
+
     /// An outside client's call: `watch_events` reads the grant's event buffer here, with the tool host's argument check and daily count, and every other tool, `rename_tab` with P19's card among them, runs in the tool host.
     private func runOutsideCall(_ call: AgentToolCall, for grant: AgentGrant, connectionID: UUID, callID: Int?) async -> AgentToolHost.Outcome {
+        if call.name == AgentToolCatalog.proposeHook.name { return await proposeHookCall(call, for: grant) }
         guard call.name == AgentToolCatalog.watchEvents.name else {
             return await toolHost(connectionID: connectionID, callID: callID).run(call, for: grant, state: state(for: grant))
         }
