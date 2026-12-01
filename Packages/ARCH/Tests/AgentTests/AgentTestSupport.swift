@@ -304,6 +304,7 @@ import Testing
     private let continuation: AsyncThrowingStream<AIAgentEvent, any Error>.Continuation
     var processID: pid_t?
     var processDidStart: ((pid_t) -> Void)?
+    var toolPermission: ((AIAgentToolPermission) async -> AIAgentToolPermission.Answer)?
     private(set) var sent: [String] = []
     private(set) var stops = 0
     private(set) var endedKeepingThread: Bool?

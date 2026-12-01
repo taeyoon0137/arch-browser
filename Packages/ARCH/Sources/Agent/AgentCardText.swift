@@ -4,6 +4,11 @@ import ARCHEngine
 import Foundation
 
 @MainActor enum AgentCardText {
+    /// A call of a tool on one of the user's own MCP servers.
+    static func toolServerCall(name: String, server: String) -> String {
+        localized("Use \(name) on \(server)")
+    }
+
     /// An element as the card names it: its name in quotes whose closing quote inside is doubled, its role, or the page.
     static func element(_ facts: AgentElementFacts?) -> String {
         guard let facts else { return localized("the page") }

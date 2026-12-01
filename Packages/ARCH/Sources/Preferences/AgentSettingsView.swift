@@ -68,10 +68,11 @@ struct AgentSettingsPage: View {
             }
             Toggle(localized("Let In-App Agents Search History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
             Toggle(localized("Keep Codex\u{2019}s Copy of Agent Conversations"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
+            Toggle(localized("Let In-App Agents Use Claude Code\u{2019}s Own MCP Servers"), isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers))
         } header: {
             Text("Agent Sessions", bundle: .module)
         } footer: {
-            formFootnote(localized("A session you start begins in this mode. You can lower it at any time; raising it asks first. Sessions a program starts with arch-cli task begin at most in this mode. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions."))
+            formFootnote(localized("A session you start begins in this mode. You can lower it at any time; raising it asks first. Sessions a program starts with arch-cli task begin at most in this mode. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions. Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; each call of their tools asks first unless the session is in Always Allow."))
         }
         .disabled(!service.canChangeSettings)
     }

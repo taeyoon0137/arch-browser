@@ -26,6 +26,7 @@ extension AgentSessionRunning {
     func toolCallDidEnd()
     func toolListDidChange(_ tools: [String])
     func endProcesses()
+    var toolPermission: ((AIAgentToolPermission) async -> AIAgentToolPermission.Answer)? { get set }
 }
 
 extension AIAgentSession: AgentCommandLineRunning {}
@@ -148,6 +149,8 @@ extension AgentAPISession: AgentSessionRunning {
     var reportedTools: [String]
     /// The service's: tells the session's connections that their tools changed, after a mode change.
     var modeDidChange: (() -> Void)?
+    /// The tools of the user's own MCP servers that the user allowed for this session, by full name.
+    var allowedToolServerTools: Set<String> = []
     /// Ends every card this session owns, questions and tab requests, when its turn ends, it is stopped or taken over, or it ends.
     var dismissQuestions: (() -> Void)?
     /// Withdraw outstanding tab requests that display a tab whose sharing has changed.
