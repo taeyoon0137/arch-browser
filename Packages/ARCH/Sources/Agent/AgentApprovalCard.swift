@@ -101,7 +101,7 @@ struct AgentApprovalCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(AgentPanelFill.exactText))
             }
-            if let note = approval.exactTextNote {
+            if let note = approval.displayExactTextNote ?? approval.exactTextNote {
                 Text(note)
                     .font(.system(size: AgentPanelMetrics.detailSize))
                     .foregroundStyle(.secondary)

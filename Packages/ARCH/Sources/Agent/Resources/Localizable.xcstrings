@@ -541,6 +541,16 @@
         }
       }
     },
+    "Arch has no file types from the page, so the panel offers every file." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 파일 형식을 지정하지 않아 패널에 모든 파일이 표시됩니다."
+          }
+        }
+      }
+    },
     "Arch has no key from the Keychain to protect these settings." : {
       "localizations" : {
         "ko" : {
@@ -2741,6 +2751,26 @@
         }
       }
     },
+    "The page accepts %@ and %lld more." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 받는 형식: %1$@ 외 %2$lld개."
+          }
+        }
+      }
+    },
+    "The page accepts %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 받는 형식: %@."
+          }
+        }
+      }
+    },
     "The page changed" : {
       "localizations" : {
         "ko" : {
@@ -2757,6 +2787,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페이지가 이동함"
+          }
+        }
+      }
+    },
+    "The page names file types that macOS does not know, so the panel offers every file." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 macOS가 모르는 파일 형식을 지정해 패널에 모든 파일이 표시됩니다."
+          }
+        }
+      }
+    },
+    "The page receives every file in the folder." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 폴더의 모든 파일을 받습니다."
+          }
+        }
+      }
+    },
+    "The page suggests the name %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 제안한 이름: %@."
           }
         }
       }
@@ -3237,6 +3297,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "직접 제어 중"
+          }
+        }
+      }
+    },
+    "You pick in Arch's panel. The agent learns only how many items you chose." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 패널에서 직접 고르세요. 에이전트는 고른 항목의 개수만 알게 됩니다."
           }
         }
       }

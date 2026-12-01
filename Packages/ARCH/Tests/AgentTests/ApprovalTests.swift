@@ -456,6 +456,8 @@ import Testing
         #expect(card.kind == .fileChooser && card.rules == [.p7] && !card.isSensitive && !card.needsAuthentication && card.offers == [.allowOnce, .deny, .denyAndStop])
         #expect(card.action == "Choose files for \(asker) (\(handle))" && card.site == "upload.example" && card.tabID == tabID && card.tabHandle == handle)
         #expect(card.exactText == nil && card.exactTextNote == "The page accepts image/*, .pdf. You pick in Arch's panel. The agent learns only how many items you chose.")
+        // The card shows its note in the language Arch runs in, English in the tests.
+        #expect(card.displayExactTextNote == card.exactTextNote)
         // Another chooser while the card waits gets no file and no card of its own.
         let second = FakeChooserPanel()
         fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: second)
@@ -484,6 +486,7 @@ import Testing
         let deniedCard = try await fixture.waitForCard()
         #expect(deniedCard.action == "Choose a file for a page on \u{201C}docs.example\u{201D} (\(handle))")
         #expect(deniedCard.exactTextNote == "Arch has no file types from the page, so the panel offers every file. You pick in Arch's panel. The agent learns only how many items you chose.")
+        #expect(deniedCard.displayExactTextNote == deniedCard.exactTextNote)
         await fixture.toolHost.approvals.answer(deniedCard.id, with: .deny, in: window)
         #expect(denied.windows.isEmpty && denied.received == [nil])
         // Cancel in the panel gives the page no file.
@@ -493,6 +496,7 @@ import Testing
         let folderCard = try await fixture.waitForCard()
         #expect(folderCard.action == "Choose a folder for a page on \u{201C}docs.example\u{201D} (\(handle))")
         #expect(folderCard.exactTextNote == "The page receives every file in the folder. You pick in Arch's panel. The agent learns only how many items you chose.")
+        #expect(folderCard.displayExactTextNote == folderCard.exactTextNote)
         await fixture.toolHost.approvals.answer(folderCard.id, with: .allowOnce, in: window)
         cancelled.pick(nil)
         #expect(cancelled.windows == [window] && cancelled.received == [nil])

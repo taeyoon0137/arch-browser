@@ -967,8 +967,11 @@ import UserNotifications
         #expect(info.status == .ok)
         #expect(info.text.hasPrefix("This session works in Default / Home (s1), in Read Only."))
         #expect(info.text.contains("Site scope: no sites yet."))
-        #expect(info.text.contains("An address you write opens without asking only when a page or the user showed it"))
+        // Only Ask Before Acting asks about written addresses (P13), and Arch refuses only excluded sites, internal pages, and other clients' tabs.
+        #expect(info.text.contains("An address you write opens without asking."))
         #expect(info.text.contains("Interactions other than scroll and hover are refused"))
+        #expect(info.text.contains("Arch refuses only sites excluded from AI, internal pages, and tabs you were not given."))
+        #expect(!info.text.contains("Arch refuses typing passwords"))
         #expect(info.text.contains("\(AgentLimits.toolCallsPerTurn - 1) of \(AgentLimits.toolCallsPerTurn) tool calls left for this message"))
         #expect(session.items.contains { $0.kind == .step(AgentStep(tool: "session_info", sentence: catalogText("Read the session\u{2019}s details"), tabHandle: nil, tabID: nil, status: .ok, sourceSentence: "Read the session\u{2019}s details")) })
         #expect(service.activity.entries.last?.sessionID == session.id && service.activity.entries.last?.tool == "session_info")

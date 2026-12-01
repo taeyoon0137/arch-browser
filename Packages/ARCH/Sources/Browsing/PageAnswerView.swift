@@ -217,6 +217,9 @@ enum PageReply {
             // An asterisk next to the marks belongs to them, as in ***bold italic***, so it is not the punctuation that needs the mark.
             text = text.replacingOccurrences(of: #"(?<=[[\p{P}\p{S}]&&[^*]])\*\*"#, with: emphasisMark + "**", options: .regularExpression)
             text = text.replacingOccurrences(of: #"\*\*(?=[[\p{P}\p{S}]&&[^*]])"#, with: "**" + emphasisMark, options: .regularExpression)
+            // A code span's backtick is punctuation too, as in **`name`**로, though it ends the part: marks that touch it get the same space.
+            if index > 0, text.hasPrefix("**") { text = emphasisMark + text }
+            if part.endIndex != markdown.endIndex, text.hasSuffix("**") { text += emphasisMark }
             result += text
         }
         return result

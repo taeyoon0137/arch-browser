@@ -95,6 +95,29 @@ import Foundation
     }
 
     /// P7's card.
+    /// A P7 card's note under its title: the types the page accepts, the folder, or the name it suggests, and that the user picks.
+    static func chooserNote(_ request: EngineFileChooserRequest, listing listed: Int, suggestedName: String?) -> String {
+        var sentences: [String] = []
+        switch request.mode {
+        case .openFile, .openFiles:
+            let types = request.acceptedTypes
+            if types.isEmpty {
+                sentences.append(localized("Arch has no file types from the page, so the panel offers every file."))
+            } else if request.allowedContentTypes == nil {
+                sentences.append(localized("The page names file types that macOS does not know, so the panel offers every file."))
+            } else {
+                let list = types.prefix(listed).joined(separator: ", ")
+                let more = types.count - listed
+                sentences.append(more > 0 ? localized("The page accepts \(list) and \(more) more.") : localized("The page accepts \(list)."))
+            }
+        case .openFolder: sentences.append(localized("The page receives every file in the folder."))
+        case .save:
+            if let suggestedName { sentences.append(localized("The page suggests the name \("\u{201C}\(suggestedName)\u{201D}").")) }
+        }
+        sentences.append(localized("You pick in Arch's panel. The agent learns only how many items you chose."))
+        return sentences.joined(separator: " ")
+    }
+
     static func chooser(_ mode: EngineFileChooserRequest.Mode, asker: String, handle: String) -> String {
         let what: String
         switch mode {

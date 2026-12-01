@@ -130,6 +130,8 @@ public struct AgentApproval: Identifiable {
     public var exactText: String?
     /// Arch's note under the exact text, as what an allowance for the page or site lets the site receive.
     public var exactTextNote: String?
+    /// The note as the card shows it, in the language Arch runs in; nil shows `exactTextNote`.
+    public var displayExactTextNote: String?
     /// A P13 card's question: the address it would open, whose parts the session has not seen the card marks.
     var addressQuestion: AgentAddressQuestion?
     /// The agent's explanation, its question, or its message.
