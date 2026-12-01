@@ -33,23 +33,26 @@ struct SidebarBottomBar: View {
         return max(0.3, pow(0.7, CGFloat(distance)))
     }
 
-    /// The symbols followed by the new space button, with a divider before each Persona's group but the first. When scrolling, items also shrink toward the strip's ends so none appears cut off; dividers keep their size.
+    /// The current space's symbol in its tint, or in the primary color for gray, which would otherwise match the other symbols.
+    private func currentSymbolColor(for tint: SpaceTint) -> Color {
+        tint == .gray ? .primary : theme.symbolColor(for: tint)
+    }
+
+    /// The symbols followed by the new space button, in Persona order. When scrolling, items also shrink toward the strip's ends so none appears cut off.
     private func strip(shrinksAtEdges: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(Array(session.spaces.enumerated()), id: \.element.id) { index, space in
-                if index > 0, session.spaces[index - 1].resolvedPersonaID != space.resolvedPersonaID {
-                    PersonaDivider()
-                }
                 let isCurrent = space.id == windowModel.currentSpaceID
                 let isTabTarget = sidebarDrag.targetSpaceID == space.id
                 // The bar lists every Persona's spaces, so with several Personas the label names the space's Persona (Persona rule 7).
                 let label = session.displayedPlace(ofPersona: space.resolvedPersonaID, space: space) ?? space.name
                 // The release that ends a drag of the symbol does not also switch spaces.
                 Button(action: { if sidebarDrag.item == nil { windowModel.switchToSpace(space.id) } }) {
+                    // One font size, scaled down for the other spaces, so a change of space resizes the symbols with the bar's spring. The other spaces stay faint, brightening under the pointer.
                     Image(systemName: space.symbol)
-                        .font(.system(size: isCurrent ? 12 : 9))
-                        .foregroundStyle(isCurrent || isTabTarget ? theme.symbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? Color.primary : Color.secondary))
-                        .scaleEffect(scale(at: index) * (isTabTarget ? 1.4 : 1))
+                        .font(.system(size: 12))
+                        .foregroundStyle(isCurrent || isTabTarget ? currentSymbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? Color.primary : Color.primary.opacity(0.35)))
+                        .scaleEffect(scale(at: index) * (isCurrent ? 1 : 0.75) * (isTabTarget ? 1.4 : 1))
                         .frame(width: Self.itemWidth, height: 26)
                         .contentShape(Rectangle())
                 }
@@ -135,17 +138,6 @@ private struct EdgeShrink: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// A middle dot between Personas' groups of space symbols. It takes back the strip's spacing, so a symbol sits about as far from the dot as from its neighbor, since each symbol already has room around it in its frame.
-private struct PersonaDivider: View {
-    var body: some View {
-        Circle()
-            .fill(Color.primary.opacity(0.3))
-            .frame(width: 3, height: 3)
-            .padding(.horizontal, -2)
-            .accessibilityHidden(true)
     }
 }
 
