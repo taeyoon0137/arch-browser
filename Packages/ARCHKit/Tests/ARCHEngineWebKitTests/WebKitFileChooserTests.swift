@@ -152,6 +152,28 @@ import WebKit
         #expect(recorder.requests.map(\.mode) == [.openFile])
     }
 
+    /// The click with the user's gesture at a file input's point opens its chooser, which a click without the gesture does not; a point with no element runs no click.
+    @Test func aGestureClickAtAFileInputsPointOpensItsChooser() async throws {
+        let tab = try await loadedTab()
+        let recorder = ChooserRecorder(answer: [file("a.txt")])
+        tab.uiDelegate = recorder
+        let box = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
+            tab.webView.evaluateJavaScript("(() => { const r = document.getElementById('one').getBoundingClientRect(); return (r.left + r.width / 2) + ',' + (r.top + r.height / 2); })()",
+                                           in: nil, in: .defaultClient) { continuation.resume(with: $0.map { $0 as? String }) }
+        }
+        let parts = try #require(box?.split(separator: ",").compactMap { Double($0) })
+        let clicked = await withCheckedContinuation { continuation in
+            tab.clickWithUserGesture(atCSSPoint: CGPoint(x: parts[0], y: parts[1])) { continuation.resume(returning: $0) }
+        }
+        #expect(clicked)
+        #expect(try await logEntry(startingWith: "one:", in: tab) == "one:a.txt")
+        #expect(recorder.requests.map(\.mode) == [.openFile])
+        let nothing = await withCheckedContinuation { continuation in
+            tab.clickWithUserGesture(atCSSPoint: CGPoint(x: -10, y: -10)) { continuation.resume(returning: $0) }
+        }
+        #expect(!nothing)
+    }
+
     /// A plugin's page run uses only the evaluation without a user gesture.
     /// Its `click()` therefore opens no chooser.
     /// It runs nothing while the private API flags switch plugins' page runs off.

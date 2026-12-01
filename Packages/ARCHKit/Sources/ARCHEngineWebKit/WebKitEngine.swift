@@ -529,6 +529,12 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     public func captureViewport(completion: @escaping (NSImage?) -> Void) {
         webView.takeSnapshot(with: nil) { image, _ in completion(image) }
     }
+    /// Public evaluation runs as though the user clicked, which gives the page's click the user's gesture, in a content world of its own.
+    public func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) {
+        webView.evaluateJavaScript(Self.gestureClickExpression(at: point), in: nil, in: WKContentWorld.world(name: "arch.gesture")) { result in
+            completion((try? result.get()) as? Bool == true)
+        }
+    }
     /// `takeSnapshot` draws only what is on screen and leaves the rest of a larger rectangle blank, so the whole page comes from `createPDF`, which draws the document from its top-left corner at the current zoom as one page. The page is drawn off the main thread at the window's backing scale, or lower when a side would otherwise pass `maximumCaptureSide` pixels.
     public func captureFullPage(completion: @escaping (NSImage?) -> Void) {
         let scale = webView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1

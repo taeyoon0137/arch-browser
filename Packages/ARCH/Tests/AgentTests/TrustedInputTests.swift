@@ -102,11 +102,13 @@ import Testing
         // Text with a line break or a control character, which can submit a form, keeps DOM events, and so does empty text.
         for text in ["a\nb", "a\r\nb", "a\u{7}b", ""] { #expect(AgentToolHost.inputCalls("type", ["text": .string(text)], facts: nil) == nil, "\(text)") }
         #expect(AgentToolHost.inputCalls("type", ["text": "Héllo 가", "submit": true], facts: nil) == [.text("Héllo 가"), .key(.enter, [])])
-        // Select boxes and file, color, date, and time inputs keep DOM events for every action, as does a scroll to an element.
-        for facts in [AgentElementFacts(tag: "select", role: "combobox", name: "Size", isSelect: true), AgentElementFacts(tag: "input", role: "button", name: "Receipt", inputType: "file", isFileInput: true)]
+        // Select boxes and color, date, and time inputs keep DOM events for every action, as does a scroll to an element.
+        for facts in [AgentElementFacts(tag: "select", role: "combobox", name: "Size", isSelect: true)]
             + ["color", "date", "datetime-local", "month", "time", "week"].map({ AgentElementFacts(tag: "input", role: "textbox", name: "Day", inputType: $0) }) {
             for tool in ["click", "press", "hover"] { #expect(AgentToolHost.inputCalls(tool, ["keys": "Enter"], facts: facts) == nil, "\(tool) \(facts.inputType ?? facts.tag)") }
         }
+        // A file input's click goes as the user's own, so that the page opens its chooser.
+        #expect(AgentToolHost.inputCalls("click", [:], facts: AgentElementFacts(tag: "input", role: "button", name: "Receipt", inputType: "file", isFileInput: true)) == [.click(count: 1, modifiers: [])])
         #expect(AgentToolHost.inputCalls("scroll", ["ref": "e1"], facts: nil) == nil)
         #expect(AgentToolHost.inputCalls("select_option", ["values": ["s"]], facts: nil) == nil)
         #expect(AgentToolHost.inputCalls("click", ["count": 2, "modifiers": ["Shift", "Meta"]], facts: nil) == [.click(count: 2, modifiers: [.shift, .command])])
@@ -198,7 +200,7 @@ import Testing
         let fixture = try await PageFixture("input", trustedInput: true)
         let input = try #require(fixture.input)
         let lines = await fixture.outline()
-        for name in ["Size", "Color", "Day", "Receipt"] {
+        for name in ["Size", "Color", "Day"] {
             let click = await fixture.call("click", ["tab": "t1", "ref": try ref(name, fixture, in: lines)])
             #expect(click.status == .ok && click.structured?["inputKind"] == "dom", "\(name): \(click.text)")
         }
@@ -211,6 +213,9 @@ import Testing
         let control = await fixture.call("type", ["tab": "t1", "ref": try ref("Name", fixture, in: lines), "text": "a\u{7}b"])
         #expect(control.status == .ok && control.structured?["inputKind"] == "dom")
         #expect(input.calls.isEmpty, "\(input.calls)")
+        // A file input's click goes as the user's own, so that the page opens its chooser for Arch (P7).
+        let receipt = await fixture.call("click", ["tab": "t1", "ref": try ref("Receipt", fixture, in: lines)])
+        #expect(receipt.status == .ok && receipt.structured?["inputKind"] == "trusted", "\(receipt.text)")
         // A field in a same-origin frame gets DOM events.
         let framed = try await PageFixture("form", trustedInput: true)
         _ = await framed.outline()

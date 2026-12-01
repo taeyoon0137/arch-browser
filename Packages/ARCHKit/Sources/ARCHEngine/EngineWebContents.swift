@@ -123,9 +123,13 @@ public protocol EngineWebContents: AnyObject {
     var devTools: (any EngineDevTools)? { get }
     /// Tier 2 capability: input that reaches the page as the user's own. nil when the engine offers none.
     var input: (any EngineInput)? { get }
+    /// Clicks the element at a point of the main frame's viewport, in CSS pixels, with the user's gesture, as the user's own click would, so that a page's file input opens its chooser where trusted input cannot reach the page, as in a tab no window shows. `completion` says whether an element was there and the click ran.
+    func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void)
 }
 
 public extension EngineWebContents {
+    /// A web contents that cannot run a click with the user's gesture runs none.
+    func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) { completion(false) }
     var canSetAudioMuted: Bool { false }
     var isAudioMuted: Bool { false }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool { false }
@@ -137,6 +141,11 @@ public extension EngineWebContents {
     var input: (any EngineInput)? { nil }
     /// A web contents keeps its own page scripts unless its engine shares them.
     var pageScriptListID: ObjectIdentifier { ObjectIdentifier(self) }
+
+    /// The expression the engines evaluate for `clickWithUserGesture(atCSSPoint:completion:)`: true when an element was at the point and took the click.
+    static func gestureClickExpression(at point: CGPoint) -> String {
+        "(() => { const element = document.elementFromPoint(\(point.x), \(point.y)); if (!element) return false; element.click(); return true; })()"
+    }
 }
 
 /// The script that `togglePictureInPicture` runs, in an isolated world so that the page cannot replace the functions it calls. It looks in the page and its same-origin frames: a video already in picture in picture leaves it; otherwise the playing video, or else the largest one with data, enters it.

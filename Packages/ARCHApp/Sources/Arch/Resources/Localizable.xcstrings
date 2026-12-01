@@ -91,6 +91,16 @@
         }
       }
     },
+    "Agent Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 모드"
+          }
+        }
+      }
+    },
     "Another copy of Arch is open." : {
       "localizations" : {
         "ko" : {

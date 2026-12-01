@@ -139,9 +139,10 @@ import Testing
         #expect(AgentPolicy.sensitiveRules == [.p2, .p3, .p4, .p5, .p11, .p12, .p13, .p15])
         #expect(AgentPolicy.entry(.p1).sentence == "Typing into a password, code, or payment field follows the session's mode, as any typing does.")
         #expect(AgentPolicy.entry(.p8).sentence == "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it.")
-        #expect(AgentPolicy.entry(.p9).sentence == "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, or for a sign-in, leaves it to the user.")
+        #expect(AgentPolicy.entry(.p9).sentence == "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first.")
         #expect(AgentPolicy.entry(.p18).sentence == "A step on a CAPTCHA or bot check follows the session's mode, as any step does.")
-        #expect(AgentPolicy.entry(.p1).effect == .asks(sensitive: false) && AgentPolicy.entry(.p18).effect == .asks(sensitive: false))
+        // P1 and P18 add nothing of their own, and P8 and P9 deny, ask, or allow by the mode, so the table says that the mode decides.
+        for rule in [AgentRule.p1, .p8, .p9, .p18] { #expect(AgentPolicy.entry(rule).effect == .followsMode, "\(rule)") }
         for entry in AgentPolicy.table { #expect(!entry.trigger.isEmpty && !entry.sentence.isEmpty) }
     }
 
