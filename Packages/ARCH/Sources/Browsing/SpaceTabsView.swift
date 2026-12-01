@@ -109,6 +109,14 @@ struct SpaceTabsView: View {
     /// Each area's content in its scroll view's visible area, which tells how much is hidden above and below.
     @State private var pinnedContentFrame = CGRect.zero
     @State private var openContentFrame = CGRect.zero
+    /// While the pages move, the frames above change in every frame without any use, since a drag starts only on a page at rest. They wait here, where a change draws nothing, and take their places in the state once the pages rest.
+    @Environment(\.isSpacePageMoving) private var isPageMoving
+    @State private var movingFrames = MovingFrames()
+    private final class MovingFrames {
+        var pinned: [UUID: CGRect]?, open: [UUID: CGRect]?, audioButtons: [UUID: CGRect]?
+        var pinnedEmptyFolders: [UUID: CGRect]?, openEmptyFolders: [UUID: CGRect]?
+        var divider: CGRect?, page: CGRect?, pinnedArea: CGRect?, openArea: CGRect?
+    }
     private enum RowDestination: Equatable {
         case tab(SidebarTabSlot)
         case sourceFolder
@@ -385,6 +393,21 @@ struct SpaceTabsView: View {
             .accessibilityHidden(true))
     }
 
+    /// Puts the frames that changed while the pages moved into the state, once they rest.
+    private func placeMovingFrames() {
+        let moved = movingFrames
+        movingFrames = MovingFrames()
+        if let frames = moved.pinned { pinnedFrames = frames }
+        if let frames = moved.open { openFrames = frames }
+        if let frames = moved.audioButtons { audioButtonFrames = frames }
+        if let frames = moved.pinnedEmptyFolders { pinnedEmptyFolderFrames = frames }
+        if let frames = moved.openEmptyFolders { openEmptyFolderFrames = frames }
+        if let frame = moved.divider { dividerFrame = frame }
+        if let frame = moved.page { pageFrame = frame }
+        if let frame = moved.pinnedArea { pinnedAreaFrame = frame }
+        if let frame = moved.openArea { openAreaFrame = frame }
+    }
+
     private func setContentFrame(_ frame: CGRect, pinned: Bool) {
         if pinned { pinnedContentFrame = frame } else { openContentFrame = frame }
     }
@@ -401,9 +424,15 @@ struct SpaceTabsView: View {
         return ScrollView {
             areaContent(items, pinned: pinned, emptyFolders: emptyFolders, showsPinTarget: showsPinTarget, pinTargetIsSlot: pinTargetIsSlot)
                 .onPreferenceChange(EmptyFolderFramesKey.self) { frames in
-                    if pinned { pinnedEmptyFolderFrames = frames } else { openEmptyFolderFrames = frames }
+                    if isPageMoving {
+                        if pinned { movingFrames.pinnedEmptyFolders = frames } else { movingFrames.openEmptyFolders = frames }
+                    } else if pinned { pinnedEmptyFolderFrames = frames } else { openEmptyFolderFrames = frames }
                 }
                 .onPreferenceChange(TabRowFramesKey.self) { frames in
+                    if isPageMoving {
+                        if pinned { movingFrames.pinned = frames } else { movingFrames.open = frames }
+                        return
+                    }
                     if pinned { pinnedFrames = frames } else { openFrames = frames }
                     if sidebarDrag.isSettling { DispatchQueue.main.async { settleFolderDropIfReady() } }
                     guard scrolledUnderPointer else { return }
@@ -421,6 +450,10 @@ struct SpaceTabsView: View {
             Color.clear
                 .onAppear { if pinned { pinnedAreaFrame = frame } else { openAreaFrame = frame } }
                 .onChange(of: frame) { _, frame in
+                    if isPageMoving {
+                        if pinned { movingFrames.pinnedArea = frame } else { movingFrames.openArea = frame }
+                        return
+                    }
                     if pinned { pinnedAreaFrame = frame } else { openAreaFrame = frame }
                     if sidebarDrag.isSettling { DispatchQueue.main.async { settleFolderDropIfReady() } }
                 }
@@ -457,7 +490,7 @@ struct SpaceTabsView: View {
                 let frame = proxy.frame(in: .named(BrowserWindowView.coordinateSpace))
                 Color.clear
                     .onAppear { dividerFrame = frame }
-                    .onChange(of: frame) { dividerFrame = $1 }
+                    .onChange(of: frame) { if isPageMoving { movingFrames.divider = $1 } else { dividerFrame = $1 } }
             })
             .padding(.bottom, Self.rowSpacing)
             .accessibilityHidden(true)
@@ -501,7 +534,8 @@ struct SpaceTabsView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .environment(\.isDraggingTab, sidebarDrag.item?.isRow == true)
-        .onPreferenceChange(TabAudioButtonFramesKey.self) { audioButtonFrames = $0 }
+        .onPreferenceChange(TabAudioButtonFramesKey.self) { if isPageMoving { movingFrames.audioButtons = $0 } else { audioButtonFrames = $0 } }
+        .onChange(of: isPageMoving) { _, moving in if !moving { placeMovingFrames() } }
         // A cancelled gesture never reports its end. Drop the drag once the gesture is gone and nothing is settling.
         .onChange(of: isDragGestureActive) { _, isActive in
             guard !isActive else { return }
@@ -513,7 +547,7 @@ struct SpaceTabsView: View {
             let frame = proxy.frame(in: .named(BrowserWindowView.coordinateSpace))
             Color.clear
                 .onAppear { pageFrame = frame }
-                .onChange(of: frame) { pageFrame = $1 }
+                .onChange(of: frame) { if isPageMoving { movingFrames.page = $1 } else { pageFrame = $1 } }
         })
         .onChange(of: favoriteTabTarget, initial: true) { _, target in sidebarDrag.favoriteTabTargets[space.id] = target }
         // Hiding the sidebar or the card mid-drag removes the list without ending its gesture.

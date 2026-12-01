@@ -68,6 +68,19 @@ struct SidebarView: View {
     /// Set while a swipe moves the library instead of the space pages.
     @State private var isSwipingLibrary = false
     @State private var headerHeight: CGFloat = 0
+    /// Set from a swipe's end or another change of space until the pages' spring comes to rest. With a swipe's travel, it tells the space pages that they move (`isSpacePageMoving`).
+    @State private var isPageSettling = false
+    @State private var pageSettleGeneration = 0
+
+    /// Marks the pages as moving until their spring comes to rest, from the latest change.
+    private func pagesStartSettling() {
+        isPageSettling = true
+        pageSettleGeneration &+= 1
+        let generation = pageSettleGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageSpringSettleDelay) {
+            if pageSettleGeneration == generation { isPageSettling = false }
+        }
+    }
 
     /// Reserve the measured header, a space-content region, and the bottom controls within the parent's allocation.
     private func mediaHeightLimit(in availableHeight: CGFloat) -> CGFloat {
@@ -131,6 +144,7 @@ struct SidebarView: View {
             target -= 1
         }
         swipePassesHalfway = false
+        pagesStartSettling()
         defer { windowModel.prepareStandby(forSpace: nil) }
         // The space changes outside the spring, as it does from the bar: the page area shows the new space's tab in one step instead of laying out its web view through the spring, while the pages, the bar, and the tint keep their own animations of the change.
         if target != currentIndex { windowModel.switchToSpace(session.spaces[target].id) }
@@ -160,6 +174,8 @@ struct SidebarView: View {
                     } else {
                         // Persona groups and their space pages reach the sidebar's edges.
                         SidebarSpaceContent(session: session, translation: swipeTranslation)
+                            .environment(\.isSpacePageMoving, swipeTranslation != 0 || isPageSettling)
+                            .onChange(of: windowModel.currentSpaceID) { pagesStartSettling() }
                             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                             .padding(.top, 6)
                             .clipped()
@@ -525,6 +541,11 @@ private struct AddressPillPullKey: EnvironmentKey {
     static let defaultValue = CGSize.zero
 }
 
+/// The environment key behind `isSpacePageMoving`.
+private struct IsSpacePageMovingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 /// The environment key behind `libraryReveal`.
 private struct LibraryRevealKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
@@ -553,6 +574,12 @@ extension EnvironmentValues {
     var addressPillPull: CGSize {
         get { self[AddressPillPullKey.self] }
         set { self[AddressPillPullKey.self] = newValue }
+    }
+
+    /// Set while the space pages move with a swipe or settle after a change of space. A page then keeps its rows' frames in the window apart from its state, which would otherwise draw every page again in each frame of the move (`SpaceTabsView`).
+    var isSpacePageMoving: Bool {
+        get { self[IsSpacePageMovingKey.self] }
+        set { self[IsSpacePageMovingKey.self] = newValue }
     }
 
     /// How far the library has pushed the sidebar aside, from 0 when closed to 1 when open, following a swipe.

@@ -4,26 +4,38 @@ import ARCHEngine
 import History
 import SwiftUI
 
-struct LibraryHistoryView: View {
+/// The list takes the few values of the window that it shows by from `LibraryView`, rather than observing the window model, and draws again only when one of them or its history changes. The library stays in the window while closed, and a change of space would otherwise lay its rows out again each time.
+struct LibraryHistoryView: View, Equatable {
     @ObservedObject private var model: LibraryHistoryModel
-    @EnvironmentObject private var windowModel: BrowserWindowModel
-    @Environment(\.sidebarIsFloating) private var isFloating
+    /// The window, for the rows' actions and the Clear History sheet, without observing it.
+    private let window: WindowModelReference
+    /// Whether this host shows the list now (`LibraryView.isHistoryHost`): the departing floating host must not overwrite the docked host's scroll position or take its focus.
+    private let isActiveHost: Bool
+    private let isLibraryVisible: Bool
+    private let isShowingHistory: Bool
+    /// Counts the requests to search history, such as the menu's Search History.
+    private let searchRequest: Int
     @Environment(\.colorScheme) private var colorScheme
     @State private var contentFrame = CGRect.zero
     @State private var listHeight: CGFloat = 0
     @FocusState private var isSearchFocused: Bool
     private static let scrollSpace = "LibraryHistoryScroll"
 
-    init(model: LibraryHistoryModel) {
+    init(model: LibraryHistoryModel, window: BrowserWindowModel, isActiveHost: Bool) {
         _model = ObservedObject(wrappedValue: model)
+        self.window = WindowModelReference(model: window)
+        self.isActiveHost = isActiveHost
+        isLibraryVisible = window.isLibraryVisible
+        isShowingHistory = window.isShowingLibraryHistory
+        searchRequest = window.libraryHistorySearchRequest
     }
 
-    /// The departing floating host must not overwrite the docked host's scroll position or take its focus.
-    private var isActiveHost: Bool {
-        model.persona == windowModel.personaID && windowModel.isLibraryVisible
-            && windowModel.libraryTab == .history && !windowModel.isPageFullscreen
-            && (isFloating ? !windowModel.isSidebarVisible : windowModel.isSidebarVisible)
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.window == rhs.window && lhs.isActiveHost == rhs.isActiveHost
+            && lhs.isLibraryVisible == rhs.isLibraryVisible && lhs.isShowingHistory == rhs.isShowingHistory && lhs.searchRequest == rhs.searchRequest
     }
+
+    private var windowModel: BrowserWindowModel { window.model }
 
     private var scrollAnchor: Binding<URL?> {
         Binding(get: { model.scrollAnchor }, set: { id in
@@ -103,14 +115,14 @@ struct LibraryHistoryView: View {
             })
             LibraryToolRow(symbol: "trash", title: localized("Clear History…"), action: confirmClear)
         }
-        .onChange(of: windowModel.isLibraryVisible) { _, isVisible in
+        .onChange(of: isLibraryVisible) { _, isVisible in
             if !isVisible { isSearchFocused = false }
         }
         .onChange(of: isActiveHost) { _, isActive in
             if !isActive { isSearchFocused = false }
         }
-        .onChange(of: windowModel.libraryHistorySearchRequest) { _, _ in
-            if isActiveHost, windowModel.isShowingLibraryHistory { isSearchFocused = true }
+        .onChange(of: searchRequest) { _, _ in
+            if isActiveHost, isShowingHistory { isSearchFocused = true }
         }
     }
 
@@ -228,4 +240,11 @@ private struct LibraryHistoryRow: View, Equatable {
             }
         }
     }
+}
+
+/// A window model held for actions without observing it. Two are equal when they hold the same window.
+struct WindowModelReference: Equatable {
+    unowned let model: BrowserWindowModel
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.model === rhs.model }
 }
