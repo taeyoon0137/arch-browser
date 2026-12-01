@@ -161,6 +161,8 @@ import Foundation
     var agentOwnerOfFolder: ((UUID) -> UUID?)?
     /// Where an agent tab asks about its navigations and reports what its rules did. The session sets it.
     weak var agentMonitor: (any AgentTabMonitor)?
+    /// The HTTP sign-in that waits for the agent's answer, where the session's mode accepts dialogs.
+    private var agentSignIn: ((URLCredential?) -> Void)?
     /// Called after the page reports a new icon, which the session stores for its site (`SiteIconStore`).
     var didChangeFavicon: (() -> Void)?
 
@@ -722,13 +724,32 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: HTTP authentication
 
-    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The credential lasts for this session only and is never saved. In an agent's tab, the user answers and the agent hears that the question waits (rule P9).
+    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The credential lasts for this session only and is never saved. In an agent's tab, the agent hears that the question waits (rule P9); where the session's mode accepts dialogs, the agent may answer it with `answer_sign_in` before the user does (`answerAgentSignIn`), and the first answer counts.
     public func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void) {
         let space = challenge.protectionSpace
-        reportToAgent(.dialogWaiting(.signIn, message: space.host))
+        var isAnswered = false
+        let answerOnce: (URLCredential?) -> Void = { [weak self] credential in
+            guard !isAnswered else { return }
+            isAnswered = true
+            self?.agentSignIn = nil
+            completion(credential)
+        }
+        if agentAcceptsDialogs {
+            agentSignIn = answerOnce
+            reportToAgent(.dialogWaiting(.signInForAgent, message: space.host))
+        } else {
+            reportToAgent(.dialogWaiting(.signIn, message: space.host))
+        }
         let identity = PromptSiteIdentity.signIn(space, tabURL: url, favicon: favicon)
         let content = TabPromptContent.signIn(space, proposedUser: challenge.proposedCredential?.user, failed: challenge.previousFailureCount > 0, identity: identity)
-        showPrompt(content) { completion(TabPromptContent.signInCredential($0)) }
+        showPrompt(content) { answerOnce(TabPromptContent.signInCredential($0)) }
+    }
+
+    /// Answers the waiting HTTP sign-in with the agent's user name and password, for this session only; false when none waits for the agent.
+    func answerAgentSignIn(user: String, password: String) -> Bool {
+        guard let agentSignIn else { return false }
+        agentSignIn(URLCredential(user: user, password: password, persistence: .forSession))
+        return true
     }
 
     /// The tab's page as the asker of its own prompts.

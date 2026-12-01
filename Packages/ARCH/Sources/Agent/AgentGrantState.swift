@@ -154,6 +154,8 @@ struct AgentEvent: Equatable {
         case decided(String)
         /// Rule P7: a page in the tab opened a file chooser for this, which waits for the user.
         case fileChooserAsked(EngineFileChooserRequest.Mode)
+        /// The session's mode leaves a page's file chooser to the agent, which answers it with choose_files.
+        case fileChooserForAgent(EngineFileChooserRequest.Mode, accepts: [String])
         /// The user picked in Arch's panel for a page's file chooser: how many items the page received, 0 when the user cancelled, or nil when the chooser ended first. Never a name or a path.
         case fileChooserEnded(EngineFileChooserRequest.Mode, chosen: Int?)
     }
@@ -239,7 +241,7 @@ struct AgentTabActivity: Equatable {
         case .report(.stoppedLoading): tab.stops += 1
         case .report(.closed), .report(.takenOver): tab.isGone = true
         case .refused: tab.refusals += 1
-        case .report, .closedOverLimit, .decided, .hopStopped, .fileChooserAsked, .fileChooserEnded: break
+        case .report, .closedOverLimit, .decided, .hopStopped, .fileChooserAsked, .fileChooserForAgent, .fileChooserEnded: break
         }
         activity[tabID] = tab
         switch kind {

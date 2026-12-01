@@ -266,6 +266,15 @@ public enum AgentToolCatalog {
         AgentTool("read_cookies", .reads, [], "Returns the cookies the tab's Persona keeps for the page's site and its parent domains, HttpOnly ones included, with their flags and expiry.", [
             tab(),
         ]),
+        AgentTool("choose_files", .interacts, [], "Answers the file chooser a page in the tab opened, after a click on its file input or upload button, with files on this Mac, in Act in Agent Tabs and Always Allow. Returns how many items the page received.", [
+            tab(),
+            AgentToolParameter("paths", .list(nil), required: true, "Paths of files on this Mac, or of a folder where the page asks for one; ~ stands for the home folder."),
+        ]),
+        AgentTool("answer_sign_in", .interacts, [], "Answers the HTTP sign-in (a site's or proxy's user name and password request) that waits in an agent tab, in Act in Agent Tabs and Always Allow. The credential lasts for this session only.", [
+            tab(),
+            AgentToolParameter("user", .string, required: true, "The user name."),
+            AgentToolParameter("password", .string, required: true, "The password."),
+        ]),
         AgentTool("set_cookie", .interacts, [], "Stores a cookie for the tab's site, or a parent domain of it, in the tab's Persona.", [
             tab(),
             AgentToolParameter("name", .string, required: true, "The cookie's name."),

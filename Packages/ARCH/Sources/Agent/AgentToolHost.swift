@@ -11,7 +11,7 @@ import Foundation
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
     static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
-                              "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
+                              "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
                               "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
                               "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
@@ -220,6 +220,8 @@ import Foundation
         case "wait_for": return await waitFor(arguments, client, state: state)
         case "run_script": return await runScript(arguments, client, state: state, box: box)
         case "read_cookies": return await readCookies(arguments, client, state: state)
+        case "choose_files": return chooseFiles(arguments, client, state: state)
+        case "answer_sign_in": return answerSignIn(arguments, client, state: state)
         case "set_cookie": return await setCookie(arguments, client, state: state, box: box)
         case "delete_cookies": return await deleteCookies(arguments, client, state: state, box: box)
         case "list_downloads": return listDownloads(client)
@@ -1175,6 +1177,7 @@ import Foundation
             if let text { json["message"] = .string(text) }
             switch kind {
             case .confirm, .prompt: line = "\(handle) shows a \(kind.rawValue) dialog, which waits for the user in Arch (P9)" + (text.map { ": \($0)" } ?? ".")
+            case .signInForAgent: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""). Answer it with answer_sign_in, or the user answers in Arch (P9)."
             case .leavePage: line = "\(handle) asks whether to leave its page, which waits for the user in Arch (P9)."
             case .signIn: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""), which the user answers in Arch (P9)."
             }
@@ -1225,6 +1228,12 @@ import Foundation
             json["rule"] = "P7"
             json["asks"] = .string(Self.chooserName(mode))
             line = "A page in \(handle) asks for \(Self.chooserObject(mode)), which waits for the user in Arch (P7). The user picks in Arch's panel, and you learn only how many items the page receives."
+        case .fileChooserForAgent(let mode, let accepts):
+            json["kind"] = "fileChooserForAgent"
+            json["rule"] = "P7"
+            json["asks"] = .string(Self.chooserName(mode))
+            if !accepts.isEmpty { json["accepts"] = .array(accepts.map(AgentJSON.string)) }
+            line = "A page in \(handle) asks for \(Self.chooserObject(mode))\(accepts.isEmpty ? "" : " (\(accepts.joined(separator: ", ")))"). Answer it with choose_files and the paths of files on this Mac (P7)."
         case .fileChooserEnded(let mode, let chosen):
             json["kind"] = "fileChooserEnded"
             json["rule"] = "P7"

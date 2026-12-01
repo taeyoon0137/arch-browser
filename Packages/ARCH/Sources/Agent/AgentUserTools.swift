@@ -316,11 +316,59 @@ extension AgentToolHost {
         }
     }
 
+    /// choose_files: answers the page's waiting file chooser in the tab with files on this Mac, where the session's mode leaves the chooser to the agent. `~` stands for the home folder; a folder stands for itself where the page asks for one.
+    func chooseFiles(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState) -> Outcome {
+        let handle = arguments["tab"]?.stringValue ?? ""
+        guard let tabID = state.handles.tabs.id(for: handle) else { return Self.error("tabNotFound", "This client has no tab \(handle).") }
+        guard let chooser = state.fileChoosers[tabID], !chooser.hasEnded else {
+            return Self.error("noFileChooser", "No file chooser waits in \(handle). Click the page's file input or upload button first.")
+        }
+        guard AgentPolicy.decide(.fileChooser, client: client.kind, mode: client.level) == .allow else {
+            return Self.error("userChooses", "In this session's mode the user picks the files in Arch's panel.")
+        }
+        let paths = Self.strings(arguments["paths"]) ?? []
+        guard !paths.isEmpty else { return Self.error("invalidArguments", "choose_files needs paths.") }
+        var urls: [URL] = []
+        for path in paths {
+            let expanded = (path as NSString).expandingTildeInPath
+            guard FileManager.default.fileExists(atPath: expanded) else { return Self.error("fileNotFound", "No file is at \(path).") }
+            urls.append(URL(fileURLWithPath: expanded))
+        }
+        let mode = chooser.request.mode
+        let count = chooser.supply(urls)
+        state.fileChoosers[tabID] = nil
+        state.record(.fileChooserEnded(mode, chosen: count), tab: tabID)
+        return Outcome(result: AgentToolResult(status: .ok, text: "The page in \(handle) received \(count == 1 ? "1 item" : "\(count) items").", structured: ["tab": .string(handle), "received": .number(Double(count))]),
+                       step: "Choose files in \(handle)")
+    }
+
+    /// answer_sign_in: answers the HTTP sign-in that waits in the agent tab, where the session's mode accepts dialogs.
+    func answerSignIn(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState) -> Outcome {
+        let handle = arguments["tab"]?.stringValue ?? ""
+        guard let tabID = state.handles.tabs.id(for: handle), let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == client.id else {
+            return Self.error("tabNotFound", "This client has no agent tab \(handle).")
+        }
+        guard AgentPolicy.decide(.dialog, client: client.kind, mode: client.level) == .allow else {
+            return Self.error("userAnswers", "In this session's mode the user answers the sign-in in Arch.")
+        }
+        guard let user = arguments["user"]?.stringValue, let password = arguments["password"]?.stringValue else { return Self.error("invalidArguments", "answer_sign_in needs user and password.") }
+        guard host.answerSignIn(in: tabID, user: user, password: password) else { return Self.error("noSignIn", "No sign-in waits in \(handle).") }
+        return Outcome(result: AgentToolResult(status: .ok, text: "Answered the sign-in in \(handle).", structured: ["tab": .string(handle)]), step: "Sign in in \(handle)")
+    }
+
     /// P7: a card about a file chooser that a page in an agent tab opened, whatever started it: a trusted click, a DOM `click()`, or the page's own script after an earlier activation. It comes before any panel, in every mode, and one chooser at a time per tab, while its card waits or Arch's panel shows for it. It names who asks as Arch's panel does, from the request's origins and never from the tab's address, what the page asks for, and its accepted types. Allow Once opens Arch's panel as a sheet on the window of the card that the user answered, or else the front main window, and the page receives only what the user picks there. Deny, Deny and Stop, and the card's timeout give the page no file, and so do Stop and Take Over while the card waits. `Browsing` ends the chooser with no file at a new document, a change of engine, the tab's close, and quit, also while its panel shows (`AgentFileChooser.end()`), so a load or an address change within the document leaves the card waiting. The agent learns that the page asked, then only how many items the user chose, or that the user cancelled, never a name or a path.
     func askAboutFileChooser(_ chooser: AgentFileChooser, in tabID: UUID, of ownerID: UUID, state: AgentGrantState?, client: AgentToolClient?) {
-        guard let state, let client, host.tabs(withIDs: [tabID]).first?.agentOwnerID == ownerID,
-              case .ask(let ask) = AgentPolicy.decide(.fileChooser, client: client.kind, mode: client.level) else { return chooser.deny() }
+        guard let state, let client, host.tabs(withIDs: [tabID]).first?.agentOwnerID == ownerID else { return chooser.deny() }
+        let decision = AgentPolicy.decide(.fileChooser, client: client.kind, mode: client.level)
         let handle = state.handles.tabs.handle(for: tabID)
+        // Act in Agent Tabs and Always Allow leave the chooser to the agent, which answers it with choose_files.
+        if decision == .allow {
+            if let waiting = state.fileChoosers[tabID], !waiting.hasEnded { waiting.deny() }
+            state.fileChoosers[tabID] = chooser
+            chooser.didEnd = { if state.fileChoosers[tabID] === chooser { state.fileChoosers[tabID] = nil } }
+            return state.record(.fileChooserForAgent(chooser.request.mode, accepts: chooser.request.acceptedTypes), tab: tabID)
+        }
+        guard case .ask(let ask) = decision else { return chooser.deny() }
         guard state.fileChoosers[tabID].map(\.hasEnded) ?? true else {
             chooser.deny()
             return state.record(.decided("A page in \(handle) opened another file chooser while one waits for the user, so Arch gave it no file."), tab: tabID)

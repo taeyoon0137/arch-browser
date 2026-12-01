@@ -198,7 +198,7 @@ public enum AgentPolicy {
                        sentence: "Submitting what the agent typed to another site asks the user."),
         AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false), sentence: "A download from an agent tab asks the user in Read Only and Ask Before Acting; the other modes allow it."),
         AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, whatever started it", effect: .asks(sensitive: false),
-                       sentence: "A page's file chooser asks the user, who picks in Arch's panel. Agents never name a file and learn only how many items the page received."),
+                       sentence: "A page's file chooser follows the session's mode: in Act in Agent Tabs and Always Allow the agent answers it with choose_files, and otherwise the user picks in Arch's panel."),
         AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab", effect: .denies,
                        sentence: "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
         AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .leavesToUser, sentence: "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, or for a sign-in, leaves it to the user."),
@@ -256,7 +256,7 @@ public enum AgentPolicy {
         case .download:
             if mode == .actInAgentTabs || mode == .alwaysAllow { return .allow }
             return allowances.downloads ? .allow : .ask(AgentAsk(rules: [.p6], isSensitive: false, offersDownloads: true))
-        case .fileChooser: return .ask(AgentAsk(rules: [.p7], isSensitive: false))
+        case .fileChooser: return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p7], isSensitive: false))
         case .permissionRequest:
             switch mode {
             case .readOnly: return .deny(.p8)
@@ -466,7 +466,7 @@ public enum AgentPolicy {
     static let permissionSentence = entry(.p8).sentence
 
     /// P7's refusal of `type` into a file input, whose value would name a file. The agents' DOM click on a file input opens no chooser while the page script runs without a user gesture (docs/agents.md, Actions), so the sentence sends the step to the user.
-    static let fileInputSentence = "Agents never name a file for a file input. Hand the tab to the user with hand_to_user; a file chooser the page opens asks the user, who picks in Arch's panel."
+    static let fileInputSentence = "type does not fill a file input. Click it to open the page's file chooser, then answer the chooser with choose_files, or the user picks in Arch's panel where the session's mode asks."
 
     /// P7's refusal of a click on a file input in a tab the user shared.
     static let sharedFileInputSentence = "In a tab the user shared, the user picks files. Hand the step to the user with hand_to_user."

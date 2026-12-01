@@ -21,11 +21,11 @@ public enum AgentLimits {
     public static let screenshotFullPageCSSHeight = 8_000
 
     /// Agent tabs open at once per session or outside client.
-    public static let agentTabs = 20
+    public static let agentTabs = 50
     /// Tool calls per user turn and per session in the app, per grant per day, and actions per second.
-    public static let toolCallsPerTurn = 150
-    public static let toolCallsPerSession = 600
-    public static let toolCallsPerGrantPerDay = 2_000
+    public static let toolCallsPerTurn = 5_000
+    public static let toolCallsPerSession = 20_000
+    public static let toolCallsPerGrantPerDay = 100_000
     public static let actionsPerSecond = 10
     /// How long `wait_for`, and any other tool except those that wait for the user, may take.
     public static let toolWaitSeconds = 30

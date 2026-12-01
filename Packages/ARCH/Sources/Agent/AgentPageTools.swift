@@ -258,13 +258,13 @@ extension AgentToolHost {
         return line
     }
 
-    /// What the outline notes of an element before the agent tries: a file input, whose files the user picks. Whether a step asks follows the mode, which `session_info` names.
+    /// What the outline notes of an element before the agent tries: a file input, whose chooser the agent answers with choose_files. Whether a step asks follows the mode, which `session_info` names.
     private func annotation(for node: AgentOutlineNode, access: OutlineAccess) -> String? {
         guard node.ref != nil else { return nil }
         let facts = AgentElementFacts(tag: "", role: node.role, name: node.name ?? "", inputType: node.inputType, valueClass: node.valueClass, isEditable: node.isEditable ?? false,
                                       isFileInput: node.isFileInput ?? false, submitsForm: node.submits ?? false, formFields: node.formFields ?? [])
-        // The user picks the files, through hand_to_user; a chooser the page opens asks the user (P7).
-        if facts.isFileInput { return "(hand to the user for files)" }
+        // A click opens the page's chooser, which the agent answers with choose_files, or the user where the mode asks (P7).
+        if facts.isFileInput { return "(click, then choose_files)" }
         // Whether a step asks the user follows the session's mode, which `session_info` names; the outline marks no element for it.
         return nil
     }

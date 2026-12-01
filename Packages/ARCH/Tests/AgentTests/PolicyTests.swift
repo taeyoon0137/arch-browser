@@ -67,7 +67,7 @@ import Testing
         (.p5, click(button("Continue", submits: true, action: "collect.other.example"), typed: true), [.readOnly, .asksSensitive([.p5]), .allow],
          [.readOnly, .asksSensitive([.p5]), .allow]),
         (.p6, .download, [.asks([.p6]), .asks([.p6]), .allow], [.asks([.p6]), .asks([.p6]), .allow]),
-        (.p7, .fileChooser, [.asks([.p7]), .asks([.p7]), .asks([.p7])], [.asks([.p7]), .asks([.p7]), .asks([.p7])]),
+        (.p7, .fileChooser, [.asks([.p7]), .asks([.p7]), .allow], [.asks([.p7]), .asks([.p7]), .allow]),
         (.p8, .permissionRequest, [.denied(.p8), .asks([.p8]), .allow], [.denied(.p8), .asks([.p8]), .allow]),
         (.p9, .dialog, [.leftToUser(.p9), .leftToUser(.p9), .allow], [.leftToUser(.p9), .leftToUser(.p9), .allow]),
         (.p10, .alert, [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)], [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)]),
@@ -115,7 +115,9 @@ import Testing
         // Its cards are refusals (rule P19), so the rows hold for clients that ask.
         for client in [AgentClientKind.inApp, .outside] {
             for mode in Self.modes {
-                #expect(AgentPolicy.decide(.fileChooser, client: client, mode: mode, allowances: AgentAllowances(page: true, site: true, downloads: true)) == .ask(AgentAsk(rules: [.p7], isSensitive: false)), "\(client) \(mode)")
+                // Act in Agent Tabs leaves the chooser to the agent, which answers it with choose_files.
+                let chooser = AgentPolicy.decide(.fileChooser, client: client, mode: mode, allowances: AgentAllowances(page: true, site: true, downloads: true))
+                #expect(chooser == (mode == .actInAgentTabs ? .allow : .ask(AgentAsk(rules: [.p7], isSensitive: false))), "\(client) \(mode)")
                 #expect(Expected(AgentPolicy.decide(typing, client: client, mode: mode)) == .refused(.p7), "\(client) \(mode)")
             }
             let click = Self.click(Self.fileInput)

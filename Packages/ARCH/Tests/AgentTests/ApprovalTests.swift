@@ -613,6 +613,37 @@ import Testing
         }
     }
 
+    /// Act in Agent Tabs and Always Allow leave a page's file chooser to the agent: no card, an event that names choose_files, and the page receives the files the agent names.
+    @Test func theAgentAnswersAFileChooserWhereTheModeActs() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("arch-choose-\(UUID().uuidString).txt")
+        try Data("receipt".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        for level in [AgentAccessLevel.actInAgentTabs, .alwaysAllow] {
+            let fixture = Fixture(level: level)
+            let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
+            let handle = try #require(opened.structured?["tab"]?.stringValue)
+            let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
+            #expect(await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]).code == "noFileChooser")
+            let panel = FakeChooserPanel()
+            fixture.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, acceptedTypes: [".txt"], pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tabID, panel: panel)
+            #expect(fixture.toolHost.approvals.pending.isEmpty, "\(level)")
+            let events = await fixture.call("list_tabs")
+            #expect(events.text.contains("Answer it with choose_files"), "\(level)")
+            #expect(await fixture.call("choose_files", ["tab": .string(handle), "paths": ["/no/such/file"]]).code == "fileNotFound")
+            let chosen = await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path), .string(file.path)]])
+            #expect(chosen.status == .ok && chosen.structured?["received"] == 1, "\(level)")
+            #expect(panel.received == [[file]] && panel.windows.isEmpty, "\(level)")
+        }
+        // Ask Before Acting keeps the card, and the agent cannot answer for the user.
+        let asking = Fixture(level: .askBeforeActing)
+        let opened = await asking.call("open_tab", ["url": "https://docs.example/upload"])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        let tabID = try #require(asking.state.handles.tabs.id(for: handle))
+        asking.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tabID, panel: FakeChooserPanel())
+        _ = try await asking.waitForCard()
+        #expect(await asking.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]).code == "userChooses")
+    }
+
     @Test func aFileChooserAsksInEveryModeAndNotForAnotherClientsTabOrADenyingSession() async throws {
         let fixture = Fixture(level: .readOnly)
         let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
