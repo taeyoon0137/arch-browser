@@ -1,4 +1,4 @@
-// What an outside client's `task/start` becomes (docs/agents.md, arch-cli ▸ `arch-cli task`; Modes): the session's space among the grant's Persona's spaces, by name or the grant's own, its model among the models that can run a session, by name or the route's, and its mode, at the lower of the grant's level and the Settings default, which the client's mode can only lower. The client chooses nothing else: its text adds nothing to the site scope, and no tab is attached.
+// What an outside client's `task/start` becomes (docs/agents.md, arch-cli ▸ `arch-cli task`; Modes): the session's space among the grant's Persona's spaces, by name or the grant's own, its model among the models that can run a session, by name or the route's, and its mode, at the grant's level, which the client's mode can only lower. The client chooses nothing else: its text adds nothing to the site scope, and no tab is attached.
 import AgentControl
 import AI
 import Foundation

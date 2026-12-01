@@ -142,6 +142,8 @@ public enum AgentTabReport: Equatable, Sendable {
 public enum AgentDialogKind: String, Equatable, Sendable {
     case confirm
     case prompt
+    /// HTTP authentication that the agent may answer with answer_sign_in, as the session's mode allows.
+    case signInForAgent
     case leavePage
     case signIn
 }
@@ -200,6 +202,14 @@ public struct AgentDownloadInfo: Equatable, Sendable {
             chosen(ended ? nil : files?.count ?? 0)
         }
         if !isAnswered { closePanel = close }
+    }
+
+    /// Gives the page the files the agent named, as the panel would: file addresses only, and only the first for one item. Returns how many items the page received.
+    @discardableResult public func supply(_ urls: [URL]) -> Int {
+        guard !hasEnded else { return 0 }
+        let files = request.answer(from: urls)
+        finish(files)
+        return files?.count ?? 0
     }
 
     /// Gives the page no file: the user did not allow the chooser, or the card ended without the user.
@@ -276,6 +286,8 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func capture(_ tabID: UUID, fullPage: Bool, completion: @escaping (NSImage?) -> Void)
     /// The cookies the tab's Persona keeps in the tab's engine, for every site.
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void)
+    /// Answers the HTTP sign-in waiting in the agent tab with a user name and password, and ends its card; false when none waits for the agent.
+    func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool
     /// Stores cookies in the tab's Persona and engine.
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void)
     /// Deletes the cookies `shouldRemove` accepts from the tab's Persona and engine.
@@ -336,6 +348,7 @@ public extension AgentBrowserHost {
     var searchResultsAddress: AgentSearchResultsAddress? { nil }
     func trustedInput(of tabID: UUID) -> AgentTabInput? { nil }
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
+    func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool { false }
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }

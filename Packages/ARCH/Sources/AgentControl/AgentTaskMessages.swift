@@ -7,7 +7,7 @@ public struct AgentTaskStart: Codable, Equatable, Sendable {
     public var task: String
     /// A space of the grant's Persona by name; nil uses the grant's space.
     public var space: String?
-    /// A mode that can only lower the session's: nil starts at the lower of the grant's level and the Settings default.
+    /// A mode that can only lower the session's: nil starts at the grant's level.
     public var mode: AgentAccessLevel?
     /// A model name of the `agent` route's providers; nil uses the route.
     public var model: String?

@@ -179,7 +179,7 @@ import Testing
         #expect(lines.contains("  - frame \u{201C}Payments\u{201D} (another site; not read)"))
         #expect(!text.contains("4111"))
         // The outline's only annotation is a file input's, whose files the user picks; a CAPTCHA and controls that read as a step that cannot be undone carry none, since whether a step asks follows the mode.
-        #expect(lines.contains("  - button \u{201C}Receipt\u{201D} [e15] (hand to the user for files)"))
+        #expect(lines.contains("  - button \u{201C}Receipt\u{201D} [e15] (click, then choose_files)"))
         #expect(lines.contains("  - checkbox \u{201C}I'm not a robot\u{201D} [e16] not checked"))
         #expect(lines.contains("    - button \u{201C}Accept\u{201D} [e22]"))
         #expect(lines.contains("  - button \u{201C}Remove item\u{201D} [e27]"))

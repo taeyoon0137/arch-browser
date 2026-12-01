@@ -1,5 +1,5 @@
 // The agent panel shows an in-app session's conversation in the browser's trailing column (docs/agents.md, The agent panel).
-// Its header shows the title, a plain status sentence, and Stop; Session details hold the model, place, mode, shared tabs, and sites. Lowering the mode acts at once; raising it asks first.
+// Its header shows the title, a plain status sentence, and Stop; Session details hold the model, place, mode, shared tabs, and sites. The mode the user picks acts at once, lower or higher.
 // The transcript shows the user's messages in bubbles at the trailing edge, replies as the page reader does, collapsed thinking, steps with a mark and plain words for a step that did not go through, errors, and each turn's model and tokens.
 // The oldest waiting card is pinned above the message field and takes only the room it needs, up to a share of the panel; its buttons stay in view while its facts scroll.
 // Cards cover approvals, questions, tab sharing, downloads, and external links. Queued messages have Remove.
@@ -20,7 +20,6 @@ public struct AgentSessionPanel: View {
     @State private var problem: String?
     @State private var showsSharedTabs = false
     @State private var sharingProblem: String?
-    @State private var raisingTo: AgentAccessLevel?
     @State private var deleting: AgentSession?
     @State private var panelHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -66,23 +65,6 @@ public struct AgentSessionPanel: View {
         })
         .confirmAgentSessionDeletion($deleting) { reviewed in
             Task { await service.deleteSession(reviewed.id) }
-        }
-        .confirmationDialog(raisingTo.map { localized("Raise this session to \($0.localizedTitle)?") } ?? "", isPresented: Binding(get: { raisingTo != nil }, set: { if !$0 { raisingTo = nil } })) {
-            if let raisingTo {
-                Button(localized("Raise to \(raisingTo.localizedTitle)")) { session.setMode(raisingTo) }
-            }
-            Button(localized("Cancel"), role: .cancel) { raisingTo = nil }
-        } message: {
-            Text(raisingTo.map(Self.raiseMessage) ?? "")
-        }
-    }
-
-    /// What raising to a mode lets the agent do, under the confirmation's title.
-    static func raiseMessage(_ level: AgentAccessLevel) -> String {
-        switch level {
-        case .alwaysAllow: return localized("The agent then goes ahead without asking, including sensitive steps such as purchases and submissions. Questions and handoffs still wait for you.")
-        case .actInAgentTabs: return localized("The agent then acts in its agent tabs on sites in scope without asking. Sensitive steps still ask.")
-        default: return localized("The agent then asks before each action instead of being refused.")
         }
     }
 
@@ -223,16 +205,18 @@ public struct AgentSessionPanel: View {
         session.siteScope.isEmpty ? localized("The agent has no sites to work on yet.") : localized("Sites the agent works on: \(session.siteScope.joined(separator: ", "))")
     }
 
-    /// Lowering takes effect at once; raising asks first.
+    /// The mode the user picks takes effect at once, lower or higher.
     private var modeMenu: some View {
         Menu {
-            ForEach(AgentAccessLevel.allCases, id: \.self) { level in
-                Button {
-                    if level.rank > session.mode.rank { raisingTo = level } else { session.setMode(level) }
-                } label: {
-                    if level == session.mode { Label(level.localizedTitle, systemImage: "checkmark") } else { Text(level.localizedTitle) }
+            Picker(selection: Binding(get: { session.mode }, set: { session.setMode($0) })) {
+                ForEach(AgentAccessLevel.allCases, id: \.self) { level in
+                    Text(level.localizedTitle).tag(level)
                 }
+            } label: {
+                EmptyView()
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
             // Secondary information beside the field, so it stays smaller and quieter than Send.
             HStack(spacing: 4) {

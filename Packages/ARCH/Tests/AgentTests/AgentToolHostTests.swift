@@ -349,12 +349,12 @@ import Testing
         let leftOut = crowded.structured?["limits"]?["leftOut"]
         let rows = crowded.structured?["tabs"]?.array?.count ?? 0
         #expect(leftOut != nil && leftOut.map { $0 == .number(Double(AgentLimits.agentTabs - rows)) } == true)
-        #expect(crowded.text.hasPrefix("20 agent tabs.") && crowded.text.hasSuffix("more tabs left out to keep the result within its limit."))
+        #expect(crowded.text.hasPrefix("\(AgentLimits.agentTabs) agent tabs.") && crowded.text.hasSuffix("more tabs left out to keep the result within its limit."))
 
         // An address too long for any result: the call says so in its place and keeps the tab's handle.
         _ = await fixture.call("close_tab", ["tab": "t2"])
         let huge = await fixture.call("open_tab", ["url": .string("https://docs.example/" + String(repeating: "b", count: 60_000))])
-        #expect(huge.status == .error && huge.code == "limitReached" && huge.structured?["tab"] == "t21")
+        #expect(huge.status == .error && huge.code == "limitReached" && huge.structured?["tab"] == .string("t\(AgentLimits.agentTabs + 1)"))
         #expect(huge.text == "open_tab's result would pass 48 KB of text, the most a result carries, as a page's very long address can make it.")
     }
 
@@ -411,13 +411,13 @@ import Testing
         }
         let over = await fixture.call("open_tab", ["url": "https://docs.example/one-more"])
         #expect(over.status == .error && over.code == "limitReached")
-        #expect(over.text == "This client has 20 agent tabs open, the most at once. Close one with close_tab first.")
-        #expect(over.structured?["limits"] == ["agentTabs": 20])
+        #expect(over.text == "This client has \(AgentLimits.agentTabs) agent tabs open, the most at once. Close one with close_tab first.")
+        #expect(over.structured?["limits"] == ["agentTabs": .number(Double(AgentLimits.agentTabs))])
         // A page's popup past the limit closes again, and the client hears of it.
         let popup = try #require(fixture.host.openPopup(from: fixture.id("t1"), at: Fixture.other))
         await fixture.settle()
         #expect(fixture.host.closedTabIDs == [popup])
-        #expect(await fixture.call("list_tabs").text.contains("- A page in t1 opened another tab, which Arch closed: a client has at most 20 agent tabs open."))
+        #expect(await fixture.call("list_tabs").text.contains("- A page in t1 opened another tab, which Arch closed: a client has at most \(AgentLimits.agentTabs) agent tabs open."))
 
         // read_text pages through a long text.
         let long = URL(string: "https://docs.example/long")!
@@ -452,7 +452,7 @@ import Testing
         // A grant's calls a day.
         fixture.state.seedCalls(AgentLimits.toolCallsPerGrantPerDay, at: Date())
         let tired = await fixture.call("list_tabs")
-        #expect(tired.status == .error && tired.code == "limitReached" && tired.text.hasPrefix("This client made 2,000 tool calls today"))
+        #expect(tired.status == .error && tired.code == "limitReached" && tired.text.hasPrefix("This client made \(AgentToolHost.number(AgentLimits.toolCallsPerGrantPerDay)) tool calls today"))
     }
 
     @Test func statusesOfNavigationsReadsAndWaits() async {

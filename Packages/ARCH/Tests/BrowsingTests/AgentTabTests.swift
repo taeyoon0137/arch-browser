@@ -455,6 +455,52 @@ import Testing
         #expect(chosen == .some([URL(fileURLWithPath: "/tmp/picked.png")]) && queued == 1)
         #expect(monitor.reports.count == 6)
     }
+
+    /// Where the session's mode acts, an agent tab grants permission requests, accepts its page's dialogs, and lets the agent answer an HTTP sign-in before the user does; the first answer counts and the card goes.
+    @Test func anAgentTabFollowsAModeThatActs() {
+        let folders = Folders()
+        let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
+        folders.folders = [agentFolder]
+        let (agentTab, page) = tab(in: agentFolder, folders: folders)
+        let monitor = MonitorDouble()
+        monitor.permissionDecision = .allow
+        monitor.dialogDecision = .allow
+        agentTab.agentMonitor = monitor
+        var cards = 0
+        var cardAnswer: ((PromptResponse) -> Void)?
+        agentTab.presentPrompt = { _, completion in
+            cards += 1
+            cardAnswer = completion
+        }
+        var granted: Bool?
+        agentTab.webContents(page, requestPermission: EnginePermissionRequest(origin: URL(string: "https://example.org")!, types: [.camera]), completion: { granted = $0 })
+        #expect(granted == true)
+        var confirmed: Bool?
+        agentTab.webContents(page, runJavaScriptConfirm: "Sure?", frameOrigin: nil, completion: { confirmed = $0 })
+        var typed: String??
+        agentTab.webContents(page, runJavaScriptPrompt: "Name?", defaultText: "Ada", frameOrigin: nil, completion: { typed = .some($0) })
+        #expect(confirmed == true && typed == .some("Ada") && cards == 0)
+
+        let space = URLProtectionSpace(host: "intranet.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil, error: nil, sender: AgentChallengeSender())
+        var credentials: [URLCredential?] = []
+        agentTab.webContents(page, didReceiveAuthenticationChallenge: challenge) { credentials.append($0) }
+        #expect(cards == 1)
+        #expect(agentTab.answerAgentSignIn(user: "ada", password: "secret"))
+        // The card's later answer, as its dismissal, changes nothing.
+        cardAnswer?(.dismissed)
+        #expect(credentials.count == 1 && credentials.first??.user == "ada" && credentials.first??.password == "secret")
+        #expect(!agentTab.answerAgentSignIn(user: "ada", password: "again"))
+        #expect(monitor.reports == [.permissionGranted([.camera]), .dialogAccepted(.confirm, message: "Sure?"), .dialogAccepted(.prompt, message: "Name?"),
+                                    .dialogWaiting(.signInForAgent, message: "intranet.example")])
+    }
+}
+
+/// Answers nothing; the tests give a challenge a sender only because one is required.
+private final class AgentChallengeSender: NSObject, URLAuthenticationChallengeSender {
+    func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
+    func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
+    func cancel(_ challenge: URLAuthenticationChallenge) {}
 }
 
 /// Records what agent tabs ask and report.

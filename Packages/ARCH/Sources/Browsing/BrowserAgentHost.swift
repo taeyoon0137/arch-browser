@@ -161,6 +161,12 @@ import Foundation
         runtime.browser.allCookies(completion: completion)
     }
 
+    public func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool {
+        guard let tab = agentTab(tabID), tab.answerAgentSignIn(user: user, password: password) else { return false }
+        session.prompts.dismiss(tabID: tabID) { $0 == .signIn }
+        return true
+    }
+
     public func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion() }
         runtime.browser.setCookies(cookies, completion: completion)
