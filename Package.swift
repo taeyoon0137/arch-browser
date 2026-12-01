@@ -92,7 +92,7 @@ let package = Package(
         .target(name: "Sync", dependencies: ["Browsing", "ARCHEngine", "Plugins"], path: "Packages/ARCH/Sources/Sync", resources: [.process("Resources")]),
         // libbsm reads process IDs from audit tokens.
         .target(name: "AgentControl", path: "Packages/ARCH/Sources/AgentControl", linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),
-        .target(name: "Agent", dependencies: ["ARCHEngine", "AI", "AgentControl", "Events", .product(name: "SwiftMath", package: "SwiftMath")], path: "Packages/ARCH/Sources/Agent", resources: [.process("Resources")]),
+        .target(name: "Agent", dependencies: ["ARCHEngine", "ARCHPrivateAPI", "AI", "AgentControl", "Events", .product(name: "SwiftMath", package: "SwiftMath")], path: "Packages/ARCH/Sources/Agent", resources: [.process("Resources")]),
         // `AI` gives site patterns and `AgentControl` the agent channel's address reduction and untrusted blocks, which the outside view uses.
         .target(name: "Events", dependencies: ["ARCHEngine", "AI", "AgentControl"], path: "Packages/ARCH/Sources/Events"),
         // `Agent` gives the agent run's values and the sealed file, `AgentControl` the JSON values that keep a later build's members of `hooks.json`, and `Plugins` the script runtime that JavaScript hooks run in.

@@ -495,9 +495,12 @@ struct AgentMarkdownText: View {
             }
             .padding(.leading, CGFloat(depth) * 16)
         case .task(let checked, let depth, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // The box takes the 16 points a bullet and its space take, so a task's text starts where a bullet item's does.
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(Image(systemName: checked ? "checkmark.square.fill" : "square"))
+                    .imageScale(.small)
                     .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                    .frame(width: 14, alignment: .leading)
                     .accessibilityLabel(checked ? localized("Done") : localized("Not done"))
                 textView(text)
             }

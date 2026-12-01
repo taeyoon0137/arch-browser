@@ -1551,6 +1551,16 @@
         }
       }
     },
+    "Not done" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료 안 됨"
+          }
+        }
+      }
+    },
     "Open AI Settings" : {
       "localizations" : {
         "ko" : {
