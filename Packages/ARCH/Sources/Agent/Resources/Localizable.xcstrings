@@ -481,6 +481,16 @@
         }
       }
     },
+    "Always Run in This Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 이 권한으로 실행"
+          }
+        }
+      }
+    },
     "An agent is waiting for you in Arch" : {
       "localizations" : {
         "ko" : {

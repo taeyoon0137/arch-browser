@@ -482,13 +482,14 @@ import UserNotifications
         #expect(reply.structured?["tab"] == nil)
     }
 
-    @Test func aSessionStartsAtMostInSettingsMode() async throws {
+    /// Settings' mode is only the panel's first choice: a session starts in the mode the user picks, above it too.
+    @Test func aSessionStartsInTheModeTheUserPicks() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         service.setNewSessionMode(.readOnly)
         let (session, _) = try start(service, harness, mode: .actInAgentTabs)
-        #expect(session.mode == .readOnly)
+        #expect(session.mode == .actInAgentTabs)
     }
 
     @Test func theModelCannotExpandAReadRequestOrReuseARevokedHandle() async throws {
@@ -1298,7 +1299,7 @@ import UserNotifications
 
     // MARK: Tasks from outside clients
 
-    @Test func aTaskFromAnOutsideClientIsCappedAndAddsNoScope() async throws {
+    @Test func aTaskFromAnOutsideClientStaysWithinItsGrantAndAddsNoScope() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let apiModel = AIModelRef(provider: AIProviderID(rawValue: "http"), model: "api-model")
@@ -1310,8 +1311,8 @@ import UserNotifications
         _ = try await client.hello()
         let task = AgentTaskStart(task: "Open https://shop.example/cart and buy it", mode: .actInAgentTabs, deniesApprovals: true)
         let answer = try await client.call(AgentControlMethod.taskStart, params: AgentJSON(encoding: task)).decode(as: AgentSessionSummary.self)
-        // The grant allows acting, but Settings starts sessions in Ask Before Acting, which --mode cannot exceed.
-        #expect(answer.mode == .askBeforeActing)
+        // The grant allows acting, and --mode asks for it; Settings' mode does not lower it.
+        #expect(answer.mode == .actInAgentTabs)
         #expect(answer.place == "Work / Office")
         let session = try #require(service.session(withID: answer.id))
         #expect(session.commandLineRunner != nil)
@@ -1343,19 +1344,19 @@ import UserNotifications
         let grant = AgentGrant(client: AgentClientIdentity(key: .unsigned(path: "/usr/local/bin/agent", codeHash: "00"), name: "agent", executablePath: "/usr/local/bin/agent", host: nil, isInterpreter: false),
                                personaID: FakeHost.workPersona.id, spaceID: lab.id, level: .askBeforeActing, scopes: AgentGrantScopes(startTasks: true), expiry: .whenArchQuits, grantedAt: Date())
         let models = [AIModelRef(provider: AIProviderID(rawValue: "codex"), model: "gpt-6")]
-        #expect(try AgentTaskPlan.make(for: AgentTaskStart(task: "t"), grant: grant, spaces: [office, lab], models: models, settingsDefault: .actInAgentTabs)
+        #expect(try AgentTaskPlan.make(for: AgentTaskStart(task: "t"), grant: grant, spaces: [office, lab], models: models)
             == AgentTaskPlan(spaceID: lab.id, model: nil, mode: .askBeforeActing))
-        #expect(try AgentTaskPlan.make(for: AgentTaskStart(task: "t", space: "office", mode: .readOnly, model: "gpt-6"), grant: grant, spaces: [office, lab], models: models, settingsDefault: .actInAgentTabs)
+        #expect(try AgentTaskPlan.make(for: AgentTaskStart(task: "t", space: "office", mode: .readOnly, model: "gpt-6"), grant: grant, spaces: [office, lab], models: models)
             == AgentTaskPlan(spaceID: office.id, model: models[0], mode: .readOnly))
         #expect(throws: AgentTaskPlan.Refusal(message: "The grant's Persona has no space named Home.")) {
-            try AgentTaskPlan.make(for: AgentTaskStart(task: "t", space: "Home"), grant: grant, spaces: [office, lab], models: models, settingsDefault: .actInAgentTabs)
+            try AgentTaskPlan.make(for: AgentTaskStart(task: "t", space: "Home"), grant: grant, spaces: [office, lab], models: models)
         }
         #expect(throws: AgentTaskPlan.Refusal(message: "No Claude Code or Codex model is named opus in Settings \u{25B8} AI.")) {
-            try AgentTaskPlan.make(for: AgentTaskStart(task: "t", model: "opus"), grant: grant, spaces: [office, lab], models: models, settingsDefault: .actInAgentTabs)
+            try AgentTaskPlan.make(for: AgentTaskStart(task: "t", model: "opus"), grant: grant, spaces: [office, lab], models: models)
         }
         // The grant's space is gone: the Persona's first.
-        #expect(try AgentTaskPlan.make(for: AgentTaskStart(task: "t"), grant: grant, spaces: [office], models: models, settingsDefault: .readOnly)
-            == AgentTaskPlan(spaceID: office.id, model: nil, mode: .readOnly))
+        #expect(try AgentTaskPlan.make(for: AgentTaskStart(task: "t"), grant: grant, spaces: [office], models: models)
+            == AgentTaskPlan(spaceID: office.id, model: nil, mode: .askBeforeActing))
     }
 
     @Test func aGrantWithoutStartAgentTasksStartsNothing() async throws {
@@ -1369,15 +1370,15 @@ import UserNotifications
         #expect(service.sessions.isEmpty)
     }
 
+    /// The grant alone bounds an outside client's task; Settings' mode is only the panel's first choice.
     @Test(arguments: [
-        (nil, AgentAccessLevel.actInAgentTabs, AgentAccessLevel.askBeforeActing, AgentAccessLevel.askBeforeActing),
-        (AgentAccessLevel.readOnly, .actInAgentTabs, .actInAgentTabs, .readOnly),
-        (AgentAccessLevel.actInAgentTabs, .readOnly, .actInAgentTabs, .readOnly),
-        (AgentAccessLevel.actInAgentTabs, .askBeforeActing, .actInAgentTabs, .askBeforeActing),
-        (nil, .actInAgentTabs, .actInAgentTabs, .actInAgentTabs),
-        (AgentAccessLevel.askBeforeActing, .actInAgentTabs, .readOnly, .readOnly),
-    ] as [(AgentAccessLevel?, AgentAccessLevel, AgentAccessLevel, AgentAccessLevel)])
-    func theTasksModeIsTheLowestOfTheThree(requested: AgentAccessLevel?, grant: AgentAccessLevel, settingsDefault: AgentAccessLevel, expected: AgentAccessLevel) {
-        #expect(AgentTaskPlan.mode(requested: requested, grant: grant, settingsDefault: settingsDefault) == expected)
+        (nil, AgentAccessLevel.actInAgentTabs, AgentAccessLevel.actInAgentTabs),
+        (AgentAccessLevel.readOnly, .actInAgentTabs, .readOnly),
+        (AgentAccessLevel.actInAgentTabs, .readOnly, .readOnly),
+        (AgentAccessLevel.actInAgentTabs, .askBeforeActing, .askBeforeActing),
+        (AgentAccessLevel.alwaysAllow, .alwaysAllow, .alwaysAllow),
+    ] as [(AgentAccessLevel?, AgentAccessLevel, AgentAccessLevel)])
+    func theTasksModeIsTheLowerOfTheRequestAndTheGrant(requested: AgentAccessLevel?, grant: AgentAccessLevel, expected: AgentAccessLevel) {
+        #expect(AgentTaskPlan.mode(requested: requested, grant: grant) == expected)
     }
 }

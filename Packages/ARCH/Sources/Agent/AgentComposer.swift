@@ -264,11 +264,16 @@ public struct AgentComposer: View {
     /// The mode as quiet secondary text; its help names where the task runs and what that place permits.
     private var modeMenu: some View {
         Menu {
-            ForEach(AgentAccessLevel.allCases.filter { $0.rank <= service.newSessionMode.rank }, id: \.self) { level in
-                Button { context.mode = level } label: {
-                    if level == chosenMode { Label(level.localizedTitle, systemImage: "checkmark") } else { Text(level.localizedTitle) }
-                }
+            // An inline picker, as the model menu has, since a button's checkmark image does not show in a macOS menu.
+            Picker(localized("Mode"), selection: Binding(get: { chosenMode }, set: { context.mode = $0 })) {
+                ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            // Checked while the chosen mode is the one every new session starts in; checking it makes it so, as Settings ▸ AI ▸ Agents does.
+            Toggle(localized("Always Run in This Mode"), isOn: Binding(get: { service.newSessionMode == chosenMode }, set: { if $0 { service.setNewSessionMode(chosenMode) } }))
+                .disabled(!service.canChangeSettings)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "shield")
@@ -355,11 +360,9 @@ public struct AgentComposer: View {
 
 
 
-    /// The mode the user picked, at most Settings' mode.
+    /// The mode the user picked, or Settings' mode until the user picks one.
     private var chosenMode: AgentAccessLevel {
-        let limit = service.newSessionMode
-        guard let mode = context.mode, mode.rank <= limit.rank else { return limit }
-        return mode
+        context.mode ?? service.newSessionMode
     }
 
     /// The route's first model until the user picks another.

@@ -989,8 +989,8 @@ import Foundation
             attached = []
         }
         guard host.spaces(in: personaID).contains(where: { $0.id == spaceID }) else { throw SessionError(message: "The session's space was deleted.") }
-        // No session starts above Settings' mode, which is Read Only while the seal is not checked, whatever its caller asks.
-        let mode = start.mode.capped(at: newSessionMode)
+        // The session starts in the mode its start names: the one the user picked in the panel, or an outside client's within its grant (`AgentTaskPlan`). Settings' mode is only the panel's first choice.
+        let mode = start.mode
         var scope = AgentSiteScope(searchResults: host.searchResultsAddress)
         let attachedIDs = Set(attached)
         let tabs = host.userTabs(in: personaID).filter { tab in
@@ -1657,7 +1657,7 @@ import Foundation
         }
         let plan: AgentTaskPlan
         do {
-            plan = try AgentTaskPlan.make(for: start, grant: grant, spaces: grant.allowedSpaces(in: host), models: dependencies.agentModels().filter { dependencies.subscriptionToolName($0.provider) != nil }, settingsDefault: newSessionMode)
+            plan = try AgentTaskPlan.make(for: start, grant: grant, spaces: grant.allowedSpaces(in: host), models: dependencies.agentModels().filter { dependencies.subscriptionToolName($0.provider) != nil })
         } catch {
             return replyError(connection, requestID, .invalidParams((error as? AgentTaskPlan.Refusal)?.message ?? "\(error)"))
         }
