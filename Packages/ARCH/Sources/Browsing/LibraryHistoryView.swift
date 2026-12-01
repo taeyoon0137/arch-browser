@@ -63,6 +63,7 @@ struct LibraryHistoryView: View {
                             LibraryHistoryRow(entry: entry, storedIcon: windowModel.session.siteIcons.icon(for: entry.url, in: model.persona),
                                               open: { background in open(entry, background: background) },
                                               openWindow: { openWindow(entry) }, delete: { model.delete(entry) })
+                                .equatable()
                                 .id(entry.id)
                         }
                     }
@@ -151,7 +152,8 @@ struct LibraryHistoryView: View {
     }
 }
 
-private struct LibraryHistoryRow: View {
+/// A row draws again only when its entry or stored icon changes. The window's other changes, such as the library opening, leave the rows as they are; the actions capture the entry and this Persona's model, which stay the same for the row.
+private struct LibraryHistoryRow: View, Equatable {
     let entry: HistoryEntry
     /// The icon a page of the site showed before (`SiteIconStore`); without one, the row downloads the site's `/favicon.ico`.
     let storedIcon: NSImage?
@@ -161,6 +163,16 @@ private struct LibraryHistoryRow: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering = false
     @State private var icon: NSImage?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.entry == rhs.entry && lhs.storedIcon === rhs.storedIcon
+    }
+
+    /// The context menu's titles, looked up once rather than for each row each time it draws.
+    private static let openTitle = localized("Open")
+    private static let openInNewWindowTitle = localized("Open in New Window")
+    private static let copyAddressTitle = localized("Copy Address")
+    private static let deleteTitle = localized("Delete from History")
 
     var body: some View {
         Button { open(NSEvent.modifierFlags.contains(.command)) } label: {
@@ -201,13 +213,13 @@ private struct LibraryHistoryRow: View {
         .onHover { isHovering = $0 }
         .help(entry.url.absoluteString)
         .contextMenu {
-            Button(localized("Open")) { open(false) }
-            Button(localized("Open in New Window"), action: openWindow)
-            Button(localized("Copy Address")) {
+            Button(Self.openTitle) { open(false) }
+            Button(Self.openInNewWindowTitle, action: openWindow)
+            Button(Self.copyAddressTitle) {
                 Tab.copyToPasteboard(entry.url)
             }
             Divider()
-            Button(localized("Delete from History"), role: .destructive, action: delete)
+            Button(Self.deleteTitle, role: .destructive, action: delete)
         }
         .onAppear {
             if icon == nil { icon = storedIcon }

@@ -325,12 +325,12 @@ public enum BrowserWindowKind {
         return tab
     }
 
-    /// A tab whose page waits behind the shown one during a swipe toward its space, so that its engine draws it in the window before the switch and the page area only uncovers it then.
-    @Published private(set) var standbyTab: Tab?
+    /// The page that waits behind the shown one during a swipe. It lives apart from this model, so that a change redraws only the page pane and not the whole window, which a swipe's start and end would otherwise pay for.
+    let standby = StandbyPage()
 
     func prepareStandby(forSpace id: UUID?) {
         let tab = id.flatMap(tabShown(onSwitchTo:))
-        if standbyTab !== tab { standbyTab = tab }
+        if standby.tab !== tab { standby.tab = tab }
     }
 
     func firstFreeTab(inSpace id: UUID) -> Tab? {
@@ -2177,4 +2177,9 @@ public enum BrowserWindowKind {
         if let split = session.splitTabIDs[spaceID] { return split }
         return recentTabs.first { $0.id != tab.id && $0.spaceID == tab.spaceID }.map { [$0.id] } ?? []
     }
+}
+
+/// A tab whose page waits behind the shown one during a swipe toward its space, so that its engine draws it in the window before the switch and the page area only uncovers it then.
+final class StandbyPage: ObservableObject {
+    @Published fileprivate(set) var tab: Tab?
 }

@@ -142,7 +142,7 @@ struct PageAreaView: View {
                         ForEach(Array(panes.enumerated()), id: \.element.id) { index, tab in
                             Group {
                                 if windowModel.shows(tab) {
-                                    PagePaneView(session: session, prompts: session.prompts, tab: tab, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen)
+                                    PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen)
                                 } else {
                                     ShownElsewherePaneView(tab: tab, isSplit: panes.count > 1)
                                 }
@@ -196,6 +196,8 @@ private struct PagePaneView: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
     /// Observed so that the pane shows the new view when the tab switches engines.
     @ObservedObject var tab: Tab
+    /// Observed so that the page waiting behind this one follows a swipe.
+    @ObservedObject var standby: StandbyPage
     let isSplit: Bool
     let isPageFullscreen: Bool
     @Environment(\.spaceTheme) private var theme
@@ -212,7 +214,7 @@ private struct PagePaneView: View {
         let isCovered = (isSelected && windowModel.internalPage != nil) || windowModel.preview != nil
         let showsCard = PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered) != nil
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
-                            standbyView: !isSplit && isSelected ? windowModel.standbyTab?.webContents.view : nil)
+                            standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil)
             .background(PageBackgroundView(isEmpty: false))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay { if isSelected { InternalPageOverlay() } }
