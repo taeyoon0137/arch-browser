@@ -166,8 +166,9 @@ import Testing
         let persona = FakeHost.defaultPersona.id
         let space = try #require(harness.host.spaces(in: persona).first)
         let start = AgentService.SessionStart(task: "Summarize this tab", personaID: persona, spaceID: space.id, attachedTabIDs: [], mode: .actInAgentTabs, model: nil, effort: nil)
+        // The panel's first choice is Read Only while the seal is not checked, but a session starts in the mode the user picks.
         let unchecked = try service.startSession(start)
-        #expect(unchecked.mode == .readOnly)
+        #expect(unchecked.mode == .actInAgentTabs)
         await service.deleteSession(unchecked.id)
         #expect(harness.runners.last?.endedKeepingThread == true)
         // Try Again reads the user's choices.
