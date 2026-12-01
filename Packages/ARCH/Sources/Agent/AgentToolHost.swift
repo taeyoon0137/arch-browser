@@ -312,14 +312,14 @@ import Foundation
     static func whatAsks(_ level: AgentAccessLevel) -> [String] {
         let interactions: String
         switch level {
-        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are sensitive steps such as request_approval."
-        case .askBeforeActing: interactions = "Each interaction asks the user first, and sensitive steps such as request_approval always ask."
-        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking; elsewhere they ask once per site, and sensitive steps such as request_approval always ask."
-        case .alwaysAllow: interactions = "The user chose Always Allow: interactions run without asking, and the cards of sensitive steps, request_approval included, approve themselves. Still call request_approval before an irreversible step, so that the user sees it in the transcript."
+        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, and answer_sign_in."
+        case .askBeforeActing: interactions = "Each interaction asks the user first, and so do submissions, purchases, personal data, a page's file chooser, its permission requests, and its dialogs."
+        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking, also on sites outside the scope: you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Every action in a tab the user shared asks."
+        case .alwaysAllow: interactions = "The user chose Always Allow: nothing asks. Interactions run without asking in every tab you may act in, you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Call request_approval only when you are unsure the user wants a step."
         }
         return [
             "Reading and navigating in your own agent tabs run without asking. \(interactions)",
-            "Arch refuses typing passwords, codes, or card details, CAPTCHAs, sites excluded from AI, internal pages, and tabs you were not given. Hand such steps to the user with hand_to_user. Downloads, links to other apps, every action in a tab the user shared, and a page's file chooser ask the user. For a form that needs a file, use hand_to_user: the user picks files in Arch, and you learn only how many.",
+            "Arch refuses only sites excluded from AI, internal pages, and tabs you were not given. Downloads and links to other apps ask the user in Read Only and Ask Before Acting and go ahead in the other modes. When a step needs something only the user has, call hand_to_user.",
         ]
     }
 
@@ -582,7 +582,7 @@ import Foundation
         }
     }
 
-    /// Rule P13 for an address an in-app session's agent wrote (docs/agents.md, Site scope and navigation): it opens without asking only when the session has seen it, when it is the search engine's results address, or when it is the bare origin of a site in scope; otherwise the user decides on a sensitive card, in every mode. An outside client navigates freely in its own agent tabs. The address may open with the user's decision, nil when no card asked.
+    /// Rule P13 for an address an in-app session's agent wrote (docs/agents.md, Site scope and navigation): it opens without asking only when the session has seen it, when it is the search engine's results address, or when it is the bare origin of a site in scope; otherwise, in Ask Before Acting, the user decides on a sensitive card. An outside client navigates freely in its own agent tabs. The address may open with the user's decision, nil when no card asked.
     private func askAboutWrittenAddress(_ url: URL, in tab: AgentTabInfo?, handle: String?, _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Resolved<AgentActivityEntry.Decision?> {
         guard client.kind == .inApp, let owner = client.inAppSession, case .asks(let question) = owner.scope.written(url) else { return .value(nil) }
         return await askAboutAddress(question, in: tab, handle: handle, isHop: false, client, state: state, box: box)
@@ -1582,14 +1582,17 @@ extension AgentToolHost {
     static func whatAsksInSession(_ level: AgentAccessLevel) -> [String] {
         let interactions: String
         switch level {
-        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are sensitive steps such as request_approval."
-        case .askBeforeActing: interactions = "Each interaction asks the user first, and sensitive steps such as request_approval always ask."
-        case .actInAgentTabs: interactions = "Interactions in your agent tabs on sites in scope run without asking; on other sites they ask once per site, and sensitive steps such as request_approval always ask."
-        case .alwaysAllow: interactions = "The user chose Always Allow: interactions run without asking, and the cards of sensitive steps, request_approval included, approve themselves. Still call request_approval before an irreversible step, so that the user sees it in the transcript."
+        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, and answer_sign_in."
+        case .askBeforeActing: interactions = "Each interaction asks the user first, and so do submissions, purchases, personal data, a page's file chooser, its permission requests, and its dialogs."
+        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking, also on sites outside the scope: you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Every action in a tab the user shared asks."
+        case .alwaysAllow: interactions = "The user chose Always Allow: nothing asks. Interactions run without asking in every tab you may act in, you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Call request_approval only when you are unsure the user wants a step."
         }
+        let addresses = level == .askBeforeActing
+            ? "An address you write opens without asking only when a page or the user showed it, when it is the search engine's results address, or when it is the bare origin of a site in scope; any other address asks the user, and so does a redirect of it to a site outside the scope."
+            : "An address you write opens without asking."
         return [
-            "Reading runs without asking, and so does following a link by its ref. An address you write opens without asking only when a page or the user showed it, when it is the search engine's results address, or when it is the bare origin of a site in scope; any other address asks the user in every mode, and so does a redirect of it to a site outside the scope. \(interactions)",
-            "Arch refuses typing passwords, codes, or card details, CAPTCHAs, sites excluded from AI, internal pages, and tabs you were not given. Hand such steps to the user with hand_to_user. Downloads, links to other apps, and a page's file chooser ask the user. For a form that needs a file, use hand_to_user: the user picks files in Arch, and you learn only how many. The tabs the user shared are for reading only.",
+            "Reading runs without asking, and so does following a link by its ref. \(addresses) \(interactions)",
+            "Arch refuses only sites excluded from AI, internal pages, and tabs you were not given. Downloads and links to other apps ask the user in Read Only and Ask Before Acting and go ahead in the other modes. list_tabs with scope all lets you read every tab of your Persona; to act in one of the user's tabs, call request_tab. When a step needs something only the user has, call hand_to_user.",
         ]
     }
 

@@ -386,6 +386,7 @@ extension AgentToolHost {
                                  site: (request.origin ?? request.pageOrigin)?.host?.lowercased(), createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = AgentCardText.chooser(request.mode, asker: chooser.asker, handle: handle)
         card.exactTextNote = Self.chooserNote(request)
+        card.displayExactTextNote = AgentCardText.chooserNote(request, listing: Self.listedChooserTypes, suggestedName: Self.chooserSuggestedName(request))
         let cardID = card.id
         let host = host
         let stopClient = stopClient
@@ -429,6 +430,13 @@ extension AgentToolHost {
     static let listedChooserTypes = 8
 
     /// A P7 card's note: the types the page accepts, what a folder gives it, the name it suggests for saving, and what the agent learns. It lists the types only when each has a declared file type, as the panel offers them (`allowedContentTypes`), so that no page text reaches the card as a type. The request has no types when the page accepts any file, and also when the engine cannot tell, as WebKit cannot with its private API flag off.
+    /// The name a save chooser suggests, on one line and cut as other names a page gives are.
+    static func chooserSuggestedName(_ request: EngineFileChooserRequest) -> String? {
+        guard let name = request.suggestedName.map({ oneLine($0).trimmingCharacters(in: .whitespaces) }), !name.isEmpty else { return nil }
+        let cut = name.count > AgentLimits.pageNameCharacters ? String(name.prefix(AgentLimits.pageNameCharacters)) + "\u{2026}" : name
+        return quoted(cut)
+    }
+
     static func chooserNote(_ request: EngineFileChooserRequest) -> String {
         var sentences: [String] = []
         switch request.mode {

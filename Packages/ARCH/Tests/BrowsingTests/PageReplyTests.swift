@@ -23,6 +23,14 @@ import Testing
         #expect(String(code.characters) == "Run a **\"b\"**c now")
     }
 
+    /// Bold around a code span, with a letter right after it, as in **`name`**로, loses its marks too.
+    @Test func boldAroundACodeSpanLosesItsMarks() {
+        let reply = PageReply.text("파일 이름은 **`arch-upload-test.txt`**로 나왔고 이름**`b`**도 있음.")
+        #expect(String(reply.characters) == "파일 이름은 arch-upload-test.txt로 나왔고 이름b도 있음.")
+        let bold = reply.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }.map { String(reply[$0.range].characters) }
+        #expect(bold == ["arch-upload-test.txt", "b"])
+    }
+
     /// Bold italic between three asterisks loses its marks, also before punctuation.
     @Test func boldItalicLosesItsMarks() {
         let reply = PageReply.text("이 문장에는 ***굵은 기울임***, **굵게**와 *기울임*이 있음.")
