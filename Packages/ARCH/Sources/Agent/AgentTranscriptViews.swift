@@ -545,33 +545,31 @@ struct AgentMarkdownText: View {
         }
     }
 
-    /// A table on the code block's fill: the header in semibold, a hairline under it and between the rows, and each cell's text wrapping within its column.
+    /// A table on the code block's fill: the header in semibold, a hairline under it and between the rows, and each cell's text wrapping within its column. Each column is as wide as its text needs; when the columns do not fit, a narrow one keeps its width and the wide ones share the rest (`AgentTableLayout`).
     private func table(header: [String], alignments: [ColumnAlignment], rows: [[String]]) -> some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow {
-                ForEach(Array(header.enumerated()), id: \.offset) { column, cell in
-                    tableCell(cell, alignment: alignments[column]).fontWeight(.semibold)
-                }
-            }
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Divider().opacity(0.5).gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
-                        tableCell(cell, alignment: alignments[column])
-                    }
-                }
+        let cells = ([header] + rows).enumerated().flatMap { row, cells in
+            cells.enumerated().map { (row: row, column: $0.offset, text: $0.element) }
+        }
+        return AgentTableLayout(columns: header.count) {
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                tableCell(cell.text, alignment: alignments[cell.column], separated: cell.row > 0)
+                    .fontWeight(cell.row == 0 ? .semibold : nil)
             }
         }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
     }
 
-    private func tableCell(_ text: String, alignment: ColumnAlignment) -> some View {
-        let frameAlignment: Alignment = alignment == .trailing ? .trailing : alignment == .center ? .center : .leading
+    private func tableCell(_ text: String, alignment: ColumnAlignment, separated: Bool) -> some View {
+        let frameAlignment: Alignment = alignment == .trailing ? .topTrailing : alignment == .center ? .top : .topLeading
         return textView(text)
             .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
-            .frame(maxWidth: .infinity, alignment: frameAlignment)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment)
+            // The hairline above a row; the row's cells touch, so their lines join across the table.
+            .overlay(alignment: .top) {
+                if separated { VStack(spacing: 0) { Divider().opacity(0.5); Spacer(minLength: 0) } }
+            }
     }
 
     static let headingPattern = try! NSRegularExpression(pattern: "^(#{1,6})\\s+(.*?)(\\s+#+\\s*)?$")
@@ -1033,5 +1031,74 @@ struct AgentSpinner: View {
             .trim(from: 0, to: 0.72)
             .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
             .rotationEffect(angle)
+    }
+}
+
+/// Lays out a table's cells, given row by row, in columns sized to their text. A column gets the width its widest cell needs on one line. When the columns need more than the width offered, the narrow columns keep their widths and the wide ones share what is left in proportion to what they need, so a column of numbers does not wrap while a column of sentences does. When they need less, the extra width goes to the columns in proportion, so the table spans the reply as its other blocks do. Each row is as tall as its tallest cell, and every cell fills its row.
+struct AgentTableLayout: Layout {
+    let columns: Int
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = columnWidths(for: proposal.width, subviews: subviews)
+        return CGSize(width: widths.reduce(0, +), height: rowHeights(widths: widths, subviews: subviews).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = columnWidths(for: bounds.width, subviews: subviews)
+        let heights = rowHeights(widths: widths, subviews: subviews)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            var x = bounds.minX
+            for column in 0..<columns {
+                let index = row * columns + column
+                guard index < subviews.count else { break }
+                subviews[index].place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: widths[column], height: height))
+                x += widths[column]
+            }
+            y += height
+        }
+    }
+
+    /// Each column's width within the width offered, nil meaning as wide as the text needs.
+    func columnWidths(for offered: CGFloat?, subviews: Subviews) -> [CGFloat] {
+        guard columns > 0 else { return [] }
+        var ideal = [CGFloat](repeating: 0, count: columns)
+        for (index, subview) in subviews.enumerated() {
+            ideal[index % columns] = max(ideal[index % columns], ceil(subview.sizeThatFits(.unspecified).width))
+        }
+        return Self.share(offered, among: ideal)
+    }
+
+    /// Splits a width among columns that need `ideal`, as the type's comment describes.
+    static func share(_ offered: CGFloat?, among ideal: [CGFloat]) -> [CGFloat] {
+        let needed = ideal.reduce(0, +)
+        guard let offered, offered.isFinite, needed > 0 else { return ideal }
+        if needed <= offered { return ideal.map { $0 + (offered - needed) * $0 / needed } }
+        var widths = ideal
+        var open = Set(ideal.indices)
+        var left = offered
+        // A column that needs no more than an even share of what is left keeps its width; repeat until none does.
+        while true {
+            let share = left / CGFloat(open.count)
+            let narrow = open.filter { ideal[$0] <= share }
+            if narrow.isEmpty || narrow.count == open.count { break }
+            for column in narrow { left -= ideal[column] }
+            open.subtract(narrow)
+        }
+        let wide = open.reduce(0) { $0 + ideal[$1] }
+        for column in open { widths[column] = left * ideal[column] / wide }
+        return widths
+    }
+
+    private func rowHeights(widths: [CGFloat], subviews: Subviews) -> [CGFloat] {
+        guard columns > 0 else { return [] }
+        let rows = (subviews.count + columns - 1) / columns
+        return (0..<rows).map { row in
+            (0..<columns).reduce(CGFloat(0)) { tallest, column in
+                let index = row * columns + column
+                guard index < subviews.count else { return tallest }
+                return max(tallest, ceil(subviews[index].sizeThatFits(ProposedViewSize(width: widths[column], height: nil)).height))
+            }
+        }
     }
 }

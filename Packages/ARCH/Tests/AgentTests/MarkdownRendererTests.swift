@@ -176,4 +176,16 @@ import WebKit
         try await waitUntil { (heights.values.last ?? 0) >= 150 }
         #expect(AgentHTMLWebView.document("<html><body>x</body></html>") == "<html><body>x</body></html>")
     }
+
+    /// A table's columns follow their text: a narrow column keeps its width, wide ones share the rest in proportion, and extra width goes to every column in proportion.
+    @Test func tableColumnsFollowTheirText() {
+        // A step number, a short label, and two sentences, in 300 points: the number and the label keep their widths.
+        #expect(AgentTableLayout.share(300, among: [40, 80, 400, 200]) == [40, 80, 120, 60])
+        // Columns that fit share the extra width in proportion.
+        #expect(AgentTableLayout.share(200, among: [20, 80]) == [40, 160])
+        // Without an offered width, each column is as wide as its text.
+        #expect(AgentTableLayout.share(nil, among: [20, 80]) == [20, 80])
+        // When every column is wide, they share the width in proportion.
+        #expect(AgentTableLayout.share(100, among: [300, 100]) == [75, 25])
+    }
 }
