@@ -188,4 +188,16 @@ import WebKit
         // When every column is wide, they share the width in proportion.
         #expect(AgentTableLayout.share(100, among: [300, 100]) == [75, 25])
     }
+
+    /// A table whose columns would get too narrow to read scrolls: each column gets what its text needs, up to the widest a column gets, and the table is wider than the reply.
+    @Test func aTableTooWideToReadScrolls() {
+        // Sharing 300 points leaves the sentences 120 and 60 points: the second is too narrow, so the table scrolls at 40 + 80 + 320 + 200.
+        #expect(AgentTableLayout.widths(300, among: [40, 80, 400, 200]) == [40, 80, 320, 200])
+        // A table whose columns stay readable keeps sharing the reply's width.
+        #expect(AgentTableLayout.widths(500, among: [40, 80, 400, 200]) == AgentTableLayout.share(500, among: [40, 80, 400, 200]))
+        // A table that fits does not scroll.
+        #expect(AgentTableLayout.widths(200, among: [20, 80]) == [40, 160])
+        // Before the reply's width is known, the columns take what they need up to the widest.
+        #expect(AgentTableLayout.widths(nil, among: [20, 500]) == [20, 320])
+    }
 }
