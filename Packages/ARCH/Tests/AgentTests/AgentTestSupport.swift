@@ -108,6 +108,15 @@ import Testing
         tabs.removeAll { $0.id == tabID }
     }
 
+    /// The tabs whose page `loadPage(of:)` loaded, in order.
+    var loadedPageTabIDs: [UUID] = []
+
+    func loadPage(of tabID: UUID) async {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }), !tabs[index].isLoaded else { return }
+        loadedPageTabIDs.append(tabID)
+        tabs[index].isLoaded = true
+    }
+
     func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void) {
         if silentTabIDs.contains(tabID) { pendingReads[tabID] = completion; return }
         guard let tab = tabs.first(where: { $0.id == tabID }), let url = tab.url else { return completion(.failure(EngineReadableContentError.unreadable)) }

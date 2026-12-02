@@ -198,6 +198,29 @@ import Foundation
         return AgentTabInput(input: input, zoomFactor: tab.webContents.zoomFactor)
     }
 
+    /// The longest an agent's call waits for a tab's page to load before it goes on with what the page has.
+    static let pageLoadWait = 20.0
+
+    public func loadPage(of tabID: UUID) async {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), !tab.isLoaded else { return }
+        session.loadPage(of: tab)
+        guard tab.isLoaded else { return }
+        giveViewport(to: tab)
+        var stopped: AnyCancellable?
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var resumed = false
+            let finish = {
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume()
+            }
+            // The page starts loading now or soon after; the call goes on when it next stops.
+            stopped = tab.$isLoading.dropFirst().filter { !$0 }.first().sink { _ in finish() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageLoadWait) { finish() }
+        }
+        stopped?.cancel()
+    }
+
     /// A page whose view no window shows and has never been sized lays out in a viewport of nothing, where no element is visible or reachable, so it gets the size of the front window's content first.
     private func giveViewport(to tab: Tab) {
         let view = tab.webContents.view

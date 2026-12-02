@@ -290,6 +290,8 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool
     /// Clicks the element at a point of the agent tab's viewport, in CSS pixels, with the user's gesture, so that its file input opens the page's chooser where trusted input cannot reach the tab; false when the click did not run.
     func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool
+    /// Gives a tab without its page, as after relaunch or unloading, its page in the background, and returns once the page stops loading or after `pageLoadWait` seconds; returns at once for a tab that has its page.
+    func loadPage(of tabID: UUID) async
     /// Stores cookies in the tab's Persona and engine.
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void)
     /// Deletes the cookies `shouldRemove` accepts from the tab's Persona and engine.
@@ -352,6 +354,7 @@ public extension AgentBrowserHost {
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool { false }
     func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool { false }
+    func loadPage(of tabID: UUID) async {}
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }
