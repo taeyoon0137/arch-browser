@@ -1,18 +1,19 @@
-// Downloads site icons for engine adapters and caches them in memory by icon URL. Concurrent requests for the same URL share one download. Failures are not cached. Icons from data URLs are decoded without caching. Clears a full 200-entry cache before caching another icon. Icons load outside every profile's store, without cookies or stored credentials, so the cache holds only what any profile would get. A page names its icon's URL, so only web and data URLs load, and a download ends after 30 seconds or once it passes `maximumSize`: a page can make the app neither read a local file nor buffer an endless response. Other images that a page names, such as Now Playing's artwork, download the same way with a limit of their own.
+// Downloads site icons for engine adapters. Concurrent requests for the same URL share one download. Every other request asks the site again: a site may replace the icon at an unchanged URL, as `/favicon.ico` or an icon with a count of unread items often is, so a cached copy is used only after the site confirms it is current. The icon found for a page without its engine is kept for a minute, and a full 200-entry cache is cleared before it keeps another. Icons load outside every profile's store, without cookies or stored credentials, so the cache holds only what any profile would get. A page names its icon's URL, so only web and data URLs load, and a download ends after 30 seconds or once it passes `maximumSize`: a page can make the app neither read a local file nor buffer an endless response. Other images that a page names, such as Now Playing's artwork, download the same way with a limit of their own.
 import AppKit
 import Foundation
 
 /// Loads and caches site icons for both engines' tabs, unloaded tabs, and favorites, and downloads Now Playing artwork, without cookies or credentials.
 public enum FaviconLoader {
-    private static var cache: [URL: NSImage] = [:]
     private static var pending: [URL: [(NSImage?) -> Void]] = [:]
-    private static var pageCache: [URL: NSImage] = [:]
+    private static var pageCache: [URL: (image: NSImage, time: TimeInterval)] = [:]
+    /// How long the icon found for a page without its engine stands for later requests of the page, which saves downloading the page again while a window draws many of its favorites or tabs. A page that loads reports its own icon, which replaces it.
+    static let pageCacheLifetime: TimeInterval = 60
     private static var pendingPages: [URL: [(NSImage?) -> Void]] = [:]
     /// The schemes an icon loads from. An icon URL with any other, such as `file`, loads nothing.
     static let schemes: Set<String> = ["http", "https", "data"]
     /// The most bytes an icon's body may have after decompression. A longer body loads nothing, and its download stops as it passes this size.
     public static let maximumSize = 1 << 20
-    /// Sends no cookies or stored credentials, keeps none that a response sets, and writes nothing to disk. An icon request therefore never carries one Persona's sign-in to a site for another Persona's tab, and its response never sets a cookie any page sees. An icon a site shows only to signed-in users does not load. A download that has not finished after 30 seconds fails, so a response that trickles in forever never holds the icon's later requests.
+    /// Sends no cookies or stored credentials, keeps none that a response sets, and writes nothing to disk. An icon request therefore never carries one Persona's sign-in to a site for another Persona's tab, and its response never sets a cookie any page sees. An icon a site shows only to signed-in users does not load. A download that has not finished after 30 seconds fails, so a response that trickles in forever never holds the icon's later requests. Its memory cache answers a request only after the site confirms the cached copy with a conditional request, so an icon that changes at the same URL loads anew, whatever freshness the earlier response claimed, and one that has not changed costs a short reply.
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -20,18 +21,19 @@ public enum FaviconLoader {
         configuration.httpCookieAcceptPolicy = .never
         configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForResource = 30
+        configuration.requestCachePolicy = .reloadRevalidatingCacheData
         return URLSession(configuration: configuration, delegate: FaviconRequestDelegate(), delegateQueue: nil)
     }()
 
-    /// Call on the main thread; the cache is not synchronized. Calls `completion` on the main thread with the image or `nil` if downloading or decoding fails. For cached images and URLs of a scheme outside `schemes`, `completion` runs synchronously.
+    /// Call on the main thread; the pending requests are not synchronized. Calls `completion` on the main thread with the image or `nil` if downloading or decoding fails. For URLs of a scheme outside `schemes`, `completion` runs synchronously.
     public static func load(_ url: URL, completion: @escaping (NSImage?) -> Void) {
+        load(url, using: session, completion: completion)
+    }
+
+    static func load(_ url: URL, using session: URLSession, completion: @escaping (NSImage?) -> Void) {
         let url = withoutCredentials(url)
         guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else {
             completion(nil)
-            return
-        }
-        if let image = cache[url] {
-            completion(image)
             return
         }
         if pending[url] != nil {
@@ -40,13 +42,8 @@ public enum FaviconLoader {
         }
         pending[url] = [completion]
         Task {
-            let image = await download(url).flatMap(decode)
+            let image = await downloadResponse(url, limit: maximumSize, using: session).flatMap { decode($0.0) }
             DispatchQueue.main.async {
-                if let image, url.scheme != "data" {
-                    // A full flush keeps the cache simple; an LRU cache would keep more icons if browsing churns through many.
-                    if cache.count >= 200 { cache.removeAll() }
-                    cache[url] = image
-                }
                 pending.removeValue(forKey: url)?.forEach { $0(image) }
             }
         }
@@ -75,7 +72,7 @@ public enum FaviconLoader {
         }
         // Non-web pages may declare a web or data icon, but discovery must never read their page from disk.
         guard defaultIconURL(for: pageURL) != nil else { completion(nil); return }
-        if let image = pageCache[pageURL] { completion(image); return }
+        if let cached = pageCache[pageURL], ProcessInfo.processInfo.systemUptime - cached.time < pageCacheLifetime { completion(cached.image); return }
         if pendingPages[pageURL] != nil {
             pendingPages[pageURL]?.append(completion)
             return
@@ -97,7 +94,7 @@ public enum FaviconLoader {
 
     private static func remember(_ image: NSImage, for pageURL: URL) {
         if pageCache.count >= 200 { pageCache.removeAll() }
-        pageCache[pageURL] = image
+        pageCache[pageURL] = (image, ProcessInfo.processInfo.systemUptime)
     }
 
     private static func loadDeclarations(_ declarations: FaviconDeclarations, pageURL: URL, completion: @escaping (NSImage?) -> Void) {

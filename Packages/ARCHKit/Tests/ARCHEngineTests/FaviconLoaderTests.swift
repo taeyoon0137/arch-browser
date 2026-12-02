@@ -1,4 +1,4 @@
-// When a tab's icon outlives a change of its page's address: within one host, including the same-document navigations a single-page app makes, and never onto another host or a page without one. Icons load without any profile's cookies or stored credentials, only from web and data URLs, and only up to a size and a time limit; other images that a page names load the same way up to a limit of their own.
+// When a tab's icon outlives a change of its page's address: within one host, including the same-document navigations a single-page app makes, and never onto another host or a page without one. An icon that changes at the same URL loads anew. Icons load without any profile's cookies or stored credentials, only from web and data URLs, and only up to a size and a time limit; other images that a page names load the same way up to a limit of their own.
 import AppKit
 @testable import ARCHEngine
 import Foundation
@@ -31,6 +31,25 @@ import Testing
         #expect(configuration.httpCookieAcceptPolicy == .never)
         #expect(configuration.urlCredentialStorage == nil)
         #expect(configuration.timeoutIntervalForResource == 30)
+        // A cached icon is used only after the site confirms it.
+        #expect(configuration.requestCachePolicy == .reloadRevalidatingCacheData)
+    }
+
+    /// A site can replace its icon at the same URL, as `/favicon.ico` or an icon with an unread count often is; a later request gets the new one.
+    @MainActor @Test func anIconThatChangesAtTheSameURLLoadsAnew() async {
+        let configuration = FaviconLoader.session.configuration
+        configuration.protocolClasses = [FaviconStubURLProtocol.self]
+        let session = URLSession(configuration: configuration, delegate: FaviconLoader.session.delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let iconURL = url("https://icons.favicon-test.invalid/changing.svg")
+        var widths: [CGFloat?] = []
+        for _ in 0..<2 {
+            let image = await withCheckedContinuation { continuation in
+                FaviconLoader.load(iconURL, using: session) { continuation.resume(returning: $0) }
+            }
+            widths.append(image?.size.width)
+        }
+        #expect(widths == [16, 32])
     }
 
     @MainActor @Test func iconsOfOtherSchemesLoadNothing() {
@@ -211,6 +230,9 @@ import Testing
 private final class FaviconStubURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("favicon-test.invalid") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    private static let lock = NSLock()
+    /// How many times `/changing.svg` was served; each time its icon is 16 points wider.
+    nonisolated(unsafe) private static var changingServed = 0
     override func stopLoading() {}
 
     override func startLoading() {
@@ -230,6 +252,13 @@ private final class FaviconStubURLProtocol: URLProtocol {
         if url.path == "/new/page" {
             body = Data(("<link rel=icon href=icon.svg>" + String(repeating: " ", count: FaviconLoader.maximumSize)).utf8)
             type = "text/html"
+        } else if url.path == "/changing.svg" {
+            Self.lock.lock()
+            Self.changingServed += 1
+            let width = 16 * Self.changingServed
+            Self.lock.unlock()
+            body = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="\#(width)" height="16"><path d="M0 0h16v16H0z"/></svg>"#.utf8)
+            type = "image/svg+xml"
         } else if url.path == "/favicon.ico" {
             body = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="red" d="M0 0h16v16H0z"/></svg>"#.utf8)
             type = "image/svg+xml"

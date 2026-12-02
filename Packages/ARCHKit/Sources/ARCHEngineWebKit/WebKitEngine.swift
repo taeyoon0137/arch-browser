@@ -383,6 +383,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     public var title: String { webView.title ?? "" }
     public private(set) var favicon: NSImage?
     private var faviconGeneration = 0
+    /// The page whose lookup found `favicon`.
+    private var faviconPageURL: URL?
     public var isLoading: Bool { webView.isLoading }
     public var canGoBack: Bool { webView.canGoBack }
     public var canGoForward: Bool { webView.canGoForward }
@@ -617,13 +619,14 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         webView.isInspectable = true
     }
 
-    /// Clears the previous icon, then tries the page's icon declarations, manifest, touch icons, and `/favicon.ico`, sending the first decoded image to the UI delegate. The lookup runs in a world of the app's own: `evaluateJavaScript` runs with a user gesture, which in the page's world would reach a DOM method the page replaced, and with it a file chooser or a popup after every load.
+    /// Tries the page's icon declarations, manifest, touch icons, and `/favicon.ico`, sending the first decoded image to the UI delegate, after a document loads or the page changes its icon links (`WebKitFaviconScript`). The previous icon stays until the new one arrives, and stays when none loads, unless it came from another host's page (`FaviconLoader.keepsIcon(from:to:)`). The lookup runs in a world of the app's own: `evaluateJavaScript` runs with a user gesture, which in the page's world would reach a DOM method the page replaced, and with it a file chooser or a popup after every load.
     func refreshFavicon() {
         guard let pageURL = webView.url else { return }
         faviconGeneration += 1
         let generation = faviconGeneration
-        if favicon != nil {
+        if favicon != nil, !FaviconLoader.keepsIcon(from: faviconPageURL, to: pageURL) {
             favicon = nil
+            faviconPageURL = nil
             uiDelegate?.webContentsDidChangeFavicon(self)
         }
         let script = "document.head ? document.head.innerHTML.slice(0, 1048576) : ''"
@@ -633,6 +636,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
             FaviconLoader.loadPageIcon(for: pageURL, headHTML: head) { [weak self] image in
                 guard let self, let image, self.faviconGeneration == generation, self.webView.url == pageURL else { return }
                 self.favicon = image
+                self.faviconPageURL = pageURL
                 self.uiDelegate?.webContentsDidChangeFavicon(self)
             }
         }
