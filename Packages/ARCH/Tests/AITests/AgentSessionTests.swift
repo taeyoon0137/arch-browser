@@ -1597,6 +1597,39 @@ private func claudeTurns(_ name: String) throws -> [String] {
     return turns
 }
 
+@Suite(.timeLimit(.minutes(1))) @MainActor struct AgentLiveCatalogSessionTests {
+    @Test func aLiveOnlyCodexModelsEffortReachesFirstAndResumedTurns() async throws {
+        let cli = try FakeCLI.codex()
+        try cli.write("live-models.json", #"{"models":[{"slug":"live-only-model","visibility":"list","supported_reasoning_levels":[{"effort":"catalog-effort"}]}]}"#)
+        let fixture = try AgentFixture(cli: cli, model: "live-only-model")
+        #expect(await fixture.service.agentEffortLevels(for: AIModelRef(provider: fixture.provider.id, model: "live-only-model")) == ["catalog-effort"])
+        let session = try fixture.start(effort: "catalog-effort")
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        try session.send("Second")
+        try await log.wait { $0.filter { $0 == "finished:completed" }.count == 2 }
+        let turns = cli.calls().filter { $0.contains("exec") && !$0.contains("--help") }
+        #expect(turns.count == 2)
+        #expect(turns.allSatisfy { $0.contains("model_reasoning_effort=\"catalog-effort\"") })
+        #expect(turns[1].contains("resume"))
+        await session.end(keepingThread: true)
+    }
+
+    @Test func claudeUsesTheSelectedModelsLiveEffortLevels() async throws {
+        let cli = try FakeCLI.claude(turns: try claudeTurns("claude-session"))
+        try cli.write("catalog.jsonl", #"{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"catalog-model","resolvedModel":"resolved-model","supportedEffortLevels":["catalog-effort"]}]}}}"#)
+        let fixture = try AgentFixture(cli: cli, model: "catalog-model")
+        let session = try fixture.start(effort: "catalog-effort")
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        let call = try #require(cli.calls().first { $0.contains("--session-id") })
+        #expect(call.firstIndex(of: "--effort").map { call[$0 + 1] } == "catalog-effort")
+        await session.end()
+    }
+}
+
 /// A shell script in its own folder that answers as `claude` or `codex`.
 /// It records each call's arguments, environment, and standard input.
 private struct FakeCLI {
@@ -1629,6 +1662,7 @@ private struct FakeCLI {
         while IFS= read -r line; do
           printf '%s\\n' "$line" >> "$DIR/stdin.log"
           case "$line" in
+            *'"initialize"'*) [ -f "$DIR/catalog.jsonl" ] && cat "$DIR/catalog.jsonl";;
             *'"set_model"'*) [ -f "$DIR/set-model.jsonl" ] && cat "$DIR/set-model.jsonl";;
             *'"control_request"'*) [ -f "$DIR/interrupt.jsonl" ] && cat "$DIR/interrupt.jsonl";;
             *'"type":"user"'*)
@@ -1660,6 +1694,7 @@ private struct FakeCLI {
           "--no-daemon login status") echo "Logged in"; exit 0;;
           "--no-daemon features list") echo "$CODEX_HOME" >> "$DIR/codex-home.log"; cat "$DIR/features.txt"; exit 0;;
           "--no-daemon debug models --bundled") echo "$CODEX_HOME" >> "$DIR/codex-home.log"; cat "$DIR/models.json"; exit 0;;
+          *"debug models") if [ -f "$DIR/live-models.json" ]; then cat "$DIR/live-models.json"; else cat "$DIR/models.json"; fi; exit 0;;
           "--no-daemon delete --force "*) exit 0;;
         esac
         if [ "$2" = "--strict-config" ]; then

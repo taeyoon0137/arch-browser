@@ -97,6 +97,29 @@ public final class AIService: ObservableObject, AIClient {
         return try await makeProvider(configuration, resolvedKey).listModels()
     }
 
+    /// Adds CLI-discovered models without replacing the user's choices, limits, or routes.
+    public func refreshAgentModels() async {
+        let providers = settings.providers.filter { $0.commandLineAgent != nil }
+        await withTaskGroup(of: (AIProviderConfiguration, [String])?.self) { group in
+            for provider in providers {
+                guard case .commandLine(let tool) = provider.kind else { continue }
+                group.addTask {
+                    guard let catalog = try? await AIAgentModelCatalogStore.shared.result(for: tool, refresh: true) else { return nil }
+                    return (provider, catalog.names)
+                }
+            }
+            for await result in group {
+                guard !Task.isCancelled, let (original, names) = result,
+                      let index = settings.providers.firstIndex(where: { $0.id == original.id && $0.kind == original.kind }) else { continue }
+                var provider = settings.providers[index]
+                let added = names.filter { name in !provider.models.contains(where: { $0.name == name }) }
+                guard !added.isEmpty else { continue }
+                provider.models += added.map { AIModelConfiguration(name: $0) }
+                settings.save(provider)
+            }
+        }
+    }
+
     /// Sends a short request to the provider's first model and returns the reply, for the Check button in Settings ▸ AI. The configuration may be unsaved. The request belongs to no feature, so it waits for no rate limiter and counts toward no usage. A Claude Code or Codex preset runs its status command and probes instead, never a model.
     public func check(_ configuration: AIProviderConfiguration) async throws -> String {
         if case .commandLine(let tool) = configuration.kind, let kind = tool.agent {

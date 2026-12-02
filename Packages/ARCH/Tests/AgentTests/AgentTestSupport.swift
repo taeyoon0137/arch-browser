@@ -629,7 +629,8 @@ final class Shared<Value>: @unchecked Sendable {
             apiClient: apiClient,
             mcpExecutable: URL(fileURLWithPath: "/Applications/Arch.app/Contents/Helpers/arch-mcp"),
             sessionFolder: { sessionsFolder.appendingPathComponent($0.uuidString, isDirectory: true) },
-            agentModels: { [unowned self] in self.agentModels },
+            // A closing panel can finish a model refresh after its test fixture has gone.
+            agentModels: { [weak self] in self?.agentModels ?? [] },
             subscriptionToolName: { ["codex": "Codex", "claude": "Claude Code"][$0.rawValue] })
         dependencies.providerMessage = providerMessage
         dependencies.attention = { [weak self] ownerID in self?.attentionOwners.append(ownerID) }

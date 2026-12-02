@@ -145,7 +145,7 @@ public struct AgentComposer: View {
     @FocusState private var isTaskFocused: Bool
     @State private var loadedEffort: (source: EffortSource, levels: [String])?
     /// The suggested tasks above the field, and the one the arrow keys picked.
-    @State private var suggestions: [String] = []
+    @State private var suggestions: [String]
     @State private var pickedSuggestion: Int?
 
     public init(service: AgentService, context: AgentComposerContext, actions: AgentPanelActions, permissionNote: String? = nil, didStart: @escaping (AgentSession) -> Void) {
@@ -154,6 +154,8 @@ public struct AgentComposer: View {
         self.actions = actions
         self.permissionNote = permissionNote
         self.didStart = didStart
+        let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab(allowsAI: AIService.shared.settings.allowsAI(on:)) : nil
+        _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab))
     }
 
     private var selectedPermissionNote: String? { context.usesAgentsPersona ? nil : permissionNote }
@@ -190,6 +192,11 @@ public struct AgentComposer: View {
             inputBox
         }
         .task(id: effortSource) { await loadEffortLevels() }
+        .task(id: settings.agentModelSources) {
+            await AIService.shared.refreshAgentModels()
+            guard !Task.isCancelled else { return }
+            await loadEffortLevels()
+        }
         .task(id: suggestionSource) { await loadSuggestions() }
     }
 
@@ -291,7 +298,7 @@ public struct AgentComposer: View {
         start()
     }
 
-    /// The suggested tasks, each with its Command-number shortcut; the picked one shows the field's fill.
+    /// The suggested tasks use Option-Command-number, leaving Command-number for the sidebar.
     private var suggestionList: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(suggestions.enumerated()), id: \.offset) { index, task in
@@ -306,7 +313,7 @@ public struct AgentComposer: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 4)
-                        Text("\u{2318}\(index + 1)")
+                        Text("\u{2325}\u{2318}\(index + 1)")
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.tertiary)
@@ -318,7 +325,7 @@ public struct AgentComposer: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.option, .command])
                 .disabled(selectedModel == nil)
                 .accessibilityLabel(task)
                 .accessibilityHint(localized("Starts this task"))

@@ -50,6 +50,17 @@ import UserNotifications
         runner.startProcess(Self.cliProcess)
     }
 
+    @Test func aClosingPanelsModelLookupIsSafeAfterItsFixtureIsReleased() throws {
+        var harness: Harness? = try Harness()
+        weak var releasedHarness = harness
+        let service = try #require(harness).makeService()
+        #expect(!service.agentModels().isEmpty)
+        harness?.cleanUp()
+        harness = nil
+        #expect(releasedHarness == nil)
+        #expect(service.agentModels().isEmpty)
+    }
+
     @Test func aFirstDraftKeepsItsTaskFieldUntilAModelIsAvailable() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -61,6 +72,8 @@ import UserNotifications
         let actions = noActions()
         let host = NSHostingController(rootView: AgentComposer(service: service, context: context, actions: actions) { _ in })
         let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        defer { window.contentViewController = nil; window.close() }
         window.setContentSize(NSSize(width: 380, height: 560))
         window.contentView?.layoutSubtreeIfNeeded()
         try await waitUntil { descendants(host.view).contains { $0 is NSTextView } }
@@ -118,6 +131,8 @@ import UserNotifications
         let actions = noActions()
         let host = NSHostingController(rootView: AgentSessionPanel(service: service, session: session, actions: actions))
         let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        defer { window.contentViewController = nil; window.close() }
         window.setContentSize(NSSize(width: 360, height: 430))
         host.view.layoutSubtreeIfNeeded()
 
@@ -168,6 +183,8 @@ import UserNotifications
 
         let host = NSHostingController(rootView: AgentSessionPanel(service: service, session: session, actions: noActions()))
         let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        defer { window.contentViewController = nil; window.close() }
         window.setContentSize(NSSize(width: 360, height: 430))
         host.view.layoutSubtreeIfNeeded()
 
