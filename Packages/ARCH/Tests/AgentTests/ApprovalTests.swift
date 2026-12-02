@@ -617,6 +617,27 @@ import Testing
         }
     }
 
+    /// wait_for with file_chooser ends when the user picks in Arch's panel, and times out while the chooser still waits.
+    @Test func waitForEndsWhenTheUserPicksFiles() async throws {
+        let fixture = Fixture()
+        let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        let panel = FakeChooserPanel()
+        fixture.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tabID, panel: panel)
+        let card = try await fixture.waitForCard()
+        #expect(await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 200]).status == .timeout)
+        #expect(await fixture.toolHost.approvals.answer(card.id, with: .allowOnce, in: window))
+        let waiting = Task { await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 5000]) }
+        try await Task.sleep(for: .milliseconds(100))
+        panel.pick([URL(fileURLWithPath: "/Users/someone/report.pdf")])
+        let waited = await waiting.value
+        #expect(waited.status == .ok && waited.structured?["met"] == true)
+        #expect(Self.events(of: waited).contains { $0["kind"] == "fileChooserEnded" && $0["chosen"] == 1 })
+        #expect(await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": false]).code == "invalidArguments")
+    }
+
     /// Act in Agent Tabs and Always Allow leave a page's file chooser to the agent: no card, an event that names choose_files, and the page receives the files the agent names.
     @Test func theAgentAnswersAFileChooserWhereTheModeActs() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("arch-choose-\(UUID().uuidString).txt")

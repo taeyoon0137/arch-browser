@@ -476,7 +476,7 @@ One catalog in `AgentControl` serves `tools/list`, the MCP server, the CLI's com
 | `answer_sign_in` | `tab`, `user`, `password` | Answers the HTTP sign-in that waits in the agent tab, in Act in Agent Tabs and Always Allow (P9), for this session only | I |
 | `list_sessions` | — | Arch's other agent sessions: id, title, state, mode, Persona | R |
 | `read_session` | `session`, `offset?` | Another session's transcript as text, paged | R |
-| `wait_for` | `tab`, one of `load`, `text`, `url`, `ref`; `timeout_ms?` (at most 30,000, the default) | Met or timed out | R |
+| `wait_for` | `tab`, one of `load`, `text`, `url`, `ref`, `file_chooser` (until the tab's file chooser ends, as when the user picks or cancels in Arch's panel); `timeout_ms?` (at most 30,000, the default) | Met or timed out | R |
 | `list_downloads` | — | Downloads the session's tabs started: name, size, state, no path | R |
 | `search_history` | `query`, `limit?` (at most 20, the default) | Titles and addresses without query or fragment; excluded sites left out | R, needs the scope or setting |
 | `ask_user` | `question`, `choices?` | The user's answer | R, waits for the user |

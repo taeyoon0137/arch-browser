@@ -165,7 +165,7 @@ import Testing
             (AgentToolCall(name: "close_tab", arguments: ["tab": "tab1"]), "tab must look like t1."),
             (AgentToolCall(name: "navigate", arguments: ["tab": "t1"]), "navigate takes one of url, ref, or action."),
             (AgentToolCall(name: "navigate", arguments: ["tab": "t1", "url": "https://example.org/", "action": "reload"]), "navigate takes one of url, ref, or action."),
-            (AgentToolCall(name: "wait_for", arguments: ["tab": "t1", "text": "a", "url": "b"]), "wait_for takes one of load, text, url, or ref."),
+            (AgentToolCall(name: "wait_for", arguments: ["tab": "t1", "text": "a", "url": "b"]), "wait_for takes one of load, text, url, ref, or file_chooser."),
             (AgentToolCall(name: "open_tab", arguments: [:]), "open_tab needs url or ref."),
             (AgentToolCall(name: "open_tab", arguments: ["url": "example.org"]), "url must be a full address with http:// or https://, such as https://example.org/."),
         ] {
