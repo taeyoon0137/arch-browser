@@ -11,6 +11,7 @@ import SwiftUI
 
 /// A turn of the transcript: the user's message, what the agent did, and the turn's footer once it finished.
 struct AgentTurn: Identifiable {
+    /// The user's message, or the notice of a turn Arch started, as when a watch fired, which stays in view when the turn's work folds.
     var user: AgentTranscriptItem?
     var body: [AgentTranscriptItem] = []
     var footer: AgentTranscriptItem?
@@ -44,6 +45,9 @@ struct AgentTurn: Identifiable {
             switch item.kind {
             case .user:
                 if current.user != nil || !current.body.isEmpty || current.footer != nil { turns.append(current) }
+                current = AgentTurn(user: item)
+            case .notice where current.user == nil && current.body.isEmpty && current.footer == nil:
+                // A notice that opens a turn heads it, as a message of the user's does.
                 current = AgentTurn(user: item)
             case .turnFooter:
                 current.footer = item

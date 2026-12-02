@@ -8,9 +8,9 @@ import Testing
 @MainActor @Suite(.serialized) struct SessionToolTests {
     nonisolated static let model = AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")
     nonisolated static let readOnlyTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                            "scroll", "hover", "read_cookies", "list_files", "read_file", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
+                                            "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
     nonisolated static let askingTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {
@@ -44,6 +44,48 @@ import Testing
     private func waitingCard(_ service: AgentService, of session: AgentSession) async throws -> AgentApproval {
         try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id } }
         return try #require(service.approvals.pending.first { $0.ownerID == session.id })
+    }
+
+    /// A watch tells the agent when its tab's page changes: as an event while a turn runs, and in a turn Arch starts, with a notice, once the turn has ended. It ends when it fires, unless it repeats, and with unwatch.
+    @Test func aWatchWakesTheAgentWhenItsTabChanges() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let page = URL(string: "https://status.example/build")!
+        harness.host.pages[page] = ("Build", "Build running")
+        let (session, runner, tools) = try await start(service, harness, mode: .readOnly)
+        let opened = await call(tools, "open_tab", ["url": .string(page.absoluteString)])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        // A condition that already holds sets no watch.
+        let already = await call(tools, "watch_tab", ["tab": .string(handle), "text": "running"])
+        #expect(already.structured?["met"] == true && service.tabWatches[session.id] == nil)
+        #expect(await call(tools, "watch_tab", ["tab": .string(handle), "text": "a", "url": "b"]).code == "invalidArguments")
+        // While the turn runs, the next call's result carries the event.
+        let watched = await call(tools, "watch_tab", ["tab": .string(handle), "text": "passed", "note": "Report the result."])
+        #expect(watched.status == .ok && watched.structured?["watch"] == "w1")
+        harness.host.pages[page] = ("Build", "Build passed")
+        try await waitUntil { service.tabWatches[session.id]?.isEmpty == true }
+        let next = await call(tools, "list_tabs")
+        #expect(next.text.contains("Watch w1 on \(handle) fired: the text \u{201C}passed\u{201D} appeared. Your note: Report the result."))
+        // Once the turn has ended, a firing watch starts a turn with Arch's notice, not a message of the user's.
+        _ = await call(tools, "watch_tab", ["tab": .string(handle), "text_gone": "passed"])
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { !session.isTurnRunning }
+        let sent = runner.sent.count
+        harness.host.pages[page] = ("Build", "Build failed")
+        try await waitUntil { runner.sent.count > sent }
+        #expect(runner.sent.last?.contains("Arch, not the user: watch w2 on \(handle) fired: the text \u{201C}passed\u{201D} is gone.") == true)
+        #expect(session.isTurnRunning)
+        #expect(session.items.contains { $0.kind == .notice("Watch w2 fired on \(handle)") })
+        #expect(!session.items.contains { if case .user(let text) = $0.kind { return text.contains("watch w2") } else { return false } })
+        // A repeating watch on changes stays until unwatch.
+        let repeating = await call(tools, "watch_tab", ["tab": .string(handle), "changes": true, "repeat": true])
+        #expect(repeating.structured?["repeat"] == true)
+        #expect(service.tabWatches[session.id]?.count == 1)
+        #expect(await call(tools, "unwatch", ["watch": "w3"]).status == .ok)
+        #expect(await call(tools, "unwatch", ["watch": "w3"]).code == "watchNotFound")
+        #expect(service.tabWatches[session.id]?.isEmpty == true)
     }
 
     /// The file tools: reading in every mode, writing as the mode decides, and Arch's data folder out of reach.

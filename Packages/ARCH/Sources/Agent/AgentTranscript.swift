@@ -90,12 +90,13 @@ struct AgentTranscript: Equatable {
     }
 
     /// Resets per-turn state and appends the user's message unless retrying.
-    mutating func beginTurn(_ text: String, isRetry: Bool) {
+    mutating func beginTurn(_ text: String, isRetry: Bool, notice: String? = nil) {
         turnStartIndex = items.count
         retryableErrorID = nil
         turnUsage = nil
         turnPages = []
-        if !isRetry { append(.user(text)) }
+        // A turn that Arch starts, as when a watch fires, shows Arch's notice instead of a message of the user's.
+        if let notice { append(.notice(notice)) } else if !isRetry { append(.user(text)) }
     }
 
     /// Streamed text joins the reply it continues.

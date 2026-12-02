@@ -301,6 +301,20 @@ public enum AgentToolCatalog {
             AgentToolParameter("text", .string, required: true, "The text to write, as UTF-8."),
             AgentToolParameter("append", .boolean, "Add the text to the end of the file instead of replacing it."),
         ]),
+        AgentTool("watch_tab", .reads, [], "Watches a tab you may read and wakes you when its page changes as you name: a text appears or disappears, its address comes to contain a text, or its text changes at all. Arch checks every interval_seconds. While you work, the result of your next call carries the event; once your turn has ended, Arch starts a new turn that says which watch fired. A watch ends when it fires, unless repeat is true, and when its tab closes or the session ends. At most \(number(AgentLimits.watchesPerSession)) watches at once.", [
+            tab(),
+            AgentToolParameter("text", .string, "Fire when this text appears in the page. Give one of text, text_gone, url, or changes."),
+            AgentToolParameter("text_gone", .string, "Fire when this text is no longer in the page."),
+            AgentToolParameter("url", .string, "Fire when the tab's address contains this text."),
+            AgentToolParameter("changes", .boolean, "Fire when the page's text changes in any way."),
+            AgentToolParameter("interval_seconds", .integer, "How often Arch checks, \(AgentLimits.watchIntervalSeconds.lowerBound) to \(number(AgentLimits.watchIntervalSeconds.upperBound)) seconds; \(AgentLimits.watchDefaultIntervalSeconds) by default.", minimum: AgentLimits.watchIntervalSeconds.lowerBound, maximum: AgentLimits.watchIntervalSeconds.upperBound),
+            AgentToolParameter("repeat", .boolean, "Keep watching after it fires; with changes, each change fires."),
+            AgentToolParameter("note", .string, "What to do when it fires; Arch repeats it to you then."),
+        ]),
+        AgentTool("list_watches", .reads, [], "Lists this session's watches: id, tab, condition, interval, and whether it repeats.", []),
+        AgentTool("unwatch", .reads, [], "Ends one of this session's watches.", [
+            AgentToolParameter("watch", .string, required: true, "A watch id from watch_tab or list_watches, such as w1."),
+        ]),
         AgentTool("list_sessions", .reads, [], "Lists Arch's other agent sessions: id, title, state, mode, and Persona, newest first.", []),
         AgentTool("read_session", .reads, [], "Returns another agent session's transcript as text: the user's messages, the replies, and the steps, from offset.", [
             AgentToolParameter("session", .string, required: true, "A session id from list_sessions."),
