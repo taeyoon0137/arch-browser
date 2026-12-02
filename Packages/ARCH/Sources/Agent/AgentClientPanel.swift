@@ -88,10 +88,31 @@ public enum AgentAttention {
 
     public static func identifier(for ownerID: UUID) -> String { prefix + ownerID.uuidString }
 
-    /// Extracts a waiting agent's owner ID from a notification identifier.
+    /// The prefix of a notice that a session's task ended while Arch was inactive.
+    private static let endedPrefix = "arch.agent.ended."
+
+    /// Extracts the owner ID of a waiting agent, or of a session whose task ended, from a notification identifier; a click on either opens the conversation.
     public static func ownerID(in identifier: String) -> UUID? {
-        guard identifier.hasPrefix(prefix) else { return nil }
-        return UUID(uuidString: String(identifier.dropFirst(prefix.count)))
+        for prefix in [prefix, endedPrefix] where identifier.hasPrefix(prefix) {
+            return UUID(uuidString: String(identifier.dropFirst(prefix.count)))
+        }
+        return nil
+    }
+
+    /// The notice that a session's task ended, which names only how it ended, since notifications show on the lock screen.
+    static func endedRequest(for ownerID: UUID, failed: Bool) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = failed ? localized("An agent task in Arch needs attention") : localized("An agent finished a task in Arch")
+        return UNNotificationRequest(identifier: endedPrefix + ownerID.uuidString, content: content, trigger: nil)
+    }
+
+    /// Posts the notice when a session's turn ends on its own or fails while Arch is inactive; a turn the user stopped posts none.
+    static func notifyEnded(_ ownerID: UUID, failed: Bool) {
+        guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert]) { granted, _ in
+            if granted { center.add(endedRequest(for: ownerID, failed: failed)) }
+        }
     }
 
     static func request(for ownerID: UUID) -> UNNotificationRequest {

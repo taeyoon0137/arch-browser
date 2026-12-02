@@ -501,12 +501,32 @@
         }
       }
     },
+    "An agent finished a task in Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 에이전트가 작업을 마쳤습니다"
+          }
+        }
+      }
+    },
     "An agent is waiting for you in Arch" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arch에서 에이전트가 기다리고 있습니다"
+          }
+        }
+      }
+    },
+    "An agent task in Arch needs attention" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch의 에이전트 작업을 확인해 주세요"
           }
         }
       }

@@ -337,6 +337,19 @@ import UserNotifications
         for identifier in foreign { #expect(AgentAttention.ownerID(in: identifier) == nil) }
     }
 
+    @Test func anEndedNoticeNamesOnlyHowTheTaskEndedAndOpensItsSession() throws {
+        let owner = UUID()
+        let finished = AgentAttention.endedRequest(for: owner, failed: false)
+        let failed = AgentAttention.endedRequest(for: owner, failed: true)
+        #expect(finished.content.title == catalogText("An agent finished a task in Arch"))
+        #expect(failed.content.title == catalogText("An agent task in Arch needs attention"))
+        for request in [finished, failed] {
+            #expect(AgentAttention.ownerID(in: request.identifier) == owner)
+            #expect(request.identifier != AgentAttention.identifier(for: owner))
+            #expect(request.content.subtitle.isEmpty && request.content.body.isEmpty && request.content.userInfo.isEmpty)
+        }
+    }
+
     @Test func aWaitingOwnerNotifiesOnceAndLateAttentionCannotSelectAnotherSession() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
