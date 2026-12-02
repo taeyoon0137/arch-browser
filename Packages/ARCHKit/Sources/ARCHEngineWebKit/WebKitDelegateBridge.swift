@@ -11,6 +11,7 @@ extension WebKitWebContents {
         webView.navigationDelegate = bridge
         webView.uiDelegate = bridge
         WebKitLinkOpeningScript.install(in: webView.configuration.userContentController)
+        WebKitFaviconScript.install(in: webView.configuration.userContentController)
     }
 }
 

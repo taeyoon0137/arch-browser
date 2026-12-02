@@ -4,6 +4,7 @@
 // A popup shares its opener's page script list.
 // A page script's message reaches the page script delegate of that web contents.
 // The favicon lookup reads the page's declared icon from the app's own world.
+// A page that changes its icon link after loading gets the new icon; an icon that fails to load leaves the previous one.
 // Find counts only the matches WebKit's find sees.
 // Closing all of a browser's web contents ends each page.
 // The tests use a private profile that keeps nothing on disk.
@@ -123,6 +124,21 @@ import Testing
         let icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
         tab.webView.loadHTMLString("<!doctype html><title>Test</title><link rel=\"icon\" href=\"\(icon)\">", baseURL: nil)
         #expect(await eventually { tab.favicon != nil })
+    }
+
+    /// A loaded page replaces its icon link, as a page that counts unread items in its icon does.
+    /// The tab shows the new icon; a replacement that does not decode leaves the previous one.
+    /// The page's address names a host that never resolves, so the fallback to `/favicon.ico` loads nothing.
+    @Test func aPageThatChangesItsIconLinkGetsTheNewIconAndKeepsItWhenTheNextFails() async throws {
+        let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        let icon = { (width: Int) in "data:image/svg+xml;base64," + Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="\#(width)" height="16"><path d="M0 0h16v16H0z"/></svg>"#.utf8).base64EncodedString() }
+        tab.webView.loadHTMLString("<!doctype html><title>Test</title><link rel=\"icon\" href=\"\(icon(16))\">", baseURL: URL(string: "https://favicon-test.invalid/")!)
+        #expect(await eventually { tab.favicon?.size.width == 16 })
+        _ = try await tab.webView.evaluateJavaScript("document.querySelector('link[rel=icon]').href = '\(icon(32))'; 0")
+        #expect(await eventually { tab.favicon?.size.width == 32 })
+        _ = try await tab.webView.evaluateJavaScript("document.querySelector('link[rel=icon]').href = 'data:image/png;base64,AAAA'; 0")
+        try await Task.sleep(for: .seconds(1))
+        #expect(tab.favicon?.size.width == 32)
     }
 
     @Test func closingAllWebContentsEndsEachPage() throws {

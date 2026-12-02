@@ -1,6 +1,7 @@
 // The favorites grid below the address pill: one tile per favorite of the window's Persona, which opens or selects the favorite's tab, previews it, or moves among the others.
 import AppKit
 import ARCHEngine
+import Combine
 import SwiftUI
 
 /// The favorites grid's saved tile counts and metrics. Each row shares its width among its favorites; automatic additions use the column count from Settings ▸ Sidebar.
@@ -546,6 +547,18 @@ struct FavoriteTileView: View {
                 icon = nil
                 loadIcon()
             }
+            // The open tab's page can change its icon after the tile drew the one it had; a page of the favorite's site replaces it, as it replaces the stored icon.
+            .onReceive(tabIcons, perform: takeTabIcon)
+    }
+
+    private var tabIcons: AnyPublisher<NSImage?, Never> {
+        tab?.$favicon.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
+    }
+
+    private func takeTabIcon(_ reported: NSImage?) {
+        guard let reported, let page = tab?.url, let site = SiteIconStore.host(of: favorite.url), SiteIconStore.host(of: page) == site else { return }
+        iconURL = favorite.url
+        icon = reported
     }
 
     private func loadIcon() {
