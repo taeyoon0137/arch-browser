@@ -93,7 +93,7 @@ Check each item before reporting a task as finished:
 
 - Never commit secrets, tokens, credentials, or private keys.
 - Do not add analytics, crash reporting, or remote feature flag services, or their identifiers and keys. Local flags on the `flags://` page are allowed.
-- Only Sparkle may check for updates, using the appcast and archives in the project's own GitHub Releases, with system profiling off (`docs/updates.md`). Add no update server or other update service. Only the EdDSA public key goes into the repository.
+- Only Sparkle may check for updates, using the appcast and archives in the project's own GitHub Releases, with system profiling off (`docs/updates.md`). Add no update server or other update service. The one exception is the release notice: the release workflow saves only the build number and version in the public database of Arch's CloudKit container, whose silent push wakes the app to start Sparkle's check; it never carries or serves an update. Only the EdDSA public key goes into the repository; the CloudKit server-to-server key lives only in repository secrets.
 - Do not add trailers such as `Co-Authored-By`, agent or model names, or "generated with" notes unless the user asks.
 
 ## Commits

@@ -1,13 +1,13 @@
 # App Updates
 
-Arch updates itself with Sparkle, the open-source macOS update framework (row 37 in `docs/features.md`). Every update comes from GitHub Releases in the public repository `taeyoon0137/arch-browser`. Arch runs no update server. Its checks send no system profile, and Arch keeps no analytics.
+Arch updates itself with Sparkle, the open-source macOS update framework (row 37 in `docs/features.md`). Every update comes from GitHub Releases in the public repository `taeyoon0137/arch-browser`. Arch runs no update server. A release notice in CloudKit's public database only wakes Arch to check sooner (Release notice). Its checks send no system profile, and Arch keeps no analytics.
 
 ## Design
 
 - `Package.swift` pins Sparkle to 2.10.1 as a dependency of the `Arch` app target only. SwiftPM fetches Sparkle's release and tools (`generate_keys`, `sign_update`, `generate_appcast`) into `.build/artifacts/sparkle/Sparkle/`.
 - `AppUpdates` in the app shell owns Sparkle's `SPUStandardUpdaterController`. Only an app bundle whose Info.plist names the feed and public key gets one. A build run outside a bundle, or a bundle without the key, has no updater, menu item, or update controls in Settings.
 - The app menu has Check for Updates… after About Arch. Sparkle's controller handles it and enables it when no check is running.
-- Settings ▸ General ends with Updates. Check for updates automatically turns Sparkle's scheduled checks on or off. The Version row shows the short version, build number, and Check Now. The footer shows the last check's time. `Preferences` holds these controls in `AppUpdateControls`, which the app shell connects to Sparkle, so the module does not depend on Sparkle.
+- Settings ▸ General ends with Updates. Check for updates automatically turns Sparkle's scheduled checks on or off, and with them background downloads: Sparkle allows automatic downloads only while automatic checks are on. The Version row shows the short version, build number, and Check Now. The footer shows the last check's time. `Preferences` holds these controls in `AppUpdateControls`, which the app shell connects to Sparkle, so the module does not depend on Sparkle.
 - `scripts/bundle_app.sh` writes these Info.plist keys:
 
 | Key | Value |
@@ -15,11 +15,36 @@ Arch updates itself with Sparkle, the open-source macOS update framework (row 37
 | `SUFeedURL` | `https://github.com/taeyoon0137/arch-browser/releases/latest/download/appcast.xml` |
 | `SUPublicEDKey` | The EdDSA public key, when one is set |
 | `SUEnableAutomaticChecks` | true, so Sparkle checks without first asking for permission |
+| `SUAutomaticallyUpdate` | true, so a scheduled check downloads and prepares an update in the background |
 | `SUScheduledCheckInterval` | 86400 seconds, one day |
 | `SUEnableSystemProfiling` | false; the updater also sets `sendsSystemProfile` to false at start |
 
 - The feed address always serves the latest release's appcast, so each appcast lists only its release. Sparkle compares `sparkle:version`, the build number (`CFBundleVersion`, the build's time in UTC as YYYYMMDDHHMM), which increases with each build.
 - A check downloads the appcast from GitHub. When the appcast lists a newer build, Sparkle downloads the DMG, checks its EdDSA signature against `SUPublicEDKey`, and installs the app from it only if the signature matches. The same DMG serves manual downloads and automatic updates.
+- Arch also starts a background check with `SPUUpdater.checkForUpdatesInBackground()` when it launches, right after the updater starts, and each time it becomes active (`NSApplication.didBecomeActiveNotification`). It does so only while automatic checks are on, while no check or prepared update holds the updater (`sessionInProgress`), and at most once in 15 minutes since the updater's last check of any kind (`lastUpdateCheckDate`, which Sparkle sets when a check starts). `UpdateCheckThrottle` in `Preferences` holds that rule. These checks show nothing and find updates as a scheduled check does. A release notice also starts one right away (Release notice).
+- A scheduled or background check that finds an update downloads and prepares it in the background, with no alert. When the update is ready to install on quit, Sparkle calls the updater delegate's `updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:)`. `AppUpdates` returns true, which takes over the update, and passes its version and the block to `BrowserSession.readyUpdate`. The sidebar then shows Relaunch to Update above the bottom bar, with the version in its tooltip. Clicking it runs the block, and Sparkle installs the update and relaunches Arch. If the user quits instead, Sparkle installs the update on quit. Check for Updates… still shows Sparkle's standard window.
+
+## Release notice
+
+A published release wakes running copies of Arch through CloudKit, so that they need not wait for the daily check or the next activation. Arch runs no server for it, and Sparkle still does every check, download, signature check, and installation from the GitHub release.
+
+- What is sent: after the release workflow publishes a release, `scripts/post_release_notice.py` saves one record, `latest`, of type `ArchRelease` in the public database of the container `iCloud.xyz.taeyoon.arch`, Production environment. It holds only `build` (Int64, the release's `CFBundleVersion`) and `version` (String, `CFBundleShortVersionString`). Each release replaces it (`forceReplace`).
+- Who can read it: the public database is readable by any copy of the app and anyone with the container's API access, and the record holds nothing that the public GitHub release does not already show. Only the maintainer's server-to-server key writes it; once set as CloudKit setup step 3 says, the record type's security roles give other iCloud users no create or write access.
+- What Arch sends: nothing about the user or the Mac. A copy entitled to the container with CloudKit and push saves a query subscription `arch-release` on `ArchRelease` in the public database, firing on creation and update with a silent push (`shouldSendContentAvailable`). At launch, or when automatic checks are turned on, it reads the subscription by its ID once and saves it only if the database does not have it, so each iCloud account has one. CloudKit stores that subscription under the user's iCloud account so that Apple's push service can reach the Mac.
+- What the app does: `AppUpdatePush` registers for remote notifications while Check for updates automatically is on, sharing the registration with sync (`RemoteNotificationRegistration`), so either one turning off keeps it while the other needs it. Turning automatic checks off gives up the release notice's share; the subscription stays and its pushes no longer reach Arch. `AppDelegate`'s `application(_:didReceiveRemoteNotification:)` passes each push to `AppUpdates`, which reads it with `CKNotification(fromRemoteNotificationDictionary:)`. Only a push whose `subscriptionID` is `arch-release` counts; sync's `CKSyncEngine` handles its own pushes. The notice starts `checkForUpdatesInBackground()` right away, without the 15-minute limit, but only while automatic checks are on and no check or prepared update holds the updater (`ReleaseNotice.allowsCheck`). The update then downloads and appears as Relaunch to Update as with any background check.
+- Builds without the entitlements, such as local bundles signed without a provisioning profile, create no CloudKit object, register for nothing, and show no error. A failed subscription save (no iCloud account, or a record type missing in the build's CloudKit environment) goes to the log under the category Updates and is tried again at the next launch or when automatic checks are turned on.
+- The release workflow's step Post the release notice runs after the release is published, so a failed notice never holds a release back. Without the secrets `CLOUDKIT_KEY_ID` and `CLOUDKIT_PRIVATE_KEY` it skips with a notice. An HTTP error or a refused record fails the step after the release exists.
+- Signing: the script follows the CloudKit Web Services Reference, Accessing CloudKit Using a Server-to-Server Key. It signs `<date>:<body hash>:<subpath>`, where the date is ISO 8601 in UTC without fractional seconds, the body hash is the base64 SHA-256 of the request body, and the subpath is `/database/1/iCloud.xyz.taeyoon.arch/production/public/records/modify`, with ECDSA and SHA-256 through `openssl dgst -sha256 -sign`, and sends the base64 signature in `X-Apple-CloudKit-Request-SignatureV1` with `X-Apple-CloudKit-Request-KeyID` and `X-Apple-CloudKit-Request-ISO8601Date`. The reference does not name the signature's hash; Apple's CloudKit JS signs with SHA-256. The key reaches `openssl` through a pipe and is never written to a file. `--dry-run` prints the request without signing it.
+
+### CloudKit setup for the release notice
+
+1. In CloudKit Console, container `iCloud.xyz.taeyoon.arch`, Development: create the record type `ArchRelease` with the fields `build` (Int(64)) and `version` (String). Add a queryable index on `recordName` so the record browser can list it.
+2. Deploy the schema to Production.
+3. After the first release notice has saved `latest` in Production, in Schema ▸ Security Roles (in Development, then deployed to Production) for `ArchRelease`, keep Read for World and Write for Creator and remove Create from Authenticated, so that no other iCloud user can save an `ArchRelease` record and set off pushes. The first save needs Create. Whether the server-to-server key is held to these roles is not checked; if a later notice fails with a permission error, give Authenticated Create back.
+4. Create a server-to-server key for the container (API Access ▸ Server-to-Server Keys) from an EC P-256 key pair, and keep the private key outside the repository.
+5. Set the repository secrets `CLOUDKIT_KEY_ID` (the key ID that CloudKit Console shows) and `CLOUDKIT_PRIVATE_KEY` (the private key's PEM text).
+
+The key acts as the maintainer in the public database, so the record's creator is the maintainer, and each release replaces the same record.
 
 ## The bundle
 
@@ -39,12 +64,13 @@ Sparkle's EdDSA (ed25519) key pair signs and checks the update DMGs.
 
 Each push to `main` releases Arch. `main` only fast-forwards to `develop` (`AGENTS.md`, Branches), so each push publishes the tested code from `develop`. `.github/workflows/release.yml` runs on a GitHub-hosted Apple silicon runner with Xcode 27, using the `xcode-27` label or the label set in the repository variable `ARCH_RELEASE_RUNNER`. It also runs from the Actions tab (`workflow_dispatch`). Releases run one at a time.
 
-1. It stops with an error naming each missing secret listed below.
+1. It stops with an error naming each missing secret listed below, except the optional CloudKit secrets.
 2. It selects the newest Xcode 27, downloads the pinned CEF with `ARCH_CHROMIUM_TOKEN`, and runs `swift build -c release`.
 3. It creates a keychain for the job, imports the Developer ID identity and Apple's Developer ID intermediate certificate, and stores the notary credentials there under the profile `arch-release`.
 4. It runs `ARCH_HARDENED_RUNTIME=1 ./scripts/bundle_app.sh release` with the Developer ID identity and provisioning profile, giving the app the Production CloudKit environment.
 5. It runs `./scripts/release_app.sh --publish` with `ARCH_NOTARY_PROFILE`, `ARCH_NOTARY_KEYCHAIN`, and `ARCH_SPARKLE_KEY_FILE`. The script notarizes and staples the app, builds and codesigns the DMG, notarizes and staples the DMG, and signs it for Sparkle. It tags the pushed commit `v<version>-<build>` and publishes only the DMG and `appcast.xml` with the job's `GITHUB_TOKEN`.
-6. It deletes the keychain and key files even if a step fails.
+6. It runs `scripts/post_release_notice.py build/Arch.app`, which saves the release notice (Release notice), or skips with a notice when its secrets are missing.
+7. It deletes the keychain and key files even if a step fails.
 
 The version is `VERSION` in `scripts/bundle_app.sh`; change it on `develop` before releasing a new version. The tag uses the build time as its build number, giving each release a new tag.
 
@@ -60,6 +86,8 @@ The workflow reads these repository secrets (Settings ▸ Secrets and variables 
 | `ARCH_NOTARY_KEY_ID` | That key's ID |
 | `ARCH_NOTARY_ISSUER` | The issuer ID above the App Store Connect key list |
 | `ARCH_SPARKLE_PRIVATE_KEY` | The Sparkle private key exported by `generate_keys -x` |
+| `CLOUDKIT_KEY_ID` | Optional: the CloudKit server-to-server key ID for the release notice |
+| `CLOUDKIT_PRIVATE_KEY` | Optional: that key's private key, PEM text of an EC P-256 key |
 
 `./scripts/set_release_secrets.sh` sets them with the GitHub CLI without printing a value. It exports the Developer ID Application identity from the Keychain with a new random password, takes the Developer ID provisioning profile that lists its certificate from Xcode's profile folder, and exports the Sparkle key named in `.release.env`. It asks for the App Store Connect key file, its key ID, the issuer ID, and the token, and deletes its temporary files on exit.
 

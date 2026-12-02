@@ -75,10 +75,11 @@ APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
 			<key>CFBundleTypeRole</key><string>Viewer</string>
 		</dict>
 	</array>'
-# Sparkle checks once a day without asking first, and sends no system profile with its checks (`docs/updates.md`).
+# Sparkle checks once a day without asking first, downloads and prepares an update in the background, and sends no system profile with its checks (`docs/updates.md`). Arch also checks at launch, on activation, and when a release notice arrives.
 APP_KEYS="$APP_KEYS
 	<key>SUFeedURL</key><string>$SPARKLE_FEED_URL</string>
 	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUAutomaticallyUpdate</key><true/>
 	<key>SUScheduledCheckInterval</key><integer>86400</integer>
 	<key>SUEnableSystemProfiling</key><false/>"
 [ -z "$SPARKLE_PUBLIC_KEY" ] || APP_KEYS="$APP_KEYS
