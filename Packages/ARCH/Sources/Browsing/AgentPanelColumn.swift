@@ -65,17 +65,21 @@ private struct AgentPanelFrame: View {
     let content: AgentPanelContent
     let actions: AgentPanelActions
     let keepTabs: (() -> Void)?
+    @State private var swipeReveal: CGFloat?
 
     var body: some View {
         // The sidebar of earlier conversations slides in from the leading edge and pushes the panel's content aside, which keeps its width.
         GeometryReader { proxy in
             let sidebarWidth = min(AgentPanelFrame.sidebarWidth, proxy.size.width * 0.8)
+            let travel = sidebarWidth + 1
+            let reveal = swipeReveal ?? (windowModel.showsAgentConversations ? travel : 0)
             HStack(spacing: 0) {
                 AgentConversationSidebar(agents: agents, personaID: windowModel.personaID, currentID: currentSessionID)
                     .frame(width: sidebarWidth)
-                    .opacity(windowModel.showsAgentConversations ? 1 : 0)
-                    .accessibilityHidden(!windowModel.showsAgentConversations)
-                Divider().opacity(windowModel.showsAgentConversations ? 1 : 0)
+                    .opacity(reveal / travel)
+                    .allowsHitTesting(reveal > 0)
+                    .accessibilityHidden(reveal == 0)
+                Divider().opacity(reveal / travel)
                 VStack(spacing: 0) {
                     // A session's panel draws the one title bar itself, with the session's title, New Agent Task, and Close.
                     if let id = currentSessionID, agents.session(withID: id) != nil {
@@ -87,12 +91,26 @@ private struct AgentPanelFrame: View {
                 }
                 .frame(width: proxy.size.width)
             }
-            .offset(x: windowModel.showsAgentConversations ? 0 : -(sidebarWidth + 1))
+            .offset(x: reveal - travel)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+            .contentShape(Rectangle())
             .clipped()
+            .background(SpaceSwipeView(prefersInnerScrolling: true,
+                                       canBegin: { windowModel.showsAgentConversations ? $0 < 0 : $0 > 0 },
+                                       onChange: { distance in
+                                           swipeReveal = min(travel, max(0, (windowModel.showsAgentConversations ? travel : 0) + distance))
+                                       },
+                                       onEnd: { distance, velocity in
+                                           let projected = (windowModel.showsAgentConversations ? travel : 0) + distance + velocity * 0.15
+                                           withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                               windowModel.showsAgentConversations = projected > travel / 2
+                                               swipeReveal = nil
+                                           }
+                                       }))
         }
         .background(PageFrameShape().fill(AgentPanelColumn.fill))
         .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+        .onChange(of: windowModel.showsAgentConversations) { swipeReveal = nil }
     }
 
     /// The sidebar's width, which a narrow panel narrows to four fifths of its own.

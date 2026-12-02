@@ -9,9 +9,10 @@ struct CommandLineProvider: AIProvider {
     var firstOutputTimeout: Duration = .seconds(120)
     var outputTimeout: Duration = .seconds(60)
 
-    /// A tool has no model list of its own; the user names its models in Settings.
+    /// Presets ask the CLI for its catalog; other tools keep the user's named models.
     func listModels() async throws -> [String] {
-        configuration.models.map(\.name)
+        guard tool.agent != nil else { return configuration.models.map(\.name) }
+        return try await AIAgentModelCatalogStore.shared.result(for: tool, refresh: true).names
     }
 
     func stream(_ request: AIProviderRequest) -> AsyncThrowingStream<AIEvent, any Error> {

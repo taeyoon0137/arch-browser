@@ -454,6 +454,8 @@ public struct AIJSONLinePaths: Codable, Sendable {
 
 ### Changing an agent's model
 
+Opening the composer or a session panel queries connected CLI catalogs asynchronously, without a model prompt: Claude Code initialization and Codex's visible model list. The result adds missing choices while preserving configured models and their settings. The same catalog supplies effort levels for the menu and runner, keyed by the executable and its environment; explicit Check invalidates it. Concurrent views share discovery, and one disappearing view does not cancel another view's lookup.
+
 The model menu can move a conversation between Claude Code, Codex, and connected API-key models with tool support. A running turn finishes on its current model; the selected model takes the next message or Retry. Within the same CLI, Claude Code receives `set_model` and Codex resumes with the selected model; API-key sessions keep their provider-neutral conversation for the next HTTP model. If Claude Code refuses a model change, the panel shows the refusal and subsequent output reports the model actually serving the turn.
 
 Moving between runners starts a new runner with the earlier conversation as text, without old tool results, and keeps the session's mode, tabs, and tab handles. Earlier text and queued messages retain their order. If creating the replacement runner fails before delivery, the unsent queued message and earlier conversation remain available for the next attempt. The displayed model follows the runner's reported model. Arch imposes no fixed message-queue limit.
@@ -958,7 +960,7 @@ public struct AIPrice: Codable, Sendable {
 
 ## Privacy
 
-- Nothing goes to a provider until the user connects one and starts a feature, or turns on a hook. Arch sends no request at launch; it lists models only when the user asks in Settings ▸ AI.
+- Nothing goes to a provider until the user connects one and starts a feature, or turns on a hook. Arch sends no model prompt at launch. It lists models when requested in Settings ▸ AI and refreshes connected CLI catalogs when the agent composer or session panel opens, without sending a prompt.
 - Page data goes only to the models on the feature's route, after the checks in Page access. Exclusions apply to every feature, hook, and plugin.
 - The AI interface never writes requests or replies to disk. The page reader keeps its tab's conversation in memory until the tab closes or moves to another site. The activity list in Settings ▸ AI keeps the last 50 requests in memory: time, feature, model, part kinds and sizes, result, and tokens. Show Content reveals what was sent; quitting clears it.
 - The page reader, page questions, and in-app agents work inside a private window's isolated session. Their requests use `recordsContent: false`; content stays out of AI Activity, and private agent sessions are not saved. Private plugins' AI requests also omit content. Matching script hooks run there only while Settings ▸ AI ▸ Hooks ▸ Allow in Private Windows is on, and their agent runs use Keep Nothing. Closing the last window of that private session stops its agents, hooks, and plugins and removes their private in-memory records (`docs/windows-personas.md`, Private windows). The AI hook center's built-in naming hooks still receive only regular-window events.

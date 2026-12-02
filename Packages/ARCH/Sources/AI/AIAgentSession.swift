@@ -554,7 +554,7 @@ public final class AIAgentSession {
         if turn.isStopping || hasEnded { return .finished(.stopped) }
         let provider = candidate.provider.id
         let environment = await tool.runEnvironment()
-        let probe: AIAgentProbeResult
+        var probe: AIAgentProbeResult
         do {
             try service.checkDestination(of: candidate.provider, known: request.knownProviders)
             if !signedInChecked.contains(candidate.ref) {
@@ -566,6 +566,10 @@ public final class AIAgentSession {
             }
             // The probe store compares the executable's resolved path, size, and modification time before every process start.
             probe = try await AIAgentProbeStore.shared.result(kind: kind, executable: tool.executable, environment: environment)
+            if request.effort != nil, let catalog = try? await AIAgentModelCatalogStore.shared.result(for: tool) {
+                // Keep the executable's compatibility probe separate from this account's current catalog.
+                probe.effortLevels = catalog.effortLevels
+            }
         } catch AIError.blockedByPolicy(.unknownProvider) {
             return .refused(.blockedByPolicy(.unknownProvider))
         } catch let error as AIAgentToolError {
@@ -583,7 +587,7 @@ public final class AIAgentSession {
                     return .failed(.providerUnavailable(provider, detail: localized("Claude Code could not confirm its turn limit. Update Claude Code in the terminal.")))
                 }
                 if process == nil || processKind != .claudeCode {
-                    try startClaudeCode(on: candidate, tool: tool, environment: environment)
+                    try startClaudeCode(on: candidate, tool: tool, environment: environment, effortLevels: probe.effortLevels[candidate.model.name])
                 } else if processModel != candidate.model.name {
                     // The user chose another model; the process keeps the conversation and serves the message on it.
                     modelRequestCount += 1
@@ -653,7 +657,7 @@ public final class AIAgentSession {
     // MARK: Processes
 
     /// Writes the session's MCP configuration and starts a persistent CLI process.
-    private func startClaudeCode(on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String]) throws {
+    private func startClaudeCode(on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], effortLevels: [String]?) throws {
         let configuration = folder.appendingPathComponent("mcp.json")
         let data = try ClaudeCodeAgent.mcpConfiguration(request.toolServer)
         guard FileManager.default.createFile(atPath: configuration.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
@@ -671,7 +675,7 @@ public final class AIAgentSession {
         let arguments = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: configuration, instructions: request.instructions,
                                                          model: candidate.model.name, effort: request.effort, skills: request.skills, userSkills: userSkills,
                                                          maxTurns: request.maxTurns,
-                                                         usesToolServers: request.usesToolServers)
+                                                         usesToolServers: request.usesToolServers, supportedEffort: effortLevels)
         processModel = candidate.model.name
         try startProcess(kind: .claudeCode, executable: tool.executable, arguments: arguments,
                          environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills, usesToolServers: request.usesToolServers, server: request.toolServer),
@@ -1005,9 +1009,11 @@ extension AIService {
         return first + availableAgentModels(for: feature).map(\.ref).filter { !first.contains($0) }
     }
 
-    /// The effort levels the model takes, for the composer's menu: Claude Code's `--effort` levels, or the levels Codex's bundled catalog lists for the model. Empty when there are none, as for Codex's default model or a model the catalog does not list.
+    /// The selected CLI model's current effort levels, with the compatibility probe as a fallback when discovery fails. Codex's default model has no explicit effort override.
     public func agentEffortLevels(for ref: AIModelRef) async -> [String] {
         guard let provider = settings.providers.first(where: { $0.id == ref.provider }), case .commandLine(let tool) = provider.kind, let kind = tool.agent else { return [] }
+        if kind == .codex, ref.model.isEmpty { return [] }
+        if let catalog = try? await AIAgentModelCatalogStore.shared.result(for: tool), let levels = catalog.effortLevels[ref.model] { return levels }
         switch kind {
         case .claudeCode:
             return ClaudeCodeAgent.effortLevels
@@ -1023,6 +1029,7 @@ extension AIService {
         let status = try await AIAgentToolStatus.read(kind: kind, executable: tool.executable, environment: tool.environment)
         let name = "\(kind.title)\(status.version.map { " \($0)" } ?? "")"
         AIAgentProbeStore.shared.removeAll()
+        await AIAgentModelCatalogStore.shared.invalidate(for: tool)
         _ = try await AIAgentProbeStore.shared.result(kind: kind, executable: tool.executable, environment: await tool.runEnvironment())
         switch status.isSignedIn {
         case true?: return localized("\(name) is signed in and accepts every setting Arch uses.")

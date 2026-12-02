@@ -111,7 +111,7 @@ enum ClaudeCodeAgent {
 
     /// One long-lived session process (agent decision 11). With `skills`, the skill tool, the session's skill folder, and `skillSettings` replace `--disable-slash-commands` (agent decision 16); `userSkills` adds the user's own skills and the instructions to use and install them. With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
     static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, userSkills: UserSkills? = nil,
-                                 maxTurns: Int? = nil, usesToolServers: Bool = false) -> [String] {
+                                 maxTurns: Int? = nil, usesToolServers: Bool = false, supportedEffort: [String]? = nil) -> [String] {
         let userSkills = skills == nil ? nil : userSkills
         var arguments = ["-p", "--verbose",
                          "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
@@ -135,7 +135,7 @@ enum ClaudeCodeAgent {
         arguments += ["--append-system-prompt", prompt]
         if let maxTurns { arguments += ["--max-turns", String(maxTurns)] }
         if !model.isEmpty { arguments += ["--model", model] }
-        if let effort, effortLevels.contains(effort) { arguments += ["--effort", effort] }
+        if let effort, (supportedEffort ?? effortLevels).contains(effort) { arguments += ["--effort", effort] }
         return arguments
     }
 

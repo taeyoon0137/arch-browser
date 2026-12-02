@@ -1,4 +1,4 @@
-// API-key sessions (VII.19, docs/agents.md, Sessions on the user's CLI ▸ API-key sessions) over a scripted AI client: the host's results as text, page, and image parts with their notes and the pages images show, refused results whose marking does not parse, the session's tools, harness, and output limit in each request, the model pinned from the first round, queued messages, Stop and the calls it cancels, a cut reply's notice, the round limit, failures that leave the session open, and a run over the tool host itself. The service's checks of those parts are `AITests`' `APIKeyLoopTests`.
+// API-key sessions (VII.19, docs/agents.md, Sessions on the user's CLI ▸ API-key sessions) over a scripted AI client: the host's results as text, page, and image parts with their notes and the pages images show, refused results whose marking does not parse, the session's tools, harness, and output limit in each request, the model pinned from the first round, queued messages, Stop and the calls it cancels, cut replies continued across requests, the round limit, failures that leave the session open, and a run over the tool host itself. The service's checks of those parts are `AITests`' `APIKeyLoopTests`.
 import AgentControl
 import AI
 import ARCHEngine
@@ -675,13 +675,91 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         #expect(session.conversation.map(\.role) == [.user])
     }
 
-    @Test func aReplyCutAtTheOutputLimitSaysSo() async throws {
-        let client = ScriptedClient { _ in [.event(.started(model)), .event(.text("Cut")), .event(.finished(.lengthLimit))] }
+    @Test(arguments: [false, true])
+    func cutRepliesFinishBeforeQueuedMessagesAndKeepTheirModelAndRecordingPolicy(isPrivate: Bool) async throws {
+        let nextModel = AIModelRef(provider: model.provider, model: "model-b")
+        let client = ScriptedClient { number in
+            [.event(.started(number < 3 ? model : nextModel)),
+             .event(.text("Part \(number)")),
+             .event(.usage(AIUsage(inputTokens: 1, outputTokens: 2))),
+             .event(.finished(number < 2 ? .lengthLimit : .completed))]
+        }
+        let session = AgentAPISession(client: client, tools: FakeSessionTools(), isPrivate: isPrivate)
+        let events = SessionEvents(session)
+        session.send("Write a lot.")
+        session.send("Queued.")
+        session.changeModel(to: nextModel)
+        try await waitUntil { events.count("turnFinished:completed") == 2 }
+        #expect(events.entries == ["ready:model-a", "text:Part 0", "text:Part 1", "text:Part 2",
+                                   "usage:3/6", "turnFinished:completed", "model:model-b", "text:Part 3",
+                                   "usage:1/2", "turnFinished:completed"])
+        #expect(client.requests.count == 4)
+        #expect(client.requests.map(\.pinnedModel) == [nil, model, model, nextModel])
+        #expect(client.requests.allSatisfy { $0.recordsContent == !isPrivate })
+        let lastContinuation = client.requests[2]
+        #expect(lastContinuation.messages.map(\.role) == [.user, .assistant, .user, .assistant, .user])
+        guard case .text(AgentAPISession.continuationMessage) = lastContinuation.messages.last?.parts.first,
+              case .text("Queued.") = client.requests[3].messages.last?.parts.first else {
+            Issue.record("The cut answer must continue before the queued message")
+            return
+        }
+    }
+
+    @Test(arguments: [0, 1])
+    func outputLimitWithoutNewTextEndsInsteadOfRepeatingTheRequest(previousCuts: Int) async throws {
+        let client = ScriptedClient { number in
+            var steps: [ClientStep] = [.event(.started(model))]
+            if number < previousCuts { steps.append(.event(.text("Cut"))) }
+            steps.append(.event(.finished(.lengthLimit)))
+            return steps
+        }
+        let session = AgentAPISession(client: client, tools: FakeSessionTools())
+        let events = SessionEvents(session)
+        session.send("Think hard.")
+        try await waitUntil { events.entries.contains("turnFinished:completed") }
+        #expect(events.entries.suffix(2) == ["notice:\(AgentAPISession.outputLimitNotice)", "turnFinished:completed"])
+        #expect(client.requests.count == previousCuts + 1)
+    }
+
+    @Test func stopCancelsTheContinuationAndDropsQueuedMessages() async throws {
+        let client = ScriptedClient { number in
+            number == 0
+                ? [.event(.started(model)), .event(.text("Cut")), .event(.finished(.lengthLimit))]
+                : [.event(.started(model)), .event(.text("Continuing")), .hold]
+        }
         let session = AgentAPISession(client: client, tools: FakeSessionTools())
         let events = SessionEvents(session)
         session.send("Write a lot.")
+        try await waitUntil { events.entries.contains("text:Continuing") }
+        session.send("Queued.")
+        session.stop()
+        try await waitUntil { client.terminations == 1 && events.entries.last == "turnFinished:stopped" }
+        #expect(client.requests.count == 2 && session.queuedMessages.isEmpty)
+        #expect(session.conversation.map(\.role) == [.user, .assistant, .user])
+        #expect(!events.entries.contains("turnFinished:completed"))
+    }
+
+    @Test func retryAfterAContinuationFailsKeepsTheCutReplyAndOneContinuationMessage() async throws {
+        let client = ScriptedClient { number in
+            switch number {
+            case 0: return [.event(.started(model)), .event(.text("Cut")), .event(.finished(.lengthLimit))]
+            case 1: return [.fail(.invalidRequest("Continuation failed."))]
+            default: return roundSteps(text: "End.")
+            }
+        }
+        let session = AgentAPISession(client: client, tools: FakeSessionTools())
+        let events = SessionEvents(session)
+        session.send("Write a lot.")
+        try await waitUntil { events.entries.last?.hasPrefix("turnFailed:") == true }
+        session.retry("Write a lot.")
         try await waitUntil { events.entries.contains("turnFinished:completed") }
-        #expect(events.entries == ["ready:model-a", "text:Cut", "notice:\(AgentAPISession.outputLimitNotice)", "turnFinished:completed"])
+        #expect(client.requests.count == 3)
+        #expect(client.requests[2].messages.map(\.role) == [.user, .assistant, .user])
+        guard case .text("Cut") = client.requests[2].messages[1].parts.first,
+              case .text(AgentAPISession.continuationMessage) = client.requests[2].messages.last?.parts.first else {
+            Issue.record("Retry must preserve the cut reply and its existing continuation")
+            return
+        }
     }
 
     @Test func noCountOfRoundsEndsAMessage() async throws {

@@ -338,6 +338,7 @@ struct BlurFade: ViewModifier {
 public final class CommandKeyState: ObservableObject {
     public static let shared = CommandKeyState()
     @Published private(set) var showsShortcuts = false
+    @Published private(set) var isCommandDown = false
     private var pendingShow: DispatchWorkItem?
     /// A key or a click used Command since it went down.
     private var isUsed = false
@@ -361,7 +362,9 @@ public final class CommandKeyState: ObservableObject {
         }
     }
 
-    private func update(_ flags: NSEvent.ModifierFlags) {
+    func update(_ flags: NSEvent.ModifierFlags) {
+        let isDown = flags.contains(.command)
+        if isCommandDown != isDown { isCommandDown = isDown }
         if !flags.contains(.command) { isUsed = false }
         // Releasing Shift after ⇧⌘T leaves Command alone, but it was used.
         setDown(Self.isCommandAlone(flags) && !isUsed)
@@ -377,6 +380,15 @@ public final class CommandKeyState: ObservableObject {
     public func noteCommandUse() {
         isUsed = true
         setDown(false)
+    }
+
+    /// Opening a folder by number shows its next choices even before the usual hold delay.
+    func showFolderShortcuts() {
+        guard Self.isCommandAlone(NSEvent.modifierFlags) else { return }
+        isUsed = false
+        pendingShow?.cancel()
+        pendingShow = nil
+        withAnimation(.easeOut(duration: 0.18)) { showsShortcuts = true }
     }
 
     /// Caps Lock and the like do not count.

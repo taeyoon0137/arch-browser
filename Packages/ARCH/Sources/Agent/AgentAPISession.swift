@@ -22,12 +22,14 @@ extension AgentSessionTools {
 @MainActor public final class AgentAPISession {
     /// Rounds of model requests per user message: no count ends a message's work; the model ends it, or the user stops it.
     public nonisolated static let roundsPerMessage = Int.max
-    /// The output tokens each round may use, in place of the interface's 4,096, which a reasoning model can spend on thinking before its first tool call. Current models with tools take at least this many.
+    /// The output budget for one request. A cut reply continues in another request, so this does not limit the complete answer.
     public nonisolated static let outputTokensPerRound = 8192
-    /// The notice before `turnFinished` when the message's last reply stopped at `outputTokensPerRound`.
+    /// Asks the model to continue a reply cut by the provider's output limit.
+    static let continuationMessage = "Your reply reached the output limit of one request. Continue it from where it stopped, without repeating what you already wrote."
+    /// The notice when the provider exhausts its output budget without a reply to continue.
     public nonisolated static let outputLimitNotice = localized("The reply reached the output limit.")
 
-    /// `ready` with the model before the session's first text or tool call, then each message's text, `outputLimitNotice` when its reply was cut, its usage, and `turnFinished` (`completed` or `stopped`) or `turnFailed`. A failed message leaves the session open; the stream ends, without an error, only at `end()`.
+    /// `ready` with the model before the session's first text or tool call, then each message's text, `outputLimitNotice` when no text can be continued, its usage, and `turnFinished` (`completed` or `stopped`) or `turnFailed`. A failed message leaves the session open; the stream ends, without an error, only at `end()`.
     public nonisolated let events: AsyncThrowingStream<AIAgentEvent, any Error>
     public let id: UUID
     /// The model that holds the conversation: the one the session was made with, or from `ready` on the one that served its first round. Every later request is pinned to it.
@@ -132,52 +134,61 @@ extension AgentSessionTools {
         turnTask = Task { await runTurn(number, request, handlers) }
     }
 
-    /// Streams one message's model rounds and reports its completion or failure.
+    /// Streams a message, continuing cut replies on the same model until it finishes or the user stops.
     private func runTurn(_ number: Int, _ request: AIRequest, _ handlers: [AIToolHandler]) async {
         var request = request
         if tools.tools.contains(where: { $0.name == "read_file" }) {
             let environment = await AILoginShell.environment() ?? ProcessInfo.processInfo.environment
             request.instructions = (request.instructions ?? "") + "\n\n" + AgentSessionSkills.userInstructions(environment: environment)
         }
-        guard isCurrent(number) else { return }
-        let stream = client.run(request, tools: handlers, maxRounds: Self.roundsPerMessage) { [weak self] messages in
-            await self?.keep(messages, turn: number)
-        }
         var servingModel: AIModelRef?
-        var finishReason: AIFinishReason?
-        let end: AIAgentEvent
-        do {
-            for try await event in stream {
-                guard isCurrent(number) else { return }
-                switch event {
-                case .started(let ref):
-                    servingModel = ref
-                case .text(let text):
-                    becomeReady(servingModel)
-                    continuation.yield(.text(text))
-                case .toolCall:
-                    becomeReady(servingModel)
-                case .usage(let usage):
-                    turnUsage = turnUsage.map { $0 + usage } ?? usage
-                case .finished(let reason):
-                    finishReason = reason
-                case .waiting:
-                    break
+        while isCurrent(number) {
+            let stream = client.run(request, tools: handlers, maxRounds: Self.roundsPerMessage) { [weak self] messages in
+                await self?.keep(messages, turn: number)
+            }
+            var finishReason: AIFinishReason?
+            let end: AIAgentEvent
+            do {
+                for try await event in stream {
+                    guard isCurrent(number) else { return }
+                    switch event {
+                    case .started(let ref):
+                        servingModel = ref
+                    case .text(let text):
+                        becomeReady(servingModel)
+                        continuation.yield(.text(text))
+                    case .toolCall:
+                        becomeReady(servingModel)
+                    case .usage(let usage):
+                        turnUsage = turnUsage.map { $0 + usage } ?? usage
+                    case .finished(let reason):
+                        finishReason = reason
+                    case .waiting:
+                        break
+                    }
+                }
+                end = .turnFinished(.completed)
+            } catch AIError.toolRoundLimit {
+                end = .turnFinished(.turnLimit)
+            } catch {
+                end = .turnFailed(error as? AIError ?? .invalidRequest(error.localizedDescription))
+            }
+            guard isCurrent(number) else { return }
+            if case .turnFinished = end {
+                // A reply without text or tool calls holds the conversation too.
+                becomeReady(servingModel)
+                if finishReason == .lengthLimit {
+                    if conversation.count > request.messages.count, conversation.last?.role == .assistant {
+                        conversation.append(AIMessage(role: .user, parts: [.text(Self.continuationMessage)]))
+                        request.messages = conversation
+                        request.pinnedModel = model ?? servingModel
+                        continue
+                    }
+                    continuation.yield(.notice(Self.outputLimitNotice))
                 }
             }
-            end = .turnFinished(.completed)
-        } catch AIError.toolRoundLimit {
-            end = .turnFinished(.turnLimit)
-        } catch {
-            end = .turnFailed(error as? AIError ?? .invalidRequest(error.localizedDescription))
+            finishTurn(end)
         }
-        guard isCurrent(number) else { return }
-        if case .turnFinished = end {
-            // A reply without text or tool calls holds the conversation too.
-            becomeReady(servingModel)
-            if finishReason == .lengthLimit { continuation.yield(.notice(Self.outputLimitNotice)) }
-        }
-        finishTurn(end)
     }
 
     /// Accepts events only from the latest active turn.

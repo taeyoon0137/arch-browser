@@ -44,7 +44,12 @@ public enum BrowserWindowKind {
 
     /// The space the sidebar shows. A small window has no sidebar; its current space is the space its tab moves to, whose tint it shows.
     @Published public var currentSpaceID: UUID {
-        didSet { if oldValue != currentSpaceID { closeSidebarPanel() } }
+        didSet {
+            if oldValue != currentSpaceID {
+                resetNumberShortcutScope()
+                closeSidebarPanel()
+            }
+        }
     }
     /// The selected tab, or nil for the empty page. Only `selectTab(_:)` changes it, because a selection does more than show the tab.
     @Published public private(set) var selectedTabID: UUID?
@@ -55,6 +60,9 @@ public enum BrowserWindowKind {
     private var spaceSelections: [Persona.ID: [Space.ID: SpaceSelection]] = [:]
     /// Republishes the selected tab's changes, so that views that read the tab through the window refresh.
     private var selectedTabObserver: AnyCancellable?
+    /// Command-number stays inside a folder until Command is released.
+    @Published private(set) var numberShortcutFolderID: UUID?
+    private var commandKeyObserver: AnyCancellable?
     /// The tabs whose pages the window shows, left to right: its selected tab and each other pane of its split view that no other window shows. At most one window shows a tab (window rule 1), because a page's view has one superview. The list under Panes and split view tells it from the window's other lists of panes.
     @Published private(set) var shownTabIDs: [UUID] = [] {
         // Every window's sidebar dims the rows of the tabs that another window shows, so the session announces the change too.
@@ -175,6 +183,9 @@ public enum BrowserWindowKind {
         currentSpaceID = record.currentSpaceID
         isSidebarVisible = record.isSidebarVisible
         restorableFrame = record.frame
+        commandKeyObserver = CommandKeyState.shared.$isCommandDown.dropFirst().sink { [weak self] isDown in
+            if !isDown { self?.resetNumberShortcutScope() }
+        }
         draftSpaceObserver = session.$spaces.dropFirst().sink { [weak self] spaces in
             guard let self, !agentDrafts.isEmpty else { return }
             agentDrafts = agentDrafts.filter { spaceID, draft in
@@ -962,24 +973,68 @@ public enum BrowserWindowKind {
         return (tree.tabs(in: currentSpaceID, pinned: true) + tree.tabs(in: currentSpaceID, pinned: false)).filter { $0.id == selectedTabID || !tree.isInCollapsedFolder($0) }
     }
 
-    /// Selects a tab by its visible sidebar position when the index exists.
+    /// Numbered rows follow the visible outline. Expanded folder headers take no number.
+    private var numberShortcutRows: [FolderTree.Row] {
+        if isPrivate { return privateTabs.map { .tab($0, depth: 0) } }
+        let tree = session.folderTree
+        var rows = tree.rows(in: currentSpaceID, pinned: true, showingInCollapsedFolders: { $0.id == selectedTabID })
+            + tree.rows(in: currentSpaceID, pinned: false, showingInCollapsedFolders: { $0.id == selectedTabID })
+        if let folderID = numberShortcutFolderID,
+           let index = rows.firstIndex(where: { $0.id == folderID }),
+           let folder = tree.folder(folderID), !folder.isCollapsed {
+            let depth = rows[index].depth
+            rows = Array(rows.dropFirst(index + 1).prefix { $0.depth > depth })
+        }
+        return rows.filter { row in
+            if case .folder(let folder, _) = row { return folder.isCollapsed }
+            return true
+        }
+    }
+
+    /// Selects a visible numbered tab, or opens a collapsed folder and numbers only its contents.
     public func selectTab(at index: Int) {
-        let ordered = orderedTabs
-        guard ordered.indices.contains(index) else { return }
-        selectTab(ordered[index].id)
+        let rows = numberShortcutRows
+        guard rows.indices.contains(index) else { return }
+        selectNumberShortcut(rows[index])
     }
 
-    /// Selects the last visible tab in the current space.
+    /// Command-9 selects the last numbered item in the current space or folder.
     public func selectLastTab() {
-        if let last = orderedTabs.last { selectTab(last.id) }
+        if let last = numberShortcutRows.last { selectNumberShortcut(last) }
     }
 
-    /// The ⌘-number shortcut for `tab`: 1 to 8 for the current space's first eight tabs, or 9 for its last tab beyond those.
-    public func shortcutNumber(for tab: Tab) -> Int? {
-        let ordered = orderedTabs
-        guard let index = ordered.firstIndex(where: { $0.id == tab.id }) else { return nil }
+    private func selectNumberShortcut(_ row: FolderTree.Row) {
+        switch row {
+        case .tab(let tab, _):
+            selectTab(tab.id)
+        case .folder(let folder, _):
+            withAnimation(SpaceTabsView.folderMotion) {
+                session.toggleCollapsed(ofFolder: folder.id)
+                numberShortcutFolderID = folder.id
+            }
+            CommandKeyState.shared.showFolderShortcuts()
+        }
+    }
+
+    /// Releasing Command resets the numbering without collapsing folders opened by a shortcut.
+    func resetNumberShortcutScope() {
+        if numberShortcutFolderID != nil { numberShortcutFolderID = nil }
+    }
+
+    /// The first eight items use 1 through 8; a later last item uses 9.
+    private func shortcutNumber(forRow id: UUID) -> Int? {
+        let rows = numberShortcutRows
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
         if index < 8 { return index + 1 }
-        return index == ordered.count - 1 ? 9 : nil
+        return index == rows.count - 1 ? 9 : nil
+    }
+
+    public func shortcutNumber(for tab: Tab) -> Int? {
+        shortcutNumber(forRow: tab.id)
+    }
+
+    func shortcutNumber(for folder: TabFolder) -> Int? {
+        shortcutNumber(forRow: folder.id)
     }
 
     /// Selects the next or previous visible tab in sidebar order, wrapping at either end.

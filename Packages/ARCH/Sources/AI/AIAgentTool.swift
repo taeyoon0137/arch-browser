@@ -126,8 +126,8 @@ struct AIAgentCommandResult: Sendable {
 
 /// Runs a preset's tool once for its version, status, help, or probe output, which the Claude Code and Codex presets read before Arch trusts the tool.
 enum AIAgentCommand {
-    /// Runs the tool with no input in a new empty folder under TMPDIR, as requests do, and ends it after `timeout`. Throws `AIAgentToolError` when it cannot start or does not finish in time.
-    static func run(_ executable: URL, _ arguments: [String], environment: [String: String], timeout: Duration = .seconds(30)) async throws -> AIAgentCommandResult {
+    /// Runs the tool in a new empty folder under TMPDIR and ends it on cancellation or after `timeout`.
+    static func run(_ executable: URL, _ arguments: [String], environment: [String: String], input: Data = Data(), timeout: Duration = .seconds(30)) async throws -> AIAgentCommandResult {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Arch-\(UUID().uuidString)", isDirectory: true)
         let name = executable.lastPathComponent
         do {
@@ -138,7 +138,7 @@ enum AIAgentCommand {
         defer { try? FileManager.default.removeItem(at: directory) }
         let process: CommandLineProcess
         do {
-            process = try CommandLineProcess(executable: executable, arguments: arguments, environment: environment, directory: directory, input: Data())
+            process = try CommandLineProcess(executable: executable, arguments: arguments, environment: environment, directory: directory, input: input)
         } catch let error as POSIXError {
             throw AIAgentToolError(detail: localized("\(name) could not start: \(String(cString: strerror(error.code.rawValue)))."))
         }
@@ -147,14 +147,19 @@ enum AIAgentCommand {
             process.terminate()
             return true
         }
-        var output = Data()
-        for await chunk in process.output { output.append(chunk) }
-        let status = await process.termination()
-        deadline.cancel()
-        if await deadline.value {
-            throw AIAgentToolError(detail: localized("\(name) \(arguments.joined(separator: " ")) did not finish."))
+        return try await withTaskCancellationHandler {
+            var output = Data()
+            for await chunk in process.output { output.append(chunk) }
+            let status = await process.termination()
+            deadline.cancel()
+            try Task.checkCancellation()
+            if await deadline.value {
+                throw AIAgentToolError(detail: localized("\(name) \(arguments.joined(separator: " ")) did not finish."))
+            }
+            return AIAgentCommandResult(status: status, output: String(decoding: output, as: UTF8.self), errorLine: await process.lastErrorLine())
+        } onCancel: {
+            process.terminate()
         }
-        return AIAgentCommandResult(status: status, output: String(decoding: output, as: UTF8.self), errorLine: await process.lastErrorLine())
     }
 }
 

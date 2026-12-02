@@ -63,6 +63,7 @@ public struct AgentSessionPanel: View {
             composer
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+        .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
         // Escape, or ⌘. where the system sends it as the same command, stops the running turn while the panel has focus.
         .onExitCommand { if session.isTurnRunning { session.stop() } }
         .background { shortcuts }
