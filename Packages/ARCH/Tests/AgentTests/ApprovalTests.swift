@@ -184,7 +184,10 @@ import Testing
         #expect(Self.card(says: "카드 번호를 알려 주세요").namesSecret)
         #expect(!Self.card(says: "Which size should I pick?").namesSecret)
         #expect(!Self.card().namesSecret)
-        #expect(AgentPolicy.secretWarning == "Agents never need your passwords or codes. Type them only into the page after Take Over.")
+        #expect(AgentPolicy.secretWarning == "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself after Take Over.")
+        // The warning leads only in the modes where the agent does not type into secret fields itself.
+        #expect(AgentPolicy.showsSecretWarning(in: .readOnly) && AgentPolicy.showsSecretWarning(in: .askBeforeActing))
+        #expect(!AgentPolicy.showsSecretWarning(in: .actInAgentTabs) && !AgentPolicy.showsSecretWarning(in: .alwaysAllow))
     }
 
     // MARK: Through the tool host
@@ -679,13 +682,21 @@ import Testing
         #expect(await asking.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]).code == "userChooses")
     }
 
-    @Test func aFileChooserAsksInEveryModeAndNotForAnotherClientsTabOrADenyingSession() async throws {
-        let fixture = Fixture(level: .readOnly)
+    @Test func aFileChooserAsksInAskBeforeActingAndNotInReadOnlyForAnotherClientsTabOrADenyingSession() async throws {
+        let request = EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/"))
+        // Read Only refuses the chooser: the page gets no file, and no card asks.
+        let readOnly = Fixture(level: .readOnly)
+        let readOnlyTab = try #require(await readOnly.call("open_tab", ["url": "https://docs.example/upload"]).structured?["tab"]?.stringValue)
+        let readOnlyID = try #require(readOnly.state.handles.tabs.id(for: readOnlyTab))
+        let none = FakeChooserPanel()
+        readOnly.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", present: none.present, answer: { none.received.append($0) }),
+                                              in: readOnlyID, of: readOnly.grant.id, state: readOnly.state, client: AgentToolClient(grant: readOnly.grant))
+        #expect(none.received == [nil] && readOnly.toolHost.approvals.pending.isEmpty)
+        let fixture = Fixture(level: .askBeforeActing)
         let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
-        let request = EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/"))
-        // Read Only asks too, since the page started the chooser.
+        // Ask Before Acting asks, whatever started the chooser.
         let panel = FakeChooserPanel()
         fixture.host.chooseFiles(request, asker: "a page on \u{201C}docs.example\u{201D}", in: tabID, panel: panel)
         let card = try await fixture.waitForCard()

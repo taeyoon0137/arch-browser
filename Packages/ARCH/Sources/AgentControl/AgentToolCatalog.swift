@@ -177,15 +177,15 @@ public enum AgentToolCatalog {
     public static let tools: [AgentTool] = [
         AgentTool("session_info", .reads, [], "Describes this session: its mode, Persona, space, and site scope, its agent tabs, the limits left, and which steps ask the user. Call it first."),
         AgentTool("begin_stage", .reads, [], "Names the stage of the task that your next calls serve, in a few words in the user's language, such as \u{201C}Check which tabs can close\u{201D}. Arch's panel lists the steps that follow under it and folds it when the next stage begins or your turn ends. It changes nothing in the browser.", [
-            AgentToolParameter("title", .string, required: true, "The stage's name, at most 60 characters, without a period."),
+            AgentToolParameter("title", .string, required: true, "The stage's name in the user's language, at most 60 characters, without a period."),
         ]),
         AgentTool("list_spaces", .reads, [], "Lists the spaces of the session's Persona: handle, name, and number of agent tabs."),
-        AgentTool("list_tabs", .reads, [], "Lists the session's agent tabs (handle, title, address, whether it is loading, and engine), or with scope shared, the tabs the user shared with the session (handle, title, and host).", [
-            AgentToolParameter("scope", .choice(["agent", "shared", "all"]), "Which tabs to list: agent, the default; shared; or all, every tab of the session's Persona, which the session may then read without the user sharing it."),
+        AgentTool("list_tabs", .reads, [], "Lists the session's agent tabs (handle, title, address, whether it is loading, and engine); with scope shared, the tabs the user shared with the session (handle, title, and host); or, in a session started in Arch, with scope all, every tab in the session's tab range.", [
+            AgentToolParameter("scope", .choice(["agent", "shared", "all"]), "Which tabs to list: agent, the default; shared; or all, every tab the session's tab range reaches (its Persona's, or every Persona's), which the session may then read without the user sharing it, and in Always Allow act in."),
         ]),
         AgentTool("request_tab", .reads, [.waitsForUser], "Asks the user to pick one of their own tabs to share with the session, for reading or for acting, and returns that tab, or denied.", [
-            AgentToolParameter("reason", .string, required: true, "Why the session needs the tab, shown to the user."),
-            AgentToolParameter("access", .choice(["read", "act"]), required: true, "Whether the session only reads the tab or also acts in it."),
+            AgentToolParameter("reason", .string, required: true, "Why the session needs the tab, in the user's language, shown to the user."),
+            AgentToolParameter("access", .choice(["read", "act"]), required: true, "Whether the session only reads the tab or also acts in it. Ask for act only when you must act in it; in Always Allow a session started in Arch acts in the tabs list_tabs with scope all lists without asking."),
         ]),
         AgentTool("open_tab", .navigates, [], "Opens an agent tab in the background at an http or https address, or at the link a ref names in a snapshot, and returns the new tab.", [
             AgentToolParameter("url", .string, "An http or https address. Give url or ref."),
@@ -202,7 +202,7 @@ public enum AgentToolCatalog {
             ref(required: false, "A link's ref from the tab's latest snapshot, whose address Arch keeps."),
             AgentToolParameter("action", .choice(["back", "forward", "reload"]), "Go back, go forward, or reload instead of loading an address."),
         ]),
-        AgentTool("close_tab", .navigates, [.destructive], "Closes an agent tab that this session or client opened.", [
+        AgentTool("close_tab", .navigates, [.destructive], "Closes an agent tab that this session or client opened. The user's own tabs only the user closes.", [
             tab(),
         ]),
         AgentTool("snapshot", .reads, [], "Returns the page as an outline of roles and names, with a ref for each element an action can target. Interactive mode keeps those elements and the landmarks and headings around them; full mode adds the visible text.", [
@@ -343,18 +343,18 @@ public enum AgentToolCatalog {
             AgentToolParameter("limit", .integer, "At most \(AgentLimits.historyResults), the default.", minimum: 1, maximum: AgentLimits.historyResults),
         ]),
         AgentTool("ask_user", .reads, [.waitsForUser], "Asks the user a question in Arch and returns the answer.", [
-            AgentToolParameter("question", .string, required: true, "The question."),
-            AgentToolParameter("choices", .list(nil), "Answers to offer as buttons; the user can also write an answer."),
+            AgentToolParameter("question", .string, required: true, "The question, in the user's language."),
+            AgentToolParameter("choices", .list(nil), "Answers to offer as buttons, in the user's language; the user can also write an answer."),
         ]),
         AgentTool("request_approval", .sensitive, [.waitsForUser], "Asks the user to approve a step before it is taken, such as a submission, a purchase, a message, a deletion, or a download, and returns approved, denied, or the user's instruction.", [
-            AgentToolParameter("summary", .string, required: true, "The step, in one sentence."),
+            AgentToolParameter("summary", .string, required: true, "The step, in one sentence in the user's language."),
             AgentToolParameter("kind", .choice(["submit", "purchase", "send", "delete", "download", "other"]), required: true, "What kind of step it is."),
             tab(required: false, "The tab the step is in."),
         ]),
-        AgentTool("hand_to_user", .reads, [.waitsForUser], "Hands a tab to the user for a step agents never take, such as signing in, a verification code, or payment details, and returns the user's Done or Cancel with what the user wrote.", [
+        AgentTool("hand_to_user", .reads, [.waitsForUser], "Hands a tab to the user for a step that needs something only the user has, such as a code sent to the user's phone, and returns the user's Done or Cancel with what the user wrote.", [
             tab(),
             AgentToolParameter("reason", .choice(["sign_in", "verification", "payment", "other"]), required: true, "What the user needs to do."),
-            AgentToolParameter("message", .string, required: true, "What to tell the user."),
+            AgentToolParameter("message", .string, required: true, "What to tell the user, in the user's language."),
         ]),
         AgentTool("approval_wait", .reads, [.waitsForUser], "Waits for the result of a call that answered approvalPending.", [
             AgentToolParameter("approval", .string, required: true, "The approval ID that the approvalPending answer named."),
@@ -392,7 +392,7 @@ public enum AgentToolCatalog {
         AgentTool("delete_folder", .interacts, [.waitsForUser, .destructive], "Deletes one of the user's folders as Delete Folder does.", [
             AgentToolParameter("folder", .string, required: true, "The folder's handle from list_sidebar."),
         ]),
-        AgentTool("close_sidebar_tab", .interacts, [.waitsForUser, .destructive], "Closes one of the user's tabs as the user closes it: an open tab joins the closed tabs, from which the user can reopen it, and a pinned tab only unloads its page and keeps its place, so unpin it first to remove it.", [
+        AgentTool("close_sidebar_tab", .interacts, [.waitsForUser, .destructive], "Closes a tab from list_sidebar as the user closes it: an open tab joins the closed tabs, from which the user can reopen it, and a pinned tab only unloads its page and keeps its place, so unpin it first to remove it. Agents never close the user's own tabs; only the user closes them.", [
             AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
         ]),
         AgentTool("create_space", .interacts, [.waitsForUser], "Makes a space in the session's Persona, last in its group, and returns its handle.", [
@@ -454,11 +454,11 @@ public enum AgentToolCatalog {
         AgentToolParameter("timeout_ms", .integer, "How long to wait for a first event, at most \(number(AgentLimits.toolWaitSeconds * 1000)) milliseconds, the default.", minimum: 0, maximum: AgentLimits.toolWaitSeconds * 1000),
     ])
 
-    /// Proposes a hook as `arch-cli hooks add` does (`docs/hooks.md`, Hooks from outside programs): Arch shows the proposal sheet with the script, and the hook takes effect only after the user allows it with Touch ID or the login password. Offered to in-app sessions and to outside clients.
+    /// Proposes a hook as `arch-cli hooks add` does (`docs/hooks.md`, Hooks from outside programs): for an outside program, Arch shows the proposal sheet with the script, and the hook takes effect only after the user allows it with Touch ID or the login password; for a session started in Arch, the session's mode decides. Offered to in-app sessions and to outside clients.
     public static let proposeHook = AgentTool("propose_hook", .reads, [.waitsForUser], """
         Proposes a browser hook that runs a JavaScript script on an event, as the user asked; call it only when the user's own message asks for a hook. In a session started in Arch, the session's mode decides as for other steps: Read Only refuses it, Ask Before Acting asks on a card with the script, and the other modes add it at once. From an outside program, Arch shows the proposal with its script to the user, who allows it with Touch ID. The result says whether it was added, declined, or refused.         The script calls arch.events.on(event, async (event) => { … }) once when it loads; the run ends when the listener's promise settles. event.tab is the event's tab ({id, spaceId, kind, engine, isPinned, isSelected}, never its title or address) and event.hook.agent the agent options.         With the permission tabs.rename, await arch.tabs.rename(event.tab.id, name) suggests the tab's name. With the permission agent and agent_options, await arch.agent.run({ ...event.hook.agent, tabs: [event.tab.id] }) runs an agent that sees the tab's title and address and may call rename_tab.         A hook reaches only its event's tab and keeps at least its activity; a script of at most 256 KB with no network or storage.
         """, [
-        AgentToolParameter("name", .string, required: true, "The hook's name, 1 to 100 characters."),
+        AgentToolParameter("name", .string, required: true, "The hook's name in the user's language, 1 to 100 characters."),
         AgentToolParameter("event", .choice(AgentEventFilter.kinds), required: true, "The event that runs the hook."),
         AgentToolParameter("loads", .choice(AgentHookAdd.loads), "For pageLoaded: the first load after the tab opens, a new address (the default), or every load."),
         AgentToolParameter("spaces", .list(nil), "Space names, or Persona / Space names; the whole Persona when absent."),
@@ -475,9 +475,9 @@ public enum AgentToolCatalog {
     ])
 
     /// The read-only tab request offered to an outside client's task session.
-    public static let sessionTabRequest = AgentTool("request_tab", .reads, [.waitsForUser], "Asks the user to choose one tab to share for reading.", [
-        AgentToolParameter("reason", .string, required: true, "Why this task needs another tab, shown to the user."),
-        AgentToolParameter("access", .choice(["read"]), required: true, "Read-only access."),
+    public static let sessionTabRequest = AgentTool("request_tab", .reads, [.waitsForUser], "Asks the user to choose one of their tabs to share with this session, for reading or for acting in it, and returns that tab, or denied.", [
+        AgentToolParameter("reason", .string, required: true, "Why this task needs the tab, shown to the user in the user's language."),
+        AgentToolParameter("access", .choice(["read", "act"]), required: true, "read to read the tab; act to also act in it, which the session's mode then governs."),
     ])
 
     /// Finds a session tool, substituting its read-only tab request definition.

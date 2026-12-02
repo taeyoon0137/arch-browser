@@ -128,6 +128,8 @@ public enum AgentTabReport: Equatable, Sendable {
     case dialogAccepted(AgentDialogKind, message: String, frame: URL? = nil)
     /// Rule P9: a dialog waits for the user on Arch's own card over the tab, with the page's text and the origin of the frame that shows it, or the site for a sign-in.
     case dialogWaiting(AgentDialogKind, message: String, frame: URL? = nil)
+    /// Read Only closed a page's dialog without showing it: a confirm as Cancel, a prompt with no answer, and a leave-page question by leaving (P9).
+    case dialogDismissed(AgentDialogKind, message: String, frame: URL? = nil)
     /// Rule P10 dismissed an alert, with its text and the origin of the frame that showed it.
     case alertDismissed(message: String, frame: URL? = nil)
     /// Rule P6: a page started a download from this address, which waits for the user, since `agentTabMayDownload` did not allow it.

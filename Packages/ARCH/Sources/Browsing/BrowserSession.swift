@@ -1559,6 +1559,10 @@ final class EngineRuntime {
         tab.chooseFiles = { [weak self, weak tab] request, completion in
             guard let self, let tab else { return completion(nil) }
             if let owner = tab.agentOwnerID { return self.chooseFiles(inAgentTab: tab, owner: owner, request: request, completion: completion) }
+            // A chooser that opens while an in-app session acts in the user's tab goes to that session, as in its own agent tabs (P7): its mode decides whether the agent answers with choose_files or the user on a card, so no panel the agent cannot answer opens on the user's screen.
+            if let agents = self.agents, let owner = agents.acting.actors(on: tab.id).first(where: { agents.session(withID: $0.id) != nil })?.id {
+                return self.chooseFiles(inAgentTab: tab, owner: owner, request: request, completion: completion)
+            }
             let panel = FileChooserPanel.make(for: request)
             let content = TabPromptContent.fileChooser(identity: PromptSiteIdentity.make(for: request.origin ?? request.pageOrigin, in: tab))
             self.enqueuePrompt(content, panel: panel, for: tab) { completion(TabPromptContent.fileChooserResult($0) ? FileChooserPanel.chosenURLs(of: panel) : nil) }

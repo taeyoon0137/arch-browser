@@ -12,6 +12,8 @@ private let agentFixtures = Bundle.module.resourceURL!.appendingPathComponent("F
         ("claude-skills.stdout.jsonl", "result"),
         ("codex-session-first.stdout.jsonl", "turn.completed"),
         ("codex-session-resume.stdout.jsonl", "turn.completed"),
+        ("codex-session-resume-model.stdout.jsonl", "turn.completed"),
+        ("claude-set-model.stdout.jsonl", "control_response"),
         ("codex-approval-required.stdout.jsonl", "turn.completed"),
         ("codex-ordinary.stdout.jsonl", "turn.completed"),
     ])

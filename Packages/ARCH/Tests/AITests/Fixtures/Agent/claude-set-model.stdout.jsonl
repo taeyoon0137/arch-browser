@@ -1,0 +1,2 @@
+{"type":"control_response","response":{"subtype":"error","request_id":"arch-model-1","error":"Model 'no-such-model-xyz' not found","error_code":"not_found","model":"claude-haiku-5-5"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"arch-model-1","response":{"model":"claude-sonnet-5-5"}}}

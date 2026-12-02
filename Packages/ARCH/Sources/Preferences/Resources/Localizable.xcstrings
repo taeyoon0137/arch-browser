@@ -1636,7 +1636,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 페르소나에 있는 두 버전의 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
+            "value" : "이 Persona에 있는 두 버전의 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
           }
         }
       }
@@ -2296,7 +2296,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "삭제된 페르소나"
+            "value" : "삭제된 Persona"
           }
         }
       }
@@ -2306,7 +2306,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "삭제된 스페이스"
+            "value" : "삭제된 Space"
           }
         }
       }
@@ -2436,7 +2436,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "웹사이트가 카메라 같은 권한을 요청하면 페르소나마다 사용자의 응답을 따로 기억합니다. 응답을 제거하면 웹사이트가 다시 묻습니다. 화면 기록은 항상 묻습니다. WebKit 탭에서는 웹사이트가 알림을 표시할 수 없습니다."
+            "value" : "웹사이트가 카메라 같은 권한을 요청하면 Persona마다 사용자의 응답을 따로 기억합니다. 응답을 제거하면 웹사이트가 다시 묻습니다. 화면 기록은 항상 묻습니다. WebKit 탭에서는 웹사이트가 알림을 표시할 수 없습니다."
           }
         }
       }
@@ -3156,7 +3156,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 페르소나에 설치"
+            "value" : "다른 Persona에 설치"
           }
         }
       }
@@ -3256,7 +3256,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”의 페르소나에 설치되어 모든 스페이스에서 사용됩니다."
+            "value" : "“%@”의 Persona에 설치되어 모든 Space에서 사용됩니다."
           }
         }
       }
@@ -3266,7 +3266,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”에 설치되어 모든 스페이스에서 사용됩니다."
+            "value" : "“%@”에 설치되어 모든 Space에서 사용됩니다."
           }
         }
       }
@@ -3396,7 +3396,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나가 삭제될 때"
+            "value" : "Persona가 삭제될 때"
           }
         }
       }
@@ -3416,7 +3416,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 페르소나에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
+            "value" : "이 Persona에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
           }
         }
       }
@@ -3426,7 +3426,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 페르소나에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다. 다른 버전은 설치된 상태로 남습니다."
+            "value" : "이 Persona에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다. 다른 버전은 설치된 상태로 남습니다."
           }
         }
       }
@@ -4121,6 +4121,16 @@
         }
       }
     },
+    "New sessions reach" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 세션이 다룰 탭"
+          }
+        }
+      }
+    },
     "New Tab from Any App" : {
       "localizations" : {
         "ko" : {
@@ -4496,7 +4506,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나가 바뀔 때만"
+            "value" : "Persona가 바뀔 때만"
           }
         }
       }
@@ -4716,7 +4726,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "일시 정지됨: 실행되던 페르소나와 스페이스가 삭제되었습니다."
+            "value" : "일시 정지됨: 실행되던 Persona와 Space가 삭제되었습니다."
           }
         }
       }
@@ -4726,7 +4736,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나"
+            "value" : "Persona"
           }
         }
       }
@@ -4736,7 +4746,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나, 스페이스, 즐겨찾기, 고정된 탭과 폴더, 일부 설정을 동기화합니다. 열린 탭, 방문 기록, 웹사이트 데이터는 이 Mac에 남습니다."
+            "value" : "Persona, Space, 즐겨찾기, 고정된 탭과 폴더, 일부 설정을 동기화합니다. 열린 탭, 방문 기록, 웹사이트 데이터는 이 Mac에 남습니다."
           }
         }
       }
@@ -4826,7 +4836,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "그러면 터미널의 Claude Code나 Codex처럼 직접 실행하는 프로그램이 Arch에 포함된 arch-cli와 arch-mcp로 Arch 사용을 요청할 수 있습니다. 각 프로그램이 처음 요청하면 Arch는 어떤 프로그램인지 보여 주고 페르소나, 스페이스, 접근 수준을 선택하게 합니다. 로그인 정보가 없는 에이전트 페르소나와 읽기 전용이 먼저 선택됩니다. 프로그램이 읽는 페이지에는 프로그램을 겨냥한 텍스트가 있을 수 있습니다. 프로그램이 Mac에서 명령을 실행할 수 있다면 페이지가 명령을 실행하게 하려 할 수 있으며, Arch는 이를 막을 수 없습니다. 사용자 권한으로 실행되는 프로그램은 여전히 arch-cli를 시작할 수 있으므로, Arch의 검사는 오용을 어렵게 할 뿐 사용자 계정에 대한 방벽은 아닙니다."
+            "value" : "그러면 터미널의 Claude Code나 Codex처럼 직접 실행하는 프로그램이 Arch에 포함된 arch-cli와 arch-mcp로 Arch 사용을 요청할 수 있습니다. 각 프로그램이 처음 요청하면 Arch는 어떤 프로그램인지 보여 주고 Persona, Space, 접근 수준을 선택하게 합니다. 로그인 정보가 없는 에이전트 Persona와 읽기 전용이 먼저 선택됩니다. 프로그램이 읽는 페이지에는 프로그램을 겨냥한 텍스트가 있을 수 있습니다. 프로그램이 Mac에서 명령을 실행할 수 있다면 페이지가 명령을 실행하게 하려 할 수 있으며, Arch는 이를 막을 수 없습니다. 사용자 권한으로 실행되는 프로그램은 여전히 arch-cli를 시작할 수 있으므로, Arch의 검사는 오용을 어렵게 할 뿐 사용자 계정에 대한 방벽은 아닙니다."
           }
         }
       }
@@ -5896,7 +5906,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스"
+            "value" : "Space"
           }
         }
       }
@@ -5906,7 +5916,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 색조"
+            "value" : "Space 색조"
           }
         }
       }
@@ -6166,7 +6176,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "닫힌 탭은 마지막 제목과 주소를 제공합니다. 동작은 해당 스페이스에 남은 탭에 적용됩니다."
+            "value" : "닫힌 탭은 마지막 제목과 주소를 제공합니다. 동작은 해당 Space에 남은 탭에 적용됩니다."
           }
         }
       }
@@ -6966,7 +6976,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스를 전환할 때"
+            "value" : "Space를 전환할 때"
           }
         }
       }
@@ -6976,7 +6986,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 페르소나로 전환할 때"
+            "value" : "다른 Persona로 전환할 때"
           }
         }
       }
@@ -7056,7 +7066,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스를 전환할 때"
+            "value" : "Space를 전환할 때"
           }
         }
       }

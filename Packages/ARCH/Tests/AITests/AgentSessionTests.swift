@@ -730,6 +730,19 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(await processGroupEnds(process, within: .seconds(4)))
     }
 
+    @Test func stopDuringAToolCallEndsAsStoppedNotAsAFailure() async throws {
+        let cli = try FakeCLI.claude(turns: [longTurnStart], interrupt: interruptDuringToolAnswer)
+        let fixture = try AgentFixture(cli: cli)
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("Run a long command.")
+        try await log.wait { $0.contains("text:1\n2\n") }
+        session.stop()
+        try await log.wait { $0.contains("finished:stopped") }
+        #expect(log.error == nil)
+        await session.end()
+    }
+
     @Test(arguments: [false, true])
     func retryAfterCLIExitSendsTheInterruptedTaskOnce(hasEarlierTurn: Bool) async throws {
         let replies = try claudeTurns("claude-session")
@@ -956,6 +969,44 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         await session.end()
     }
 
+    /// Codex writes a thread's rollout only when its turn starts, and `exec resume` of a thread without one fails (`codex-resume-no-rollout.stderr.txt`). After a Stop before then, the next message starts a new thread that carries the conversation, rather than failing.
+    @Test func aMessageAfterStopBeforeCodexStartedItsTurnStartsANewThread() async throws {
+        let cli = try FakeCLI.codex(startsOnceWithoutTurn: true, resumeFindsNoRollout: true)
+        let fixture = try AgentFixture(cli: cli, kind: .codex, model: "gpt-6-luna")
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("Read the attached tab.")
+        try await log.wait { _ in session.threadID == "00000000-0000-4000-8000-0000000001ff" }
+        session.stop()
+        try await log.wait { $0.contains("finished:stopped") }
+        try session.send("Call the session_info tool.")
+        try await log.wait { $0.contains("finished:completed") }
+        #expect(!log.events.contains { $0.hasPrefix("failed:") })
+        #expect(session.threadID == "00000000-0000-4000-8000-000000000136")
+        let turns = cli.calls().filter { $0.contains("exec") && !$0.contains("--help") }
+        #expect(turns.count == 2 && !turns.contains { $0.contains("resume") })
+        let stdin = cli.text("stdin-first.log")
+        #expect(stdin.hasPrefix("<earlier-conversation>") && stdin.contains("User: Read the attached tab.") && stdin.hasSuffix("Call the session_info tool."))
+        await session.end()
+    }
+
+    /// A resume that finds no rollout for the thread, however it was lost, starts the message on a new thread instead of failing.
+    @Test func aResumeThatFindsNoRolloutStartsANewThread() async throws {
+        let cli = try FakeCLI.codex(resumeFindsNoRollout: true)
+        let fixture = try AgentFixture(cli: cli, kind: .codex, model: "gpt-6-luna")
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("Call the session_info tool.")
+        try await log.wait { $0.contains("finished:completed") }
+        try session.send("Call it again.")
+        try await log.wait { $0.filter { $0 == "finished:completed" }.count == 2 }
+        #expect(!log.events.contains { $0.hasPrefix("failed:") })
+        let turns = cli.calls().filter { $0.contains("exec") && !$0.contains("--help") }
+        #expect(turns.map { $0.contains("resume") } == [false, true, false])
+        #expect(cli.text("stdin-first.log").contains("User: Call the session_info tool.\n\nAgent: KESTREL ORCHID"))
+        await session.end()
+    }
+
     @Test func aUsageLimitBeforeTheFirstOutputMovesToTheNextModel() async throws {
         let initLine = try #require(try claudeTurns("claude-session")[0].split(separator: "\n").first { $0.contains(#""subtype":"init""#) })
         let limited = try FakeCLI.claude(turns: [initLine + "\n" + usageLimitEnd()])
@@ -1147,6 +1198,110 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
     }
 }
 
+// MARK: - Model changes
+
+/// A model the user picks in a running session serves from its next message. The `set_model` answers in `claude-set-model` and the resumed stream in `codex-session-resume-model` are what Claude Code 2.1.332 and Codex 0.164.0 printed.
+@Suite(.timeLimit(.minutes(1))) @MainActor struct AgentModelChangeTests {
+    /// Adds `names` to the first provider's models, as Settings lists a tool's models.
+    private func addModels(_ names: [String], to fixture: AgentFixture) {
+        var providers = fixture.service.settings.providers
+        providers[0].models += names.map { AIModelConfiguration(name: $0) }
+        fixture.service.settings.providers = providers
+    }
+
+    private func recordedLines(_ file: String) throws -> [String] {
+        try String(contentsOf: agentFixtures.appendingPathComponent(file), encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+
+    @Test func claudeCodeSwitchesTheRunningProcessBeforeTheNextMessage() async throws {
+        var turns = try claudeTurns("claude-session")
+        turns[1] = turns[1].replacingOccurrences(of: "claude-haiku-5-5", with: "claude-sonnet-5-5")
+        let cli = try FakeCLI.claude(turns: turns)
+        try cli.write("set-model.jsonl", try #require(try recordedLines("claude-set-model.stdout.jsonl").first { $0.contains(#""subtype":"success""#) }))
+        let fixture = try AgentFixture(cli: cli, model: "haiku")
+        addModels(["sonnet"], to: fixture)
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        try session.changeModel(to: AIModelRef(provider: fixture.provider.id, model: "sonnet"))
+        // The choice waits for the next message.
+        #expect(session.model?.model == "claude-haiku-5-5")
+        try session.send("Second")
+        try await log.wait { $0.filter { $0 == "finished:completed" }.count == 2 }
+        let input = cli.text("stdin.log").split(separator: "\n").map(String.init)
+        #expect(input.count == 3)
+        #expect(input[1] == #"{"request":{"model":"sonnet","subtype":"set_model"},"request_id":"arch-model-1","type":"control_request"}"#)
+        #expect(input[2].contains("Second"))
+        #expect(cli.calls().filter { $0.contains("--input-format") }.count == 1)
+        #expect(log.events.contains("model:sonnet") && log.events.contains("model:claude-sonnet-5-5"))
+        #expect(session.model == AIModelRef(provider: fixture.provider.id, model: "claude-sonnet-5-5"))
+        await session.end()
+    }
+
+    @Test func aRefusedSwitchIsANotice() throws {
+        let refused = try #require(try recordedLines("claude-set-model.stdout.jsonl").first { $0.contains(#""subtype":"error""#) })
+        var decoder = ClaudeCodeStreamDecoder(check: ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [])), provider: AIProviderID())
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(refused.utf8)) as? [String: Any])
+        guard case .notice(let text) = try #require(try decoder.decode(object).first) else { Issue.record("no notice"); return }
+        #expect(text.contains("Model 'no-such-model-xyz' not found"))
+        // The interrupt's answer says nothing.
+        let interrupt = try #require(try JSONSerialization.jsonObject(with: Data(interruptAnswer.split(separator: "\n")[0].utf8)) as? [String: Any])
+        #expect(try decoder.decode(interrupt).isEmpty)
+    }
+
+    @Test func aNewClaudeCodeProcessStartsOnTheChosenModel() async throws {
+        let cli = try FakeCLI.claude(turns: try claudeTurns("claude-session"))
+        let fixture = try AgentFixture(cli: cli, model: "haiku")
+        addModels(["sonnet"], to: fixture)
+        let session = try fixture.start()
+        try session.changeModel(to: AIModelRef(provider: fixture.provider.id, model: "sonnet"))
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        let calls = cli.calls().filter { $0.contains("--input-format") }
+        #expect(calls.count == 1 && calls[0].firstIndex(of: "--model").map { calls[0][$0 + 1] } == "sonnet")
+        #expect(!cli.text("stdin.log").contains("set_model"))
+        await session.end()
+    }
+
+    @Test func codexResumesTheThreadOnTheChosenModel() async throws {
+        let cli = try FakeCLI.codex()
+        try cli.write("resume.jsonl", String(contentsOf: agentFixtures.appendingPathComponent("codex-session-resume-model.stdout.jsonl"), encoding: .utf8))
+        let fixture = try AgentFixture(cli: cli, kind: .codex, model: "gpt-6-luna")
+        addModels(["gpt-5.6-luna"], to: fixture)
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        try session.changeModel(to: AIModelRef(provider: fixture.provider.id, model: "gpt-5.6-luna"))
+        try session.send("Second")
+        try await log.wait { $0.filter { $0 == "finished:completed" }.count == 2 }
+        let turns = cli.calls().filter { $0.contains("exec") && !$0.contains("--help") }
+        #expect(turns.count == 2)
+        #expect(turns[0].firstIndex(of: "-m").map { turns[0][$0 + 1] } == "gpt-6-luna")
+        #expect(turns[1].contains("resume") && turns[1].firstIndex(of: "-m").map { turns[1][$0 + 1] } == "gpt-5.6-luna")
+        #expect(session.model == AIModelRef(provider: fixture.provider.id, model: "gpt-5.6-luna"))
+        // Codex says once that the thread changed models, and the new model holds the conversation.
+        #expect(log.events.contains { $0.hasPrefix("notice:This session was recorded with model `gpt-6-luna`") })
+        #expect(log.text(ofTurn: 1) == "PINEAPPLE \u{2014} gpt-5.6-luna")
+        await session.end(keepingThread: true)
+    }
+
+    @Test func aSessionKeepsItsTool() async throws {
+        let first = try FakeCLI.claude(turns: try claudeTurns("claude-session"))
+        let other = try FakeCLI.claude(turns: [])
+        let fixture = try AgentFixture(clis: [first, other], model: "haiku")
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        #expect(throws: AIError.self) { try session.changeModel(to: AIModelRef(provider: fixture.providers[1].id, model: "haiku")) }
+        #expect(throws: AIError.self) { try session.changeModel(to: AIModelRef(provider: fixture.provider.id, model: "not-in-settings")) }
+        await session.end()
+    }
+}
+
 // MARK: - Capabilities and ordinary requests
 
 @Suite(.timeLimit(.minutes(1))) @MainActor struct AgentPresetTests {
@@ -1311,6 +1466,12 @@ private let interruptAnswer = """
 {"type":"result","subtype":"success","is_error":false,"terminal_reason":"aborted_streaming","result":"","usage":{"input_tokens":0,"output_tokens":0}}
 """
 
+/// Claude Code 2.1.332's answer to an interrupt during a tool call, recorded with a `sleep` the Bash tool ran: an error result whose terminal reason is still `aborted_streaming`.
+private let interruptDuringToolAnswer = """
+{"type":"control_response","response":{"subtype":"success","request_id":"arch-stop-1","response":{"still_queued":[]}}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"stop_reason":"tool_use","terminal_reason":"aborted_streaming","num_turns":3,"usage":{"input_tokens":0,"output_tokens":0}}
+"""
+
 /// Splits the recorded Claude Code stream into turns.
 /// Each turn ends with its `result`.
 private func claudeTurns(_ name: String) throws -> [String] {
@@ -1360,6 +1521,7 @@ private struct FakeCLI {
         while IFS= read -r line; do
           printf '%s\\n' "$line" >> "$DIR/stdin.log"
           case "$line" in
+            *'"set_model"'*) [ -f "$DIR/set-model.jsonl" ] && cat "$DIR/set-model.jsonl";;
             *'"control_request"'*) [ -f "$DIR/interrupt.jsonl" ] && cat "$DIR/interrupt.jsonl";;
             *'"type":"user"'*)
               n=$(($(cat "$DIR/turn-count" 2>/dev/null || echo 0) + 1)); echo "$n" > "$DIR/turn-count"
@@ -1370,7 +1532,9 @@ private struct FakeCLI {
         return cli
     }
 
-    static func codex(first: String? = nil, firstSleeps: Bool = false, refusedSetting: String? = nil, acceptsEphemeral: Bool = true) throws -> FakeCLI {
+    /// `startsOnceWithoutTurn`: the first first-turn prints only `thread.started` and waits, as Codex does before its turn starts, so that Stop ends it there. `resumeFindsNoRollout`: every resume fails as Codex 0.164.0 does for such a thread (`codex-resume-no-rollout.stderr.txt`).
+    static func codex(first: String? = nil, firstSleeps: Bool = false, refusedSetting: String? = nil, acceptsEphemeral: Bool = true,
+                      startsOnceWithoutTurn: Bool = false, resumeFindsNoRollout: Bool = false) throws -> FakeCLI {
         let cli = try FakeCLI(kind: .codex)
         try cli.write("features.txt", String(contentsOf: agentFixtures.appendingPathComponent("codex-features-list.txt"), encoding: .utf8))
         try cli.write("models.json", #"{"models":[{"slug":"gpt-6-luna","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}]}]}"#)
@@ -1378,6 +1542,9 @@ private struct FakeCLI {
         try cli.write("resume.jsonl", String(contentsOf: agentFixtures.appendingPathComponent("codex-session-resume.stdout.jsonl"), encoding: .utf8))
         try cli.write("ordinary.jsonl", String(contentsOf: agentFixtures.appendingPathComponent("codex-ordinary.stdout.jsonl"), encoding: .utf8))
         if let refusedSetting { try cli.write("refused.txt", refusedSetting) }
+        try cli.write("no-rollout.txt", String(contentsOf: agentFixtures.appendingPathComponent("codex-resume-no-rollout.stderr.txt"), encoding: .utf8))
+        let startOnce = #"if [ "$turn" = first ] && [ ! -f "$DIR/started-once" ]; then touch "$DIR/started-once"; echo '{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000001ff"}'; exec sleep 30; fi"#
+        let noRollout = #"if [ "$turn" = resume ]; then cat "$DIR/no-rollout.txt" >&2; exit 1; fi"#
         try cli.writeScript("""
         case "$*" in
           "--version") echo "codex-cli 0.164.0"; exit 0;;
@@ -1406,6 +1573,8 @@ private struct FakeCLI {
         env > "$DIR/env-$turn.log"
         pwd -P > "$DIR/pwd-$turn.log"
         cat > "$DIR/stdin-$turn.log"
+        \(startsOnceWithoutTurn ? startOnce : "")
+        \(resumeFindsNoRollout ? noRollout : "")
         cat "$DIR/$turn.jsonl"
         \(firstSleeps ? #"[ "$turn" = first ] && sleep 30"# : "")
         exit 0

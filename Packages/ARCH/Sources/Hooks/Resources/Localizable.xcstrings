@@ -276,7 +276,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "삭제된 페르소나"
+            "value" : "삭제된 Persona"
           }
         }
       }
@@ -286,7 +286,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "삭제된 스페이스"
+            "value" : "삭제된 Space"
           }
         }
       }
@@ -856,7 +856,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스를 전환할 때"
+            "value" : "Space를 전환할 때"
           }
         }
       }
@@ -866,7 +866,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 페르소나로 전환할 때"
+            "value" : "다른 Persona로 전환할 때"
           }
         }
       }

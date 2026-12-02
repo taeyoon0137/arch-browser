@@ -92,23 +92,41 @@ extension AgentStep {
 struct AgentActivityLine: View {
     let step: AgentStep
     var showTab: ((UUID) -> Void)?
+    @State private var showsResult = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: step.status == .ok ? step.symbol : step.status.symbol)
-                .frame(width: 16)
-                .accessibilityHidden(true)
-            // The sentence already says why a step did not go through ("Open a tab: you said no").
-            Text(step.sentence)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let showTab, step.tabHandle != nil, let tabID = step.tabID {
-                Button(localized("Show Tab")) { showTab(tabID) }
-                    .buttonStyle(.link)
-                    .font(.caption)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: step.status == .ok ? step.symbol : step.status.symbol)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                // The sentence already says why a step did not go through ("Open a tab: you said no"); it can be selected and copied.
+                Text(step.sentence)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                // The result Arch kept for display, such as a command's output, opens under the line.
+                if step.resultText != nil {
+                    Button(showsResult ? localized("Hide Result") : localized("Show Result")) { showsResult.toggle() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                if let showTab, step.tabHandle != nil, let tabID = step.tabID {
+                    Button(localized("Show Tab")) { showTab(tabID) }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+            }
+            .foregroundStyle(step.status == .ok ? Color.secondary : Color.orange)
+            if showsResult, let text = step.resultText {
+                AgentStepResultText(text: text)
+                    .padding(.leading, 24)
             }
         }
-        .foregroundStyle(step.status == .ok ? Color.secondary : Color.orange)
+        .contextMenu {
+            Button(localized("Copy")) { AgentPasteboard.copy(step.sentence) }
+            if let text = step.resultText { Button(localized("Copy Result")) { AgentPasteboard.copy(text) } }
+        }
     }
 }
 
@@ -262,17 +280,6 @@ struct AgentWorkingLine: View {
     }
 }
 
-/// Every line of code, also a wrapped one or one drawn partly in a fallback font, as tall as a line of the monospaced font, where the system can set an exact line height.
-struct AgentCodeLineHeight: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.lineHeight(.exact(points: AgentCodeBlock.lineHeight))
-        } else {
-            content
-        }
-    }
-}
-
 /// A finished turn's work as one line, "Worked in 18 steps · 1 min 12 s", that opens to every step, thought, and note in order.
 struct AgentWorkSummary: View {
     let items: [AgentTranscriptItem]
@@ -381,7 +388,7 @@ struct AgentChangesCard: View {
     }
 }
 
-/// Block Markdown as CommonMark and GitHub draw it: paragraphs, headings (`#` and underlined), bullet, numbered, and task lists, quotes, fenced and indented code, tables, rules, images, footnotes, LaTeX, and HTML, each block's text with inline Markdown. A paragraph with inline LaTeX is drawn by TextKit with the formula in the line (`AgentMathText`); a formula on its own line by SwiftMath (`AgentMathBlock`); and HTML in a web view of its own, only where its output goes (`AgentHTMLOutput`).
+/// Block Markdown as CommonMark and GitHub draw it: paragraphs, headings (`#` and underlined), bullet, numbered, and task lists, quotes, fenced and indented code, tables, rules, images, footnotes, LaTeX, and HTML, each block's text with inline Markdown. Each run of consecutive paragraphs, headings, and list items is one TextKit text (`AgentProseText`); a quote, table cell, or footnote is a TextKit text with any formula in the line (`AgentMathText`), and a code block's lines one more (`AgentCodeText`); a formula on its own line is drawn by SwiftMath (`AgentMathBlock`); and HTML in a web view of its own, only where its output goes (`AgentHTMLOutput`). One selection spans all of them (`AgentReplySelection`).
 struct AgentMarkdownText: View {
     let text: String
     let inline: (String) -> AttributedString
@@ -411,15 +418,29 @@ struct AgentMarkdownText: View {
 
     enum ColumnAlignment: Hashable { case leading, center, trailing }
 
+    /// One selection across every block of the reply (`AgentReplySelection`).
+    @State private var selection = AgentReplySelection()
+
     var body: some View {
-        let parsed = Self.parse(text)
+        let pieces = Self.pieces(of: Self.parse(text))
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(parsed.enumerated()), id: \.offset) { index, block in
-                view(for: block)
-                    .padding(.top, index == 0 ? 0 : Self.spacing(before: block, after: parsed[index - 1]))
+            ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+                Group {
+                    switch piece {
+                    case .prose(let blocks):
+                        // Consecutive paragraphs, headings, and list items are one text.
+                        AgentProseText(blocks: blocks, inline: inline, textStyle: textStyle, isSecondary: isSecondary)
+                    case .block(let block):
+                        view(for: block)
+                    }
+                }
+                // Each piece's texts and blocks take their place in the reply's reading order.
+                .environment(\.agentSelectionKey, [index])
+                .padding(.top, index == 0 ? 0 : Self.spacing(before: piece.first, after: pieces[index - 1].last))
             }
         }
-        .textSelection(.enabled)
+        .background(AgentReplySelectionHost(selection: selection))
+        .environment(\.agentReplySelection, selection)
     }
 
     /// The space above a block: paragraphs and code apart by 12 points, list items by 4, headings with more room above them.
@@ -436,10 +457,6 @@ struct AgentMarkdownText: View {
     private var textStyle: NSFont.TextStyle { font == .callout ? .callout : .body }
 
     /// The inline text with code spans on a light fill, strong emphasis in semibold, strikethrough struck, footnote marks raised, and bare addresses as links.
-    private func styled(_ text: String) -> AttributedString {
-        Self.styled(inline(text))
-    }
-
     static func styled(_ source: AttributedString) -> AttributedString {
         var styled = source
         for run in styled.runs {
@@ -472,15 +489,9 @@ struct AgentMarkdownText: View {
         }
     }
 
-    /// A text block: SwiftUI's own text, or TextKit's when the text holds inline LaTeX.
-    @ViewBuilder private func textView(_ text: String, emphasis: AgentMathText.Emphasis = .none, secondary: Bool = false) -> some View {
-        if AgentInlineMath.contains(text) {
-            AgentMathText(text: text, inline: inline, textStyle: textStyle, emphasis: emphasis, isSecondary: isSecondary || secondary)
-        } else {
-            Text(styled(text))
-                .lineSpacing(emphasis == .title ? 2 : 4)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    /// A text block in TextKit 2, in the panel's font, line spacing, and colors, with any inline LaTeX in its lines, so that the reply's selection reaches it.
+    private func textView(_ text: String, emphasis: AgentMathText.Emphasis = .none, secondary: Bool = false, alignment: NSTextAlignment = .natural) -> some View {
+        AgentMathText(text: text, inline: inline, textStyle: textStyle, emphasis: emphasis, isSecondary: isSecondary || secondary, alignment: alignment)
     }
 
     @ViewBuilder private func view(for block: Block) -> some View {
@@ -517,7 +528,7 @@ struct AgentMarkdownText: View {
                     .foregroundStyle(.secondary)
             }
         case .code(let language, let code):
-            AgentCodeBlock(language: language, code: code)
+            AgentCodeBlock(language: language, code: code, isSecondary: isSecondary)
         case .table(let header, let alignments, let rows):
             table(header: header, alignments: alignments, rows: rows)
         case .rule:
@@ -530,20 +541,18 @@ struct AgentMarkdownText: View {
             } placeholder: {
                 Text(verbatim: alt.isEmpty ? url.absoluteString : alt).foregroundStyle(.tertiary)
             }
+            // A selection across the reply covers the image whole and copies its description, or its address without one.
+            .overlay(AgentSelectionMark(text: { alt.isEmpty ? url.absoluteString : alt }, cornerRadius: 10).allowsHitTesting(false))
             .accessibilityLabel(Text(verbatim: alt))
         case .math(let latex):
             AgentMathBlock(latex: latex, textStyle: textStyle, isSecondary: isSecondary)
         case .html(let html):
             AgentHTMLOutput(html: html)
         case .footnotes(let notes):
+            // The notes as one text of numbered items in Callout, as a list's items are drawn: each number at the right of a 20-point column, 6 points before its note, 4 points between notes.
             VStack(alignment: .leading, spacing: 4) {
                 Divider().opacity(0.5)
-                ForEach(Array(notes.enumerated()), id: \.offset) { index, note in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: "\(index + 1).").monospacedDigit().frame(width: 20, alignment: .trailing)
-                        textView(note, secondary: true)
-                    }
-                }
+                AgentProseText(blocks: notes.enumerated().map { .item(marker: "\($0.offset + 1).", depth: 0, text: $0.element) }, inline: inline, textStyle: .callout, isSecondary: true)
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -557,16 +566,17 @@ struct AgentMarkdownText: View {
         }
         return AgentScrollingTable(columns: header.count) {
             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                tableCell(cell.text, alignment: alignments[cell.column], separated: cell.row > 0)
-                    .fontWeight(cell.row == 0 ? .semibold : nil)
+                tableCell(cell.text, alignment: alignments[cell.column], header: cell.row == 0, separated: cell.row > 0)
+                    // Each cell follows the one before it in the reply's reading order, and copies after a tab in its row or a line break in a new one.
+                    .transformEnvironment(\.agentSelectionKey) { $0 += [cell.row, cell.column] }
+                    .environment(\.agentSelectionSeparator, cell.column > 0 ? "\t" : cell.row > 0 ? "\n" : "\n\n")
             }
         }
     }
 
-    private func tableCell(_ text: String, alignment: ColumnAlignment, separated: Bool) -> some View {
+    private func tableCell(_ text: String, alignment: ColumnAlignment, header: Bool, separated: Bool) -> some View {
         let frameAlignment: Alignment = alignment == .trailing ? .topTrailing : alignment == .center ? .top : .topLeading
-        return textView(text)
-            .multilineTextAlignment(alignment == .trailing ? .trailing : alignment == .center ? .center : .leading)
+        return textView(text, emphasis: header ? .strong : .none, alignment: alignment == .trailing ? .right : alignment == .center ? .center : .natural)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment)
@@ -869,10 +879,12 @@ struct AgentMarkdownText: View {
     }
 }
 
-/// A fenced code block: a header with its language, Wrap Lines, and Copy; its lines in a monospaced font, one line each unless wrapping is on; and keywords, strings, numbers, and comments in system colors when the block names a language.
+/// A fenced code block: a header with its language, Wrap Lines, and Copy; its lines in a monospaced font, one line each unless wrapping is on; and keywords, strings, numbers, and comments in system colors when the block names a language. Its lines are one TextKit 2 text (`AgentCodeText`), which the reply's selection reaches.
 struct AgentCodeBlock: View {
     let language: String
     let code: String
+    /// Plain code in the secondary color, as in a stage's notes.
+    var isSecondary = false
     @State private var wraps = false
     @State private var copied = false
 
@@ -914,28 +926,14 @@ struct AgentCodeBlock: View {
             .padding(.vertical, 2)
             Divider().opacity(0.5)
             if wraps {
-                Text(Self.highlighted(code, language: language))
-                    .font(Self.font)
-                    .modifier(AgentCodeLineHeight())
-                    .fixedSize(horizontal: false, vertical: true)
+                AgentCodeText(code: code, language: language, wraps: true, isSecondary: isSecondary)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
             } else {
                 // Long lines scroll sideways inside the block instead of losing their ends.
                 ScrollView(.horizontal) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(code.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                            // Every line is as tall as the monospaced font's own line, so a line with Korean or an emoji, drawn in a fallback font, does not break a tree's vertical rules.
-                            Text(Self.highlighted(line.isEmpty ? " " : line, language: language))
-                                .font(Self.font)
-                                .modifier(AgentCodeLineHeight())
-                                .fixedSize()
-                                .frame(height: Self.lineHeight, alignment: .leading)
-                        }
-                    }
-                    .padding(12)
-                    .textSelection(.enabled)
+                    AgentCodeText(code: code, language: language, wraps: false, isSecondary: isSecondary)
+                        .padding(12)
                 }
                 // No scroller under the code; the trailing 16 points fade out instead, so a line that goes on shows that it does.
                 .scrollIndicators(.never)
@@ -950,8 +948,6 @@ struct AgentCodeBlock: View {
         }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
     }
-
-    static let font = Font.system(size: 12, design: .monospaced)
 
     /// The height of one line of 12-point system monospaced text.
     static let lineHeight: CGFloat = {
@@ -976,25 +972,32 @@ struct AgentCodeBlock: View {
     static let tokenPattern = try! NSRegularExpression(pattern: "(//.*$|#.*$)|(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b[A-Za-z_][A-Za-z0-9_]*\\b)", options: [.anchorsMatchLines])
 
     /// A system color as is in Dark Mode and mixed with black in Light Mode, where the bright system hues are too light to read on the block's gray.
-    static func readable(_ color: NSColor, darkenedBy fraction: CGFloat) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+    static func readable(_ color: NSColor, darkenedBy fraction: CGFloat) -> NSColor {
+        NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return isDark ? color : (color.blended(withFraction: fraction, of: .black) ?? color)
-        })
+        }
     }
 
-    /// The text with keywords, strings, numbers, and comments colored; plain when the block names no language.
-    static func highlighted(_ text: String, language: String) -> AttributedString {
-        var result = AttributedString(text)
+    /// The code in the 12-point monospaced font, every line as tall as the font's own line, so that a line with Korean or an emoji, drawn in a fallback font, does not break a tree's vertical rules; keywords, strings, numbers, and comments colored, and plain when the block names no language.
+    static func highlighted(_ text: String, language: String, isSecondary: Bool = false) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = lineHeight
+        style.maximumLineHeight = lineHeight
+        let result = NSMutableAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+            .foregroundColor: isSecondary ? NSColor.secondaryLabelColor : NSColor.labelColor,
+            .paragraphStyle: style,
+        ])
         guard !language.isEmpty, !["text", "txt", "plain", "plaintext"].contains(language.lowercased()) else { return result }
         let hashComments = ["python", "py", "bash", "sh", "zsh", "shell", "ruby", "rb", "yaml", "yml", "toml"].contains(language.lowercased())
         let ns = text as NSString
         for match in tokenPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            let color: Color
+            let color: NSColor
             if match.range(at: 1).location != NSNotFound {
                 let comment = ns.substring(with: match.range(at: 1))
                 if comment.hasPrefix("#") && !hashComments { continue }
-                color = Color(nsColor: .secondaryLabelColor)
+                color = .secondaryLabelColor
             } else if match.range(at: 2).location != NSNotFound {
                 color = Self.readable(.systemOrange, darkenedBy: 0.4)
             } else if match.range(at: 3).location != NSNotFound {
@@ -1004,11 +1007,43 @@ struct AgentCodeBlock: View {
             } else {
                 continue
             }
-            guard let range = Range(match.range, in: text), let lower = AttributedString.Index(range.lowerBound, within: result),
-                  let upper = AttributedString.Index(range.upperBound, within: result) else { continue }
-            result[lower..<upper].foregroundColor = color
+            result.addAttribute(.foregroundColor, value: color, range: match.range)
         }
         return result
+    }
+}
+
+/// A code block's lines as one TextKit 2 text: at their own width, each on one line, unless they wrap at the block's width. The reply's selection reaches it, and it copies as the code.
+struct AgentCodeText: NSViewRepresentable {
+    let code: String
+    let language: String
+    let wraps: Bool
+    var isSecondary = false
+
+    final class Coordinator {
+        var drawn: (code: String, language: String, isSecondary: Bool)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> AgentMathTextView {
+        AgentMathTextView.makeReadOnly()
+    }
+
+    func updateNSView(_ view: AgentMathTextView, context: Context) {
+        view.join(context.environment)
+        // A streaming reply updates often; the text is built again only when the code changes.
+        if let drawn = context.coordinator.drawn, drawn.code == code, drawn.language == language, drawn.isSecondary == isSecondary { return }
+        context.coordinator.drawn = (code, language, isSecondary)
+        view.textStorage?.setAttributedString(AgentCodeBlock.highlighted(code, language: language, isSecondary: isSecondary))
+        view.setAccessibilityLabel(code)
+        view.invalidateIntrinsicContentSize()
+        view.contentDidChange()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AgentMathTextView, context: Context) -> CGSize? {
+        // Unwrapped lines keep their own width, which the block's scroll area shows.
+        view.fittingSize(for: wraps ? proposal : ProposedViewSize(width: nil, height: proposal.height), widest: 1_000_000)
     }
 }
 

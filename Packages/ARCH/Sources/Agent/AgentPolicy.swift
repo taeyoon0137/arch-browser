@@ -5,10 +5,10 @@
 import AgentControl
 import Foundation
 
-/// A rule of the table, by its number.
+/// A rule of the table, by its number. P14 is retired: no mode asks it, and its number is not reused.
 public enum AgentRule: String, CaseIterable, Sendable {
     case p1 = "P1", p2 = "P2", p3 = "P3", p4 = "P4", p5 = "P5", p6 = "P6", p7 = "P7", p8 = "P8", p9 = "P9"
-    case p10 = "P10", p11 = "P11", p12 = "P12", p13 = "P13", p14 = "P14", p15 = "P15", p16 = "P16", p17 = "P17", p18 = "P18", p19 = "P19"
+    case p10 = "P10", p11 = "P11", p12 = "P12", p13 = "P13", p15 = "P15", p16 = "P16", p17 = "P17", p18 = "P18", p19 = "P19"
 }
 
 /// What a rule does when its trigger holds.
@@ -152,7 +152,7 @@ public struct AgentAsk: Equatable, Sendable {
     public var isSensitive: Bool
     /// Allow on This Page, for the interactions Ask Before Acting asks about.
     public var offersPage: Bool
-    /// Allow on <site> for This Session, for interactions that Ask Before Acting asks about and for P14.
+    /// Allow on <site> for This Session, for interactions that Ask Before Acting asks about.
     public var offersSite: Bool
     /// Allow Downloads from This Site for This Session (P6).
     public var offersDownloads: Bool
@@ -187,34 +187,38 @@ enum AgentRuleOutcome: Equatable {
 public enum AgentPolicy {
     // MARK: The table
 
-    /// P1 to P19, in order.
+    /// P1 to P19 but the retired P14, in order.
     public static let table: [AgentRuleEntry] = [
         AgentRuleEntry(rule: .p1, trigger: "Typing or pressing keys into a password, credential, one-time-code, or payment field, or a field whose label names a secret", effect: .followsMode,
                        sentence: "Typing into a password, code, or payment field follows the session's mode, as any typing does."),
-        AgentRuleEntry(rule: .p2, trigger: "Typing into a personal-data field", effect: .asks(sensitive: true), sentence: "Typing into a field for personal data asks the user, who sees the exact text."),
-        AgentRuleEntry(rule: .p3, trigger: "Submitting a form that contains password, one-time-code, payment, or personal fields", effect: .asks(sensitive: true),
-                       sentence: "Submitting a form with password, code, payment, or personal fields asks the user."),
-        AgentRuleEntry(rule: .p4, trigger: "Clicking a control, or pressing Enter or Space on it, whose name or value reads as an irreversible step, or submitting by Enter a form whose default button reads so", effect: .asks(sensitive: true),
-                       sentence: "A control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user."),
-        AgentRuleEntry(rule: .p5, trigger: "Submitting a form whose action is on a different site from the page, after the session typed into it", effect: .asks(sensitive: true),
-                       sentence: "Submitting what the agent typed to another site asks the user."),
-        AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false), sentence: "A download from an agent tab asks the user in Read Only and Ask Before Acting; the other modes allow it."),
+        AgentRuleEntry(rule: .p2, trigger: "Typing into a personal-data field, in Ask Before Acting", effect: .asks(sensitive: true),
+                       sentence: "In Ask Before Acting, typing into a field for personal data asks the user, who sees the exact text."),
+        AgentRuleEntry(rule: .p3, trigger: "Submitting a form that contains password, one-time-code, payment, or personal fields, in Ask Before Acting", effect: .asks(sensitive: true),
+                       sentence: "In Ask Before Acting, submitting a form with password, code, payment, or personal fields asks the user."),
+        AgentRuleEntry(rule: .p4, trigger: "Clicking a control, or pressing Enter or Space on it, whose name or value reads as an irreversible step, or submitting by Enter a form whose default button reads so, in Ask Before Acting", effect: .asks(sensitive: true),
+                       sentence: "In Ask Before Acting, a control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user."),
+        AgentRuleEntry(rule: .p5, trigger: "Submitting a form whose action is on a different site from the page, after the session typed into it, in Ask Before Acting", effect: .asks(sensitive: true),
+                       sentence: "In Ask Before Acting, submitting what the agent typed to another site asks the user."),
+        AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false),
+                       sentence: "A download from an agent tab follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes allow it."),
         AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, whatever started it", effect: .asks(sensitive: false),
-                       sentence: "A page's file chooser follows the session's mode: in Act in Agent Tabs and Always Allow the agent answers it with choose_files, and otherwise the user picks in Arch's panel."),
+                       sentence: "A page's file chooser follows the session's mode: Read Only refuses it, in Ask Before Acting the user picks in Arch's panel, and in Act in Agent Tabs and Always Allow the agent answers it with choose_files."),
         AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab", effect: .followsMode,
                        sentence: "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
-        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .followsMode, sentence: "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first."),
+        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .followsMode,
+                       sentence: "Read Only refuses the dialog; in Ask Before Acting it waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first."),
         AgentRuleEntry(rule: .p10, trigger: "An alert in an agent tab", effect: .dismisses, sentence: "Arch dismissed the alert."),
-        AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true), sentence: "Opening another app asks the user in Read Only and Ask Before Acting; the other modes open it."),
-        AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared", effect: .asks(sensitive: true), sentence: "Every action in a tab the user shared asks the user."),
+        AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true),
+                       sentence: "Opening another app follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes open it."),
+        AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared, in Ask Before Acting and Act in Agent Tabs", effect: .asks(sensitive: true),
+                       sentence: "In Ask Before Acting and Act in Agent Tabs, every action in a tab the user shared asks the user; Always Allow acts there without asking."),
         AgentRuleEntry(rule: .p13, trigger: "In-app navigation by a written address that is not a seen address, the search engine's results address, or the bare origin of a site in scope; a redirect hop of a written address's navigation to a site outside the scope",
                        effect: .asks(sensitive: true), sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
-        AgentRuleEntry(rule: .p14, trigger: "In-app typing on a site outside the scope in Act in Agent Tabs", effect: .asks(sensitive: false), sentence: "Typing on a site outside the session's scope asks the user, who sees the exact text."),
         AgentRuleEntry(rule: .p15, trigger: "request_approval", effect: .asks(sensitive: true), sentence: "The agent asks the user to approve a step."),
         AgentRuleEntry(rule: .p16, trigger: "Navigation, a redirect hop, a page's own navigation, or a popup to a site excluded from AI, an internal page, a file: address, or another scheme; any read of a page on an excluded site",
                        effect: .refuses, sentence: excludedSentence),
         AgentRuleEntry(rule: .p17, trigger: "Closing a tab the session did not open; acting on a tab of another session or Persona", effect: .refuses,
-                       sentence: "Agents close and act only in their own agent tabs and the tabs the user shared with them."),
+                       sentence: "Agents close only their own agent tabs, and act only in them, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range."),
         AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .followsMode, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
         AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: the client's own agent tab freely, a tab the user shared after asking once per tab, and no other tab; a run renames its run tabs without asking", effect: .asks(sensitive: false),
                        sentence: "Renaming a tab the user shared asks the user once for that tab."),
@@ -230,8 +234,8 @@ public enum AgentPolicy {
         table.filter { $0.effect == .asks(sensitive: true) }.map(\.rule)
     }
 
-    /// Read Only's refusal of interactions and sensitive steps, which no rule number names.
-    public static let readOnlySentence = "This client has Read Only access, so Arch refuses actions other than scroll and hover, and steps that ask for approval."
+    /// Read Only's refusal of interactions, sensitive steps, and a page's downloads, file choosers, dialogs, and links to other apps, which no rule number names.
+    public static let readOnlySentence = "This client has Read Only access, so Arch refuses actions other than scroll and hover, request_approval, and a page's downloads, file choosers, dialogs, and links to other apps."
     public static let readOnlyCode = "readOnly"
 
     // MARK: Decisions
@@ -256,18 +260,26 @@ public enum AgentPolicy {
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
             return .ask(AgentAsk(rules: [.p15], isSensitive: true))
         case .download:
+            // Read Only refuses the steps the other modes ask about or allow; it asks nothing.
+            if mode == .readOnly { return .refuse(nil, readOnlySentence) }
             if mode == .actInAgentTabs || mode == .alwaysAllow { return .allow }
             return allowances.downloads ? .allow : .ask(AgentAsk(rules: [.p6], isSensitive: false, offersDownloads: true))
-        case .fileChooser: return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p7], isSensitive: false))
+        case .fileChooser:
+            if mode == .readOnly { return .refuse(nil, readOnlySentence) }
+            return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p7], isSensitive: false))
         case .permissionRequest:
             switch mode {
             case .readOnly: return .deny(.p8)
             case .askBeforeActing: return .ask(AgentAsk(rules: [.p8], isSensitive: false))
             case .actInAgentTabs, .alwaysAllow: return .allow
             }
-        case .dialog: return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .leaveToUser(.p9)
+        case .dialog:
+            if mode == .readOnly { return .refuse(nil, readOnlySentence) }
+            return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .leaveToUser(.p9)
         case .alert: return .dismiss(.p10)
-        case .externalApp: return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p11], isSensitive: true))
+        case .externalApp:
+            if mode == .readOnly { return .refuse(nil, readOnlySentence) }
+            return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p11], isSensitive: true))
         }
     }
 
@@ -278,14 +290,14 @@ public enum AgentPolicy {
         // Refusals, in any mode.
         switch step.tab {
         case .notTheClients: return .refuse(.p17, entry(.p17).sentence)
-        case .shared(acting: false): return .refuse(.p17, "The user shared this tab for reading only, so agents do not act in it.")
+        case .shared(acting: false): return .refuse(.p17, "You may read this tab but not act in it yet. To act in it, call request_tab with access act and the user decides; in Always Allow you act in it without asking.")
         case .agentTab, .shared(acting: true): break
         }
         if let element = step.element {
-            // No tool writes a file input's value. In an agent tab, a click on one runs as other clicks do, and a chooser it opens asks under P7; in a tab the user shared, a chooser would open the user's own panel without a P7 card, so a click or a press that activates one is refused.
+            // No tool writes a file input's value. In an agent tab, a click on one runs as other clicks do, and a chooser it opens follows P7. In a tab the user shared, Ask Before Acting refuses a click or a press that activates one, since the user picks files there; Act in Agent Tabs asks under P12 as for any action there, and Always Allow clicks it, and the chooser then follows P7 as in an agent tab.
             if element.isFileInput {
                 if step.tool == "type" { return .refuse(.p7, fileInputSentence) }
-                if case .shared = step.tab, step.tool == "click" || (step.tool == "press" && pressActivates(step.text, on: element)) { return .refuse(.p7, sharedFileInputSentence) }
+                if case .shared = step.tab, mode == .askBeforeActing, step.tool == "click" || (step.tool == "press" && pressActivates(step.text, on: element)) { return .refuse(.p7, sharedFileInputSentence) }
             }
         }
         if mode == .readOnly, !changesNoData { return .refuse(nil, readOnlySentence) }
@@ -330,7 +342,7 @@ public enum AgentPolicy {
         }
     }
 
-    /// Whether `press` presses Enter or Space, with or without modifiers, on an element other than a text field or a select: a page's own key handlers can act on such a key as on a click, untrusted events too, on any element, such as a menu item or a tab, so the step counts as a click on it for P3, P4, and P5, and on a file input as a click, whose chooser P7 asks about in an agent tab and which P7 refuses in a tab the user shared. P4 reads a generic element's name only when it is labeled, since the script names only some roles by their text.
+    /// Whether `press` presses Enter or Space, with or without modifiers, on an element other than a text field or a select: a page's own key handlers can act on such a key as on a click, untrusted events too, on any element, such as a menu item or a tab, so the step counts as a click on it for P3, P4, and P5, and on a file input as a click, whose chooser follows P7, and which P7 refuses in a tab the user shared in Ask Before Acting. P4 reads a generic element's name only when it is labeled, since the script names only some roles by their text.
     static func pressActivates(_ keys: String?, on element: AgentElementFacts) -> Bool {
         guard let key = keys?.split(separator: "+", omittingEmptySubsequences: false).last, ["Enter", "Space", " "].contains(String(key)) else { return false }
         return !element.isEditable && !element.isSelect && !["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider"].contains(element.role)
@@ -439,8 +451,13 @@ public enum AgentPolicy {
         return challengeHosts.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
-    /// The line an Arch card leads with when the agent's text on an `ask_user`, `hand_to_user`, or `request_approval` card names a secret (P1's words).
-    public static let secretWarning = "Agents never need your passwords or codes. Type them only into the page after Take Over."
+    /// The line an Arch card leads with when the agent's text on an `ask_user`, `hand_to_user`, or `request_approval` card names a secret (P1's words), in the modes where `showsSecretWarning(in:)` holds.
+    public static let secretWarning = "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself after Take Over."
+
+    /// Whether a card whose text names a secret leads with `secretWarning`: in Read Only and Ask Before Acting. In Act in Agent Tabs and Always Allow the agent types into secret fields itself (P1), so the card shows the agent's words alone.
+    public static func showsSecretWarning(in mode: AgentAccessLevel) -> Bool {
+        mode == .readOnly || mode == .askBeforeActing
+    }
 
     /// Checks card text for words that name credentials or other secrets.
     public static func cardTextNamesSecret(_ text: String) -> Bool {
@@ -467,9 +484,9 @@ public enum AgentPolicy {
     /// P8's sentence for the event.
     static let permissionSentence = entry(.p8).sentence
 
-    /// P7's refusal of `type` into a file input, whose value would name a file. The agents' DOM click on a file input opens no chooser while the page script runs without a user gesture (docs/agents.md, Actions), so the sentence sends the step to the user.
-    static let fileInputSentence = "type does not fill a file input. Click it to open the page's file chooser, then answer the chooser with choose_files, or the user picks in Arch's panel where the session's mode asks."
+    /// P7's refusal of `type` into a file input, whose value would name a file.
+    static let fileInputSentence = "type does not fill a file input. Click it to open the page's file chooser; in Act in Agent Tabs and Always Allow answer the chooser with choose_files, and in Ask Before Acting the user picks in Arch's panel."
 
-    /// P7's refusal of a click on a file input in a tab the user shared.
-    static let sharedFileInputSentence = "In a tab the user shared, the user picks files. Hand the step to the user with hand_to_user."
+    /// P7's refusal, in Ask Before Acting, of a click on a file input in a tab the user shared.
+    static let sharedFileInputSentence = "In Ask Before Acting, the user picks the files in a tab the user shared. Hand the step to the user with hand_to_user."
 }

@@ -530,8 +530,19 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         return agentMonitor?.agentTab(self, owner: owner, decides: .dialog) == .allow
     }
 
-    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9), unless the session's mode accepts it.
+    /// Whether the agent tab's session closes its page's dialogs without showing them: Read Only refuses them (rule P9).
+    private var agentRefusesDialogs: Bool {
+        guard let owner = agentOwnerID, let decision = agentMonitor?.agentTab(self, owner: owner, decides: .dialog) else { return false }
+        if case .refuse = decision { return true }
+        return false
+    }
+
+    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9), unless the session's mode accepts it, or, in Read Only, closes it as Cancel.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptConfirm message: String, frameOrigin: URL?, completion: @escaping (Bool) -> Void) {
+        if agentRefusesDialogs {
+            reportToAgent(.dialogDismissed(.confirm, message: message, frame: frameOrigin))
+            return completion(false)
+        }
         if agentAcceptsDialogs {
             reportToAgent(.dialogAccepted(.confirm, message: message, frame: frameOrigin))
             return completion(true)
@@ -542,6 +553,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     /// Shows a page's text prompt under its committed site's identity and reports an agent wait.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptPrompt message: String, defaultText: String?, frameOrigin: URL?, completion: @escaping (String?) -> Void) {
+        if agentRefusesDialogs {
+            reportToAgent(.dialogDismissed(.prompt, message: message, frame: frameOrigin))
+            return completion(nil)
+        }
         if agentAcceptsDialogs {
             reportToAgent(.dialogAccepted(.prompt, message: message, frame: frameOrigin))
             return completion(defaultText ?? "")
@@ -555,6 +570,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     /// Asks before the page is left. A page cannot choose this card's text, so the message is ignored, as in other browsers. Closing a background tab brings it forward so the question can show; an agent's tab stays where it is, and the agent hears that the question waits for the user (rule P9). Only Stay keeps the page, so a card that ends without the user, as when Arch quits, leaves it. An automatic unload stays without asking.
     public func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
         if answersBeforeUnloadWithStay { return completion(false) }
+        if agentRefusesDialogs {
+            reportToAgent(.dialogDismissed(.leavePage, message: ""))
+            return completion(true)
+        }
         if agentAcceptsDialogs {
             reportToAgent(.dialogAccepted(.leavePage, message: ""))
             return completion(true)

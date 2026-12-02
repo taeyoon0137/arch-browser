@@ -143,7 +143,12 @@ import Testing
 
     func trustedInput(of tabID: UUID) -> AgentTabInput? { inputs[tabID] }
 
-    func userTabs(in personaID: UUID) -> [AgentTabInfo] { tabs.filter { userTabIDs.contains($0.id) && $0.agentOwnerID == nil } }
+    /// The Persona of a user tab of another Persona than the default one; a tab not named here belongs to every Persona, as tests before tab ranges expect.
+    var userTabPersonas: [UUID: UUID] = [:]
+
+    func userTabs(in personaID: UUID) -> [AgentTabInfo] {
+        tabs.filter { userTabIDs.contains($0.id) && $0.agentOwnerID == nil && (userTabPersonas[$0.id].map { $0 == personaID } ?? true) }
+    }
 
     func showTab(_ tabID: UUID) { shownTabIDs.append(tabID) }
 
@@ -360,6 +365,11 @@ import Testing
     }
 
     func stop() { stops += 1 }
+
+    /// The models the session chose for later messages, in order.
+    private(set) var modelChanges: [AIModelRef] = []
+
+    func changeModel(to ref: AIModelRef) throws { modelChanges.append(ref) }
 
     /// How long `end` takes, as Codex's thread deletion can.
     var endDelay: Duration?

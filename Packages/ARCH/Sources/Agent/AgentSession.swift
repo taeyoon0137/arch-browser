@@ -14,6 +14,8 @@ import Foundation
     func end(keepingThread: Bool) async
     /// Archives the conversation with the agent's own archive where it has one, as Codex's; false otherwise.
     func archiveThread() async -> Bool
+    /// Serves the conversation on `ref` from the next message (`AgentSession.changeModel(to:)`).
+    func changeModel(to ref: AIModelRef) throws
 }
 
 extension AgentSessionRunning {
@@ -84,12 +86,16 @@ extension AgentAPISession: AgentSessionRunning {
     public let personaID: UUID
     public let spaceID: UUID
     public let origin: Origin
-    /// The model the user chose; nil uses the `agent` route.
-    public let requestedModel: AIModelRef?
+    /// The model the user chose, at the start or later in the panel; nil uses the `agent` route.
+    @Published public private(set) var requestedModel: AIModelRef?
     public let effort: String?
     /// The agent folder's name, from the task's first words; the user can rename it.
     @Published public var title: String
     @Published public private(set) var mode: AgentAccessLevel
+    /// The user's tabs the session reaches (`AgentTabRange`), which the panel's mode menu changes at once.
+    @Published public internal(set) var tabRange: AgentTabRange = .persona
+    /// Called when the user changes the tab range, so that the service keeps it.
+    var tabRangeDidChange: (() -> Void)?
     /// The model that holds the conversation, from its first output on.
     @Published public private(set) var model: AIModelRef?
     @Published public private(set) var state = State.starting
@@ -182,6 +188,8 @@ extension AgentAPISession: AgentSessionRunning {
     var deliveredSiteInstructions: Set<UUID> = []
     /// Called after each turn ends, so that the service keeps the conversation.
     var turnDidSettle: (() -> Void)?
+    /// Called when the user stops the session, so that its watches end too.
+    var didStop: (() -> Void)?
     private var hasNotedForeignTicket = false
 
     /// The status shown beside the conversation and its sidebar folder.
@@ -214,6 +222,8 @@ extension AgentAPISession: AgentSessionRunning {
         siteScope = scope.sites
         reportedTools = tools
         handles.sharedTabIDs = attachedTabIDs
+        // A tab the user attached or shares from the panel is one the agent may act in, as far as the session's mode lets it: Read Only refuses and the asking modes ask.
+        handles.actingSharedTabIDs = Set(attachedTabIDs)
         for tabID in attachedTabIDs { _ = handles.tabs.handle(for: tabID) }
     }
 
@@ -376,6 +386,14 @@ extension AgentAPISession: AgentSessionRunning {
         return isTurnRunning
     }
 
+    /// Serves the conversation on another model from the next message, which the runner keeps (`AgentSessionRunning.changeModel(to:)`); a running turn finishes on its model. The model the session reports follows once that message starts.
+    func changeModel(to ref: AIModelRef) throws {
+        guard !hasEnded, let runner else { return }
+        guard ref != requestedModel else { return }
+        try runner.changeModel(to: ref)
+        requestedModel = ref
+    }
+
     /// Archives the conversation with the agent's own archive where it has one (`AgentSessionRunning.archiveThread()`).
     func archiveThread() async -> Bool {
         await runner?.archiveThread() ?? false
@@ -386,12 +404,13 @@ extension AgentAPISession: AgentSessionRunning {
         transcript.restore(saved.transcriptItems)
         createdAt = saved.createdAt
         earlierConversation = saved.earlierConversation
+        if let range = saved.tabRange { tabRange = range }
     }
 
     /// The conversation as Arch keeps it.
     func saved(at date: Date) -> AgentSavedSession {
         // The model the user chose, or nil for the route's default; the model that answered may not be one the route offers.
-        AgentSavedSession(id: id, title: title, personaID: personaID, spaceID: spaceID, mode: mode, model: requestedModel,
+        AgentSavedSession(id: id, title: title, personaID: personaID, spaceID: spaceID, mode: mode, tabRange: tabRange, model: requestedModel,
                           createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
     }
 
@@ -405,6 +424,17 @@ extension AgentAPISession: AgentSessionRunning {
     public func removeQueuedMessage(at index: Int) {
         guard queuedMessages.indices.contains(index) else { return }
         queuedMessages.remove(at: index)
+    }
+
+    /// Send Now: the queued message at `index` goes ahead of the others, and the running turn stops as at Stop but keeps the queue, so the message starts the next turn when the stopped turn ends and the other queued messages follow in their order. With no turn running, it starts at once.
+    public func sendQueuedMessageNow(at index: Int) {
+        guard queuedMessages.indices.contains(index), !hasEnded, runner != nil else { return }
+        queuedMessages.insert(queuedMessages.remove(at: index), at: 0)
+        if isTurnRunning {
+            stopRunningTurn()
+        } else {
+            startTurn(queuedMessages.removeFirst())
+        }
     }
 
     /// Sends one message to the runner; a retry sends the last one again without showing it twice.
@@ -445,6 +475,12 @@ extension AgentAPISession: AgentSessionRunning {
     /// Stop: the running turn ends and the queued messages go; the next message continues the session.
     public func stop() {
         queuedMessages = []
+        stopRunningTurn()
+        didStop?()
+    }
+
+    /// Ends the running turn and its calls, leaving the queued messages to `turnEnded(_:)`.
+    private func stopRunningTurn() {
         snapshots = AgentSnapshotStore()
         endCallsOfTheTurn()
         runner?.stop()
@@ -463,10 +499,10 @@ extension AgentAPISession: AgentSessionRunning {
         handedBack.release()
     }
 
-    /// The refusal of a call that arrived at `epoch` after its turn ended or its session was stopped.
+    /// The refusal of a call that arrived at `epoch` after its turn ended or its session was stopped, which also stands for a call Stop ended while it ran, such as a command run_command stopped.
     func staleCallResult(arrivedAt epoch: Int) -> AgentToolResult? {
         guard epoch != callEpoch || hasEnded else { return nil }
-        return AgentToolResult(status: .refused, code: "stopped", text: "The turn this call belonged to ended, so Arch did not run it.")
+        return AgentToolResult(status: .refused, code: "stopped", text: "The turn this call belonged to ended, so Arch did not run it, or stopped it if it was already running.")
     }
 
     /// Retry after a failed turn: the last message again.
@@ -485,6 +521,12 @@ extension AgentAPISession: AgentSessionRunning {
     // MARK: Mode and take-over
 
     /// The panel's mode menu, which raises the mode only after the user confirms it. The session's connections learn that their tools changed.
+    public func setTabRange(_ range: AgentTabRange) {
+        guard range != tabRange, !hasEnded else { return }
+        tabRange = range
+        tabRangeDidChange?()
+    }
+
     public func setMode(_ newMode: AgentAccessLevel) {
         guard newMode != mode, !hasEnded else { return }
         mode = newMode
@@ -536,6 +578,11 @@ extension AgentAPISession: AgentSessionRunning {
         taskEvent?(.step, step.sourceSentence ?? step.sentence)
     }
 
+    /// A notice of Arch's in the transcript, such as for a watch the user's action ended.
+    func note(_ text: String) {
+        transcript.append(.notice(text))
+    }
+
     /// A ticket from a process outside the session's tree, once per session.
     func noteForeignTicketUse() {
         guard !hasNotedForeignTicket else { return }
@@ -544,7 +591,8 @@ extension AgentAPISession: AgentSessionRunning {
     }
 
     /// A tab the user shares later, with its handle; its site joins the scope.
-    func share(tabID: UUID, url: URL?) -> String {
+    func share(tabID: UUID, url: URL?, acting: Bool = true) -> String {
+        if acting { handles.actingSharedTabIDs.insert(tabID) } else { handles.actingSharedTabIDs.remove(tabID) }
         if !handles.sharedTabIDs.contains(tabID) {
             objectWillChange.send()
             handles.sharedTabIDs.append(tabID)
@@ -560,6 +608,7 @@ extension AgentAPISession: AgentSessionRunning {
         objectWillChange.send()
         snapshots.remove(tabID)
         handles.sharedTabIDs.removeAll { $0 == tabID }
+        handles.actingSharedTabIDs.remove(tabID)
         attachmentDidChange?(tabID)
         handles.actingSharedTabIDs.remove(tabID)
         handles.tabs.remove(tabID)

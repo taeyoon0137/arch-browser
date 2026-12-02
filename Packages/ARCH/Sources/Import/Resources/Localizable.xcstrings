@@ -6,7 +6,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나 %@개"
+            "value" : "Persona %@개"
           }
         }
       }
@@ -16,7 +16,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나 %@개"
+            "value" : "Persona %@개"
           }
         }
       }
@@ -126,7 +126,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 %@개"
+            "value" : "Space %@개"
           }
         }
       }
@@ -136,7 +136,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 %@개"
+            "value" : "Space %@개"
           }
         }
       }
@@ -186,7 +186,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모든 페르소나에 적용됩니다."
+            "value" : "모든 Persona에 적용됩니다."
           }
         }
       }
@@ -446,7 +446,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "새 페르소나 “%@”"
+            "value" : "새 Persona “%@”"
           }
         }
       }
@@ -526,7 +526,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나"
+            "value" : "Persona"
           }
         }
       }
@@ -586,7 +586,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스"
+            "value" : "Space"
           }
         }
       }
@@ -596,7 +596,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 (%1$@), %2$@ 포함"
+            "value" : "Space (%1$@), %2$@ 포함"
           }
         }
       }

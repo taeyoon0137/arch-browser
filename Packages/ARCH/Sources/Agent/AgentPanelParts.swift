@@ -128,6 +128,8 @@ struct AgentStatusStrip: View {
     let text: String
     var actionTitle: String?
     var action: (() -> Void)?
+    /// The action's help tag, such as its shortcut; the title when nil.
+    var actionHelp: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -140,6 +142,7 @@ struct AgentStatusStrip: View {
             Spacer(minLength: 0)
             if let actionTitle, let action {
                 AgentPrimaryAction(title: actionTitle, action: action)
+                    .help(actionHelp ?? actionTitle)
             }
         }
         .font(.system(size: AgentPanelMetrics.supportingSize))
@@ -151,34 +154,175 @@ struct AgentStatusStrip: View {
     }
 }
 
-/// A step as one quiet line, shared by a session's transcript and an outside client's panel: its mark, the host's sentence, what went wrong in plain words, a warning when the page speaks to AI agents, and Show Tab when it acted in a tab.
+/// A step as one quiet line, shared by a session's transcript and an outside client's panel: its mark, the host's sentence, which the user can select, what went wrong in plain words, a warning when the page speaks to AI agents, Show Tab when it acted in a tab, and Show Result when the step kept its result's text.
 struct AgentStepLine: View {
     let sentence: String
     let status: AgentResultStatus
     var addressesAgents = false
+    var resultText: String?
     let showTab: (() -> Void)?
+    @State private var showsResult = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: status.symbol)
-                .foregroundStyle(status.tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(sentence)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if addressesAgents {
-                    Text("This page contains text addressed to AI agents.", bundle: .module).foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: status.symbol)
+                    .foregroundStyle(status.tint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(sentence)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if addressesAgents {
+                        Text("This page contains text addressed to AI agents.", bundle: .module).foregroundStyle(.orange)
+                    }
+                }
+                Spacer(minLength: 0)
+                if resultText != nil {
+                    Button(showsResult ? localized("Hide Result") : localized("Show Result")) { showsResult.toggle() }
+                        .buttonStyle(.link)
+                        .help(localized("Show what this step returned"))
+                }
+                if let showTab {
+                    Button(localized("Show Tab"), action: showTab)
+                        .buttonStyle(.link)
+                        .help(localized("Show the tab this step used"))
                 }
             }
-            Spacer(minLength: 0)
-            if let showTab {
-                Button(localized("Show Tab"), action: showTab)
-                    .buttonStyle(.link)
-                    .help(localized("Show the tab this step used"))
+            if showsResult, let resultText {
+                AgentStepResultText(text: resultText).padding(.leading, 18)
             }
         }
         .font(.system(size: AgentPanelMetrics.detailSize))
+        .agentCopyMenu(sentence)
+    }
+}
+
+/// Copies text to the general pasteboard.
+enum AgentPasteboard {
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+extension View {
+    /// Copy in the view's context menu, for the text a row shows.
+    func agentCopyMenu(_ text: String) -> some View {
+        contextMenu {
+            Button(localized("Copy")) { AgentPasteboard.copy(text) }
+        }
+    }
+}
+
+/// A step's result text as the step kept it, selectable, in a box that scrolls once it grows tall, with Copy Result.
+struct AgentStepResultText: View {
+    let text: String
+    var maxHeight: CGFloat = 220
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AgentHeightCap(maxHeight: maxHeight) {
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(AgentPanelFill.exactText))
+            Button(copied ? localized("Copied") : localized("Copy Result")) {
+                AgentPasteboard.copy(text)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            }
+            .buttonStyle(.link)
+            .font(.system(size: AgentPanelMetrics.detailSize))
+        }
+    }
+
+    private var content: some View {
+        Text(verbatim: text)
+            .font(.system(size: AgentPanelMetrics.detailSize).monospaced())
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(6)
+    }
+}
+
+/// A context menu over a run of step lines: Copy Steps copies their sentences, and Show Result lists the steps that kept their result's text, which opens in a popover with Copy Result.
+struct AgentStepsMenu: ViewModifier {
+    let steps: [AgentStep]
+    @State private var shown: Shown?
+
+    struct Shown: Identifiable {
+        let id: Int
+        let step: AgentStep
+    }
+
+    func body(content: Content) -> some View {
+        let results = Array(steps.enumerated()).filter { $0.element.resultText != nil }
+        content
+            .contextMenu {
+                if !steps.isEmpty {
+                    Button(localized("Copy Steps")) { AgentPasteboard.copy(steps.map(\.sentence).joined(separator: "\n")) }
+                }
+                if !results.isEmpty {
+                    Menu(localized("Show Result")) {
+                        ForEach(results, id: \.offset) { pair in
+                            Button(pair.element.sentence) { shown = Shown(id: pair.offset, step: pair.element) }
+                        }
+                    }
+                }
+            }
+            .popover(item: $shown) { shown in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(shown.step.sentence)
+                        .font(.headline)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    AgentStepResultText(text: shown.step.resultText ?? "", maxHeight: 360)
+                }
+                .padding(12)
+                .frame(width: 420, alignment: .leading)
+            }
+    }
+}
+
+/// Attach: an open panel for files and folders, several at once, whose paths join the draft as dropped files do.
+struct AgentAttachButton: View {
+    @Binding var draft: String
+    var isEnabled = true
+
+    var body: some View {
+        Button(action: choose) {
+            Image(systemName: "paperclip")
+                .font(.callout)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .disabled(!isEnabled)
+        .help(localized("Attach Files or Folders"))
+        .accessibilityLabel(localized("Attach Files or Folders"))
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = localized("Attach")
+        let draft = $draft
+        let done: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
+            draft.wrappedValue = AgentDropText.draft(draft.wrappedValue, appending: panel.urls.map { .file($0) })
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: done)
+        } else {
+            panel.begin(completionHandler: done)
+        }
     }
 }
 

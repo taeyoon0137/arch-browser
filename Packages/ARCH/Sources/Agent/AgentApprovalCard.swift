@@ -14,6 +14,10 @@ import SwiftUI
 struct AgentApprovalCard: View {
     let approval: AgentApproval
     @ObservedObject var approvals: AgentApprovals
+    /// Finds the tab a card names, so that its sentence names the tab by its title or site instead of the handle agents use.
+    var tab: ((UUID) -> AgentTabInfo?)? = nil
+    /// The in-app session's mode, which decides whether a card warns about a secret its words name; nil for an outside client, whose cards always warn.
+    var mode: AgentAccessLevel? = nil
     let showTab: () -> Void
     @State private var reply = ""
     @State private var isReplying = false
@@ -41,13 +45,13 @@ struct AgentApprovalCard: View {
     /// The host's facts, then the agent's own words.
     private var facts: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if approval.namesSecret {
-                Text(AgentPolicy.secretWarning)
+            if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
+                Text(AgentCardText.policy(AgentPolicy.secretWarning))
                     .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(approval.shownAction)
+            Text(AgentCardText.naming(approval.shownAction, handle: approval.tabHandle, tab: approval.tabID.flatMap { tab?($0) }))
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             // A session the user started in Arch is the panel's own conversation, so only an outside client's card names who asks.
@@ -61,7 +65,7 @@ struct AgentApprovalCard: View {
             }
             if !approval.rules.isEmpty {
                 DisclosureGroup(isExpanded: $showsRules) {
-                    Text(approval.rules.map { AgentPolicy.entry($0).sentence }.joined(separator: " "))
+                    Text(approval.rules.map { AgentCardText.policy(AgentPolicy.entry($0).sentence) }.joined(separator: " "))
                         .font(.system(size: AgentPanelMetrics.detailSize))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

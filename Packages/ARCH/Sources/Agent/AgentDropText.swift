@@ -1,0 +1,139 @@
+// Drops into the agent's fields (docs/agents.md, The agent panel): the composer's task field and a session's message field take files, links, text, and images.
+// A file becomes its path, which list_files, read_file, and run_command can use; an image with no address or file is saved as PNG to a temporary folder and becomes that file's path.
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One dropped item, read in the order file, web address, text, image.
+enum AgentDropItem: Equatable {
+    /// A file or folder, or an image Arch saved.
+    case file(URL)
+    /// An `http` or `https` address.
+    case link(URL)
+    case text(String)
+}
+
+/// Turns dropped items into the text a field's draft takes.
+enum AgentDropText {
+    /// The types a field accepts.
+    static let types: [UTType] = [.fileURL, .url, .plainText, .image]
+
+    /// The folder that holds images dropped without an address or file.
+    static var imageFolder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Arch Agent Drops", isDirectory: true)
+    }
+
+    /// A file's POSIX path, in single quotes when it has a space.
+    static func path(_ url: URL) -> String {
+        let path = url.path
+        guard path.contains(where: \.isWhitespace) else { return path }
+        return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// The draft with the items appended, one per line. A draft that does not end in whitespace gets a newline before paths and a space before anything else.
+    static func draft(_ draft: String, appending items: [AgentDropItem]) -> String {
+        let parts = items.compactMap { item -> String? in
+            switch item {
+            case .file(let url): return path(url)
+            case .link(let url): return url.absoluteString
+            case .text(let text): return text.isEmpty ? nil : text
+            }
+        }
+        guard !parts.isEmpty else { return draft }
+        var result = draft
+        if let last = result.last, !last.isWhitespace {
+            if case .file = items.first { result += "\n" } else { result += " " }
+        }
+        return result + parts.joined(separator: "\n")
+    }
+
+    /// Reads each provider as one item, in the providers' order; a provider with nothing usable is left out.
+    static func items(from providers: [NSItemProvider]) async -> [AgentDropItem] {
+        var items: [AgentDropItem] = []
+        for provider in providers {
+            if let item = await item(from: provider) { items.append(item) }
+        }
+        return items
+    }
+
+    private static func item(from provider: NSItemProvider) async -> AgentDropItem? {
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier),
+           let url = await loadURL(provider), url.isFileURL {
+            return .file(url)
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+           let url = await loadURL(provider), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            return .link(url)
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+           let text = await loadText(provider), !text.isEmpty {
+            return .text(text)
+        }
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+           let data = await loadImageData(provider), let file = savePNG(data) {
+            return .file(file)
+        }
+        return nil
+    }
+
+    private static func loadURL(_ provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+        }
+    }
+
+    private static func loadText(_ provider: NSItemProvider) async -> String? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: String.self) { text, _ in continuation.resume(returning: text) }
+        }
+    }
+
+    private static func loadImageData(_ provider: NSItemProvider) async -> Data? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in continuation.resume(returning: data) }
+        }
+    }
+
+    /// Writes the image as PNG to a new file in `imageFolder`.
+    private static func savePNG(_ data: Data) -> URL? {
+        guard let image = NSImage(data: data), let tiff = image.tiffRepresentation,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: imageFolder, withIntermediateDirectories: true)
+            let file = imageFolder.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
+            try png.write(to: file)
+            return file
+        } catch {
+            return nil
+        }
+    }
+}
+
+/// Takes drops on a field's whole card and appends them to its draft, with an accent ring while a drop can land.
+struct AgentDropTarget: ViewModifier {
+    @Binding var draft: String
+    /// An ended session's field takes no drops.
+    var isEnabled = true
+    var cornerRadius: CGFloat = 16
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isTargeted, isEnabled {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .onDrop(of: AgentDropText.types, isTargeted: $isTargeted) { providers in
+                guard isEnabled else { return false }
+                Task {
+                    let items = await AgentDropText.items(from: providers)
+                    await MainActor.run { draft = AgentDropText.draft(draft, appending: items) }
+                }
+                return true
+            }
+    }
+}

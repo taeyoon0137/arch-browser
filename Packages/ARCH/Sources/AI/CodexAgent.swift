@@ -14,6 +14,8 @@ enum CodexAgent {
     static let serverName = "arch"
     /// The first error item of an ordinary request, which turns the code-mode host off since it calls no tool.
     static let codeModeUnavailablePrefix = "Code Mode is unavailable"
+    /// What `exec resume` says on standard error, and exits with status 1, for a thread whose process ended before its turn started, since Codex writes the thread's rollout file only then (Codex 0.164.0: "Error: thread/resume: thread/resume failed: no rollout found for thread id …").
+    static let missingRolloutText = "no rollout found"
 
     // MARK: Arguments
 
@@ -219,6 +221,8 @@ struct CodexStreamDecoder {
     let provider: AIProviderID
     /// The last error the stream reported, for a turn that ends without `turn.completed`.
     private(set) var lastError: String?
+    /// Whether the stream reported `turn.started`, from which on Codex has written the thread's rollout file and a later `exec resume` finds the thread.
+    private(set) var hasStartedTurn = false
 
     init(isSession: Bool, provider: AIProviderID) {
         self.isSession = isSession
@@ -229,6 +233,9 @@ struct CodexStreamDecoder {
         switch object["type"] as? String {
         case "thread.started":
             return [.started(threadID: object["thread_id"] as? String)]
+        case "turn.started":
+            hasStartedTurn = true
+            return []
         case "item.started", "item.updated", "item.completed":
             let item = object["item"] as? [String: Any] ?? [:]
             try watch(item)

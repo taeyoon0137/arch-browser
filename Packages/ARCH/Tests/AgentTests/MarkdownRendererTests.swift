@@ -1,6 +1,7 @@
 // Tests the panel's reply renderer (docs/agents.md, Agent panel): the blocks GitHub's Markdown draws, inline and display LaTeX through SwiftMath, copying a formula as its LaTeX, and HTML output that runs its scripts.
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import WebKit
 @testable import Agent
@@ -158,6 +159,93 @@ import WebKit
         #expect(text.attributedText().string == "Bad $\\frac{$ end")
     }
 
+    @Test func consecutiveProseBlocksAreOneText() {
+        let blocks = M.parse("""
+        # Title
+
+        One
+        two
+
+        - a
+        - [x] b
+
+        ```
+        code
+        ```
+
+        > quote
+
+        Last
+        """)
+        let pieces = M.pieces(of: blocks)
+        #expect(pieces == [
+            .prose([.heading(1, "Title"), .paragraph("One\ntwo"), .item(marker: "\u{2022}", depth: 0, text: "a"), .task(checked: true, depth: 0, text: "b")]),
+            .block(.code(language: "", code: "code")),
+            .block(.quote("quote")),
+            .prose([.paragraph("Last")]),
+        ])
+        #expect(M.pieces(of: []).isEmpty)
+    }
+
+    @Test func proseTextKeepsThePanelsLayoutAndCopiesAsPlainText() throws {
+        let blocks: [M.Block] = [
+            .heading(2, "Plan"),
+            .paragraph("Sum $x$ is **big**\nnext line"),
+            .item(marker: "\u{2022}", depth: 0, text: "first"),
+            .item(marker: "10.", depth: 1, text: "tenth"),
+            .task(checked: true, depth: 0, text: "done"),
+            .task(checked: false, depth: 0, text: "open"),
+            .paragraph("End"),
+        ]
+        // Inline Markdown that keeps line breaks, as the page reader's parsing does.
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let content = AgentProseText.attributedText(blocks: blocks, inline: { (try? AttributedString(markdown: $0, options: options)) ?? AttributedString($0) }, textStyle: .body, isSecondary: false)
+        let string = content.string as NSString
+        func style(of text: String) throws -> NSParagraphStyle {
+            let location = string.range(of: text).location
+            return try #require(content.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle)
+        }
+        // A heading in Title 3 semibold with its line spacing of 2; a block's spacing before it, less its line spacing, which TextKit adds above the first line.
+        let title = try #require(content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        #expect(title.pointSize == NSFont.preferredFont(forTextStyle: .title3).pointSize)
+        #expect(try style(of: "Plan").lineSpacing == 2)
+        #expect(try style(of: "Sum").paragraphSpacingBefore == 8 - 4)
+        #expect(try style(of: "Sum").lineSpacing == 4)
+        // A line break inside a paragraph stays in its paragraph.
+        #expect(string.contains("big\u{2028}next line"))
+        #expect(try style(of: "first").paragraphSpacingBefore == 12 - 4)
+        #expect(try style(of: "tenth").paragraphSpacingBefore == 0)
+        #expect(try style(of: "End").paragraphSpacingBefore == 12 - 4)
+        // A marker ends at the right of its column, 6 points before the text, which wraps under itself.
+        let first = try style(of: "first")
+        #expect(first.firstLineHeadIndent == 0 && first.headIndent == 16)
+        #expect(first.tabStops.map(\.location) == [10, 16] && first.tabStops[0].alignment == .right)
+        let tenth = try style(of: "tenth")
+        #expect(tenth.firstLineHeadIndent == 16 && tenth.headIndent == 16 + 26)
+        #expect(tenth.tabStops.map(\.location) == [36, 42])
+        let marker = try #require(content.attribute(.foregroundColor, at: string.range(of: "\u{2022}").location, effectiveRange: nil) as? NSColor)
+        #expect(marker == .secondaryLabelColor)
+        // A task's box in a 16-point column.
+        let done = try style(of: "done")
+        #expect(done.headIndent == 16 && done.tabStops.map(\.location) == [16])
+        let box = try #require(content.attribute(.attachment, at: string.range(of: "done").location - 2, effectiveRange: nil) as? NSTextAttachment)
+        #expect(box.image != nil && box.bounds.width > 0)
+
+        let plain = AgentMathTextView.plainText(of: content, in: NSRange(location: 0, length: content.length))
+        #expect(plain == "Plan\n\nSum $x$ is big\nnext line\n\n\u{2022} first\n  10. tenth\n[x] done\n[ ] open\n\nEnd")
+
+        let view = AgentMathTextView.makeReadOnly()
+        view.textStorage?.setAttributedString(content)
+        view.setSelectedRange(string.range(of: "big\u{2028}next line\n\t\u{2022}\tfirst"))
+        let board = NSPasteboard(name: NSPasteboard.Name("ArchProseTest-\(UUID().uuidString)"))
+        #expect(view.writeSelection(to: board, types: [.string]))
+        #expect(board.string(forType: .string) == "big\nnext line\n\n\u{2022} first")
+        board.releaseGlobally()
+        // The text lays out as one view, one line per block or line break at a wide width.
+        let size = try #require(view.fittingSize(for: ProposedViewSize(width: 600, height: nil)))
+        #expect(size.height > 16 * 8)
+    }
+
     /// HTML output runs its scripts and reports the height its page grows to.
     @Test func htmlOutputRunsItsScripts() async throws {
         final class Heights: NSObject, WKScriptMessageHandler {
@@ -220,5 +308,105 @@ import WebKit
         #expect(AgentTableLayout.widths(200, among: [20, 80]) == [40, 160])
         // Before the reply's width is known, the columns take what they need up to the widest.
         #expect(AgentTableLayout.widths(nil, among: [20, 500]) == [20, 320])
+    }
+
+    /// A reply with every kind of block, laid out in a window that is never shown: one selection reaches all of its blocks in reading order, a drag between two points selects what lies between them in either direction, and copying gives plain text.
+    @Test func aSelectionCrossesEveryBlockOfAReply() async throws {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let reply = """
+        ## Plan
+
+        Read **this**
+
+        > Quoted $x$
+
+        ```swift
+        let a = 1
+        ```
+
+        | Name | Size |
+        |---|---:|
+        | a | 1 |
+
+        $$y^2$$
+
+        ![Alt](https://example.invalid/a.png)
+
+        <p>Hello</p>
+
+        Note[^n]
+
+        [^n]: the note
+        """
+        let host = NSHostingView(rootView: AgentMarkdownText(text: reply, inline: { (try? AttributedString(markdown: $0, options: options)) ?? AttributedString($0) }).font(.body).frame(width: 480))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 900), styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = host
+        host.frame = CGRect(x: 0, y: 0, width: 480, height: 900)
+        host.layoutSubtreeIfNeeded()
+        func descendants(of view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+        let selection = try #require(descendants(of: host).compactMap { $0 as? AgentReplySelectionHostView }.first?.selection)
+        // Prose, quote, code, the table's four cells, formula, image, HTML output, prose, and footnotes, in reading order.
+        #expect(selection.segments.map(\.selectionKey) == [[0], [1], [2], [3, 0, 0], [3, 0, 1], [3, 1, 0], [3, 1, 1], [4], [5], [6], [7], [8]])
+
+        // The HTML output's text arrives once its page has loaded.
+        var waited = 0
+        selection.selectAll()
+        while !selection.selectedText().contains("Hello"), waited < 100 {
+            try await Task.sleep(for: .milliseconds(50))
+            waited += 1
+        }
+        #expect(selection.selectedText() == "Plan\n\nRead this\n\nQuoted $x$\n\nlet a = 1\n\nName\tSize\na\t1\n\n$$y^2$$\n\nAlt\n\nHello\n\nNote\u{00B9}\n\n1. the note")
+        let board = NSPasteboard(name: NSPasteboard.Name("ArchReplySelectionTest-\(UUID().uuidString)"))
+        #expect(selection.writeSelection(to: board))
+        #expect(board.string(forType: .string) == selection.selectedText())
+        board.releaseGlobally()
+
+        // From the quote's first character to the end of the table's header row, and back: the quote, the code, and the header cells.
+        let segments = selection.segments
+        let quote = try #require(segments.first { $0.selectionKey == [1] }).segmentView
+        let size = try #require(segments.first { $0.selectionKey == [3, 0, 1] }).segmentView
+        let quoteFrame = quote.convert(quote.bounds, to: nil), sizeFrame = size.convert(size.bounds, to: nil)
+        let start = NSPoint(x: quoteFrame.minX + 1, y: quoteFrame.maxY - 1), end = NSPoint(x: sizeFrame.maxX - 1, y: sizeFrame.minY + 1)
+        selection.select(from: start, to: end)
+        #expect(selection.selectedText() == "Quoted $x$\n\nlet a = 1\n\nName\tSize")
+        selection.select(from: end, to: start)
+        #expect(selection.selectedText() == "Quoted $x$\n\nlet a = 1\n\nName\tSize")
+        // A point between two blocks is the end of the block above it.
+        let code = try #require(segments.first { $0.selectionKey == [2] }).segmentView
+        let codeFrame = code.convert(code.bounds, to: nil)
+        selection.select(from: start, to: NSPoint(x: codeFrame.minX, y: codeFrame.maxY + 2))
+        #expect(selection.selectedText() == "Quoted $x$")
+        // A click that clears the selection leaves nothing to copy.
+        selection.clear()
+        #expect(!selection.hasSelection && selection.selectedText() == "")
+        window.contentView = nil
+    }
+
+    /// A code block's lines are one text in the 12-point monospaced font, each line as tall as the font's own, with its colors, and copy as the code.
+    @Test func codeIsOneTextWithItsLineHeight() throws {
+        let content = AgentCodeBlock.highlighted("let a = \"b\"\n// note", language: "swift")
+        let style = try #require(content.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.minimumLineHeight == AgentCodeBlock.lineHeight && style.maximumLineHeight == AgentCodeBlock.lineHeight)
+        let font = try #require(content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        #expect(font == NSFont.monospacedSystemFont(ofSize: 12, weight: .regular))
+        let keyword = try #require(content.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        #expect(keyword != .labelColor)
+        let plain = try #require(content.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor)
+        #expect(plain == .labelColor)
+        #expect(AgentMathTextView.plainText(of: content, in: NSRange(location: 0, length: content.length)) == "let a = \"b\"\n// note")
+    }
+
+    /// A table cell aligned to the trailing edge or centered needs only its text's width, and keeps its alignment for its column's width.
+    @Test func anAlignedCellMeasuresItsOwnText() throws {
+        let cell = AgentMathText(text: "12", inline: { AttributedString($0) }, textStyle: .body, emphasis: .strong, alignment: .right)
+        let view = AgentMathTextView.makeReadOnly()
+        view.textAlignment = .right
+        view.textStorage?.setAttributedString(cell.attributedText())
+        let own = try #require(view.fittingSize(for: .unspecified))
+        #expect(own.width > 0 && own.width < 40)
+        let style = try #require(view.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.alignment == .right)
+        let font = try #require(view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        #expect(font == NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .semibold))
     }
 }

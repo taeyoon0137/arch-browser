@@ -2,7 +2,7 @@
 // Its header shows the title, a plain status sentence, and Stop; Session details hold the model, place, mode, shared tabs, and sites. The mode the user picks acts at once, lower or higher.
 // The transcript shows the user's messages in bubbles at the trailing edge, replies as the page reader does, collapsed thinking, steps with a mark and plain words for a step that did not go through, errors, and each turn's model and tokens.
 // The oldest waiting card is pinned above the message field and takes only the room it needs, up to a share of the panel; its buttons stay in view while its facts scroll.
-// Cards cover approvals, questions, tab sharing, downloads, and external links. Queued messages have Remove.
+// Cards cover approvals, questions, tab sharing, downloads, and external links. Queued messages have Send Now and Remove.
 // Take Over and Hand Back control the session: while the user has control, a strip above the transcript says so with Hand Back, and an ended session's strip offers New Agent Task. The next-message field's Send becomes Stop while a turn runs.
 import AgentControl
 import AI
@@ -27,6 +27,7 @@ public struct AgentSessionPanel: View {
     /// The title while the user renames the task in the title bar.
     @State private var editedTitle: String?
     @FocusState private var isTitleFocused: Bool
+    @FocusState private var isMessageFocused: Bool
 
     public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil, close: (() -> Void)? = nil) {
         self.close = close
@@ -62,6 +63,9 @@ public struct AgentSessionPanel: View {
             composer
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+        // Escape, or ⌘. where the system sends it as the same command, stops the running turn while the panel has focus.
+        .onExitCommand { if session.isTurnRunning { session.stop() } }
+        .background { shortcuts }
         .environment(\.openURL, OpenURLAction { url in
             actions.openLink(url)
             return .handled
@@ -69,6 +73,31 @@ public struct AgentSessionPanel: View {
         .confirmAgentSessionDeletion($deleting) { reviewed in
             Task { await service.deleteSession(reviewed.id) }
         }
+    }
+
+    // MARK: Keyboard
+
+    /// The panel's shortcuts while it shows: ⌘. stops a running turn, and ⌥⌘T takes the session over or hands it back. No menu of the app uses either.
+    private var shortcuts: some View {
+        ZStack {
+            Button(localized("Stop")) { session.stop() }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(!session.isTurnRunning)
+            Button(session.isTakenOver ? localized("Hand Back") : localized("Take Over"), action: toggleControl)
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(session.hasEnded)
+        }
+        .buttonStyle(.plain)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Take Over, or Hand Back while the user has control.
+    private func toggleControl() {
+        guard !session.hasEnded else { return }
+        if session.isTakenOver { session.handBack() } else { service.takeOver(session, showTab: actions.showTab) }
     }
 
     // MARK: Header
@@ -131,7 +160,10 @@ public struct AgentSessionPanel: View {
             }
             Menu {
                 Button(localized("Session details")) { showsDetails = true }
-                if !session.isTakenOver {
+                if session.isTakenOver {
+                    Button(localized("Hand Back"), action: session.handBack)
+                        .disabled(session.hasEnded)
+                } else {
                     Button(localized("Take Over")) { service.takeOver(session, showTab: actions.showTab) }
                         .disabled(session.hasEnded)
                 }
@@ -144,7 +176,7 @@ public struct AgentSessionPanel: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help(localized("Session"))
+            .help(localized("Session \u{00B7} Take Over or Hand Back with ⌥⌘T"))
             .accessibilityLabel(localized("Session actions"))
             .popover(isPresented: $showsDetails, arrowEdge: .bottom) { detailsPopover }
             if let close {
@@ -174,6 +206,7 @@ public struct AgentSessionPanel: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .textSelection(.enabled)
         .padding(12)
         .frame(width: 300, alignment: .leading)
     }
@@ -186,7 +219,7 @@ public struct AgentSessionPanel: View {
         }
         if session.isTakenOver {
             return AgentStatusStrip(symbol: "hand.raised", text: localized("You took over. The agent waits until you hand the session back."),
-                                    actionTitle: localized("Hand Back"), action: session.handBack)
+                                    actionTitle: localized("Hand Back"), action: session.handBack, actionHelp: localized("Hand Back (⌥⌘T)"))
         }
         return nil
     }
@@ -235,7 +268,9 @@ public struct AgentSessionPanel: View {
     }
 
     private var scopeText: String {
-        session.siteScope.isEmpty ? localized("The agent has no sites to work on yet.") : localized("Sites the agent works on: \(session.siteScope.joined(separator: ", "))")
+        // The site scope matters only in Ask Before Acting; in the other modes the agent works on any site that is not excluded from AI.
+        guard session.mode == .askBeforeActing else { return localized("The agent works on any site that is not excluded from AI.") }
+        return session.siteScope.isEmpty ? localized("The agent has no sites to work on yet.") : localized("Sites the agent works on: \(session.siteScope.joined(separator: ", "))")
     }
 
     /// The mode the user picks takes effect at once, lower or higher.
@@ -250,6 +285,12 @@ public struct AgentSessionPanel: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            Divider()
+            // The user's tabs the agent reaches, changed at once: in Always Allow it acts in all of them, in the other modes in one the user shares for acting.
+            Picker(localized("Tabs"), selection: Binding(get: { session.tabRange }, set: { session.setTabRange($0) })) {
+                ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            }
+            .pickerStyle(.inline)
         } label: {
             // Secondary information beside the field, so it stays smaller and quieter than Send.
             HStack(spacing: 4) {
@@ -267,6 +308,43 @@ public struct AgentSessionPanel: View {
         .disabled(session.hasEnded)
     }
 
+    /// The session's model, as the composer's model menu shows it; a choice serves the conversation from the next message. It lists the models of the session's own tool, or the HTTP models for an API-key session.
+    private var modelMenu: some View {
+        let models = service.models(for: session)
+        let chosen = session.requestedModel ?? session.model
+        return Menu {
+            Picker(localized("Model"), selection: Binding(get: { chosen }, set: { ref in
+                guard let ref else { return }
+                do {
+                    try service.changeModel(of: session, to: ref)
+                    problem = nil
+                } catch {
+                    problem = error.localizedDescription
+                }
+            })) {
+                ForEach(models, id: \.self) { model in Text(settings.title(of: model)).tag(Optional(model)) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Text(chosen.map(modelLabel) ?? localized("Model"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help(session.model.map { localized("Model: \(settings.title(of: $0)). Another model takes over from the next message.") } ?? localized("Model"))
+        .disabled(models.isEmpty)
+    }
+
+    /// The model's name, or the provider's name for the tool's default, as the composer's label.
+    private func modelLabel(_ model: AIModelRef) -> String {
+        model.model.isEmpty ? settings.providers.first { $0.id == model.provider }?.name ?? settings.title(of: model) : model.model
+    }
+
     // MARK: Transcript
 
     private var pendingCards: [AgentApproval] { approvals.pending.filter { $0.ownerID == session.id } }
@@ -274,7 +352,7 @@ public struct AgentSessionPanel: View {
     /// The decision to make now, the oldest waiting card, pinned above the message field. The card keeps its buttons in view and scrolls its own facts; the next card follows once it is answered.
     private func pendingDecision(_ card: AgentApproval) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            AgentApprovalCard(approval: card, approvals: approvals) {
+            AgentApprovalCard(approval: card, approvals: approvals, tab: { service.host.tabs(withIDs: [$0]).first }, mode: session.mode) {
                 if let tabID = card.tabID { actions.showTab(tabID) }
             }
             // A card for each request, so each answer resets its own fields.
@@ -294,9 +372,10 @@ public struct AgentSessionPanel: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    ForEach(AgentTurn.turns(of: session.items)) { turn in
+                    let turns = AgentTurn.turns(of: session.items)
+                    ForEach(turns) { turn in
                         // A sent message rises from the message field, growing a little from its trailing corner on a spring; with Reduce Motion it only fades in.
-                        turnView(turn)
+                        turnView(turn, isLast: turn.id == turns.last?.id)
                             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 48)).combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)),
                                                                               removal: .opacity))
                     }
@@ -328,12 +407,18 @@ public struct AgentSessionPanel: View {
 
     private func row(_ item: AgentTranscriptItem) -> some View {
         AgentTranscriptRow(item: item, actions: actions, settings: settings, readTab: { service.currentReadPage($0, in: session) },
-                           retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil)
+                           retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil,
+                           editAndResend: session.hasEnded ? nil : { putInField($0) })
             .id(item.id)
     }
 
-    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place.
-    @ViewBuilder private func turnView(_ turn: AgentTurn) -> some View {
+    /// The steps among transcript items, without the stages that only name them.
+    private static func steps(in items: [AgentTranscriptItem]) -> [AgentStep] {
+        items.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
+    }
+
+    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place. The last turn, once it ended, offers Retry, which sends the user's message again, unless an error under it already offers one.
+    @ViewBuilder private func turnView(_ turn: AgentTurn, isLast: Bool) -> some View {
         let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
         let kept = Set([turn.answer?.id].compactMap { $0 } + turn.errors.map(\.id))
         let shown = turn.isFinished ? turn.body.filter { kept.contains($0.id) } : turn.body
@@ -343,6 +428,7 @@ public struct AgentSessionPanel: View {
                 if !turn.work.isEmpty {
                     AgentWorkSummary(items: turn.work, duration: turn.footer.map { $0.date.timeIntervalSince(turn.user?.date ?? turn.body.first?.date ?? $0.date) },
                                      formatReply: actions.formatReply, showTab: actions.showTab)
+                        .modifier(AgentStepsMenu(steps: Self.steps(in: turn.work)))
                         .transition(.opacity)
                 }
                 if AgentChangesCard.changesSidebar(steps) {
@@ -358,6 +444,7 @@ public struct AgentSessionPanel: View {
                     // The stage the agent works in stays open with a spinner; an earlier one folds to its name.
                     AgentStageGroup(title: title, items: items, isCurrent: running && id == lastStageID, formatReply: actions.formatReply, showTab: actions.showTab)
                         .font(.callout)
+                        .modifier(AgentStepsMenu(steps: Self.steps(in: items)))
                         .transition(.opacity)
                 case .item(let item):
                     row(item).transition(.opacity.combined(with: .offset(y: 6)))
@@ -367,7 +454,42 @@ public struct AgentSessionPanel: View {
                 AgentWorkingLine(start: turn.user?.date ?? turn.body.first?.date ?? Date(), stepCount: steps.count)
                     .transition(.opacity)
             }
+            if isLast, turn.isFinished, !session.isTurnRunning, !session.hasEnded, session.transcript.retryableErrorID == nil, case .user(let text)? = turn.user?.kind {
+                Button { resend(text) } label: {
+                    Label(localized("Retry"), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(localized("Send your last message again"))
+                .transition(.opacity)
+            }
         }
+    }
+
+    /// Retry after a turn that was stopped or finished: the user's message goes again as a new message, since the turn it began has ended.
+    private func resend(_ text: String) {
+        do {
+            try session.send(text)
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// Puts a message the user wrote in the message field to edit and send again: in place of an empty draft, or after the draft on a new line.
+    private func putInField(_ text: String) {
+        let draft = session.messageDraft
+        session.messageDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : draft + "\n" + text
+        isMessageFocused = true
+    }
+
+    /// Moves a queued message back to the message field to edit; it leaves the queue.
+    private func editQueued(at index: Int) {
+        guard session.queuedMessages.indices.contains(index) else { return }
+        let text = session.queuedMessages[index]
+        session.removeQueuedMessage(at: index)
+        putInField(text)
     }
 
     private func retry(_ errorID: UUID) {
@@ -379,8 +501,29 @@ public struct AgentSessionPanel: View {
             Text("Queued", bundle: .module).font(.system(size: AgentPanelMetrics.detailSize, weight: .medium)).foregroundStyle(.secondary)
             ForEach(Array(session.queuedMessages.enumerated()), id: \.offset) { index, message in
                 HStack(alignment: .top) {
-                    Text(message).font(.system(size: AgentPanelMetrics.supportingSize)).lineLimit(3)
+                    // A click on the message moves it back to the field to edit.
+                    Button { editQueued(at: index) } label: {
+                        Text(message)
+                            .font(.system(size: AgentPanelMetrics.supportingSize))
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(localized("Edit in the message field"))
+                    .contextMenu {
+                        Button(localized("Copy")) { AgentPasteboard.copy(message) }
+                        Button(localized("Edit")) { editQueued(at: index) }
+                    }
                     Spacer()
+                    Button {
+                        session.sendQueuedMessageNow(at: index)
+                    } label: {
+                        Image(systemName: "arrow.up.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(localized("Send Now"))
+                    .accessibilityLabel(localized("Send Now"))
                     Button(localized("Remove")) { session.removeQueuedMessage(at: index) }
                         .controlSize(.small)
                 }
@@ -406,9 +549,17 @@ public struct AgentSessionPanel: View {
                         .textFieldStyle(.plain)
                         .font(.body)
                         .lineLimit(1...8)
+                        .focused($isMessageFocused)
                         .onSubmit(send)
+                        // ↑ in an empty field brings back the last message the user sent.
+                        .onKeyPress(.upArrow) {
+                            guard session.messageDraft.isEmpty, let last = session.transcript.lastUserMessage else { return .ignored }
+                            session.messageDraft = last
+                            return .handled
+                        }
                         .disabled(session.hasEnded)
                     HStack(spacing: 10) {
+                        AgentAttachButton(draft: $session.messageDraft, isEnabled: !session.hasEnded)
                         if service.canEditAttachments(of: session) {
                             Button {
                                 sharingProblem = nil
@@ -424,10 +575,11 @@ public struct AgentSessionPanel: View {
                             .popover(isPresented: $showsSharedTabs) { sharedTabs }
                         }
                         modeMenu
+                        modelMenu
                         Spacer(minLength: 0)
                         if session.isTurnRunning, session.messageDraft.isEmpty {
                             AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
-                                .help(localized("Stop"))
+                                .help(localized("Stop (Esc or ⌘.)"))
                                 .accessibilityLabel(localized("Stop"))
                         } else {
                             AgentRoundButton(symbol: "arrow.up",
@@ -441,6 +593,7 @@ public struct AgentSessionPanel: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+                .modifier(AgentDropTarget(draft: $session.messageDraft, isEnabled: !session.hasEnded))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -465,30 +618,63 @@ private struct AgentTranscriptRow: View {
     let settings: AISettingsStore
     let readTab: (AgentReadPage) -> AgentTabInfo?
     let retry: (() -> Void)?
+    /// Edit and Resend for the user's own message: it puts the text in the message field.
+    var editAndResend: ((String) -> Void)?
+    @State private var hovering = false
+    @State private var copied = false
 
     var body: some View {
         switch item.kind {
         case .user(let text):
-            // The user's own words sit in a bubble at the trailing edge; the agent's replies are plain text at the leading edge.
-            HStack(spacing: 0) {
-                Spacer(minLength: AgentPanelMetrics.bubbleLeadingRoom)
-                Text(text)
-                    .font(.system(size: AgentPanelMetrics.bodySize))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(4)
-                    .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.accentColor.opacity(0.16)))
+            // The user's own words sit in a bubble at the trailing edge; the agent's replies are plain text at the leading edge. Copy and Edit and Resend show under it while the pointer is over it, and in its context menu.
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 0) {
+                    Spacer(minLength: AgentPanelMetrics.bubbleLeadingRoom)
+                    Text(text)
+                        .font(.system(size: AgentPanelMetrics.bodySize))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(4)
+                        .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.accentColor.opacity(0.16)))
+                        .contextMenu { messageActions(text) }
+                }
+                // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(localized("You: \(text)"))
+                .accessibilityAction(named: localized("Copy")) { copy(text) }
+                .accessibilityAction(named: localized("Edit and Resend")) { editAndResend?(text) }
+                HStack(spacing: 2) {
+                    if let editAndResend {
+                        Button { editAndResend(text) } label: {
+                            Image(systemName: "pencil").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
+                        }
+                        .help(localized("Edit and Resend"))
+                    }
+                    Button { copy(text) } label: {
+                        Group {
+                            if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
+                        }
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
+                    }
+                    .help(localized("Copy"))
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .opacity(hovering || copied ? 1 : 0)
+                .accessibilityHidden(true)
             }
-            // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(localized("You: \(text)"))
+            .onHover { hovering = $0 }
         case .reply(let text):
             VStack(alignment: .leading, spacing: 8) {
                 AgentMarkdownText(text: text, inline: actions.formatReply)
                     .font(.body)
                 sources
+                copyReplyButton(text)
             }
+            .onHover { hovering = $0 }
         case .thinking(let text):
             AgentTechnicalDetails(title: localized("Thinking")) {
                 Text(text)
@@ -507,15 +693,19 @@ private struct AgentTranscriptRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack { Divider() }
             }
+            .agentCopyMenu(text)
         case .error(let text, let action):
             VStack(alignment: .leading, spacing: 6) {
                 Text(text)
                     .font(.system(size: AgentPanelMetrics.supportingSize))
                     .foregroundStyle(.red)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .agentCopyMenu(text)
                 if let action {
                     button(for: action)
                         .controlSize(.small)
@@ -526,14 +716,52 @@ private struct AgentTranscriptRow: View {
                 Text(footer(model: model, usage: usage))
                     .font(.system(size: AgentPanelMetrics.detailSize))
                     .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .agentCopyMenu(footer(model: model, usage: usage))
                 sources
             }
         }
     }
 
+    /// The user's message's context menu.
+    @ViewBuilder private func messageActions(_ text: String) -> some View {
+        Button(localized("Copy")) { copy(text) }
+        if let editAndResend {
+            Button(localized("Edit and Resend")) { editAndResend(text) }
+        }
+    }
+
+    private func copy(_ text: String) {
+        AgentPasteboard.copy(text)
+        copied = true
+        Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+    }
+
+    /// Copy Reply at the reply's end, shown while the pointer is over the reply: it copies the reply's Markdown as the agent wrote it.
+    private func copyReplyButton(_ text: String) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        } label: {
+            Group {
+                if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
+            }
+            .frame(minWidth: 24, minHeight: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .opacity(hovering || copied ? 1 : 0)
+        .help(localized("Copy Reply"))
+        .accessibilityLabel(localized("Copy Reply"))
+    }
+
     /// A step as one quiet line, with Show Tab for the tab it acted in.
     private func stepRow(_ step: AgentStep) -> some View {
-        AgentStepLine(sentence: step.sentence, status: step.status,
+        AgentStepLine(sentence: step.sentence, status: step.status, resultText: step.resultText,
                       showTab: step.tabHandle != nil ? step.tabID.map { tabID in { actions.showTab(tabID) } } : nil)
     }
 

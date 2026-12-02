@@ -52,6 +52,8 @@ public struct AgentPanelOwner: Equatable {
     public let approvals: AgentApprovals
     /// Set by the service: shows a step's tab, and Stop, which disconnects the client.
     var showTab: (UUID) -> Void = { _ in }
+    /// Set by the service: finds a tab a card names, so that cards name it by its title instead of a handle.
+    var tab: (UUID) -> AgentTabInfo? = { _ in nil }
     var stop: (UUID) -> Void = { _ in }
     /// The steps kept per client, in memory only.
     static let keptSteps = 300
@@ -211,7 +213,7 @@ public struct AgentPanel: View {
                         ForEach(Array(approvals.groups(of: ownerID).enumerated()), id: \.offset) { _, group in
                             VStack(alignment: .leading, spacing: 8) {
                                 ForEach(group) { approval in
-                                    AgentApprovalCard(approval: approval, approvals: approvals) { if let tabID = approval.tabID { model.showTab(tabID) } }
+                                    AgentApprovalCard(approval: approval, approvals: approvals, tab: { model.tab($0) }) { if let tabID = approval.tabID { model.showTab(tabID) } }
                                 }
                             }
                         }

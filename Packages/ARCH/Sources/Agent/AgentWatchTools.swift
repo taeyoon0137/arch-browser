@@ -1,5 +1,5 @@
 // An in-app session's watches on tabs (docs/agents.md, Watches): watch_tab names a tab and a condition, and the service checks the tab's page every interval and tells the agent when the condition holds.
-// A watch reads the page as read_text does, so it sees only tabs the session may read and pages agents read, and it ends when its tab closes or leaves the session.
+// A watch reads the page as read_text does, so it sees only tabs the session may read and pages agents read. It ends quietly, with a notice in the transcript and no turn, when the user closes its tab, takes the tab out of the session, or stops the session; a check that fails for a moment, as on a page that does not answer or changes during the read, is tried again at the next interval.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -58,6 +58,8 @@ struct AgentTabWatch: Equatable {
     let id: String
     let tabID: UUID
     let handle: String
+    /// The tab's name when the watch began, which notices use once the tab has closed.
+    let tabName: String
     let condition: AgentWatchCondition
     /// Seconds between checks.
     let interval: Int
@@ -68,6 +70,37 @@ struct AgentTabWatch: Equatable {
         var row: [String: AgentJSON] = ["watch": .string(id), "tab": .string(handle), "condition": .string(condition.sentence), "intervalSeconds": .number(Double(interval)), "repeat": .bool(repeats)]
         if let note { row["note"] = .string(note) }
         return .object(row)
+    }
+
+    /// How the transcript and the step name a tab for the user: its title, or else its address's host, never the handle the agent uses.
+    static func name(of tab: AgentTabInfo) -> String {
+        let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
+        if let host = tab.url?.host(), !host.isEmpty { return host }
+        return tab.url?.absoluteString ?? ""
+    }
+}
+
+/// Why a check of a watch's tab failed, and what the watch does then.
+enum AgentWatchFailure: Equatable {
+    /// The user closed the tab: the watch ends without waking the agent.
+    case tabClosed
+    /// The tab is no longer one the session may read, as when the user took it back or stopped sharing it: the watch ends without waking the agent.
+    case tabLeftSession
+    /// The page did not answer, changed during the read, or shows a page agents do not read now, or the session is taken over or between turns: the next check tries again.
+    case retry
+
+    /// `isCurrent` is whether the session still runs the check's client, which a take-over, Stop, or a new turn changes.
+    init(code: String?, isCurrent: Bool) {
+        guard isCurrent else {
+            self = .retry
+            return
+        }
+        switch code {
+        case "tabNotFound": self = .tabClosed
+        case AgentRule.p17.rawValue: self = .tabLeftSession
+        default: self = .retry
+        }
     }
 }
 
@@ -86,7 +119,7 @@ extension AgentToolHost {
         }
     }
 
-    /// The tab's page now, or the outcome that ends the watch: the tab closed or left the session, or shows a page agents do not read. A tab without its page loads it first, as a tool call on it does.
+    /// The tab's page now, or why it could not be read: the tab closed or left the session (`AgentWatchFailure`), or shows a page agents do not read, does not answer, or changed pages during the read. A tab without its page loads it first, as a tool call on it does.
     func watchPage(_ tabID: UUID, handle: String, client: AgentToolClient, state: AgentGrantState) async -> Resolved<AgentWatchPage> {
         guard var current = host.tabs(withIDs: [tabID]).first else { return .outcome(Self.error("tabNotFound", "\(handle) closed.")) }
         if !current.isLoaded, mayStillRead(current, client, state: state) {

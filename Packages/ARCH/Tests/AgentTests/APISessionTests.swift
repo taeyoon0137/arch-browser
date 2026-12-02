@@ -391,7 +391,8 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         let initial = try #require(client.requests.first)
         let initialTool = try #require(initial.tools.first { $0.name == "request_tab" })
         let schema = try JSONDecoder().decode(AgentJSON.self, from: initialTool.inputSchema)
-        #expect(schema["properties"]?["access"]?["enum"] == ["read"])
+        // An in-app session may ask to read a tab or to act in it; its mode then decides each action.
+        #expect(schema["properties"]?["access"]?["enum"] == ["read", "act"])
         let before = initial.messages.description
         #expect(!before.contains(approved.title) && !before.contains("body sentinel") && !before.contains("chosen.invalid") && !before.contains("other.invalid"))
 

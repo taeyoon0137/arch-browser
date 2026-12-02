@@ -250,6 +250,7 @@ import Foundation
             self?.dependencies.withdrawAttention(ownerID)
         }
         panel.showTab = { [weak host] in host?.showTab($0) }
+        panel.tab = { [weak host] in host?.tabs(withIDs: [$0]).first }
         panel.stop = { [weak self] in self?.stopClient($0) }
         host.agentPanel = panel
         expiryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -902,6 +903,8 @@ import Foundation
         var reviewedDocument: AgentTabInfo?
         var readerExcerpt: AgentReaderExcerpt?
         public var mode: AgentAccessLevel
+        /// The user's tabs the session reaches; nil takes Settings' range.
+        public var tabRange: AgentTabRange?
         /// Nil uses the `agent` route, or the first preset model when the route has none (`AIService.startAgentSession(_:)`).
         public var model: AIModelRef?
         public var effort: String?
@@ -931,10 +934,17 @@ import Foundation
         sessions.first { $0.id == id }
     }
 
-    /// The panel lists only the user's eligible tabs in this app-started session's Persona.
+    /// The user's tabs the session's tab range reaches: its Persona's, or every Persona's.
+    func userTabsInRange(of session: AgentSession) -> [AgentTabInfo] {
+        let personaIDs = session.tabRange == .allPersonas ? host.personas.map(\.id) : [session.personaID]
+        var seen: Set<UUID> = []
+        return personaIDs.flatMap { host.userTabs(in: $0) }.filter { seen.insert($0.id).inserted }
+    }
+
+    /// The panel lists the user's eligible tabs that this app-started session's tab range reaches.
     func shareableTabs(for session: AgentSession) -> [AgentTabInfo] {
         guard canEditAttachments(of: session) else { return [] }
-        return host.userTabs(in: session.personaID).filter { tab in
+        return userTabsInRange(of: session).filter { tab in
             !session.handles.sharedTabIDs.contains(tab.id) && tab.canShareWithAgent(allowsAI: dependencies.allowsAI)
         }
     }
@@ -951,9 +961,9 @@ import Foundation
     }
 
     /// Recheck the choice against the live tab and document when the user picks it from the panel.
-    @discardableResult func share(_ choice: AgentTabInfo, with session: AgentSession) -> Bool {
+    @discardableResult func share(_ choice: AgentTabInfo, with session: AgentSession, acting: Bool = true) -> Bool {
         guard let current = shareableTabs(for: session).first(where: { $0.showsSameDocument(as: choice) }) else { return false }
-        _ = session.share(tabID: current.id, url: current.url)
+        _ = session.share(tabID: current.id, url: current.url, acting: acting)
         return true
     }
 
@@ -972,8 +982,9 @@ import Foundation
         if page.ownerID == session.id {
             guard host.agentTabs(of: session.id).contains(where: { $0.id == tab.id }) else { return nil }
         } else {
-            guard page.ownerID == nil, session.handles.sharedTabIDs.contains(tab.id),
-                  host.userTabs(in: session.personaID).contains(where: { $0.id == tab.id }) else { return nil }
+            // A user tab the session was given: shared, listed with list_tabs scope all, or any tab in range in Always Allow.
+            let given = session.handles.sharedTabIDs.contains(tab.id) || session.handles.listedUserTabIDs.contains(tab.id) || session.mode == .alwaysAllow
+            guard page.ownerID == nil, given, userTabsInRange(of: session).contains(where: { $0.id == tab.id }) else { return nil }
         }
         return tab
     }
@@ -986,7 +997,7 @@ import Foundation
         // The user acts in the session's tabs now, where no target check of an action that ended `stale` may cancel the user's input.
         let tools = toolHost()
         for tab in owned { tools.releaseInputCheck(in: tab.id) }
-        let shared = host.userTabs(in: session.personaID).filter { $0.agentOwnerID == nil && session.handles.sharedTabIDs.contains($0.id) }
+        let shared = userTabsInRange(of: session).filter { $0.agentOwnerID == nil && session.handles.sharedTabIDs.contains($0.id) }
         let eligible = Set((owned + shared).map(\.id))
         let recent = session.items.reversed().lazy.compactMap { item -> UUID? in
             guard case .step(let step) = item.kind, step.status == .ok else { return nil }
@@ -1001,20 +1012,41 @@ import Foundation
         dependencies.agentModels()
     }
 
+    /// The composer's models that a running session can move to: for a session on the user's CLI, the models of its own tool, since another tool's runner could not carry the conversation; for an API-key session, the other HTTP models. Empty for an outside client's session, one that ended, and a CLI session whose tool is not known yet, before its first reply on the route's default.
+    public func models(for session: AgentSession) -> [AIModelRef] {
+        guard session.origin == .app, !session.hasEnded, let runner = session.runner else { return [] }
+        let models = agentModels()
+        if runner is any AgentCommandLineRunning {
+            guard let provider = (session.model ?? session.requestedModel)?.provider else { return [] }
+            return models.filter { $0.provider == provider }
+        }
+        return models.filter { ref in
+            if case .http = (try? dependencies.sessionRoute(ref)) ?? .commandLine { return true }
+            return false
+        }
+    }
+
+    /// Changes a running session's model from its next message and keeps the choice with the conversation. Throws a sentence for a model `models(for:)` does not offer, and the runner's refusals.
+    public func changeModel(of session: AgentSession, to ref: AIModelRef) throws {
+        guard models(for: session).contains(ref) else { throw SessionError(message: localized("This session cannot use that model.")) }
+        try session.changeModel(to: ref)
+        keep(session)
+    }
+
     /// Starts a session on the chosen model and sends its first message, which holds the task and the handles of the attached tabs. Throws a sentence when the space is gone or the Agents Persona cannot be recorded, and the runner's refusals, such as for a task that starts with `/`, which then stays in the composer.
     @discardableResult public func startSession(_ start: SessionStart) throws -> AgentSession {
         var personaID = start.personaID
         var spaceID = start.spaceID
         var attached = start.attachedTabIDs
         if start.usesAgentsPersona {
-            guard canChangeSettings else { throw SessionError(message: "Arch cannot record the Agents Persona until it reads its agent settings.") }
+            guard canChangeSettings else { throw SessionError(message: localized("Arch cannot record the Agents Persona until it reads its agent settings.")) }
             personaID = agentsPersona(saving: true)
-            guard let first = host.spaces(in: personaID).first else { throw SessionError(message: "The Agents Persona has no space.") }
+            guard let first = host.spaces(in: personaID).first else { throw SessionError(message: localized("The Agents Persona has no space.")) }
             spaceID = first.id
             // The selected tab belongs to another Persona, so the session reads it only once the user shares it.
             attached = []
         }
-        guard host.spaces(in: personaID).contains(where: { $0.id == spaceID }) else { throw SessionError(message: "The session's space was deleted.") }
+        guard host.spaces(in: personaID).contains(where: { $0.id == spaceID }) else { throw SessionError(message: localized("The session's space was deleted.")) }
         // The session starts in the mode its start names: the one the user picked in the panel, or an outside client's within its grant (`AgentTaskPlan`). Settings' mode is only the panel's first choice.
         let mode = start.mode
         var scope = AgentSiteScope(searchResults: host.searchResultsAddress)
@@ -1032,6 +1064,7 @@ import Foundation
         let session = AgentSession(title: AgentSession.title(forTask: start.task), personaID: personaID, spaceID: spaceID, origin: start.origin, mode: mode,
                                    model: start.model, effort: start.effort, scope: scope, attachedTabIDs: tabs.map(\.id), tools: [])
         session.readerExcerpt = start.readerExcerpt
+        session.tabRange = start.tabRange ?? settings.newSessionTabRange
         session.reportedTools = listedTools(for: session)
         let runner = try makeRunner(for: session)
         do {
@@ -1076,7 +1109,7 @@ import Foundation
             return AgentAPISession(client: dependencies.apiClient, tools: SessionTools(service: self, session: session), model: model,
                                    instructions: sessionInstructions(), id: session.id)
         }
-        guard let ticket = AgentSessionTicket.make() else { throw SessionError(message: "The session ticket could not be created.") }
+        guard let ticket = AgentSessionTicket.make() else { throw SessionError(message: localized("The session ticket could not be created.")) }
         session.ticket = ticket
         let folder = dependencies.sessionFolder(session.id)
         let skills = AgentSessionSkills.skills(inSessionFolder: folder)
@@ -1095,7 +1128,7 @@ import Foundation
             try AgentSessionSkills.write(skills)
         } catch {
             Task { await runner.end(keepingThread: false) }
-            throw SessionError(message: "The session's skills could not be written: \(error.localizedDescription)")
+            throw SessionError(message: localized("The session's skills could not be written: \(error.localizedDescription)"))
         }
         return runner
     }
@@ -1103,6 +1136,10 @@ import Foundation
     /// Connects a session's attachment, mode, and task events to the service and its approvals.
     func configure(_ session: AgentSession) {
         // Each turn's end keeps the conversation (`AgentServiceHistory.swift`).
+        session.tabRangeDidChange = { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.keep(session)
+        }
         session.turnDidSettle = { [weak self, weak session] in
             guard let self, let session else { return }
             self.keep(session)
@@ -1297,6 +1334,12 @@ import Foundation
     }
 
     // MARK: Session settings
+
+    public func setNewSessionTabRange(_ range: AgentTabRange) {
+        guard canChangeSettings else { return }
+        settings.newSessionTabRange = range
+        save()
+    }
 
     public func setNewSessionMode(_ mode: AgentAccessLevel) {
         guard canChangeSettings else { return }
@@ -1537,7 +1580,12 @@ import Foundation
                 tabs = session.readerExcerpt.map { host.tabs(withIDs: [$0.tabID]) } ?? []
             case "list_tabs":
                 let shared = Set(session.handles.sharedTabIDs)
-                tabs = call.arguments["scope"]?.stringValue == "shared" ? host.userTabs(in: session.personaID).filter { shared.contains($0.id) } : host.agentTabs(of: session.id)
+                switch call.arguments["scope"]?.stringValue {
+                case "shared": tabs = service.userTabsInRange(of: session).filter { shared.contains($0.id) }
+                // scope all lists every tab in range, the user's and the session's own.
+                case "all": tabs = service.userTabsInRange(of: session) + host.agentTabs(of: session.id)
+                default: tabs = host.agentTabs(of: session.id)
+                }
             default: return nil
             }
             // Handles are never reused, including when the user shares the same tab again.
@@ -1767,13 +1815,17 @@ import Foundation
             return AgentToolResult(status: .error, code: "invalidArguments", text: problem)
         }
         guard session.acceptsQuestions, session.isTurnRunning else { return AgentToolHost.ended.result }
-        let choices = shareableTabs(for: session)
+        let acting = call.arguments["access"]?.stringValue == "act"
+        // A tab already shared for reading may be asked for again for acting.
+        let choices = userTabsInRange(of: session).filter { tab in
+            tab.canShareWithAgent(allowsAI: dependencies.allowsAI) && (!session.handles.sharedTabIDs.contains(tab.id) || (acting && !session.handles.actingSharedTabIDs.contains(tab.id)))
+        }
         // No card asked the user, so nothing reads as their refusal.
-        guard !choices.isEmpty else { return AgentToolResult(status: .refused, code: "notAvailable", text: "No other eligible tab is open in this Persona.") }
+        guard !choices.isEmpty else { return AgentToolResult(status: .refused, code: "notAvailable", text: "No other eligible tab is open in the tabs this session reaches.") }
         let now = dependencies.now()
         let card = AgentApproval(ownerID: session.id, clientName: session.title, isOutsideClient: false,
                                  kind: .shareSessionTab(choices), isSensitive: false, offers: [.deny],
-                                 action: localized("Choose a tab for this session to read"), agentSays: call.arguments["reason"]?.stringValue,
+                                 action: acting ? localized("Choose a tab for this session to read and act in") : localized("Choose a tab for this session to read"), agentSays: call.arguments["reason"]?.stringValue,
                                  connectionID: connectionID, createdAt: now, deadline: min(now.addingTimeInterval(sessionQuestionWindow), deadline))
         let answer = await approvals.request(card)
         guard !Task.isCancelled, isConnected(), session.callEpoch == epoch, session.takeoverGeneration == generation,
@@ -1781,11 +1833,13 @@ import Foundation
         if answer == .timedOut { return AgentToolResult(status: .timeout, code: "notAnswered", text: "The user did not answer the tab request in time.") }
         if case .ended = answer { return AgentToolResult(status: .stale, code: "stale", text: "The tabs available to share changed. No tab was shared.") }
         guard case .tab(let id) = answer else { return AgentToolResult(status: .denied, text: "No tab was shared.") }
-        guard let choice = choices.first(where: { $0.id == id }), share(choice, with: session) else {
+        guard let choice = choices.first(where: { $0.id == id }),
+              let current = userTabsInRange(of: session).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent(allowsAI: dependencies.allowsAI) }) else {
             return AgentToolResult(status: .stale, code: "stale", text: "The reviewed tab changed. No tab was shared.")
         }
-        let handle = session.handles.tabs.handle(for: id)
-        return AgentToolResult(status: .ok, text: "The user shared \(handle) for reading.", structured: ["tab": .string(handle), "access": "read"])
+        let handle = session.share(tabID: current.id, url: current.url, acting: acting || session.handles.actingSharedTabIDs.contains(current.id))
+        return AgentToolResult(status: .ok, text: "The user shared \(handle) for \(acting ? "reading and acting; the session's mode decides whether each action asks" : "reading").",
+                               structured: ["tab": .string(handle), "access": .string(acting ? "act" : "read")])
     }
 
     /// Closes the local endpoint connection and its associated work.
@@ -2107,7 +2161,9 @@ import Foundation
             if let tab = host.tabs(withIDs: [tabID]).first,
                !toolHost().isInScope(tab, AgentToolClient(plugin: access)) { return false }
         }
-        return toolHost().tab(tabID, mayLoad: url, kind: kind, state: toolState(of: ownerID), scope: session(withID: ownerID)?.scope)
+        // The site scope holds a redirect back only in Ask Before Acting; the other modes follow it, as they open any address the agent writes.
+        let session = session(withID: ownerID)
+        return toolHost().tab(tabID, mayLoad: url, kind: kind, state: toolState(of: ownerID), scope: session?.mode == .askBeforeActing ? session?.scope : nil)
     }
 
     /// A call's step in the agent panel: the tool host's sentence for the user, or the tool and its tab, with how it ended.
