@@ -1,0 +1,68 @@
+// The new-task composer's suggestions (docs/agents.md, The agent panel ▸ Suggestions): four tasks that suit the moment, which show at once from the attached tab's title and address and are then replaced by four the chosen model writes from the same title and address, never the page's text. A site excluded from AI attaches no tab, so it gets the general suggestions and no request.
+import AgentControl
+import AI
+import Foundation
+
+/// Suggested tasks for a composer.
+public enum AgentTaskSuggestions {
+    /// How many the composer shows, each with its Command-number shortcut.
+    public static let count = 4
+
+    /// The suggestions that show at once: for the attached page, or general ones without a page.
+    public static func immediate(for tab: AgentTabInfo?) -> [String] {
+        guard let tab, let url = tab.url else {
+            return [localized("Sort my open tabs into folders by topic"),
+                    localized("Find the pages I read this week about a topic"),
+                    localized("Search the web for today\u{2019}s top news and summarize it"),
+                    localized("Close the tabs I have not used today")]
+        }
+        let site = url.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? localized("this site")
+        return [localized("Summarize this page"),
+                localized("Pull the key facts on this page into a table"),
+                localized("Find more about this page\u{2019}s topic on other sites"),
+                localized("List what I can do next on \(site)")]
+    }
+
+    /// The instructions for the model that writes the suggestions.
+    static func instructions(language: String) -> String {
+        """
+        Suggest \(count) short tasks that a browser agent could do for the user right now, given only the title and address of the page the user has open. Each task is one imperative sentence of at most 60 characters, specific to the page, in the language \(language). Reply with the \(count) tasks alone, one per line, without numbers, bullets, or quotes. Do not carry out any task.
+        """
+    }
+
+    /// The model's reply as tasks: its first lines, without list marks or quotes, at most `count`; nil when it gives fewer.
+    static func parse(_ reply: String) -> [String]? {
+        let lines = reply.split(whereSeparator: \.isNewline).map { line -> String in
+            var text = line.trimmingCharacters(in: .whitespaces)
+            while let first = text.first, "-*\u{2022}0123456789.)".contains(first) { text.removeFirst() }
+            return text.trimmingCharacters(in: CharacterSet(charactersIn: " \"\u{201C}\u{201D}'"))
+        }.filter { !$0.isEmpty && $0.count <= 120 }
+        guard lines.count >= count else { return nil }
+        return Array(lines.prefix(count))
+    }
+}
+
+extension AgentService {
+    /// Four tasks the composer's model writes for the attached page, from its title and address alone; nil when no page is attached, the model gives no usable reply, or the request fails. The reply for a page address lasts the launch.
+    public func suggestTasks(for tab: AgentTabInfo?, model: AIModelRef?) async -> [String]? {
+        guard let tab, let url = tab.url, let client = dependencies.titleClient else { return nil }
+        let key = url.absoluteString
+        if let kept = suggestionCache[key] { return kept }
+        let language = Locale.preferredLanguages.first.flatMap { Locale.current.localizedString(forIdentifier: $0) } ?? "English"
+        let address = AgentAddress.reduced(url).absoluteString
+        let request = AIRequest(feature: .agent, instructions: AgentTaskSuggestions.instructions(language: language),
+                                messages: [AIMessage(role: .user, parts: [.text("Title: \(tab.title)\nAddress: \(address)")])],
+                                maxOutputTokens: 300, pinnedModel: model, recordsContent: false)
+        var reply = ""
+        do {
+            for try await event in client.stream(request) {
+                if case .text(let text) = event { reply += text }
+            }
+        } catch {
+            return nil
+        }
+        guard let tasks = AgentTaskSuggestions.parse(reply) else { return nil }
+        suggestionCache[key] = tasks
+        return tasks
+    }
+}

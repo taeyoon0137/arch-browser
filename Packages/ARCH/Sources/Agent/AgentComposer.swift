@@ -139,6 +139,9 @@ public struct AgentComposer: View {
     let didStart: (AgentSession) -> Void
     @FocusState private var isTaskFocused: Bool
     @State private var loadedEffort: (source: EffortSource, levels: [String])?
+    /// The suggested tasks above the field, and the one the arrow keys picked.
+    @State private var suggestions: [String] = []
+    @State private var pickedSuggestion: Int?
 
     public init(service: AgentService, context: AgentComposerContext, actions: AgentPanelActions, permissionNote: String? = nil, didStart: @escaping (AgentSession) -> Void) {
         self.service = service
@@ -176,9 +179,13 @@ public struct AgentComposer: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
+            if !models.isEmpty, context.text.isEmpty, !suggestions.isEmpty {
+                suggestionList
+            }
             inputBox
         }
         .task(id: effortSource) { await loadEffortLevels() }
+        .task(id: suggestionSource) { await loadSuggestions() }
     }
 
     /// The task field in the same rounded box as a session's message field: the attached tab on top, the field, and a row with the mode, the model, more options, and Start.
@@ -211,6 +218,19 @@ public struct AgentComposer: View {
                     .focused($isTaskFocused)
                     .onAppear { isTaskFocused = true }
                     .onSubmit(start)
+                    // While the field is empty, the arrow keys pick a suggestion, Return starts it, and Escape lets it go.
+                    .onKeyPress(.downArrow) { moveSuggestion(by: 1) }
+                    .onKeyPress(.upArrow) { moveSuggestion(by: -1) }
+                    .onKeyPress(.return) {
+                        guard context.text.isEmpty, let picked = pickedSuggestion, suggestions.indices.contains(picked) else { return .ignored }
+                        startSuggestion(picked)
+                        return .handled
+                    }
+                    .onKeyPress(.escape) {
+                        guard pickedSuggestion != nil else { return .ignored }
+                        pickedSuggestion = nil
+                        return .handled
+                    }
                 HStack(spacing: 12) {
                     modeMenu
                     modelMenu
@@ -230,6 +250,74 @@ public struct AgentComposer: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
+    }
+
+    // MARK: Suggestions
+
+    /// What the suggestions depend on: the attached page and the chosen model.
+    private var suggestionSource: String {
+        let tab = context.attachesTab && !context.usesAgentsPersona ? attachableTab?.url?.absoluteString ?? "" : ""
+        return tab + "|" + (selectedModel.map { "\($0.provider.rawValue)/\($0.model)" } ?? "")
+    }
+
+    /// Shows the suggestions for the moment at once, then the model's for the attached page when they come, unless the user already picked one.
+    private func loadSuggestions() async {
+        let tab = context.attachesTab && !context.usesAgentsPersona ? attachableTab : nil
+        suggestions = AgentTaskSuggestions.immediate(for: tab)
+        pickedSuggestion = nil
+        guard let model = selectedModel, let written = await service.suggestTasks(for: tab, model: model), !Task.isCancelled, pickedSuggestion == nil else { return }
+        suggestions = written
+    }
+
+    private func moveSuggestion(by step: Int) -> KeyPress.Result {
+        guard context.text.isEmpty, !suggestions.isEmpty else { return .ignored }
+        let count = suggestions.count
+        pickedSuggestion = pickedSuggestion.map { ($0 + step + count) % count } ?? (step > 0 ? 0 : count - 1)
+        return .handled
+    }
+
+    private func startSuggestion(_ index: Int) {
+        guard suggestions.indices.contains(index), selectedModel != nil else { return }
+        context.text = suggestions[index]
+        pickedSuggestion = nil
+        start()
+    }
+
+    /// The suggested tasks, each with its Command-number shortcut; the picked one shows the field's fill.
+    private var suggestionList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(suggestions.enumerated()), id: \.offset) { index, task in
+                Button { startSuggestion(index) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(task)
+                            .font(.callout)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Text("\u{2318}\(index + 1)")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(pickedSuggestion == index ? Color(nsColor: .quaternarySystemFill) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                .disabled(selectedModel == nil)
+                .accessibilityLabel(task)
+                .accessibilityHint(localized("Starts this task"))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     /// The reviewed tab as a chip that x removes, or a small way to attach it again; the reader excerpt's choice sits beside it.

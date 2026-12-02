@@ -21,13 +21,16 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var inAppAgentsSearchHistory = false
     /// Keep Codex's Copy of Agent Conversations: deleting a session then leaves its thread in Codex's folder.
     public var keepsCodexCopy = false
-    /// Let In-App Agents Use the Tool's Own MCP Servers: Claude Code sessions also load the servers the user connected to Claude Code, and each call of their tools asks on a card unless the session is in Always Allow. On until the user turns it off.
+    /// Let In-App Agents Use the Tool's Own MCP Servers: Claude Code sessions also load the servers the user connected to Claude Code, and their calls follow the session's mode: Read Only refuses them, Ask Before Acting asks on a card, and the other modes run them. On until the user turns it off.
     public var inAppAgentsUseToolServers = true
+    /// Instructions: the user's text for every in-app task, and texts for pages that a pattern matches (`AgentInstructions.swift`).
+    public var instructions = ""
+    public var siteInstructions: [AgentSiteInstruction] = []
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers
+        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
     }
 
     /// A field that a hand-written file or an earlier build lacks takes its default.
@@ -44,6 +47,8 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
+        instructions = try container.decodeIfPresent(String.self, forKey: .instructions) ?? ""
+        siteInstructions = try container.decodeIfPresent([AgentSiteInstruction].self, forKey: .siteInstructions) ?? []
     }
     /// Older builds ignore explicit scopes rather than widening them to the primary Persona.
     public func encode(to encoder: Encoder) throws {
@@ -58,6 +63,8 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encode(inAppAgentsSearchHistory, forKey: .inAppAgentsSearchHistory)
         try container.encode(keepsCodexCopy, forKey: .keepsCodexCopy)
         try container.encode(inAppAgentsUseToolServers, forKey: .inAppAgentsUseToolServers)
+        try container.encode(instructions, forKey: .instructions)
+        try container.encode(siteInstructions, forKey: .siteInstructions)
     }
 }
 

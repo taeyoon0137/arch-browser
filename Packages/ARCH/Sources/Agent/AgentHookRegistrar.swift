@@ -119,8 +119,8 @@ public protocol AgentHookRegistrar: AnyObject {
     func hooks(addedBy client: AgentClientIdentity.Key) -> [AgentHookSummary]
     /// Shows the proposal sheet and returns once the user answers or the approval window closes.
     func propose(_ proposal: AgentHookProposal, from client: AgentClientIdentity, grant: AgentGrant) async -> AgentHookDecision
-    /// Shows the proposal sheet for a hook an in-app session proposes and, once the user allows it with Touch ID or the login password, adds it as the user's own hook.
-    func proposeFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision
+    /// Checks and adds a hook an in-app session asks for as the user's own hook, once the session's mode allowed it (`AgentService.proposeSessionHook`): without a sheet or Touch ID, which only outside programs' proposals show.
+    func addFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision
     /// Removes a hook this identity added; false for any other.
     func remove(_ id: UUID, addedBy client: AgentClientIdentity.Key) -> Bool
     /// The identities with a grant in force now: a hook whose program's grant ended pauses with `grantEnded`.

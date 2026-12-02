@@ -1,4 +1,4 @@
-// Calls of tools on the user's own MCP servers in an in-app Claude Code session (docs/agents.md, The user's own MCP servers): Always Allow and a tool the user allowed for the session answer at once; otherwise a card shows the server, the tool, and the call's exact input. The transcript shows each call as a step.
+// Calls of tools on the user's own MCP servers in an in-app Claude Code session (docs/agents.md, The user's own MCP servers), as the session's mode decides: Act in Agent Tabs, Always Allow, and a tool the user allowed for the session answer at once; Ask Before Acting shows a card with the server, the tool, and the call's exact input; Read Only refuses. The transcript shows each call as a step.
 import AI
 import AgentControl
 import Foundation
@@ -12,7 +12,11 @@ extension AgentService {
             return .deny("The session is not running a turn, so Arch did not run this tool.")
         }
         let name = permission.displayName ?? permission.name
-        if session.mode == .alwaysAllow || session.allowedToolServerTools.contains(permission.tool) {
+        if session.mode == .readOnly {
+            recordToolServerCall(permission, name: name, allowed: false, in: session)
+            return .deny("The session is Read Only, so Arch did not run this tool.")
+        }
+        if session.mode != .askBeforeActing || session.allowedToolServerTools.contains(permission.tool) {
             recordToolServerCall(permission, name: name, allowed: true, in: session)
             return .allow
         }

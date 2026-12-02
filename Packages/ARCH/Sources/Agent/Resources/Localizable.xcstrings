@@ -821,6 +821,16 @@
         }
       }
     },
+    "Close the tabs I have not used today" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 쓰지 않은 탭을 닫아 줘"
+          }
+        }
+      }
+    },
     "Closed %lld tabs" : {
       "localizations" : {
         "ko" : {
@@ -1221,6 +1231,26 @@
         }
       }
     },
+    "Find more about this page’s topic on other sites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지 주제를 다른 사이트에서 더 찾아 줘"
+          }
+        }
+      }
+    },
+    "Find the pages I read this week about a topic" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 주에 읽은 페이지 중 특정 주제를 찾아 줘"
+          }
+        }
+      }
+    },
     "Follow a redirect in %@ to a site outside the session’s scope" : {
       "localizations" : {
         "ko" : {
@@ -1327,6 +1357,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "키체인 오류 %d."
+          }
+        }
+      }
+    },
+    "List what I can do next on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 다음에 할 수 있는 일을 정리해 줘"
           }
         }
       }
@@ -1811,6 +1851,16 @@
         }
       }
     },
+    "Pull the key facts on this page into a table" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지의 핵심 내용을 표로 정리해 줘"
+          }
+        }
+      }
+    },
     "Queue a message" : {
       "localizations" : {
         "ko" : {
@@ -2141,6 +2191,16 @@
         }
       }
     },
+    "Run a command in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 실행: %@"
+          }
+        }
+      }
+    },
     "Runs browser sessions on your connected model with Arch’s tools and permissions." : {
       "localizations" : {
         "ko" : {
@@ -2207,6 +2267,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "방문 기록 검색"
+          }
+        }
+      }
+    },
+    "Search the web for today’s top news and summarize it" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 주요 뉴스를 찾아 요약해 줘"
           }
         }
       }
@@ -2481,6 +2551,16 @@
         }
       }
     },
+    "Sort my open tabs into folders by topic" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열린 탭을 주제별 폴더로 정리해 줘"
+          }
+        }
+      }
+    },
     "Space" : {
       "localizations" : {
         "ko" : {
@@ -2521,6 +2601,16 @@
         }
       }
     },
+    "Starts this task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업을 시작합니다"
+          }
+        }
+      }
+    },
     "Steps that need you still ask in Arch." : {
       "localizations" : {
         "ko" : {
@@ -2557,6 +2647,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "중단됨"
+          }
+        }
+      }
+    },
+    "Summarize this page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지를 요약해 줘"
           }
         }
       }
@@ -2987,6 +3087,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에 AI 에이전트를 대상으로 한 텍스트가 있습니다."
+          }
+        }
+      }
+    },
+    "this site" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트"
           }
         }
       }

@@ -27,6 +27,8 @@ import Foundation
     var scriptWait: TimeInterval = 10
     /// Folders the file tools refuse in every mode: Arch's data folder and the keychains.
     var protectedFolders: [URL] = []
+    /// Installs a plugin folder in a Persona, as the app does for install_plugin.
+    var pluginInstaller: ((_ folder: URL, _ personaID: UUID) async -> Result<String, AgentPluginRefusal>)?
     /// The cards that wait for the user, which the service shows in the agent panel.
     var approvals = AgentApprovals()
     /// How long an outside client's call waits for the user before it answers `approvalPending`, and how long a card stays open (docs/agents.md, Tools ▸ Limits). An in-app session's call waits on its card until the card ends, which the service gives the in-app approval wait.
@@ -215,7 +217,7 @@ import Foundation
         }
         let shared = arguments["scope"]?.stringValue == "shared"
         // An outside client has file tools of its own; Arch's are for in-app sessions, whose CLI's own tools are off.
-        if ["list_files", "read_file", "write_file", "watch_tab", "list_watches", "unwatch"].contains(tool.name), client.session == nil {
+        if ["list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch"].contains(tool.name), client.session == nil {
             return Self.notAvailable("\(tool.name) is for sessions started in Arch.")
         }
         switch tool.name {
@@ -237,6 +239,8 @@ import Foundation
         case "list_files": return listFiles(arguments)
         case "read_file": return readFile(arguments)
         case "write_file": return await writeFile(arguments, client, box: box)
+        case "run_command": return await runCommand(arguments, client, box: box)
+        case "install_plugin": return await installPlugin(arguments, client, box: box)
         case "set_cookie": return await setCookie(arguments, client, state: state, box: box)
         case "delete_cookies": return await deleteCookies(arguments, client, state: state, box: box)
         case "list_downloads": return listDownloads(client)
@@ -996,7 +1000,9 @@ import Foundation
         if tab.agentOwnerID == client.id { return .agentTab }
         let isListed = client.session != nil && state.handles.listedUserTabIDs.contains(tab.id) && host.userTabs(in: client.personaID).contains { $0.id == tab.id }
         guard !tab.isPrivate, isShared || isListed, tab.agentOwnerID == nil else { return .notTheClients }
-        return .shared(acting: state.handles.actingSharedTabIDs.contains(tab.id))
+        // An in-app session in Always Allow acts in the user's tabs it was given or listed without asking for them first, as the mode runs every step; closing them stays the user's.
+        let actsWithoutAsking = client.session != nil && client.level == .alwaysAllow
+        return .shared(acting: actsWithoutAsking || state.handles.actingSharedTabIDs.contains(tab.id))
     }
 
     private static func tabJSON(_ tab: AgentTabInfo, handle: String) -> [String: AgentJSON] {
@@ -1535,7 +1541,7 @@ struct AgentToolClient {
 /// An in-app session's calls (docs/agents.md, In-app sessions; Site scope and navigation): every tool runs on the grant's path (`run(_:for:state:)`) with the session's own tool state (`AgentSession.toolState`), the session as the agent folder's owner, its site scope for written addresses and redirect hops (P13), and its cards in its panel. The session's details, lists, and guide are its own, a question waits only during a turn, and Take Over shows the tab a read is using.
 extension AgentToolHost {
     /// The tools an in-app session runs: every served tool but `approval_wait`, since a session's call waits on its card instead of answering `approvalPending`.
-    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_files", "read_file", "write_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session"]
+    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session"]
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {

@@ -189,6 +189,17 @@ import WebKit
         #expect(AgentTableLayout.share(100, among: [300, 100]) == [75, 25])
     }
 
+    /// The composer's suggestions: four at once, for the attached page or general ones, and the model's reply read as four tasks without list marks, or nothing when it gives fewer.
+    @Test func suggestionsComeAtOnceAndFromTheModelsLines() {
+        let tab = AgentTabInfo(id: UUID(), spaceID: nil, title: "Release notes", url: URL(string: "https://www.example.com/notes"), isLoading: false, engine: .webKit)
+        #expect(AgentTaskSuggestions.immediate(for: tab).count == AgentTaskSuggestions.count)
+        #expect(AgentTaskSuggestions.immediate(for: tab).last?.contains("example.com") == true)
+        #expect(AgentTaskSuggestions.immediate(for: nil).count == AgentTaskSuggestions.count)
+        #expect(AgentTaskSuggestions.parse("1. Summarize the notes\n- \"Compare with last release\"\n* List breaking changes\n4) Draft an upgrade plan\nExtra") ==
+                ["Summarize the notes", "Compare with last release", "List breaking changes", "Draft an upgrade plan"])
+        #expect(AgentTaskSuggestions.parse("Only one line") == nil)
+    }
+
     /// A turn Arch starts, as when a watch fires, is headed by its notice, which stays in view when the turn's work folds; a turn the user starts keeps the user's message there.
     @Test func aTurnArchStartsIsHeadedByItsNotice() {
         let items = [AgentTranscriptItem(.user("Watch the build")), AgentTranscriptItem(.reply("Watching.")), AgentTranscriptItem(.turnFooter(model: nil, usage: nil)),

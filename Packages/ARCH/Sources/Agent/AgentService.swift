@@ -852,12 +852,17 @@ import Foundation
     /// The conversations of the sessions the user started in Arch, kept after each turn (`AgentSessionArchive.swift`), newest first.
     let archive: AgentSessionArchive
     @Published public internal(set) var savedSessions: [AgentSavedSession] = []
+    /// Set by the app: stages, checks, grants, installs, and enables a plugin folder in a Persona (`AgentPluginInstall.swift`), with the plugin's identifier or Arch's refusal.
+    public var installPlugin: ((_ folder: URL, _ personaID: UUID) async -> Result<String, AgentPluginRefusal>)?
+    /// The composer's model-written suggestions by page address, for this launch (`AgentTaskSuggestions.swift`).
+    var suggestionCache: [String: [String]] = [:]
     /// The length of one of a watch's interval seconds; tests shorten it.
     var watchSecond: Duration = .seconds(1)
 
     /// The tool host for a call on a connection, or for what agent tabs report, with the service's cards and waits.
     func toolHost(connectionID: UUID? = nil, callID: Int? = nil) -> AgentToolHost {
         var tools = AgentToolHost(host: host, allowsAI: dependencies.allowsAI, now: dependencies.now)
+        tools.pluginInstaller = installPlugin
         tools.protectedFolders = [dataDirectory, FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Keychains", isDirectory: true)]
         tools.acting = acting
         tools.approvals = approvals
@@ -1068,14 +1073,15 @@ import Foundation
     func makeRunner(for session: AgentSession) throws -> any AgentSessionRunning {
         if !session.isFromOutsideClient, case .http(let model) = try dependencies.sessionRoute(session.requestedModel) {
             session.ticket = nil
-            return AgentAPISession(client: dependencies.apiClient, tools: SessionTools(service: self, session: session), model: model, id: session.id)
+            return AgentAPISession(client: dependencies.apiClient, tools: SessionTools(service: self, session: session), model: model,
+                                   instructions: sessionInstructions(), id: session.id)
         }
         guard let ticket = AgentSessionTicket.make() else { throw SessionError(message: "The session ticket could not be created.") }
         session.ticket = ticket
         let folder = dependencies.sessionFolder(session.id)
         let skills = AgentSessionSkills.skills(inSessionFolder: folder)
         let server = AIAgentToolServer(executable: dependencies.mcpExecutable, arguments: ["--session"], environment: [AgentMCPServer.ticketVariable: ticket.text], tools: session.reportedTools)
-        var request = AIAgentSessionRequest(model: session.requestedModel, instructions: AgentHarness.sessionInstructions, toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
+        var request = AIAgentSessionRequest(model: session.requestedModel, instructions: sessionInstructions(), toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
         request.usesToolServers = settings.inAppAgentsUseToolServers
         var runner = try dependencies.startRunner(request)
         if var commandLine = runner as? any AgentCommandLineRunning {
@@ -1295,6 +1301,19 @@ import Foundation
     public func setInAppAgentsSearchHistory(_ isOn: Bool) {
         guard canChangeSettings else { return }
         settings.inAppAgentsSearchHistory = isOn
+        save()
+    }
+
+    /// Settings ▸ AI ▸ Agents ▸ Instructions (`AgentInstructions.swift`): the text for every task takes effect for sessions that start after the change, and a page's texts for the next tool on a page they match.
+    public func setInstructions(_ text: String) {
+        guard canChangeSettings else { return }
+        settings.instructions = text
+        save()
+    }
+
+    public func setSiteInstructions(_ rules: [AgentSiteInstruction]) {
+        guard canChangeSettings else { return }
+        settings.siteInstructions = rules
         save()
     }
 
@@ -1633,7 +1652,9 @@ import Foundation
         if outcome.result.status == .ok, let read, currentReadPage(read, in: session) != nil {
             session.recordRead(read)
         }
-        return outcome
+        var withInstructions = outcome
+        addSiteInstructions(to: &withInstructions, call: call, in: session)
+        return withInstructions
     }
 
     /// `list_sessions`: the other sessions, newest first.
@@ -1686,6 +1707,7 @@ import Foundation
     }
 
     /// An in-app session's `propose_hook`: the caps of hooks from programs within the session's Persona, the same proposal sheet and Touch ID, and, once allowed, a hook of the user's own, since the user asked for it in Arch.
+    /// An in-app session's `propose_hook`, as the session's mode decides: Read Only refuses it, Ask Before Acting asks once on the panel's card with the script, and Act in Agent Tabs and Always Allow add it at once as the user's own hook.
     private func proposeSessionHook(_ call: AgentToolCall, in session: AgentSession) async -> AgentToolHost.Outcome {
         if let problem = AgentToolHost.problem(with: call.arguments, for: AgentToolCatalog.proposeHook) { return AgentToolHost.error("invalidArguments", problem) }
         guard let registrar = hookRegistrar else { return AgentToolHost.error("notAvailable", "Arch cannot reach its hooks now.") }
@@ -1695,10 +1717,38 @@ import Foundation
                                            executablePath: "", host: nil, isInterpreter: false)
         let grant = AgentGrant(client: identity, personaID: session.personaID, spaceID: session.spaceID, level: session.mode, scopes: AgentGrantScopes(),
                                expiry: .once, grantedAt: dependencies.now())
+        // A hook Arch refuses is refused before any card asks about it.
+        do {
+            _ = try AgentHookProposal.make(add, grant: grant, spaces: grant.allowedSpaces(in: host))
+        } catch {
+            return AgentToolHost.Outcome(result: Self.proposeHookResult(AgentHookAddResult(status: .refused, message: (error as? AgentHookRefusal)?.message ?? "\(error)")))
+        }
+        var decision: AgentActivityEntry.Decision?
+        switch session.mode {
+        case .readOnly:
+            return AgentToolHost.Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not add hooks."))
+        case .askBeforeActing:
+            var tools = toolHost()
+            tools.approvalWindow = sessionQuestionWindow
+            let client = AgentToolClient(session: session, searchesHistory: false)
+            let name = call.arguments["name"]?.stringValue ?? ""
+            var card = AgentApproval(ownerID: session.id, clientName: session.title, isOutsideClient: false, kind: .step, rules: [], isSensitive: false,
+                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Add the hook \u{201C}\(name)\u{201D}",
+                                     exactText: call.arguments["script"]?.stringValue.map { String($0.prefix(4_000)) },
+                                     createdAt: dependencies.now(), deadline: dependencies.now().addingTimeInterval(sessionQuestionWindow))
+            card.displayAction = localized("Add the hook \u{201C}\(name)\u{201D}")
+            let answer = await tools.request(card, for: client)
+            if let ended = tools.answerOutcome(answer, card: card, handle: "", client: client) { return ended }
+            decision = tools.approvalDecision(card)
+        case .actInAgentTabs, .alwaysAllow:
+            break
+        }
         let answer = await proposeHook(add, registrar: registrar, grant: grant, propose: { proposal in
-            await registrar.proposeFromSession(proposal, sessionTitle: session.title)
+            await registrar.addFromSession(proposal, sessionTitle: session.title)
         })
-        return AgentToolHost.Outcome(result: Self.proposeHookResult(answer))
+        var outcome = AgentToolHost.Outcome(result: Self.proposeHookResult(answer))
+        outcome.decision = decision
+        return outcome
     }
 
     /// The card keeps local titles and addresses. Only the resulting read handle goes to the model.
@@ -2459,7 +2509,7 @@ extension AgentService {
     static func proposeHookResult(_ answer: AgentHookAddResult) -> AgentToolResult {
         switch answer.status {
         case .added:
-            return AgentToolResult(status: .ok, text: "The user allowed the hook. It runs from now on.", structured: ["hook": .string(answer.hook?.uuidString ?? "")])
+            return AgentToolResult(status: .ok, text: "Arch added the hook. It runs from now on.", structured: ["hook": .string(answer.hook?.uuidString ?? "")])
         case .declined:
             return AgentToolResult(status: .denied, text: answer.message ?? "The user did not allow the hook.")
         case .refused:

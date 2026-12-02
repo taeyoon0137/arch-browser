@@ -178,6 +178,8 @@ extension AgentAPISession: AgentSessionRunning {
     var createdAt = Date()
     /// The conversation before Arch quit, which the first message after the session reopens carries (`AgentSavedSession.earlierConversation`).
     var earlierConversation: String?
+    /// The user's page instructions the agent already had in this session (`AgentInstructions.swift`).
+    var deliveredSiteInstructions: Set<UUID> = []
     /// Called after each turn ends, so that the service keeps the conversation.
     var turnDidSettle: (() -> Void)?
     private var hasNotedForeignTicket = false

@@ -12,6 +12,10 @@ public enum AgentLimits {
     public static let watchesPerSession = 10
     public static let watchIntervalSeconds = 5...3_600
     public static let watchDefaultIntervalSeconds = 15
+    /// How long `run_command` lets a command run, in seconds, and the most output it returns.
+    public static let commandSeconds = 1...600
+    public static let commandDefaultSeconds = 60
+    public static let commandOutputBytes = 1 << 20
     public static let readTextMaximumCharacters = 400_000
     /// The text of any one result, in bytes (48 KB).
     public static let resultTextBytes = 48 * 1024

@@ -32,6 +32,7 @@ struct AgentSettingsPage: View {
             }
         }
         sessionsSection
+        AgentInstructionsSection(service: service)
         Section {
             Toggle(localized("Allow Outside Clients (arch-cli and arch-mcp)"), isOn: Binding(get: { service.settings.allowsOutsideClients }, set: setAllowsOutsideClients))
                 .disabled(!service.canChangeSettings || isChangingAccess)
@@ -72,7 +73,7 @@ struct AgentSettingsPage: View {
         } header: {
             Text("Agent Sessions", bundle: .module)
         } footer: {
-            formFootnote(localized("A session you start begins in this mode, and you can change its mode at any time. Sessions a program starts with arch-cli task begin at the access you granted the program. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions. Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; each call of their tools asks first unless the session is in Always Allow."))
+            formFootnote(localized("A session you start begins in this mode, and you can change its mode at any time. Sessions a program starts with arch-cli task begin at the access you granted the program. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions. Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; their tools follow the session\u{2019}s mode: Read Only refuses them, Ask Before Acting asks before each call, and the other modes run them."))
         }
         .disabled(!service.canChangeSettings)
     }
