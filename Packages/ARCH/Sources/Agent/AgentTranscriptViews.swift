@@ -206,7 +206,7 @@ struct AgentStageGroup: View {
                     .help(title)
                 }
                 if isOpen, !items.isEmpty {
-                    lines.padding(.leading, 22).transition(.opacity)
+                    lines.padding(.leading, 22).transformEnvironment(\.agentTableBleed) { $0.leading += 22 }.transition(.opacity)
                 }
             }
         } else {
@@ -321,6 +321,7 @@ struct AgentWorkSummary: View {
                 }
                 .font(.callout)
                 .padding(.leading, 22)
+                .transformEnvironment(\.agentTableBleed) { $0.leading += 22 }
                 .transition(.opacity)
             }
         }
@@ -545,18 +546,17 @@ struct AgentMarkdownText: View {
         }
     }
 
-    /// A table on the code block's fill: the header in semibold, a hairline under it and between the rows, and each cell's text wrapping within its column. Each column is as wide as its text needs; when the columns do not fit, a narrow one keeps its width and the wide ones share the rest (`AgentTableLayout`).
+    /// A table on the code block's fill: the header in semibold, a hairline under it and between the rows, and each cell's text wrapping within its column. Each column is as wide as its text needs; when the columns do not fit, a narrow one keeps its width and the wide ones share the rest, and a table too wide for that scrolls sideways (`AgentTableLayout`, `AgentScrollingTable`).
     private func table(header: [String], alignments: [ColumnAlignment], rows: [[String]]) -> some View {
         let cells = ([header] + rows).enumerated().flatMap { row, cells in
             cells.enumerated().map { (row: row, column: $0.offset, text: $0.element) }
         }
-        return AgentTableLayout(columns: header.count) {
+        return AgentScrollingTable(columns: header.count) {
             ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
                 tableCell(cell.text, alignment: alignments[cell.column], separated: cell.row > 0)
                     .fontWeight(cell.row == 0 ? .semibold : nil)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
     }
 
     private func tableCell(_ text: String, alignment: ColumnAlignment, separated: Bool) -> some View {
@@ -1034,17 +1034,55 @@ struct AgentSpinner: View {
     }
 }
 
-/// Lays out a table's cells, given row by row, in columns sized to their text. A column gets the width its widest cell needs on one line. When the columns need more than the width offered, the narrow columns keep their widths and the wide ones share what is left in proportion to what they need, so a column of numbers does not wrap while a column of sentences does. When they need less, the extra width goes to the columns in proportion, so the table spans the reply as its other blocks do. Each row is as tall as its tallest cell, and every cell fills its row.
+/// How far a reply's table may reach past its text column on each side to the edges of the panel's transcript, where a table that scrolls sideways starts and ends its scrolling area. Zero outside the panel.
+struct AgentTableBleed: Equatable {
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    @Entry var agentTableBleed = AgentTableBleed()
+}
+
+/// A reply's table in a sideways scroll area that reaches the transcript's edges, with the table itself where the reply's text starts. A table that fits the reply's width does not scroll and looks as it did; a wider one scrolls instead of being cut off or squeezed into columns too narrow to read.
+struct AgentScrollingTable<Content: View>: View {
+    let columns: Int
+    @ViewBuilder let content: Content
+    @Environment(\.agentTableBleed) private var bleed
+    /// The reply's width, which the columns share before the table scrolls.
+    @State private var available: CGFloat?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            AgentTableLayout(columns: columns, available: available) { content }
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+                .padding(.leading, bleed.leading)
+                .padding(.trailing, bleed.trailing)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.leading, -bleed.leading)
+        .padding(.trailing, -bleed.trailing)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+    }
+}
+
+/// Lays out a table's cells, given row by row, in columns sized to their text. A column gets the width its widest cell needs on one line. When the columns need more than the width offered, the narrow columns keep their widths and the wide ones share what is left in proportion to what they need, so a column of numbers does not wrap while a column of sentences does. When they need less, the extra width goes to the columns in proportion, so the table spans the reply as its other blocks do. When sharing would leave a column narrower than `readableWidth` while its text needs more, each column instead gets what its text needs up to `widestColumn`, and the table grows wider than the width offered, for its scroll area to show. Each row is as tall as its tallest cell, and every cell fills its row.
 struct AgentTableLayout: Layout {
     let columns: Int
+    /// The width the columns share, which a scroll area does not offer; nil uses the width proposed.
+    var available: CGFloat?
+    /// The narrowest a column of text gets by sharing before the table scrolls instead, its cell's padding included.
+    static let readableWidth: CGFloat = 120
+    /// The widest a column gets in a table that scrolls; its text wraps within it.
+    static let widestColumn: CGFloat = 320
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let widths = columnWidths(for: proposal.width, subviews: subviews)
+        let widths = columnWidths(for: available ?? proposal.width, subviews: subviews)
         return CGSize(width: widths.reduce(0, +), height: rowHeights(widths: widths, subviews: subviews).reduce(0, +))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let widths = columnWidths(for: bounds.width, subviews: subviews)
+        let widths = columnWidths(for: available ?? proposal.width ?? bounds.width, subviews: subviews)
         let heights = rowHeights(widths: widths, subviews: subviews)
         var y = bounds.minY
         for (row, height) in heights.enumerated() {
@@ -1066,7 +1104,16 @@ struct AgentTableLayout: Layout {
         for (index, subview) in subviews.enumerated() {
             ideal[index % columns] = max(ideal[index % columns], ceil(subview.sizeThatFits(.unspecified).width))
         }
-        return Self.share(offered, among: ideal)
+        return Self.widths(offered, among: ideal)
+    }
+
+    /// The columns' widths: shared within `offered` while every column stays readable, or else what each needs up to `widestColumn`, wider than `offered`.
+    static func widths(_ offered: CGFloat?, among ideal: [CGFloat]) -> [CGFloat] {
+        let capped = ideal.map { min($0, widestColumn) }
+        guard let offered, offered.isFinite else { return capped }
+        let shared = share(offered, among: ideal)
+        let readable = zip(shared, ideal).allSatisfy { $0 + 0.5 >= min($1, readableWidth) }
+        return readable || capped.reduce(0, +) <= offered ? shared : capped
     }
 
     /// Splits a width among columns that need `ideal`, as the type's comment describes.

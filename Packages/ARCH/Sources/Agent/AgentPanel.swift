@@ -271,6 +271,8 @@ public struct AgentSessionPanel: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
+                // A wide table in a reply scrolls sideways across the transcript's padding, to its edges.
+                .environment(\.agentTableBleed, AgentTableBleed(leading: 16, trailing: 16))
                 .animation(Self.arrival(reduceMotion), value: session.items.count)
                 .animation(.easeOut(duration: 0.22), value: session.isTurnRunning)
             }
