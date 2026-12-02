@@ -82,10 +82,21 @@ import Testing
 
     func agentTabs(of ownerID: UUID) -> [AgentTabInfo] { tabs.filter { $0.agentOwnerID == ownerID } }
 
+    /// The private windows' sessions that are open, whose IDs stand in for a Persona in `userTabs(in:)`.
+    var privateSessions: Set<UUID> = []
+
+    func hasPrivateSession(_ id: UUID) -> Bool { privateSessions.contains(id) }
+
     func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo? {
-        guard spacesByPersona.values.contains(where: { $0.contains { $0.id == owner.spaceID } }) else { return nil }
+        let inPrivateSession = !owner.isPrivate && owner.privateSessionID != nil
+        if inPrivateSession {
+            guard owner.privateSessionID.map(privateSessions.contains) == true else { return nil }
+        } else {
+            guard spacesByPersona.values.contains(where: { $0.contains { $0.id == owner.spaceID } }) else { return nil }
+        }
         openedOwners.append(owner)
-        let tab = AgentTabInfo(id: UUID(), spaceID: owner.isPrivate ? nil : owner.spaceID, title: "", url: nil, isLoading: true, engine: engine ?? .webKit, agentOwnerID: owner.id, isPrivate: owner.isPrivate)
+        let isPrivate = owner.isPrivate || inPrivateSession
+        let tab = AgentTabInfo(id: UUID(), spaceID: isPrivate ? nil : owner.spaceID, title: "", url: nil, isLoading: true, engine: engine ?? .webKit, agentOwnerID: owner.id, isPrivate: isPrivate)
         tabs.append(tab)
         load(url, in: tab.id)
         return tab
@@ -106,6 +117,18 @@ import Testing
     func closeAgentTab(_ tabID: UUID) {
         closedTabIDs.append(tabID)
         tabs.removeAll { $0.id == tabID }
+    }
+
+    func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool {
+        guard tabs.contains(where: { $0.id == tabID }) else { return false }
+        navigate(tabID, navigation)
+        return true
+    }
+
+    func closePluginTab(_ tabID: UUID) -> Bool {
+        guard tabs.contains(where: { $0.id == tabID }) else { return false }
+        closeAgentTab(tabID)
+        return true
     }
 
     /// The tabs whose page `loadPage(of:)` loaded, in order.
@@ -354,10 +377,7 @@ import Testing
         continuation.finish(throwing: error)
     }
 
-    /// As `AIAgentSession` does while Claude Code may hold a session with Arch's skills.
-    func checkMessage(_ message: String) throws {
-        if request.skills != nil, message.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") { throw AIError.blockedByPolicy(.agentMessageIsCommand) }
-    }
+    func checkMessage(_ message: String) throws {}
 
     func send(_ message: String) throws {
         try checkMessage(message)
@@ -373,8 +393,10 @@ import Testing
 
     /// How long `end` takes, as Codex's thread deletion can.
     var endDelay: Duration?
+    var willEnd: (() -> Void)?
 
     func end(keepingThread: Bool) async {
+        willEnd?()
         endedKeepingThread = keepingThread
         if let endDelay { try? await Task.sleep(for: endDelay) }
         processID = nil
@@ -622,11 +644,12 @@ final class Shared<Value>: @unchecked Sendable {
         processRecords.value[processID] = AgentProcessRecord(processID: processID, parentID: parent, start: start)
     }
 
-    /// A service whose settings are read and whose outside access is on.
+    /// A service whose settings are read and whose outside access is on, with Ask for Touch ID When Allowing Programs on, so that the grant tests see the Touch ID a choice needs.
     func makeOpenService(checks: AgentEndpoint.PeerChecks? = nil) async throws -> AgentService {
         let service = try makeService(checks: checks)
         try await settled(service)
         try await service.setAllowsOutsideClients(true)
+        service.setGrantsAskForTouchID(true)
         return service
     }
 

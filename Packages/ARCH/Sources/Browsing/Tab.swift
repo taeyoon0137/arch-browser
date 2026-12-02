@@ -22,13 +22,15 @@ import Foundation
     public let personaID: UUID
     /// The in-memory window session, independent of every Persona and space. `personaID` is only an internal runtime lookup key for these tabs.
     public internal(set) var privateSessionID: UUID?
+    /// The window whose private tab list contains this tab.
+    var privateWindowID: UUID?
     public var isPrivate: Bool { privateSessionID != nil }
     /// A private tab has no agent folder; ownership stays with the client that opened it.
     var privateAgentOwnerID: UUID?
     /// The current main document, including reloads at the same address. Never stored or sent to a model.
     @Published private(set) var documentID = UUID() {
         didSet {
-            if !isPrivate, agentOwnerID == nil { agentMonitor?.userDocumentDidEnd(in: id, document: oldValue) }
+            if agentOwnerID == nil { agentMonitor?.userDocumentDidEnd(in: id, document: oldValue) }
         }
     }
     /// Pinning saves the page the tab shows as its saved page, or the first address its page reports when it shows none yet, and unpinning forgets it (bookmark rule 2). Pin Tab, Unpin Tab, and drops among the pinned or open tabs or into a folder of either list all set it, so each follows the rule; a tab made pinned, as one that restores or reopens, takes its saved page from the caller.
@@ -161,6 +163,8 @@ import Foundation
     var agentOwnerOfFolder: ((UUID) -> UUID?)?
     /// Where an agent tab asks about its navigations and reports what its rules did. The session sets it.
     weak var agentMonitor: (any AgentTabMonitor)?
+    /// The session sets this to name the in-app session acting now in this user's tab that may act there, whose mode decides the page's dialogs and sign-ins as in its own agent tabs; nil when none does.
+    var actingSessionOwner: (() -> UUID?)?
     /// The HTTP sign-in that waits for the agent's answer, where the session's mode accepts dialogs.
     private var agentSignIn: ((URLCredential?) -> Void)?
     /// Called after the page reports a new icon, which the session stores for its site (`SiteIconStore`).
@@ -361,7 +365,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     public func webContentsDidChangeURL(_ webContents: any EngineWebContents) {
         let previous = url
         url = webContents.url?.withoutCredentials
-        if !isPrivate, agentOwnerID == nil, url != previous { agentMonitor?.userTabAddressDidChange(id) }
+        if agentOwnerID == nil, url != previous { agentMonitor?.userTabAddressDidChange(id) }
         if let originalEngineState, let url, originalEngineState.url != url { self.originalEngineState = nil }
         reportToAgent(.addressChanged(url))
         if Self.site(of: url) != declinedExternalAppSite { declinedExternalAppSite = nil }
@@ -515,53 +519,66 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // A page's own dialogs show its words under its site, which a page cannot choose, so that a page cannot pass its dialog off as one from the app. The site is that of the document the main frame last committed, so that a page cannot show its dialog under the site of an address it starts to load. Words from a frame on another host, or from one without a host while the page has one, say so, so that an embedded page cannot pass its words off as the page's (`PromptSiteIdentity.embeddedFrame`).
 
-    /// An agent's tab dismisses its page's alert at once and reports its text with the frame's origin (rule P10).
+    /// An agent's tab, and a user's tab while an in-app session that may act there acts in it, dismisses its page's alert at once and reports its text with the frame's origin (rule P10).
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptAlert message: String, frameOrigin: URL?, completion: @escaping () -> Void) {
-        if agentOwnerID != nil {
-            reportToAgent(.alertDismissed(message: message, frame: frameOrigin))
+        if let owner = dialogOwnerID {
+            reportDialog(.alertDismissed(message: message, frame: frameOrigin), to: owner)
             return completion()
         }
         showPrompt(TabPromptContent.alert(message: message, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) { _ in completion() }
     }
 
-    /// Whether the agent tab's session accepts its page's dialogs without asking (rule P9).
-    private var agentAcceptsDialogs: Bool {
-        guard let owner = agentOwnerID else { return false }
-        return agentMonitor?.agentTab(self, owner: owner, decides: .dialog) == .allow
+    /// The agent whose mode decides the page's dialogs and HTTP sign-ins (rule P9): the agent tab's owner, or the in-app session acting now in the user's tab that may act there, as in its own agent tabs.
+    private var dialogOwnerID: UUID? {
+        agentOwnerID ?? actingSessionOwner?()
     }
 
-    /// Whether the agent tab's session closes its page's dialogs without showing them: Read Only refuses them (rule P9).
-    private var agentRefusesDialogs: Bool {
-        guard let owner = agentOwnerID, let decision = agentMonitor?.agentTab(self, owner: owner, decides: .dialog) else { return false }
+    /// What the owner's mode decides about the page's dialogs: accept them without asking, close them without showing them (Read Only), or leave them to the user (rule P9).
+    private func dialogDecision(of owner: UUID?) -> AgentDecision? {
+        guard let owner else { return nil }
+        return agentMonitor?.agentTab(self, owner: owner, decides: .dialog)
+    }
+
+    private static func refuses(_ decision: AgentDecision?) -> Bool {
         if case .refuse = decision { return true }
         return false
     }
 
-    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9), unless the session's mode accepts it, or, in Read Only, closes it as Cancel.
+    /// Reports what a dialog did to the agent whose mode decided it.
+    private func reportDialog(_ report: AgentTabReport, to owner: UUID?) {
+        guard let owner else { return }
+        agentMonitor?.agentTab(self, owner: owner, didReport: report)
+    }
+
+    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9), unless the session's mode accepts it, or, in Read Only, closes it as Cancel. A user's tab that an in-app session acts in follows the session's mode the same way.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptConfirm message: String, frameOrigin: URL?, completion: @escaping (Bool) -> Void) {
-        if agentRefusesDialogs {
-            reportToAgent(.dialogDismissed(.confirm, message: message, frame: frameOrigin))
+        let owner = dialogOwnerID
+        let decision = dialogDecision(of: owner)
+        if Self.refuses(decision) {
+            reportDialog(.dialogDismissed(.confirm, message: message, frame: frameOrigin), to: owner)
             return completion(false)
         }
-        if agentAcceptsDialogs {
-            reportToAgent(.dialogAccepted(.confirm, message: message, frame: frameOrigin))
+        if decision == .allow {
+            reportDialog(.dialogAccepted(.confirm, message: message, frame: frameOrigin), to: owner)
             return completion(true)
         }
-        reportToAgent(.dialogWaiting(.confirm, message: message, frame: frameOrigin))
+        reportDialog(.dialogWaiting(.confirm, message: message, frame: frameOrigin), to: owner)
         showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) { completion(TabPromptContent.confirmResult($0)) }
     }
 
     /// Shows a page's text prompt under its committed site's identity and reports an agent wait.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptPrompt message: String, defaultText: String?, frameOrigin: URL?, completion: @escaping (String?) -> Void) {
-        if agentRefusesDialogs {
-            reportToAgent(.dialogDismissed(.prompt, message: message, frame: frameOrigin))
+        let owner = dialogOwnerID
+        let decision = dialogDecision(of: owner)
+        if Self.refuses(decision) {
+            reportDialog(.dialogDismissed(.prompt, message: message, frame: frameOrigin), to: owner)
             return completion(nil)
         }
-        if agentAcceptsDialogs {
-            reportToAgent(.dialogAccepted(.prompt, message: message, frame: frameOrigin))
+        if decision == .allow {
+            reportDialog(.dialogAccepted(.prompt, message: message, frame: frameOrigin), to: owner)
             return completion(defaultText ?? "")
         }
-        reportToAgent(.dialogWaiting(.prompt, message: message, frame: frameOrigin))
+        reportDialog(.dialogWaiting(.prompt, message: message, frame: frameOrigin), to: owner)
         showPrompt(TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) {
             completion(TabPromptContent.textInputResult($0))
         }
@@ -570,19 +587,18 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     /// Asks before the page is left. A page cannot choose this card's text, so the message is ignored, as in other browsers. Closing a background tab brings it forward so the question can show; an agent's tab stays where it is, and the agent hears that the question waits for the user (rule P9). Only Stay keeps the page, so a card that ends without the user, as when Arch quits, leaves it. An automatic unload stays without asking.
     public func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
         if answersBeforeUnloadWithStay { return completion(false) }
-        if agentRefusesDialogs {
-            reportToAgent(.dialogDismissed(.leavePage, message: ""))
+        let owner = dialogOwnerID
+        let decision = dialogDecision(of: owner)
+        if Self.refuses(decision) {
+            reportDialog(.dialogDismissed(.leavePage, message: ""), to: owner)
             return completion(true)
         }
-        if agentAcceptsDialogs {
-            reportToAgent(.dialogAccepted(.leavePage, message: ""))
+        if decision == .allow {
+            reportDialog(.dialogAccepted(.leavePage, message: ""), to: owner)
             return completion(true)
         }
-        if agentOwnerID != nil {
-            reportToAgent(.dialogWaiting(.leavePage, message: ""))
-        } else {
-            requestSelection?()
-        }
+        reportDialog(.dialogWaiting(.leavePage, message: ""), to: owner)
+        if agentOwnerID == nil { requestSelection?() }
         showPrompt(TabPromptContent.leavePage(identity: pageIdentity)) { completion(TabPromptContent.leavePageResult($0)) }
     }
 
@@ -743,7 +759,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: HTTP authentication
 
-    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The credential lasts for this session only and is never saved. In an agent's tab, the agent hears that the question waits (rule P9); where the session's mode accepts dialogs, the agent may answer it with `answer_sign_in` before the user does (`answerAgentSignIn`), and the first answer counts.
+    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The credential lasts for this session only and is never saved. In an agent's tab, and in a user's tab while an in-app session that may act there acts in it, the agent hears that the question waits (rule P9); where the session's mode accepts dialogs, the agent may answer it with `answer_sign_in` before the user does (`answerAgentSignIn`), and the first answer counts.
     public func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void) {
         let space = challenge.protectionSpace
         var isAnswered = false
@@ -753,11 +769,12 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             self?.agentSignIn = nil
             completion(credential)
         }
-        if agentAcceptsDialogs {
+        let owner = dialogOwnerID
+        if dialogDecision(of: owner) == .allow {
             agentSignIn = answerOnce
-            reportToAgent(.dialogWaiting(.signInForAgent, message: space.host))
+            reportDialog(.dialogWaiting(.signInForAgent, message: space.host), to: owner)
         } else {
-            reportToAgent(.dialogWaiting(.signIn, message: space.host))
+            reportDialog(.dialogWaiting(.signIn, message: space.host), to: owner)
         }
         let identity = PromptSiteIdentity.signIn(space, tabURL: url, favicon: favicon)
         let content = TabPromptContent.signIn(space, proposedUser: challenge.proposedCredential?.user, failed: challenge.previousFailureCount > 0, identity: identity)

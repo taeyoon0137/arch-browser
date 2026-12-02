@@ -336,9 +336,9 @@ import Testing
         #expect(script.world == "arch.unloading")
         #expect(script.injectionTime == .documentStart && !script.mainFrameOnly)
         let plugin = EnginePageScript(world: "ARCHPlugin.sample", source: "() => {}", injectionTime: .documentEnd, mainFrameOnly: true)
-        #expect(TabUnloading.pageScripts(withPluginScripts: [plugin]) == [script, plugin])
-        #expect(TabUnloading.pageScripts(withPluginScripts: []) == [script])
-        // An agent tab runs the agents' target check after it.
+        #expect(TabUnloading.pageScripts(withPluginScripts: [plugin]) == [script, AgentPageScripts.targetCheck, plugin])
+        #expect(TabUnloading.pageScripts(withPluginScripts: []) == [script, AgentPageScripts.targetCheck])
+        // Agent tabs use the same dormant check as user tabs.
         #expect(TabUnloading.pageScripts(withPluginScripts: [plugin], inAgentTab: true) == [script, AgentPageScripts.targetCheck, plugin])
     }
 

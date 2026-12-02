@@ -34,8 +34,8 @@ extension AgentToolHost {
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
             return Self.error("notAFolder", "No folder is at \(folder.path).")
         }
-        let range = AgentLimits.commandSeconds
-        let seconds = min(max(arguments["timeout_seconds"].flatMap(Self.integer) ?? AgentLimits.commandDefaultSeconds, range.lowerBound), range.upperBound)
+        let seconds = arguments["timeout_seconds"].flatMap(Self.integer) ?? AgentLimits.commandDefaultSeconds
+        guard seconds > 0 else { return Self.error("invalidArguments", "timeout_seconds must be a positive whole number.") }
         let sentence = "Run a command in \(folder.path)"
         var decision: AgentActivityEntry.Decision?
         switch client.level {
@@ -176,7 +176,11 @@ enum AgentCommandRun {
             }
             source.setCancelHandler { close(reading) }
             source.resume()
-            queue.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in self?.stop(.timedOut) }
+            // Dispatch deadlines use nanoseconds; saturate an unrepresentable deadline without shortening the caller's timeout.
+            let (nanoseconds, durationOverflow) = UInt64(seconds).multipliedReportingOverflow(by: 1_000_000_000)
+            let (deadline, deadlineOverflow) = DispatchTime.now().uptimeNanoseconds.addingReportingOverflow(nanoseconds)
+            let when = durationOverflow || deadlineOverflow ? DispatchTime.distantFuture : DispatchTime(uptimeNanoseconds: deadline)
+            queue.asyncAfter(deadline: when) { [weak self] in self?.stop(.timedOut) }
             let processID = spawned
             // `waitpid` blocks until the process ends, so it gets a thread of its own.
             Thread.detachNewThread { [self] in

@@ -248,7 +248,7 @@ enum CLICommands {
 
     // MARK: - hooks
 
-    /// Lists the hooks this client added, proposes one, or removes one. `add` reads the script and the agent options, which must be a JSON object, sends the proposal, says on standard error that it waits for the user, and prints the new hook's ID on Allow; Don't Allow exits 3 and a refusal, by Arch or of a script over 256 KB, exits 4.
+    /// Lists the hooks this client added, proposes one, or removes one. `add` reads the script and the agent options, which must be a JSON object, sends the proposal, says on standard error that it waits for the user, and prints the new hook's ID on Allow; Don't Allow exits 3 and a refusal, by Arch or of a script that is not UTF-8, exits 4.
     private static func hooks(_ action: AgentHooksAction, json: Bool) -> AgentExitCode {
         var proposal: AgentHookAdd?
         if case .add(var add, let scriptPath, let agentPath) = action {
@@ -256,8 +256,8 @@ enum CLICommands {
                 printError("arch-cli could not read the script at \(scriptPath).")
                 return .usage
             }
-            guard script.count <= AgentHookAdd.scriptBytes, let text = String(data: script, encoding: .utf8) else {
-                printError("A hook's script is UTF-8 text of at most 256 KB.")
+            guard let text = String(data: script, encoding: .utf8) else {
+                printError("A hook's script is UTF-8 text.")
                 return .refused
             }
             add.script = text

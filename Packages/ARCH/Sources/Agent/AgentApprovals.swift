@@ -3,7 +3,7 @@
 // They also cover an outside client's first rename of a shared tab (P19), downloads, external links, and file choosers that agent pages start.
 // Each card ends when the user answers, time runs out, its page moves on, or the client's work ends. No answer means denial.
 // Several cards for a client can wait together, grouped by page. Allow on This Page, Allow on <site>, and Allow for This Tab also answer other cards that offer the same choice.
-// A sensitive allowance for an outside client requires Touch ID or the login password.
+// A sensitive allowance for an outside client requires Touch ID or the login password, unless its grant is in Always Allow.
 import AgentControl
 import AppKit
 import Foundation
@@ -219,10 +219,11 @@ public struct AgentApproval: Identifiable {
     var didEnd: ((UUID) -> Void)?
     /// Touch ID or the login password, for the sensitive cards of outside clients.
     var authenticator: any AgentAuthenticating = AgentDeviceOwnerAuthentication()
+    /// Whether the owner's grant, or the session an outside client started, is in Always Allow, whose cards ask for no Touch ID: the service's answer.
+    var skipsAuthentication: ((UUID) -> Bool)?
     /// Only the service's authenticated plugin grants may answer an approval without a card.
     var pluginAnswer: ((AgentApproval) -> AgentApprovalAnswer?)?
     var pluginApprovalIsCurrent: ((AgentApproval) -> Bool)?
-    var isPluginOwner: ((UUID) -> Bool)?
     /// Whether a card offers Always Allow: the service's answer for a session the user started in Arch, on a card that only asks for permission.
     var offersAlwaysAllow: ((AgentApproval) -> Bool)?
     /// The user chose Always Allow on a card of this owner: the service switches the session's mode.
@@ -262,11 +263,6 @@ public struct AgentApproval: Identifiable {
     /// As `open(_:onAnswer:)`, with the window of the card the user answered, or nil when the card ended without the user, for a card whose Allow opens a sheet there (P7).
     func open(_ approval: AgentApproval, onAnswerInWindow onAnswer: @escaping (AgentApprovalAnswer, NSWindow?) -> Void) {
         var approval = approval
-        if isPluginOwner?(approval.ownerID) == true {
-            let grouped: [AgentApprovalAnswer] = [.allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab]
-            if approval.offers.contains(where: grouped.contains), !approval.offers.contains(.allowOnce) { approval.offers.insert(.allowOnce, at: 0) }
-            approval.offers.removeAll(where: grouped.contains)
-        }
         if offersAlwaysAllow?(approval) == true, !approval.offers.contains(.alwaysAllow), let first = approval.offers.firstIndex(where: \.allows) {
             approval.offers.insert(.alwaysAllow, at: first + 1)
         }
@@ -318,7 +314,12 @@ public struct AgentApproval: Identifiable {
         return groups
     }
 
-    /// The user's answer from a card, in the window that shows the card. Allow on a sensitive card of an outside client counts only after Touch ID or the login password; a failure leaves the card waiting. Allow on This Page, on <site>, Allow Downloads, and Allow for This Tab also answer the other waiting cards of that page, site, or tab that offer the same. Says whether the answer counted.
+    /// Whether the answer counts only after Touch ID or the login password: `AgentApproval.needsAuthentication(for:)`, unless the owner's grant is in Always Allow.
+    func asksForAuthentication(_ approval: AgentApproval, for answer: AgentApprovalAnswer) -> Bool {
+        approval.needsAuthentication(for: answer) && skipsAuthentication?(approval.ownerID) != true
+    }
+
+    /// The user's answer from a card, in the window that shows the card. Allow on a sensitive card of an outside client counts only after Touch ID or the login password, unless its grant is in Always Allow; a failure leaves the card waiting. Allow on This Page, on <site>, Allow Downloads, and Allow for This Tab also answer the other waiting cards of that page, site, or tab that offer the same. Says whether the answer counted.
     @discardableResult
     public func answer(_ id: UUID, with answer: AgentApprovalAnswer, in window: NSWindow? = nil) async -> Bool {
         guard let approval = cards[id], isPending(id) else { return false }
@@ -326,7 +327,7 @@ public struct AgentApproval: Identifiable {
             finish(id, .ended("The plugin's grant ended."))
             return false
         }
-        if approval.needsAuthentication(for: answer) {
+        if asksForAuthentication(approval, for: answer) {
             // The sentence's page names stand in quotes whose closing quote inside is doubled (`AgentToolHost.actionSentence`), so a name cannot end the quote and add words of its own.
             guard await authenticator.authenticate(reason: localized("allow \(approval.clientName) to \(approval.shownAction.prefix(1).lowercased() + approval.shownAction.dropFirst())")) else { return false }
             guard isPending(id) else { return false }

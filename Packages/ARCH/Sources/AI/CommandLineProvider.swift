@@ -233,7 +233,7 @@ struct AgentReplyDecoder: CommandLineReplyDecoder {
                 return .usage(usage)
             case .turnFailed(let error):
                 throw error
-            case .started, .output, .reportedModel, .thinking, .notice, .turnEnded, .permission:
+            case .started, .output, .reportedModel, .modelSwitchRefused, .thinking, .notice, .turnEnded, .permission:
                 return nil
             }
         }

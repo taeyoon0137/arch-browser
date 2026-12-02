@@ -8,7 +8,7 @@
 // A grant whose time is up reads nothing more before the expiry check ends it.
 // `events/subscribe` needs the scope.
 // It checks its filter.
-// It replays the grant's buffer of the last 500 events after `after`.
+// It replays the grant's whole in-memory buffer after `after`.
 // `watch_events` reads the same buffer with its cursor and timeout.
 // It refuses kinds Arch does not know.
 // The listed tools follow the scope.
@@ -154,12 +154,11 @@ import Testing
                 _ = try await watcher.call(AgentControlMethod.eventsSubscribe, params: try AgentJSON(encoding: AgentEventSubscribe(filter: filter)))
             }
         }
-        for _ in 0 ..< AgentLimits.subscriptionsPerConnection {
+        // A connection holds any number of subscriptions.
+        for _ in 0 ..< 8 {
             _ = try await watcher.call(AgentControlMethod.eventsSubscribe, params: try AgentJSON(encoding: AgentEventSubscribe(filter: AgentEventFilter(spaces: ["home"]))))
         }
-        await #expect(throws: AgentClientError.self) {
-            _ = try await watcher.call(AgentControlMethod.eventsSubscribe, params: try AgentJSON(encoding: AgentEventSubscribe()))
-        }
+        _ = try await watcher.call(AgentControlMethod.eventsSubscribe, params: try AgentJSON(encoding: AgentEventSubscribe()))
     }
 
     @Test func afterReplaysTheBufferAndAFilterTakesItsKindsAndSites() async throws {
@@ -169,17 +168,27 @@ import Testing
         // The grant records once it takes effect.
         // The first call made it take effect.
         _ = try await client.callTool("list_spaces")
-        for index in 0 ..< AgentLimits.eventBuffer + 10 {
+        for index in 0 ..< 1_500 {
             bus.post(.pageLoaded(tab: tab(UUID(), "https://site\(index % 3).example/"), isRestore: false, isFirstLoadAfterOpen: false))
         }
         let grant = try #require(service.grants.first)
         let buffer = try #require(service.outsidePrograms.buffers[grant.id])
-        #expect(buffer.events.count == AgentLimits.eventBuffer)
+        #expect(buffer.events.count == 1_500)
         let filter = AgentEventFilter(kinds: ["pageLoaded"], sites: ["site1.example"])
         _ = try await client.call(AgentControlMethod.eventsSubscribe, params: try AgentJSON(encoding: AgentEventSubscribe(filter: filter, after: 0)))
         let replayed = try await nextEvent(client)
         #expect(replayed["tab"]?["site"] == .string("site1.example"))
         #expect(replayed["seq"] == .number(Double(try #require(buffer.events.first { $0.view["tab"]?["site"] == .string("site1.example") }).event.sequence)))
+    }
+
+    @Test func connectionQueuesKeepEveryEventUntilDelivery() {
+        let events = AgentConnectionEvents(grantID: UUID())
+        let subscription = events.add(AgentEventMatch())
+        for index in 0 ..< 1_500 { events.enqueue(["seq": .number(Double(index))], for: subscription) }
+        #expect(events.queue.count == 1_500)
+        #expect(events.queue.first?.view["seq"] == .number(0))
+        #expect(events.queue.last?.view["seq"] == .number(1_499))
+        #expect(events.remove(subscription) && events.queue.isEmpty)
     }
 
     @Test func watchEventsReadsTheBufferWithItsCursorAndTimeout() async throws {
@@ -192,7 +201,7 @@ import Testing
         #expect(empty.structured?["events"] == .array([]))
         bus.post(.tabOpened(tab: tab(UUID(), "https://a.example/"), openerTabID: nil))
         bus.post(.tabClosed(tab: tab(UUID(), "https://b.example/"), reason: .user))
-        let all = try await client.callTool("watch_events", ["after": 0, "timeout_ms": 50])
+        let all = try await client.callTool("watch_events", ["after": 0, "timeout_ms": 1_000_000_000_000])
         guard case .array(let events)? = all.structured?["events"], case .number(let last)? = all.structured?["last"] else { Issue.record("No events."); return }
         #expect(events.map { $0["kind"] } == [.string("tabOpened"), .string("tabClosed")])
         #expect(all.text.contains("tabClosed w2 b.example (chromium, open)"))

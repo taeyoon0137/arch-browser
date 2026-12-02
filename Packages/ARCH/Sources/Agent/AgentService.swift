@@ -44,6 +44,7 @@ import Foundation
     private var shellHookRuns: [UUID: ShellHookRunAccess] = [:]
     /// Outside programs' event buffers and subscriptions (`docs/hooks.md`, Outside programs).
     let outsidePrograms = AgentOutsidePrograms()
+    private var privatePluginEvents: BrowserEventSubscription?
     /// The hook registry, for hooks that outside programs propose; the app shell sets it once both exist.
     public weak var hookRegistrar: (any AgentHookRegistrar)? {
         didSet { grantsInForceDidChange() }
@@ -52,6 +53,8 @@ import Foundation
     /// The agent runner, made at first use; tests give their own, over a scripted model.
     var runService: AgentRunner? {
         didSet {
+            let browser = host
+            runService?.toolHost = { [weak self] in self?.toolHost() ?? AgentToolHost(host: browser, allowsAI: { _ in false }) }
             runService?.acting = acting
             runService?.hookActivityName = { [weak self] in self?.hookActivityName?($0) }
         }
@@ -113,16 +116,14 @@ import Foundation
         var agentModels: @MainActor () -> [AIModelRef]
         var subscriptionToolName: @MainActor (AIProviderID) -> String?
         var providerMessage: @MainActor (AIError) -> String = { $0.localizedDescription }
-        /// How long a call waits for the user before it answers `approvalPending`, and how long an outside client's card stays open.
-        var answerWait = TimeInterval(AgentLimits.callAnswerSeconds)
-        var approvalWindow = TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60)
+        /// How long a call waits for the user before it answers `approvalPending`, and how long an outside client's card stays open; nil follows Settings ▸ AI ▸ Agents, and tests shorten them.
+        var answerWait: TimeInterval?
+        var approvalWindow: TimeInterval?
         /// Called when a card opens, for the notification without content while Arch is in the background.
         var attention: (UUID) -> Void = AgentAttention.notify
         var withdrawAttention: (UUID) -> Void = AgentAttention.withdraw
     }
 
-    /// Don't Allow remembers nothing, but Arch shows one grant sheet at a time and no new one for this long after any Don't Allow or timeout, so that a looping client, even one that changes its identity, cannot flood the user.
-    static let askInterval: TimeInterval = 60
     static let settingsFileName = "agent.json"
     static let activityFileName = "agent-activity.json"
 
@@ -132,11 +133,10 @@ import Foundation
     private var connections: [UUID: ClientConnection] = [:]
     /// The Persona that `agent.json` names while its seal cannot be checked, which stays agent-only: an unverified ID only restricts a Persona, never widens one.
     private var unverifiedAgentsPersonaID: UUID?
-    private var declinedAt: [AgentClientIdentity.Key: Date] = [:]
-    /// The last Don't Allow or timeout of any client, after which no new sheet opens for a minute.
-    private var lastDeclinedAt: Date?
     /// The grant sheet each client waits on, so that its calls share one sheet.
     private var questions: [AgentClientIdentity.Key: Task<AgentGrant?, Never>] = [:]
+    /// The last grant question asked or queued: Arch shows one grant sheet at a time, and a program that asks meanwhile waits in line for its own sheet instead of being refused.
+    private var lastQuestion: Task<Void, Never>?
     /// The connections whose calls wait on each program's grant sheet.
     private var questionWaiters: [AgentClientIdentity.Key: Set<UUID>] = [:]
     /// What the tool host keeps for each grant in force since its first call this launch.
@@ -152,8 +152,21 @@ import Foundation
     private var runsPerDaySave: Task<Void, Never>?
     /// How long a session's call waits for the model's first output, and while the user has taken the session over; tests shorten them.
     var sessionReadyWait = AgentSession.readyWait
-    var sessionTakeOverWait = AgentSession.takeOverWait
-    var sessionQuestionWindow = TimeInterval(AgentLimits.inAppApprovalMinutes * 60)
+    private var takeOverWaitOverride: Duration?
+    private var questionWindowOverride: TimeInterval?
+    /// How long a session's call waits while the user holds the session, and how long its cards stay open: Settings' in-app approval window unless a test sets it.
+    var sessionTakeOverWait: Duration {
+        get { takeOverWaitOverride ?? AIClock.duration(seconds: Double(settings.inAppApprovalMinutes) * 60) }
+        set { takeOverWaitOverride = newValue }
+    }
+    var sessionQuestionWindow: TimeInterval {
+        get { questionWindowOverride ?? TimeInterval(settings.inAppApprovalMinutes) * 60 }
+        set { questionWindowOverride = newValue }
+    }
+    /// How long an outside client's card and the grant and hook sheets stay open: Settings' outside approval window.
+    public var outsideApprovalWindow: TimeInterval {
+        dependencies.approvalWindow ?? TimeInterval(settings.outsideApprovalMinutes * 60)
+    }
     /// Republish each session's turn starting and ending, which the bottom bar's indicator reads, and its waiting for the user starting and ending, which the bar's space symbols read.
     private var sessionObservers: [UUID: AnyCancellable] = [:]
     private var restartingSessions: Set<UUID> = []
@@ -231,11 +244,11 @@ import Foundation
         host.agentTabMayLoad = { [weak self] owner, tab, url, kind in self?.agentTab(tab, of: owner, mayLoad: url, kind: kind) ?? false }
         host.agentTabMayDownload = { [weak self] owner, tab, url in
             guard let self, self.pluginTabIsInScope(tab, ownerID: owner) else { return false }
-            if let client = self.toolClient(of: owner), AgentPolicy.decide(.download, client: client.kind, mode: client.level) == .allow { return true }
-            return self.toolHost().tab(tab, mayDownload: url, state: self.toolState(of: owner))
+            if let client = self.toolClient(of: owner, tabID: tab), AgentPolicy.decide(.download, client: client.kind, mode: client.level) == .allow { return true }
+            return self.toolHost().tab(tab, mayDownload: url, state: self.toolState(of: owner, tabID: tab))
         }
         host.agentTabDecides = { [weak self] owner, tab, step in
-            guard let self, let client = self.toolClient(of: owner) else { return AgentPolicy.decide(step, client: .outside, mode: .readOnly) }
+            guard let self, let client = self.toolClient(of: owner, tabID: tab) else { return AgentPolicy.decide(step, client: .outside, mode: .readOnly) }
             return AgentPolicy.decide(step, client: client.kind, mode: client.level)
         }
         host.agentTabChoosesFiles = { [weak self] owner, tab, chooser in
@@ -243,6 +256,11 @@ import Foundation
             self.agentTab(tab, of: owner, choosesFiles: chooser)
         }
         approvals.authenticator = dependencies.authenticator
+        // Touch ID on an outside client's card follows its grant: a grant, or a session it started, in Always Allow asks for none.
+        approvals.skipsAuthentication = { [weak self] ownerID in
+            guard let self else { return false }
+            return (self.session(withID: ownerID)?.mode ?? self.grants.first { $0.id == ownerID }?.level) == .alwaysAllow
+        }
         approvals.didAdd = { [weak self] approval in self?.cardDidOpen(approval) }
         approvals.didEnd = { [weak self] ownerID in
             // A session waits for the user while one of its cards waits, also a card a page in its agent tab opened.
@@ -289,6 +307,11 @@ import Foundation
     /// Whether a session's end keeps Codex's copy of its thread: Keep Codex's Copy of Agent Conversations, and always while the seal is not checked, since the setting is not known then and a deleted thread does not come back.
     public var keepsCodexCopy: Bool {
         settings.keepsCodexCopy || !canChangeSettings
+    }
+
+    /// Whether this session's end keeps Codex's copy of its thread: never for a private window's session, of which Arch keeps nothing.
+    func keepsCodexCopy(of session: AgentSession) -> Bool {
+        !session.isPrivate && keepsCodexCopy
     }
 
     /// Reads sealed agent settings and keeps outside access off when the file or its key cannot be trusted.
@@ -548,6 +571,69 @@ import Foundation
         }
     }
 
+    /// Settings' Access and extra scopes on a grant's row: the user changes a program's level and its Search History, Start Agent Tasks, and Watch Browser Events without revoking it. The client's next call works at the new level, its connections get `tools/changed`, and turning Watch Browser Events off ends its event subscriptions.
+    /// Settings' Personas and Spaces on a grant's row: the user changes which Personas and spaces a program reaches, All included (nil), without revoking it. It applies at once, after Touch ID or the login password only while Ask for Touch ID When Allowing Programs is on. A selection that leaves no space changes nothing. The grant's destination moves to the first allowed space when its own is no longer in the scope; tabs, watches, and events outside the new scope stop reaching the client at their next check. Says whether the scope changed.
+    @discardableResult
+    public func setScope(personaIDs: Set<UUID>?, spaceIDs: Set<UUID>?, for grantID: UUID) async -> Bool {
+        guard canChangeSettings, let old = grants.first(where: { $0.id == grantID }) else { return false }
+        let personas = Set(host.personas.map(\.id))
+        if let personaIDs, personaIDs.isEmpty || !personaIDs.isSubset(of: personas) { return false }
+        if let spaceIDs, spaceIDs.isEmpty { return false }
+        var changed = old
+        changed.scope = AgentGrantScope(personaIDs: personaIDs, spaceIDs: spaceIDs)
+        let allowed = changed.allowedSpaces(in: host)
+        guard !allowed.isEmpty, changed.scope != old.scope else { return false }
+        if settings.grantsAskForTouchID {
+            guard await dependencies.authenticator.authenticate(reason: localized("change where \u{201C}\(old.client.displayName)\u{201D} can browse")) else { return false }
+        }
+        // The grant may have ended or changed while Touch ID asked.
+        guard canChangeSettings, grants.contains(where: { $0.id == grantID && $0.scope == old.scope }) else { return false }
+        if !allowed.contains(where: { $0.id == changed.spaceID }), let first = allowed.first,
+           let persona = changed.allowedPersonas(in: host).first(where: { host.spaces(in: $0.id).contains { $0.id == first.id } }) {
+            changed.spaceID = first.id
+            changed.personaID = persona.id
+        }
+        if let index = settings.grants.firstIndex(where: { $0.id == grantID }) {
+            settings.grants[index] = changed
+            save()
+        } else if let index = launchGrants.firstIndex(where: { $0.id == grantID }) {
+            launchGrants[index] = changed
+        } else {
+            return false
+        }
+        activity.record(AgentActivityEntry(date: dependencies.now(), event: .granted, grantID: grantID, clientName: old.client.displayName, personaID: changed.personaID,
+                                           decision: settings.grantsAskForTouchID ? .approvedWithTouchID : .approved))
+        describeInPanel(changed)
+        toolsDidChange(for: old.client.key)
+        grantsInForceDidChange()
+        objectWillChange.send()
+        return true
+    }
+
+    public func setAccess(_ level: AgentAccessLevel, scopes: AgentGrantScopes, for grantID: UUID) {
+        guard canChangeSettings else { return }
+        let old: AgentGrant
+        if let index = settings.grants.firstIndex(where: { $0.id == grantID }) {
+            old = settings.grants[index]
+            guard old.level != level || old.scopes != scopes else { return }
+            settings.grants[index].level = level
+            settings.grants[index].scopes = scopes
+            save()
+        } else if let index = launchGrants.firstIndex(where: { $0.id == grantID }) {
+            old = launchGrants[index]
+            guard old.level != level || old.scopes != scopes else { return }
+            launchGrants[index].level = level
+            launchGrants[index].scopes = scopes
+        } else {
+            return
+        }
+        if old.scopes.watchEvents, !scopes.watchEvents { outsidePrograms.grantDidEnd(grantID) }
+        activity.record(AgentActivityEntry(date: dependencies.now(), event: .granted, grantID: grantID, clientName: old.client.displayName, personaID: old.personaID, decision: .approved))
+        if let grant = grants.first(where: { $0.id == grantID }) { describeInPanel(grant) }
+        toolsDidChange(for: old.client.key)
+        objectWillChange.send()
+    }
+
     /// Ends a grant: its running calls stop, the client's connections get `revoked` and close, and its handles and events go. Its agent tabs stay in their folder, unsaved, until the user closes or keeps them or Arch quits.
     private func end(_ grant: AgentGrant, as event: AgentActivityEntry.Event, telling message: String, except connectionID: UUID? = nil) {
         let wasKept = settings.grants.contains { $0.id == grant.id }
@@ -556,6 +642,7 @@ import Foundation
         launchGrants.removeAll { $0.id == grant.id }
         onceConnections[grant.id] = nil
         states[grant.id]?.cancelCalls()
+        endWatches(of: grant.id)
         runService?.cancel(ownerID: grant.id)
         states[grant.id] = nil
         programGrantDidEnd(grant.id)
@@ -611,38 +698,28 @@ import Foundation
         }
     }
 
-    /// The grant for a call from a client without one: the sheet, one at a time and at most once a minute after a refusal, then Touch ID where the choice needs it. Replies the error itself when there is none.
+    /// The grant for a call from a client without one: the sheet, one at a time, with programs that ask meanwhile waiting in line for their own, then Touch ID where the user turned it on and the choice needs it. Replies the error itself when there is none.
     private func grantForCall(from connection: ClientConnection, _ identity: AgentClientIdentity, requestID: AgentRPCID, call: ConnectionCall? = nil) async -> AgentGrant? {
         if let grant = grant(for: identity, connectionID: connection.id) { return grant }
         guard acceptsOutsideClients else {
             replyError(connection, requestID, Self.noGrantError("Outside access is off. Turn on Allow Outside Clients in Settings \u{25B8} AI \u{25B8} Agents."))
             return nil
         }
-        if let declined = declinedAt[identity.key], dependencies.now().timeIntervalSince(declined) < Self.askInterval {
-            replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.displayName) to use Arch a moment ago. Arch asks again after a minute."))
-            return nil
-        }
-        if questions[identity.key] == nil {
-            if !questions.isEmpty {
-                replyError(connection, requestID, Self.noGrantError("Arch is already asking about another program. Try again once that is answered."))
-                return nil
-            }
-            if let declined = lastDeclinedAt, dependencies.now().timeIntervalSince(declined) < Self.askInterval {
-                replyError(connection, requestID, Self.noGrantError("Arch asked about another program a moment ago and was not allowed. It asks again after a minute."))
-                return nil
-            }
-        }
         endpoint?.send(.notification(method: AgentControlMethod.progressNotification, params: ["call": requestID.json, "message": "Waiting for your answer in Arch\u{2026}"]), to: connection.id)
         let question: Task<AgentGrant?, Never>
         if let waiting = questions[identity.key] {
             question = waiting
         } else {
+            // The sheet waits for the one before it; a program whose connections all leave while it waits in line is never asked about.
+            let previous = lastQuestion
             question = Task {
-                let grant = await self.askForGrant(identity, connectionID: connection.id)
+                await previous?.value
+                let grant = Task.isCancelled ? nil : await self.askForGrant(identity, connectionID: connection.id)
                 self.questions[identity.key] = nil
                 return grant
             }
             questions[identity.key] = question
+            lastQuestion = Task { _ = await question.value }
         }
         questionWaiters[identity.key, default: []].insert(connection.id)
         let answer = await question.value
@@ -664,9 +741,11 @@ import Foundation
     private func askForGrant(_ identity: AgentClientIdentity, connectionID: UUID) async -> AgentGrant? {
         let agentsID = settings.agentsPersonaID.flatMap { id in host.personas.contains { $0.id == id } ? id : nil }
         let personas = host.personas.filter { $0.id != agentsID }
-        let request = AgentGrantRequest(client: identity, personas: personas, agentsSpaces: agentsID.map(host.spaces(in:)) ?? [],
+        var request = AgentGrantRequest(client: identity, personas: personas, agentsSpaces: agentsID.map(host.spaces(in:)) ?? [],
                                         spacesByPersona: Dictionary(personas.map { ($0.id, host.spaces(in: $0.id)) }, uniquingKeysWith: { first, _ in first }),
                                         agentsPersona: host.personas.first { $0.id == agentsID }, personaOrder: host.personas.map(\.id))
+        request.asksForTouchID = settings.grantsAskForTouchID
+        request.window = outsideApprovalWindow
         let answer = await dependencies.prompt.ask(request)
         // A sheet closed because the program left records no decline and asks for no Touch ID.
         guard !Task.isCancelled else { return nil }
@@ -676,7 +755,7 @@ import Foundation
             decline(identity)
             return nil
         }
-        if choice.needsAuthentication {
+        if asksForTouchID(choice) {
             guard await dependencies.authenticator.authenticate(reason: localized("give \u{201C}\(identity.displayName)\u{201D} access to its agent tools")) else {
                 decline(identity)
                 return nil
@@ -697,10 +776,13 @@ import Foundation
         }
     }
 
-    /// Records a declined grant and starts the request cooldown.
+    /// Whether Allow on the grant sheet asks for Touch ID or the login password: only when the user turned on Ask for Touch ID When Allowing Programs, for a choice that `AgentGrantChoice.needsAuthentication` names.
+    func asksForTouchID(_ choice: AgentGrantChoice) -> Bool {
+        settings.grantsAskForTouchID && choice.needsAuthentication
+    }
+
+    /// Records a declined grant. The program may ask again at once; its next sheet waits in line behind any other.
     private func decline(_ identity: AgentClientIdentity) {
-        declinedAt[identity.key] = dependencies.now()
-        lastDeclinedAt = dependencies.now()
         activity.record(AgentActivityEntry(date: dependencies.now(), event: .declined, clientName: identity.displayName))
     }
 
@@ -747,7 +829,7 @@ import Foundation
             settings.grants.append(grant)
         }
         save()
-        record(.granted, grant: grant, decision: choice.needsAuthentication ? .approvedWithTouchID : .approved)
+        record(.granted, grant: grant, decision: asksForTouchID(choice) ? .approvedWithTouchID : .approved)
         grantsInForceDidChange()
         return grant
     }
@@ -808,7 +890,7 @@ import Foundation
             guard session.endAccess(because: "The user revoked this session's access.") else { return }
             for connection in connections.values where connection.sessionID == ownerID { endpoint?.close(connection.id) }
             Task {
-                await session.finishEnding(keepingThread: keepsCodexCopy)
+                await session.finishEnding(keepingThread: keepsCodexCopy(of: session))
                 updateSessionsChannel()
             }
         } else {
@@ -853,8 +935,8 @@ import Foundation
     /// The conversations of the sessions the user started in Arch, kept after each turn (`AgentSessionArchive.swift`), newest first.
     let archive: AgentSessionArchive
     @Published public internal(set) var savedSessions: [AgentSavedSession] = []
-    /// Set by the app: stages, checks, grants, installs, and enables a plugin folder in a Persona (`AgentPluginInstall.swift`), with the plugin's identifier or Arch's refusal.
-    public var installPlugin: ((_ folder: URL, _ personaID: UUID) async -> Result<String, AgentPluginRefusal>)?
+    /// Set by the app: stages, checks, grants, installs, and enables a plugin folder in a Persona (`AgentPluginInstall.swift`), with the installed plugin or Arch's refusal.
+    public var installPlugin: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
     /// The composer's model-written suggestions by page address, for this launch (`AgentTaskSuggestions.swift`).
     var suggestionCache: [String: [String]] = [:]
     /// The length of one of a watch's interval seconds; tests shorten it.
@@ -864,11 +946,14 @@ import Foundation
     func toolHost(connectionID: UUID? = nil, callID: Int? = nil) -> AgentToolHost {
         var tools = AgentToolHost(host: host, allowsAI: dependencies.allowsAI, now: dependencies.now)
         tools.pluginInstaller = installPlugin
+        tools.pluginGrantor = { [weak self] choice, plugin, personaID, spaceID in
+            await self?.grantInstalledPlugin(choice, plugin: plugin, personaID: personaID, spaceID: spaceID) ?? false
+        }
         tools.protectedFolders = [dataDirectory, FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Keychains", isDirectory: true)]
         tools.acting = acting
         tools.approvals = approvals
-        tools.answerWait = dependencies.answerWait
-        tools.approvalWindow = dependencies.approvalWindow
+        tools.answerWait = dependencies.answerWait ?? TimeInterval(settings.callAnswerSeconds)
+        tools.approvalWindow = outsideApprovalWindow
         tools.connectionID = connectionID
         tools.callID = callID
         // Deny and Stop on a session's card stops its turn; on an outside client's, it disconnects the client.
@@ -910,6 +995,8 @@ import Foundation
         public var effort: String?
         /// The composer's Use the Agents Persona: the session goes to the Agents Persona's first space instead.
         public var usesAgentsPersona: Bool
+        /// The private window's session a task started there runs in, whose ID `personaID` and `spaceID` then hold; nil for a Persona's space.
+        public var privateSessionID: UUID?
         var origin = AgentSession.Origin.app
 
         public init(task: String, personaID: UUID, spaceID: UUID, attachedTabIDs: [UUID], mode: AgentAccessLevel, model: AIModelRef?, effort: String?, usesAgentsPersona: Bool = false) {
@@ -934,11 +1021,23 @@ import Foundation
         sessions.first { $0.id == id }
     }
 
-    /// The user's tabs the session's tab range reaches: its Persona's, or every Persona's.
+    /// The in-app session acting in one of the user's tabs now that may act there: a tab the user shared with it for acting, or in Always Allow one its tab range reaches. Its mode decides the page's dialogs, HTTP sign-ins, and file choosers there as in its own agent tabs (P7, P9); nil when no such session acts in the tab.
+    public func actingSession(onUserTab tabID: UUID) -> UUID? {
+        guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == nil else { return nil }
+        let tools = toolHost()
+        for actor in acting.actors(on: tabID) {
+            guard let session = session(withID: actor.id), !session.hasEnded else { continue }
+            if tools.actsAsInItsOwnTab(tab, AgentToolClient(session: session, searchesHistory: false), state: session.toolState) { return session.id }
+        }
+        return nil
+    }
+
+    /// The user's tabs the session's tab range reaches: its Persona's, or every Persona's. A session of a private window reaches that private session's tabs, whatever its range, and no Persona's.
     func userTabsInRange(of session: AgentSession) -> [AgentTabInfo] {
+        if let privateID = session.privateSessionID { return host.userTabs(in: privateID) }
         let personaIDs = session.tabRange == .allPersonas ? host.personas.map(\.id) : [session.personaID]
         var seen: Set<UUID> = []
-        return personaIDs.flatMap { host.userTabs(in: $0) }.filter { seen.insert($0.id).inserted }
+        return personaIDs.flatMap { host.userTabs(in: $0) }.filter { (session.tabRange != .space || $0.spaceID == session.spaceID) && seen.insert($0.id).inserted }
     }
 
     /// The panel lists the user's eligible tabs that this app-started session's tab range reaches.
@@ -994,10 +1093,10 @@ import Foundation
         guard self.session(withID: session.id) === session, !session.hasEnded, !session.isTakenOver else { return }
         session.takeOver()
         let owned = host.agentTabs(of: session.id)
-        // The user acts in the session's tabs now, where no target check of an action that ended `stale` may cancel the user's input.
-        let tools = toolHost()
-        for tab in owned { tools.releaseInputCheck(in: tab.id) }
         let shared = userTabsInRange(of: session).filter { $0.agentOwnerID == nil && session.handles.sharedTabIDs.contains($0.id) }
+        // The user acts in the session's tabs now, including shared tabs, where no target check of an action that ended `stale` may cancel the user's input.
+        let tools = toolHost()
+        for tab in owned + shared { tools.releaseInputCheck(in: tab.id) }
         let eligible = Set((owned + shared).map(\.id))
         let recent = session.items.reversed().lazy.compactMap { item -> UUID? in
             guard case .step(let step) = item.kind, step.status == .ok else { return nil }
@@ -1012,25 +1111,50 @@ import Foundation
         dependencies.agentModels()
     }
 
-    /// The composer's models that a running session can move to: for a session on the user's CLI, the models of its own tool, since another tool's runner could not carry the conversation; for an API-key session, the other HTTP models. Empty for an outside client's session, one that ended, and a CLI session whose tool is not known yet, before its first reply on the route's default.
+    /// The composer's models that a running session can move to: every model the composer offers for agents, of any tool or provider. Empty for a session that ended.
     public func models(for session: AgentSession) -> [AIModelRef] {
-        guard session.origin == .app, !session.hasEnded, let runner = session.runner else { return [] }
-        let models = agentModels()
-        if runner is any AgentCommandLineRunning {
-            guard let provider = (session.model ?? session.requestedModel)?.provider else { return [] }
-            return models.filter { $0.provider == provider }
-        }
-        return models.filter { ref in
-            if case .http = (try? dependencies.sessionRoute(ref)) ?? .commandLine { return true }
-            return false
-        }
+        guard !session.hasEnded, session.runner != nil else { return [] }
+        return agentModels()
     }
 
-    /// Changes a running session's model from its next message and keeps the choice with the conversation. Throws a sentence for a model `models(for:)` does not offer, and the runner's refusals.
+    /// Changes a running session's model from its next message and keeps the choice with the conversation. A model the session's runner serves switches in place: another model of the same CLI tool, or another HTTP model for an API-key session. Any other model, or any model for a session whose runner failed, moves the conversation to a new runner at the next message (`AgentSession.changeModel(to:inPlace:)`). Throws a sentence for a model `models(for:)` does not offer.
     public func changeModel(of session: AgentSession, to ref: AIModelRef) throws {
         guard models(for: session).contains(ref) else { throw SessionError(message: localized("This session cannot use that model.")) }
-        try session.changeModel(to: ref)
+        session.changeModel(to: ref, inPlace: runnerServes(ref, in: session))
         keep(session)
+    }
+
+    /// Whether the session's current runner can serve `ref` itself: a CLI runner a model of its own tool, known from the model that answered or the one it started on, and an API-key runner another HTTP model. A failed runner serves none.
+    private func runnerServes(_ ref: AIModelRef, in session: AgentSession) -> Bool {
+        guard let runner = session.runner else { return false }
+        if case .failed = session.state { return false }
+        let route = (try? dependencies.sessionRoute(ref)) ?? .commandLine
+        if runner is any AgentCommandLineRunning {
+            guard route == .commandLine, let provider = (session.model ?? session.runnerModel)?.provider else { return false }
+            return provider == ref.provider
+        }
+        if case .http = route { return true }
+        return false
+    }
+
+    /// Gives a session a new runner for its chosen model, in a folder of its own since the old runner removes its folder as it ends, and ends the old runner, whose Codex thread stays only under Keep Codex's Copy of Agent Conversations; true then. A runner that serves the model after all, as one on the route's default whose first reply named its tool, switches in place and stays, and the result is false.
+    private func switchRunner(of session: AgentSession) throws -> Bool {
+        guard let old = session.runner else { return false }
+        if let ref = session.requestedModel, runnerServes(ref, in: session), session.switchInPlace(to: ref) { return false }
+        // The old runner keeps its ticket when the new one cannot start, since a process it starts later presents that ticket.
+        let ticket = session.ticket
+        let runner: any AgentSessionRunning
+        do {
+            runner = try makeRunner(for: session, folderID: UUID())
+        } catch {
+            session.ticket = ticket
+            throw error
+        }
+        session.replaceRunner(runner, processRecord: dependencies.processRecord)
+        updateSessionsChannel()
+        let keepsThread = keepsCodexCopy(of: session)
+        Task { await old.end(keepingThread: keepsThread) }
+        return true
     }
 
     /// Starts a session on the chosen model and sends its first message, which holds the task and the handles of the attached tabs. Throws a sentence when the space is gone or the Agents Persona cannot be recorded, and the runner's refusals, such as for a task that starts with `/`, which then stays in the composer.
@@ -1038,7 +1162,12 @@ import Foundation
         var personaID = start.personaID
         var spaceID = start.spaceID
         var attached = start.attachedTabIDs
-        if start.usesAgentsPersona {
+        if let privateID = start.privateSessionID {
+            // A private window's session stands in for the Persona and the space, and has neither.
+            guard host.hasPrivateSession(privateID) else { throw SessionError(message: localized("The private window was closed.")) }
+            personaID = privateID
+            spaceID = privateID
+        } else if start.usesAgentsPersona {
             guard canChangeSettings else { throw SessionError(message: localized("Arch cannot record the Agents Persona until it reads its agent settings.")) }
             personaID = agentsPersona(saving: true)
             guard let first = host.spaces(in: personaID).first else { throw SessionError(message: localized("The Agents Persona has no space.")) }
@@ -1046,7 +1175,7 @@ import Foundation
             // The selected tab belongs to another Persona, so the session reads it only once the user shares it.
             attached = []
         }
-        guard host.spaces(in: personaID).contains(where: { $0.id == spaceID }) else { throw SessionError(message: localized("The session's space was deleted.")) }
+        guard start.privateSessionID != nil || host.spaces(in: personaID).contains(where: { $0.id == spaceID }) else { throw SessionError(message: localized("The session's space was deleted.")) }
         // The session starts in the mode its start names: the one the user picked in the panel, or an outside client's within its grant (`AgentTaskPlan`). Settings' mode is only the panel's first choice.
         let mode = start.mode
         var scope = AgentSiteScope(searchResults: host.searchResultsAddress)
@@ -1061,7 +1190,7 @@ import Foundation
             throw SessionError(message: localized("The source page changed or is no longer shared. Turn off Share reader excerpt to continue."))
         }
         tabs.compactMap(\.url).forEach { scope.add($0) }
-        let session = AgentSession(title: AgentSession.title(forTask: start.task), personaID: personaID, spaceID: spaceID, origin: start.origin, mode: mode,
+        let session = AgentSession(title: AgentSession.title(forTask: start.task), personaID: personaID, spaceID: spaceID, privateSessionID: start.privateSessionID, origin: start.origin, mode: mode,
                                    model: start.model, effort: start.effort, scope: scope, attachedTabIDs: tabs.map(\.id), tools: [])
         session.readerExcerpt = start.readerExcerpt
         session.tabRange = start.tabRange ?? settings.newSessionTabRange
@@ -1103,17 +1232,18 @@ import Foundation
     }
 
     /// Chooses the session runner. Only a CLI runner receives a ticket, a working directory, and the bundled MCP tool.
-    func makeRunner(for session: AgentSession) throws -> any AgentSessionRunning {
-        if !session.isFromOutsideClient, case .http(let model) = try dependencies.sessionRoute(session.requestedModel) {
+    func makeRunner(for session: AgentSession, folderID: UUID? = nil) throws -> any AgentSessionRunning {
+        if case .http(let model) = try dependencies.sessionRoute(session.requestedModel) {
             session.ticket = nil
             return AgentAPISession(client: dependencies.apiClient, tools: SessionTools(service: self, session: session), model: model,
-                                   instructions: sessionInstructions(), id: session.id)
+                                   instructions: sessionInstructions(), id: session.id, isPrivate: session.isPrivate)
         }
         guard let ticket = AgentSessionTicket.make() else { throw SessionError(message: localized("The session ticket could not be created.")) }
         session.ticket = ticket
-        let folder = dependencies.sessionFolder(session.id)
+        let folder = dependencies.sessionFolder(folderID ?? session.id)
         let skills = AgentSessionSkills.skills(inSessionFolder: folder)
-        let server = AIAgentToolServer(executable: dependencies.mcpExecutable, arguments: ["--session"], environment: [AgentMCPServer.ticketVariable: ticket.text], tools: session.reportedTools)
+        let server = AIAgentToolServer(executable: dependencies.mcpExecutable, arguments: ["--session"], environment: [AgentMCPServer.ticketVariable: ticket.text], tools: session.reportedTools,
+                                       startupTimeoutSeconds: settings.toolServerStartSeconds)
         var request = AIAgentSessionRequest(model: session.requestedModel, instructions: sessionInstructions(), toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
         request.usesToolServers = settings.inAppAgentsUseToolServers
         var runner = try dependencies.startRunner(request)
@@ -1172,6 +1302,10 @@ import Foundation
             self.toolsDidChange(forSession: session.id)
         }
         session.describe = { [weak self] error in self?.describe(error) ?? (error.localizedDescription, .retry) }
+        session.switchRunner = { [weak self, weak session] in
+            guard let self, let session else { return false }
+            return try self.switchRunner(of: session)
+        }
         sessionObservers[session.id] = session.$isTurnRunning.combineLatest(session.$state.map { $0 == .waitingForUser })
             .removeDuplicates(by: ==)
             .dropFirst()
@@ -1188,8 +1322,6 @@ import Foundation
             return (dependencies.providerMessage(error), .retry)
         case .notConfigured, .budgetReached:
             return (error.localizedDescription, .openAISettings)
-        case .blockedByPolicy(.agentMessageIsCommand):
-            return (error.localizedDescription, nil)
         default:
             return (error.localizedDescription, .retry)
         }
@@ -1207,7 +1339,8 @@ import Foundation
         await old.end(keepingThread: false)
         guard !session.hasEnded, session.callEpoch == epoch, !Task.isCancelled else { return }
         do {
-            session.replaceRunner(try makeRunner(for: session), processRecord: dependencies.processRecord)
+            // A folder of its own, since a runner the session left for another model may still be removing the session's first folder.
+            session.replaceRunner(try makeRunner(for: session, folderID: UUID()), processRecord: dependencies.processRecord)
             updateSessionsChannel()
             session.retryLastMessage()
         } catch {
@@ -1225,7 +1358,7 @@ import Foundation
         sessionObservers[id] = nil
         endWatches(of: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
-        await session.end(keepingThread: keepsCodexCopy)
+        await session.end(keepingThread: keepsCodexCopy(of: session))
         updateSessionsChannel()
     }
 
@@ -1236,7 +1369,7 @@ import Foundation
         sessionObservers[id] = nil
         endWatches(of: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
-        await session.end(keepingThread: keepingThread || keepsCodexCopy)
+        await session.end(keepingThread: !session.isPrivate && (keepingThread || keepsCodexCopy))
         updateSessionsChannel()
     }
 
@@ -1278,7 +1411,11 @@ import Foundation
             let once = Once(continuation)
             let ending = Task { @MainActor in
                 await withTaskGroup(of: Void.self) { group in
-                    for session in live { group.addTask { await session.end(keepingThread: keepsCopy) } }
+                    for session in live {
+                        // A private window's session keeps nothing, Codex's copy of its thread included.
+                        let keeps = keepsCopy && !session.isPrivate
+                        group.addTask { await session.end(keepingThread: keeps) }
+                    }
                 }
                 once.resume()
             }
@@ -1292,7 +1429,8 @@ import Foundation
 
     /// A deleted Persona takes its sessions with it; a deleted space stops its sessions, which stay in the panel until deleted.
     private func sessionsPlacesDidChange(personas: Set<UUID>) {
-        for session in sessions where !personas.contains(session.personaID) {
+        // A private window's session has no Persona or space; it ends with its window (`closePrivateSessions(_:)`).
+        for session in sessions where !session.isPrivate && !personas.contains(session.personaID) {
             Task { await deleteSession(session.id) }
         }
         for session in sessions where personas.contains(session.personaID) && !session.hasEnded && !host.spaces(in: session.personaID).contains(where: { $0.id == session.spaceID }) {
@@ -1326,11 +1464,34 @@ import Foundation
     }
 
     public func place(of session: AgentSession) -> String {
-        place(personaID: session.personaID, spaceID: session.spaceID)
+        session.isPrivate ? Self.privateWindowPlace : place(personaID: session.personaID, spaceID: session.spaceID)
     }
 
     func place(of draft: AgentComposerContext) -> String {
-        draft.usesAgentsPersona ? agentsPersonaPlace : place(personaID: draft.personaID, spaceID: draft.spaceID, fallback: draft.place)
+        if draft.privateSessionID != nil { return Self.privateWindowPlace }
+        return draft.usesAgentsPersona ? agentsPersonaPlace : place(personaID: draft.personaID, spaceID: draft.spaceID, fallback: draft.place)
+    }
+
+    /// Where a private window's session works, in place of "Persona / Space".
+    public static var privateWindowPlace: String { localized("Private Window") }
+
+    /// A private window closed: each session that ran in its session ends and goes, with its agent tabs, its watches, the CLI's thread, and its activity entries, which never reached the disk.
+    public func closePrivateSessions(_ privateSessionID: UUID) async {
+        let closing = sessions.filter { $0.privateSessionID == privateSessionID }
+        guard !closing.isEmpty else { return }
+        sessions.removeAll { $0.privateSessionID == privateSessionID }
+        for session in closing {
+            sessionObservers[session.id] = nil
+            endWatches(of: session.id)
+            approvals.end(owner: session.id, because: "The private window closed.")
+            for connection in connections.values where connection.sessionID == session.id { endpoint?.close(connection.id) }
+            session.endAccess(because: "The private window closed.")
+        }
+        updateSessionsChannel()
+        for session in closing { await session.finishEnding(keepingThread: false) }
+        // After the turns end, so that an entry a step records as its turn stops goes too.
+        activity.forget(sessions: Set(closing.map(\.id)))
+        updateSessionsChannel()
     }
 
     // MARK: Session settings
@@ -1379,13 +1540,49 @@ import Foundation
         save()
     }
 
+    /// Settings' approval windows and waits (`AgentLimits`): each takes effect for the cards, sheets, and calls that start after the change; the tool server's start timeout applies to sessions whose CLI starts after it. CLI tool-call deadlines follow the CLI's technical range independently.
+    public func setOutsideApprovalMinutes(_ minutes: Int) {
+        guard canChangeSettings, minutes > 0 else { return }
+        settings.outsideApprovalMinutes = minutes
+        save()
+    }
+
+    public func setInAppApprovalMinutes(_ minutes: Int) {
+        guard canChangeSettings, minutes > 0 else { return }
+        settings.inAppApprovalMinutes = minutes
+        save()
+    }
+
+    public func setCallAnswerSeconds(_ seconds: Int) {
+        guard canChangeSettings, seconds > 0 else { return }
+        settings.callAnswerSeconds = seconds
+        save()
+    }
+
+    public func setToolServerStartSeconds(_ seconds: Int) {
+        guard canChangeSettings, seconds > 0 else { return }
+        settings.toolServerStartSeconds = seconds
+        save()
+    }
+
+    /// Ask for Touch ID When Allowing Programs: the grant sheets that open after the change follow it.
+    public func setGrantsAskForTouchID(_ isOn: Bool) {
+        guard canChangeSettings else { return }
+        settings.grantsAskForTouchID = isOn
+        save()
+    }
+
     // MARK: Session connections
 
     func startHookCLI(_ binding: AgentHookCLIRun, feature: AIFeatureID, models: [AIModelRef], turns: Int, instructions: String) throws -> any AgentSessionRunning {
         let server = AIAgentToolServer(executable: dependencies.mcpExecutable, arguments: ["--session"],
-                                      environment: [AgentMCPServer.ticketVariable: binding.ticket.text], tools: binding.tools.map(\.name))
+                                      environment: [AgentMCPServer.ticketVariable: binding.ticket.text], tools: binding.tools.map(\.name),
+                                      startupTimeoutSeconds: settings.toolServerStartSeconds)
+        // A hook's agent gets Arch's skills and the user's own, as a task does; a skill runs only with the tools the hook's grant lists.
+        let folder = dependencies.sessionFolder(binding.id)
+        let skills = AgentSessionSkills.skills(inSessionFolder: folder)
         var request = AIAgentSessionRequest(feature: feature, route: .models(models), instructions: instructions, toolServer: server, id: binding.id,
-                                            folder: dependencies.sessionFolder(binding.id), maxTurns: turns, ephemeral: true)
+                                            folder: folder, skills: skills, maxTurns: turns, ephemeral: true)
         // A hook's run checks its known providers; an outside client's, which has none, checks none (`docs/hooks.md`, Known providers).
         request.knownProviders = binding.knownProviders.isEmpty ? nil : binding.knownProviders
         hookCLIs[binding.id] = binding
@@ -1393,6 +1590,12 @@ import Foundation
         do {
             guard endpoint != nil else { throw AIError.invalidRequest(channelProblem ?? "The hook could not open its local tool connection.") }
             let runner = try dependencies.startRunner(request)
+            do {
+                try AgentSessionSkills.write(skills)
+            } catch {
+                Task { await runner.end(keepingThread: false) }
+                throw SessionError(message: localized("The session's skills could not be written: \(error.localizedDescription)"))
+            }
             runner.processDidStart = { [weak binding, record = dependencies.processRecord] pid in
                 binding?.spawnedProcess = record(pid)
                 binding?.ready.close()
@@ -1446,9 +1649,7 @@ import Foundation
     }
 
     func listedTools(for session: AgentSession) -> [String] {
-        AgentToolHost.sessionTools(for: session.mode, scopes: AgentGrantScopes(searchHistory: searchesHistory(session), startTasks: false))
-            .filter { $0.name != "request_tab" || session.origin == .app }
-            .map(\.name)
+        AgentToolHost.sessionTools(for: session.mode, scopes: AgentGrantScopes(searchHistory: searchesHistory(session), startTasks: false)).map(\.name)
     }
 
     /// `tools/list` on a session's connection: the tools its mode allows. A list that differs from the last one reported, as after a mode change, reaches the runner, whose start check accepts it in a later `init`.
@@ -1470,9 +1671,6 @@ import Foundation
 
     /// A shell hook run's call, which the run's handler answers with the hook's grant and the run's tabs.
     private func callShellHook(_ run: ShellHookRunAccess, params: AgentJSON?, on connection: ClientConnection, requestID: AgentRPCID) {
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "This connection already runs \(AgentLimits.callsPerConnection) calls."))
-        }
         guard let call = try? params?.decode(as: AgentToolCall.self) else {
             return replyError(connection, requestID, .invalidParams("tools/call needs a tool's name and its arguments."))
         }
@@ -1488,9 +1686,6 @@ import Foundation
 
     /// Dispatches a shell hook's call within its connection limit and run grant.
     private func callHook(_ hook: AgentHookCLIRun, params: AgentJSON?, on connection: ClientConnection, requestID: AgentRPCID) {
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "The connection has too many running calls."))
-        }
         guard let call = try? params?.decode(as: AgentToolCall.self) else {
             return replyError(connection, requestID, .invalidParams("tools/call needs a tool's name and its arguments."))
         }
@@ -1503,11 +1698,8 @@ import Foundation
         }
     }
 
-    /// A session's call: held until the model's first output for at most 10 seconds, then refused, so that no page data flows before the start check passed; held while the user has taken the session over; counted against the session's limits; run by the tool host; and shown as a step. The runner's idle timer pauses meanwhile.
+    /// A session's call: held until the model's first output for at most 10 seconds, then refused, so that no page data flows before the start check passed; held while the user has taken the session over; run by the tool host; and shown as a step. The runner's idle timer pauses meanwhile.
     private func sessionCall(_ params: AgentJSON?, of session: AgentSession, on connection: ClientConnection, requestID: AgentRPCID) {
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "This connection already runs \(AgentLimits.callsPerConnection) calls."))
-        }
         guard let call = try? params?.decode(as: AgentToolCall.self) else {
             return replyError(connection, requestID, .invalidParams("tools/call needs a tool's name and its arguments."))
         }
@@ -1544,9 +1736,11 @@ import Foundation
         case ("ask_user", .timeout), ("request_tab", .timeout): decision = .timedOut
         default: decision = outcome.decision ?? .auto
         }
+        // A private window's session keeps its entries in memory only, and they go with the window.
         activity.record(AgentActivityEntry(date: dependencies.now(), event: .toolCall, grantID: session.grantID, sessionID: session.id, clientName: session.clientName,
-                                           personaID: session.personaID, tool: tool?.name, toolClass: tool?.toolClass.rawValue, site: outcome.site,
-                                           decision: decision, rule: result.status == .refused ? result.code : nil, outcome: result.status.rawValue))
+                                           personaID: session.isPrivate ? nil : session.personaID, tool: tool?.name, toolClass: tool?.toolClass.rawValue, site: outcome.site,
+                                           decision: decision, rule: result.status == .refused ? result.code : nil, outcome: result.status.rawValue),
+                        persisted: !session.isPrivate)
     }
 
     /// The tool host bound to a session, as an HTTP session's loop runs it; tests run a CLI session's calls through it too.
@@ -1642,7 +1836,7 @@ import Foundation
     /// Shared permission, turn, and budget checks for CLI and HTTP sessions.
     private func sessionResult(of call: AgentToolCall, in session: AgentSession, arrivedAt epoch: Int, connectionID: UUID? = nil, callID: Int? = nil,
                                isConnected: () -> Bool = { true }) async -> AgentToolHost.Outcome {
-        // The call's waits for the user, while the session is taken over and on its cards, share one time from its arrival, so that it answers before the CLI's tool timeout.
+        // The call's waits for the user, while the session is taken over and on its cards, share the user's chosen approval window from its arrival.
         let deadline = dependencies.now().addingTimeInterval(sessionQuestionWindow)
         guard await session.ready.wait(timeout: sessionReadyWait) else {
             if Task.isCancelled { return AgentToolHost.ended }
@@ -1660,7 +1854,7 @@ import Foundation
         guard !Task.isCancelled, isConnected() else {
             return AgentToolHost.Outcome(result: AgentToolResult(status: .refused, code: "stopped", text: "The call was cancelled."))
         }
-        if let refusal = session.countCall() { return AgentToolHost.Outcome(result: refusal) }
+        session.countCall()
         var toolHost = toolHost(connectionID: connectionID, callID: callID)
         toolHost.approvalWindow = sessionQuestionWindow
         toolHost.callDeadline = deadline
@@ -1687,7 +1881,7 @@ import Foundation
         } else if call.name == "list_sessions" {
             outcome = AgentToolHost.Outcome(result: listSessions(besides: session))
         } else if call.name == "read_session" {
-            outcome = AgentToolHost.Outcome(result: readSession(call.arguments))
+            outcome = AgentToolHost.Outcome(result: readSession(call.arguments, from: session))
         } else {
             outcome = await toolHost.runSession(call, in: session, searchesHistory: searchesHistory(session))
         }
@@ -1711,15 +1905,21 @@ import Foundation
         return withInstructions
     }
 
+    /// A private window's session stays inside its private session: only sessions of the same private window list or read it.
+    static func mayRead(_ session: AgentSession, from current: AgentSession) -> Bool {
+        session.privateSessionID == nil || session.privateSessionID == current.privateSessionID
+    }
+
     /// `list_sessions`: the other sessions, newest first.
     private func listSessions(besides current: AgentSession) -> AgentToolResult {
-        let others = Array(sessions.filter { $0.id != current.id }.reversed())
+        let others = Array(sessions.filter { $0.id != current.id && Self.mayRead($0, from: current) }.reversed())
         let names = Dictionary(host.personas.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         var rows: [AgentJSON] = []
         var lines: [String] = []
         for session in others {
             let state = session.hasEnded ? "ended" : "\(session.state)"
-            let persona = names[session.personaID] ?? ""
+            // A private window's session belongs to no Persona; its place is its window.
+            let persona = session.isPrivate ? "Private Window" : names[session.personaID] ?? ""
             rows.append(["id": .string(session.id.uuidString), "title": .string(session.title), "state": .string(state), "mode": .string(session.mode.rawValue), "persona": .string(persona)])
             lines.append("\(session.id.uuidString)  \(session.title)  \(state)  \(session.mode.rawValue)  \(persona)")
         }
@@ -1728,8 +1928,8 @@ import Foundation
     }
 
     /// `read_session`: another session's transcript as text.
-    private func readSession(_ arguments: [String: AgentJSON]) -> AgentToolResult {
-        guard let text = arguments["session"]?.stringValue, let id = UUID(uuidString: text), let session = session(withID: id) else {
+    private func readSession(_ arguments: [String: AgentJSON], from current: AgentSession) -> AgentToolResult {
+        guard let text = arguments["session"]?.stringValue, let id = UUID(uuidString: text), let session = session(withID: id), Self.mayRead(session, from: current) else {
             return AgentToolResult(status: .error, code: "sessionNotFound", text: "No session has that id. Call list_sessions.")
         }
         let items = session.transcript.items
@@ -1760,7 +1960,6 @@ import Foundation
                                structured: ["session": .string(id.uuidString), "title": .string(session.title), "offset": .number(Double(offset)), "end": .number(Double(end)), "count": .number(Double(items.count))])
     }
 
-    /// An in-app session's `propose_hook`: the caps of hooks from programs within the session's Persona, the same proposal sheet and Touch ID, and, once allowed, a hook of the user's own, since the user asked for it in Arch.
     /// An in-app session's `propose_hook`, as the session's mode decides: Read Only refuses it, Ask Before Acting asks once on the panel's card with the script, and Act in Agent Tabs and Always Allow add it at once as the user's own hook.
     private func proposeSessionHook(_ call: AgentToolCall, in session: AgentSession) async -> AgentToolHost.Outcome {
         if let problem = AgentToolHost.problem(with: call.arguments, for: AgentToolCatalog.proposeHook) { return AgentToolHost.error("invalidArguments", problem) }
@@ -1808,11 +2007,14 @@ import Foundation
     /// The card keeps local titles and addresses. Only the resulting read handle goes to the model.
     private func requestSharedTab(_ call: AgentToolCall, in session: AgentSession, epoch: Int, generation: Int,
                                   connectionID: UUID?, deadline: Date, isConnected: () -> Bool) async -> AgentToolResult {
-        guard canEditAttachments(of: session) else {
-            return AgentToolResult(status: .refused, code: "notAvailable", text: "Only a task started in Arch can ask to share a tab here.")
-        }
+        guard self.session(withID: session.id) === session, !session.hasEnded else { return AgentToolHost.ended.result }
         if let problem = AgentToolHost.problem(with: call.arguments, for: AgentToolCatalog.sessionTabRequest) {
             return AgentToolResult(status: .error, code: "invalidArguments", text: problem)
+        }
+        // In Always Allow the session already acts in every tab its range reaches, so no card asks the user to share one.
+        if session.mode == .alwaysAllow { return AgentToolHost.alwaysAllowTabRequest }
+        if case .outsideClient(_, _, true) = session.origin {
+            return AgentToolResult(status: .denied, code: "notAvailable", text: AgentToolHost.deniedApprovalsReason)
         }
         guard session.acceptsQuestions, session.isTurnRunning else { return AgentToolHost.ended.result }
         let acting = call.arguments["access"]?.stringValue == "act"
@@ -1823,7 +2025,7 @@ import Foundation
         // No card asked the user, so nothing reads as their refusal.
         guard !choices.isEmpty else { return AgentToolResult(status: .refused, code: "notAvailable", text: "No other eligible tab is open in the tabs this session reaches.") }
         let now = dependencies.now()
-        let card = AgentApproval(ownerID: session.id, clientName: session.title, isOutsideClient: false,
+        let card = AgentApproval(ownerID: session.id, clientName: session.cardName, isOutsideClient: session.isFromOutsideClient,
                                  kind: .shareSessionTab(choices), isSensitive: false, offers: [.deny],
                                  action: acting ? localized("Choose a tab for this session to read and act in") : localized("Choose a tab for this session to read"), agentSays: call.arguments["reason"]?.stringValue,
                                  connectionID: connectionID, createdAt: now, deadline: min(now.addingTimeInterval(sessionQuestionWindow), deadline))
@@ -1863,14 +2065,14 @@ import Foundation
     /// Starts an outside client's session only when its grant permits agent tasks.
     private func startTask(_ params: AgentJSON?, for grant: AgentGrant, identity: AgentClientIdentity, on connection: ClientConnection, requestID: AgentRPCID) {
         guard grant.scopes.startTasks else {
-            return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Revoke it in Settings \u{25B8} AI \u{25B8} Agents and allow it again with that scope."))
+            return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the client's row in Settings \u{25B8} AI \u{25B8} Agents."))
         }
         guard let start = try? params?.decode(as: AgentTaskStart.self), !start.task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return replyError(connection, requestID, .invalidParams("task/start needs the task's text."))
         }
         let plan: AgentTaskPlan
         do {
-            plan = try AgentTaskPlan.make(for: start, grant: grant, spaces: grant.allowedSpaces(in: host), models: dependencies.agentModels().filter { dependencies.subscriptionToolName($0.provider) != nil })
+            plan = try AgentTaskPlan.make(for: start, grant: grant, spaces: grant.allowedSpaces(in: host), models: dependencies.agentModels())
         } catch {
             return replyError(connection, requestID, .invalidParams((error as? AgentTaskPlan.Refusal)?.message ?? "\(error)"))
         }
@@ -2039,9 +2241,6 @@ import Foundation
     /// Checks and dispatches one outside-client tool call within the connection's limits.
     private func call(_ params: AgentJSON?, on connection: ClientConnection, requestID: AgentRPCID) {
         guard let identity = connection.identity else { return }
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "This connection already runs \(AgentLimits.callsPerConnection) calls."))
-        }
         guard let call = try? params?.decode(as: AgentToolCall.self) else {
             return replyError(connection, requestID, .invalidParams("tools/call needs a tool's name and its arguments."))
         }
@@ -2091,35 +2290,35 @@ import Foundation
     }
 
     /// A call's entry in the activity log: its tool and class, the site, and the decision, the given one or else the refusal's or the outcome's.
-    func recordCall(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant, client: String, decision given: AgentActivityEntry.Decision? = nil) {
+    func recordCall(_ outcome: AgentToolHost.Outcome, of call: AgentToolCall, for grant: AgentGrant, client: String, decision given: AgentActivityEntry.Decision? = nil, privateSessionID: UUID? = nil) {
         let result = outcome.result
         let tool = AgentToolCatalog.tool(named: call.name)
         let decision = given ?? (result.status == .refused ? .refused : outcome.decision ?? .auto)
-        activity.record(AgentActivityEntry(date: dependencies.now(), event: .toolCall, grantID: grant.id, clientName: client, personaID: grant.personaID,
-                                           tool: tool?.name, toolClass: tool?.toolClass.rawValue, site: outcome.site, decision: decision,
-                                           rule: decision == .refused ? result.code : nil, outcome: result.status.rawValue))
+        activity.record(AgentActivityEntry(date: dependencies.now(), event: .toolCall, grantID: grant.id, clientName: client, personaID: privateSessionID == nil ? grant.personaID : nil,
+                                           tool: tool?.name, toolClass: tool?.toolClass.rawValue, site: privateSessionID == nil ? outcome.site : nil, decision: decision,
+                                           rule: decision == .refused ? result.code : nil, outcome: result.status.rawValue), persisted: privateSessionID == nil)
     }
 
     // MARK: Agent tabs
 
-    /// The tool host's record of a grant, made at its first call this launch with today's calls from the activity log.
+    /// The tool host's record of a grant, made at its first call this launch.
     func state(for grant: AgentGrant) -> AgentGrantState {
         if let state = states[grant.id] { return state }
         let state = AgentGrantState()
-        let now = dependencies.now()
-        state.seedCalls(activity.callsToday(of: grant.id, at: now), at: now)
         states[grant.id] = state
         return state
     }
 
     /// What the tool host keeps for an owner of agent tabs: a grant's state from its first call, or a session's own.
-    private func toolState(of ownerID: UUID) -> AgentGrantState? {
-        states[ownerID] ?? pluginAccesses[ownerID].flatMap { $0.isCurrent() ? $0.state : nil } ?? session(withID: ownerID)?.toolState
+    private func toolState(of ownerID: UUID, tabID: UUID? = nil) -> AgentGrantState? {
+        if let tabID, let run = runService?.toolAccess(of: ownerID, tabID: tabID) { return run.state }
+        return states[ownerID] ?? pluginAccesses[ownerID].flatMap { $0.isCurrent() ? $0.state : nil } ?? session(withID: ownerID)?.toolState ?? runService?.toolAccess(of: ownerID)?.state
     }
 
     /// Who owns an agent tab, as a tool client with its kind and mode: a session, a plugin's access, or a grant.
-    private func toolClient(of ownerID: UUID) -> AgentToolClient? {
-        session(withID: ownerID).map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:))
+    private func toolClient(of ownerID: UUID, tabID: UUID? = nil) -> AgentToolClient? {
+        if let tabID, let run = runService?.toolAccess(of: ownerID, tabID: tabID) { return run.client }
+        return session(withID: ownerID).map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:)) ?? runService?.toolAccess(of: ownerID)?.client
     }
 
     /// What an agent tab reported, for its owner's next result and cards. Each document a session's agent tab finishes is an address the session has seen (Site scope and navigation).
@@ -2136,11 +2335,11 @@ import Foundation
         default: break
         }
         if let session, !session.hasEnded, case .loaded(let url?, _) = report { session.scope.see(url) }
-        let client = toolClient(of: ownerID)
+        let client = toolClient(of: ownerID, tabID: tabID)
         var tools = toolHost()
         // A session's cards about its pages' downloads and links to other apps wait as long as its other cards.
         if session != nil { tools.approvalWindow = sessionQuestionWindow }
-        tools.tab(tabID, of: ownerID, didReport: report, state: toolState(of: ownerID), client: client)
+        tools.tab(tabID, of: ownerID, didReport: report, state: toolState(of: ownerID, tabID: tabID), client: client)
     }
 
     /// A file chooser of a page in an agent tab, which asks on its owner's P7 card and waits as long as the owner's other cards that a page starts. A session that has ended gives the page no file.
@@ -2148,10 +2347,10 @@ import Foundation
         guard pluginTabIsInScope(tabID, ownerID: ownerID) else { return chooser.deny() }
         let session = session(withID: ownerID)
         if session?.hasEnded == true { return chooser.deny() }
-        let client = toolClient(of: ownerID)
+        let client = toolClient(of: ownerID, tabID: tabID)
         var tools = toolHost()
         if session != nil { tools.approvalWindow = sessionQuestionWindow }
-        tools.askAboutFileChooser(chooser, in: tabID, of: ownerID, state: toolState(of: ownerID), client: client)
+        tools.askAboutFileChooser(chooser, in: tabID, of: ownerID, state: toolState(of: ownerID, tabID: tabID), client: client)
     }
 
     /// Lets the tool host decide whether an agent tab may load this address.
@@ -2163,7 +2362,7 @@ import Foundation
         }
         // The site scope holds a redirect back only in Ask Before Acting; the other modes follow it, as they open any address the agent writes.
         let session = session(withID: ownerID)
-        return toolHost().tab(tabID, mayLoad: url, kind: kind, state: toolState(of: ownerID), scope: session?.mode == .askBeforeActing ? session?.scope : nil)
+        return toolHost().tab(tabID, mayLoad: url, kind: kind, state: toolState(of: ownerID, tabID: tabID), scope: session?.mode == .askBeforeActing ? session?.scope : nil)
     }
 
     /// A call's step in the agent panel: the tool host's sentence for the user, or the tool and its tab, with how it ended.
@@ -2405,6 +2604,14 @@ extension AgentService {
         outsidePrograms.busSubscription = bus.subscribe(BrowserEventFilter(tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in self?.deliver(event) }
     }
 
+    /// Private events reach only plugin instances running in that private session.
+    public func attachPrivateEvents(_ bus: BrowserEventBus) {
+        privatePluginEvents?.cancel()
+        privatePluginEvents = bus.subscribe(BrowserEventFilter(tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in
+            self?.deliverPluginEvent(event, isPrivate: true)
+        }
+    }
+
     /// The tools of outside programs beside the tool host's: `watch_events` with Watch Browser Events, and before a grant, since the grant sheet may allow it.
     static func programTools(for grant: AgentGrant?) -> [String] {
         [AgentToolCatalog.renameTab.name] + (grant.map { $0.scopes.watchEvents } ?? true ? [AgentToolCatalog.watchEvents.name] : []) + [AgentToolCatalog.proposeHook.name]
@@ -2444,7 +2651,7 @@ extension AgentService {
             defer { connection.runningCalls -= 1 }
             guard let grant = await grantForCall(from: connection, identity, requestID: requestID), connections[connection.id] != nil else { return }
             guard grant.scopes.watchEvents else {
-                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Watch Browser Events. Revoke it in Settings \u{25B8} AI \u{25B8} Agents and allow it again with that scope."))
+                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Watch Browser Events. Turn it on in the client's row in Settings \u{25B8} AI \u{25B8} Agents."))
             }
             let match: AgentEventMatch
             switch AgentEventMatch.make(subscribe.filter, spaces: grant.allowedSpaces(in: host)) {
@@ -2452,8 +2659,8 @@ extension AgentService {
             case .failure(let error): return replyError(connection, requestID, error)
             }
             let events = outsidePrograms.subscriptions[connection.id] ?? AgentConnectionEvents(grantID: grant.id)
-            guard events.grantID == grant.id, !events.isFull else {
-                return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "A connection holds at most \(AgentLimits.subscriptionsPerConnection) subscriptions."))
+            guard events.grantID == grant.id else {
+                return replyError(connection, requestID, .invalidRequest("This connection's subscriptions belong to another grant."))
             }
             outsidePrograms.subscriptions[connection.id] = events
             let id = events.add(match)
@@ -2477,7 +2684,7 @@ extension AgentService {
         reply(connection, requestID, ["unsubscribed": .bool(outsidePrograms.subscriptions[connection.id]?.remove(id) ?? false)])
     }
 
-    /// Writes the connection's queued events after the current event has reached every subscriber, after saying how many each subscription dropped.
+    /// Writes the connection's queued events after the current event has reached every subscriber, in their arrival order.
     private func scheduleFlush(of connectionID: UUID, _ events: AgentConnectionEvents) {
         guard !events.flushScheduled else { return }
         events.flushScheduled = true
@@ -2485,10 +2692,6 @@ extension AgentService {
             MainActor.assumeIsolated {
                 guard let self, let events = self.outsidePrograms.subscriptions[connectionID] else { return }
                 events.flushScheduled = false
-                for (subscription, count) in events.dropped.sorted(by: { $0.key < $1.key }) {
-                    self.endpoint?.send(.notification(method: AgentControlMethod.eventsDroppedNotification, params: ["subscription": .number(Double(subscription)), "count": .number(Double(count))]), to: connectionID)
-                }
-                events.dropped = [:]
                 let queued = events.queue
                 events.queue = []
                 for item in queued {
@@ -2510,12 +2713,9 @@ extension AgentService {
         hookRegistrar.grantsDidChange(inForce: Set(grants.filter(grantsInForce()).map(\.client.key)))
     }
 
-    /// `hooks/list`, `hooks/add`, and `hooks/remove`, each for a client with a grant of any level, which the first asks for as a tool call does. `hooks/add` checks the proposal against the caps of hooks from outside programs, says it waits for the user, and answers once the user answered the registry's proposal sheet.
+    /// Hook reads follow the grant; adding and removing refuse Read Only, ask in Ask Before Acting, and run directly in automatic modes.
     private func hookCall(_ method: String, _ params: AgentJSON?, on connection: ClientConnection, requestID: AgentRPCID) {
         guard let identity = connection.identity else { return }
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "This connection already runs \(AgentLimits.callsPerConnection) calls."))
-        }
         // The connection's close cancels the call, which closes an open proposal sheet unanswered.
         let running = connection.startCall(requestID)
         running.task = Task {
@@ -2535,6 +2735,30 @@ extension AgentService {
                 guard let text = params?["hook"]?.stringValue, let id = UUID(uuidString: text) else {
                     return replyError(connection, requestID, .invalidParams("hooks/remove takes the hook's ID, as hooks list shows it."))
                 }
+                guard grant.level != .readOnly else {
+                    return replyError(connection, requestID, Self.noGrantError("Read Only does not remove hooks."))
+                }
+                guard let hook = registrar.hooks(addedBy: identity.key).first(where: { $0.id == id }) else {
+                    return reply(connection, requestID, ["removed": false])
+                }
+                if grant.level == .askBeforeActing {
+                    let tools = toolHost(connectionID: connection.id)
+                    let now = dependencies.now()
+                    var card = AgentApproval(ownerID: grant.id, clientName: identity.displayName, isOutsideClient: true, kind: .step,
+                                             isSensitive: false, offers: [.allowOnce, .deny, .denyAndStop], action: "Remove the hook \u{201C}\(hook.name)\u{201D}",
+                                             connectionID: connection.id, createdAt: now, deadline: now.addingTimeInterval(tools.approvalWindow))
+                    card.displayAction = localized("Remove the hook \u{201C}\(hook.name)\u{201D}")
+                    let answer = await tools.request(card, for: AgentToolClient(grant: grant))
+                    guard connections[connection.id] != nil, !running.isCancelled else { return }
+                    guard answer.allows else {
+                        return replyError(connection, requestID, Self.noGrantError("The hook was not removed because its approval was not granted."))
+                    }
+                }
+                var currentGrant = self.grant(for: identity, connectionID: connection.id)
+                currentGrant?.lastUsedAt = grant.lastUsedAt
+                guard currentGrant == grant else {
+                    return replyError(connection, requestID, Self.noGrantError("The client's grant changed before the hook could be removed. Try again."))
+                }
                 reply(connection, requestID, ["removed": .bool(registrar.remove(id, addedBy: identity.key))])
             default:
                 guard let add = try? params?.decode(as: AgentHookAdd.self) else {
@@ -2551,12 +2775,13 @@ extension AgentService {
         }
     }
 
-    /// Checks a proposal against the caps of hooks from programs, within the grant's Persona and spaces, and returns the registrar's answer as `hooks/add` and `propose_hook` report it. `waiting` runs once the proposal passed the checks and the sheet is about to show.
+    /// Checks a proposal against its grant, within the grant's Persona and spaces, and returns the registrar's answer as `hooks/add` and `propose_hook` report it. `waiting` runs once the proposal passed the checks, before the registrar adds it or shows the sheet.
     func proposeHook(_ add: AgentHookAdd, registrar: any AgentHookRegistrar, grant: AgentGrant, waiting: () -> Void = {},
                      propose: (AgentHookProposal) async -> AgentHookDecision) async -> AgentHookAddResult {
+        guard grant.level != .readOnly else { return AgentHookAddResult(status: .refused, message: "Read Only does not add hooks.") }
         do {
             let proposal = try AgentHookProposal.make(add, grant: grant, spaces: grant.allowedSpaces(in: host))
-            waiting()
+            if grant.level == .askBeforeActing { waiting() }
             switch await propose(proposal) {
             case .added(let id): return AgentHookAddResult(status: .added, hook: id)
             case .declined(let reason): return AgentHookAddResult(status: .declined, message: reason)
@@ -2594,15 +2819,13 @@ extension AgentService {
     /// An outside client's call: `watch_events` reads the grant's event buffer here, with the tool host's argument check and daily count, and every other tool, `rename_tab` with P19's card among them, runs in the tool host.
     private func runOutsideCall(_ call: AgentToolCall, for grant: AgentGrant, connectionID: UUID, callID: Int?) async -> AgentToolHost.Outcome {
         if call.name == AgentToolCatalog.proposeHook.name { return await proposeHookCall(call, for: grant) }
+        if let watched = await runGrantWatchTool(call, for: grant) { return watched }
         guard call.name == AgentToolCatalog.watchEvents.name else {
             return await toolHost(connectionID: connectionID, callID: callID).run(call, for: grant, state: state(for: grant))
         }
         if let problem = AgentToolHost.problem(with: call.arguments, for: AgentToolCatalog.watchEvents) { return AgentToolHost.error("invalidArguments", problem) }
         guard grant.scopes.watchEvents else {
             return AgentToolHost.Outcome(result: AgentToolResult(status: .refused, code: "eventsScope", text: "This client's grant does not include Watch Browser Events, so it cannot watch events."))
-        }
-        guard state(for: grant).countCall(at: dependencies.now()) else {
-            return AgentToolHost.error("limitReached", "This client made \(AgentToolHost.number(AgentLimits.toolCallsPerGrantPerDay)) tool calls today, the most for a day. Its calls work again tomorrow.")
         }
         return await AgentToolHost.watchEvents(call.arguments, buffer: outsidePrograms.buffer(for: grant.id))
     }
@@ -2614,25 +2837,24 @@ extension AgentService {
     /// `agent/run` from an outside client with Start Agent Tasks, asked for a grant first as a tool call is: one run under `agentRun` with `AgentRunGrant.forClient(_:)`, recorded with its model and outcome in the activity log, whose tool calls the runner records too. The client's connection closing cancels it.
     private func runAgent(_ params: AgentJSON?, on connection: ClientConnection, requestID: AgentRPCID) {
         guard let identity = connection.identity else { return }
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "This connection already runs \(AgentLimits.callsPerConnection) calls."))
-        }
         guard case .object(let fields)? = params else { return replyError(connection, requestID, .invalidParams("agent/run takes the run's options as one object.")) }
         let running = connection.startCall(requestID)
         running.task = Task {
             defer { connection.endCall(running) }
             guard let grant = await grantForCall(from: connection, identity, requestID: requestID, call: running), connections[connection.id] != nil, !running.isCancelled else { return }
             guard grant.scopes.startTasks else {
-                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Revoke it in Settings \u{25B8} AI \u{25B8} Agents and allow it again with that scope."))
+                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the client's row in Settings \u{25B8} AI \u{25B8} Agents."))
             }
             if usedThisLaunch.insert(grant.id).inserted { record(.firstUse, grant: grant) }
             touch(grant)
             endpoint?.send(.notification(method: AgentControlMethod.progressNotification, params: ["call": requestID.json, "message": "The agent runs in Arch\u{2026}"]), to: connection.id)
             let runID = UUID()
             let result = await outsideRun(fields, for: grant, identity: identity, run: runID)
-            activity.record(AgentActivityEntry(date: dependencies.now(), event: .agentRun, grantID: grant.id, clientName: identity.displayName, personaID: grant.personaID,
-                                               decision: result.status == .refused ? .refused : .auto, rule: result.status == .refused ? result.code : nil, outcome: result.status.rawValue,
-                                               model: result.model.map { "\($0.provider.rawValue)/\($0.model)" }, runID: runID))
+            if fields["record"] != .string(AgentRunRecord.none.rawValue) {
+                activity.record(AgentActivityEntry(date: dependencies.now(), event: .agentRun, grantID: grant.id, clientName: identity.displayName, personaID: grant.personaID,
+                                                   decision: result.status == .refused ? .refused : .auto, rule: result.status == .refused ? result.code : nil, outcome: result.status.rawValue,
+                                                   model: result.model.map { "\($0.provider.rawValue)/\($0.model)" }, runID: runID))
+            }
             guard !running.isCancelled, connections[connection.id] != nil else { return }
             reply(connection, requestID, clientJSON(of: result, for: grant))
         }
@@ -2660,9 +2882,6 @@ extension AgentService {
         guard let id = connection.sessionID, let run = shellHookRuns[id], let agentRun = run.agentRun else {
             return replyError(connection, requestID, .methodNotFound(AgentControlMethod.agentRun))
         }
-        guard connection.runningCalls < AgentLimits.callsPerConnection else {
-            return replyError(connection, requestID, AgentRPCError(code: AgentControlErrorCode.busy, message: "This connection already runs \(AgentLimits.callsPerConnection) calls."))
-        }
         guard case .object(let fields)? = params else { return replyError(connection, requestID, .invalidParams("agent/run takes the run's options as one object.")) }
         let running = connection.startCall(requestID)
         running.task = Task {
@@ -2678,12 +2897,15 @@ extension AgentService {
         func refused(_ code: String, _ message: String) -> AgentRunResult { AgentRunResult(status: .refused, code: code, message: message) }
         var fields = given
         let state = plugin?.state ?? state(for: grant)
-        let own = host.agentTabs(of: grant.id).filter { !$0.isPrivate }
-        let shared = (plugin.map { toolHost().userTabs(for: AgentToolClient(plugin: $0)) }
-            ?? host.tabs(withIDs: Set(state.handles.sharedTabIDs)).filter { $0.agentOwnerID == nil })
-            .filter { !$0.isPrivate }
-        let allowedSpaces = Set(grant.allowedSpaces(in: host).map(\.id))
-        let reachable = (own + shared).filter { $0.spaceID.map(allowedSpaces.contains) ?? (grant.scope?.spaceIDs == nil) }
+        let privateID = plugin?.privateSessionID
+        let client = plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+        let tools = toolHost()
+        let own = host.agentTabs(of: grant.id).filter { tools.isInScope($0, client) }
+        let shared = (plugin != nil || grant.level == .alwaysAllow
+            ? tools.userTabs(for: client)
+            : host.tabs(withIDs: Set(state.handles.sharedTabIDs)).filter { $0.agentOwnerID == nil })
+            .filter { tools.isInScope($0, client) }
+        let reachable = own + shared
         var ids = reachable.map(\.id)
         if let value = fields.removeValue(forKey: "tabs") {
             guard case .array(let items) = value else { return refused("invalidArguments", "tabs takes a list of this client's tab handles, such as [\"t1\"].") }
@@ -2698,7 +2920,7 @@ extension AgentService {
         let page = fields["tabAccess"] == .string(AgentRunTabAccess.page.rawValue)
         fields["tabAccess"] = fields["tabAccess"] ?? .string(AgentRunTabAccess.title.rawValue)
         var defaultTools = page ? [AgentToolCatalog.renameTab.name, "read_text", "snapshot"] : [AgentToolCatalog.renameTab.name]
-        if let plugin, plugin.record.choice.level == .readOnly || plugin.record.choice.approvals == .ask {
+        if grant.level == .readOnly {
             defaultTools.removeAll { $0 == AgentToolCatalog.renameTab.name }
         }
         fields["tools"] = fields["tools"] ?? .array(defaultTools.map(AgentJSON.string))
@@ -2718,16 +2940,53 @@ extension AgentService {
         }
         var request = AgentRunRequest(options: options, tabs: ids, allowedTabs: Set(reachable.map(\.id)), documents: documents, documentIDs: documentIDs, knownProviders: nil,
                                       origin: .outsideClient(grant: grant.id, run: run), promptSource: .program(name: identity.displayName), feature: .agentRun, grant: .forClient(grant))
-        if let plugin {
-            request.isCurrent = { plugin.isCurrent() }
-            if plugin.record.choice.level == .readOnly || plugin.record.choice.approvals == .ask {
-                request.grant.tools.remove(AgentToolCatalog.renameTab.name)
+        request.isCurrent = { [weak self] in plugin?.isCurrent() ?? (self?.grants.contains(grant) == true) }
+        request.makeToolClient = { [weak self] in
+            guard plugin?.isCurrent() ?? (self?.grants.contains(grant) == true) else { return nil }
+            return plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+        }
+        request.actingSharedTabs = state.handles.actingSharedTabIDs.intersection(ids)
+        request.currentTabAccess = { [weak self] tab in
+            guard let self, plugin?.isCurrent() ?? self.grants.contains(grant) else { return .notTheClients }
+            let client = plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+            return self.toolHost().access(to: tab, client, state: plugin?.state ?? self.state(for: grant))
+        }
+        if grant.level == .readOnly { request.grant.tools.remove(AgentToolCatalog.renameTab.name) }
+        request.browserGrant = grant
+        request.snapshotValues = { [weak self] arguments, tab, _ in
+            guard let self, plugin?.isCurrent() ?? self.grants.contains(grant) else { return (false, AgentToolHost.ended.result) }
+            let liveClient = plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+            let liveState = plugin?.state ?? self.state(for: grant)
+            let handle = liveState.handles.tabs.handle(for: tab.id)
+            let resolved = await self.toolHost().revealValues(arguments, tab: tab, handle: handle, client: liveClient, state: liveState, box: nil)
+            guard plugin?.isCurrent() ?? self.grants.contains(grant) else { return (false, AgentToolHost.ended.result) }
+            switch resolved {
+            case .value(let reveal): return (reveal, nil)
+            case .outcome(let failure): return (false, failure.result)
             }
         }
-        request.browserGrant = grant
+        request.privateSessionID = privateID
+        if privateID != nil {
+            request.options.record = .none
+            request.grant.minimumRecord = .none
+            request.grant.maximumRecord = .none
+        }
         request.sharedTabs = Set(shared.map(\.id)).intersection(ids)
         request.renamingSharedTabs = state.handles.renamingSharedTabIDs.intersection(request.sharedTabs)
-        if let plugin, plugin.record.choice.level == .actInAllTabs, plugin.record.choice.approvals == .automatic {
+        if grant.level == .alwaysAllow || (plugin?.record.choice.level == .actInAllTabs && plugin?.record.choice.approvals == .automatic) {
+            request.renamingSharedTabs = request.sharedTabs
+        }
+        if options.tools.contains(AgentToolCatalog.renameTab.name), grant.level != .readOnly,
+           plugin?.record.choice.approvals == .ask || (grant.level == .askBeforeActing && !request.sharedTabs.isSubset(of: request.renamingSharedTabs)) {
+            let now = dependencies.now()
+            var card = AgentApproval(ownerID: grant.id, clientName: identity.displayName, isOutsideClient: true, kind: .step,
+                                     rules: [.p19], isSensitive: false, offers: [.allowOnce, .deny, .denyAndStop],
+                                     action: "Let this agent run rename the tabs it reaches", createdAt: now, deadline: now.addingTimeInterval(tools.approvalWindow))
+            card.displayAction = localized("Let this agent run rename the tabs it reaches")
+            let answer = await tools.request(card, for: client)
+            guard answer.allows, !Task.isCancelled, client.isCurrent else {
+                return refused("approvalDenied", "The agent run was not started because its approval was not granted.")
+            }
             request.renamingSharedTabs = request.sharedTabs
         }
         let personas = grant.allowedPersonas(in: host).filter { persona in
@@ -2736,7 +2995,7 @@ extension AgentService {
                 ids.contains(tab.id) && (tab.spaceID.map(spaces.contains) ?? host.userTabs(in: persona.id).contains { $0.id == tab.id })
             }
         }
-        guard personas.count == 1, let personaID = personas.first?.id else { return refused("mixedPersonas", "An agent run needs tabs from exactly one allowed Persona.") }
+        let personaID = privateID ?? personas.first?.id ?? grant.personaID
         return await runs.run(request, personaID: personaID) { id, name, document, applying in
             naming?.suggestName(name, forTab: id, showing: document, byGrant: grant.id, applying: applying) ?? false
         }

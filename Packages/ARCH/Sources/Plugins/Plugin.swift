@@ -76,15 +76,15 @@ public protocol PluginContext: AnyObject {
     func downloads() throws -> [PluginDownload]
     /// Needs `downloads.rename`; returns false when the completed file cannot take the suggested name.
     func renameDownload(_ id: UUID, to name: String) throws -> Bool
-    /// Needs `history`. The pages that the plugin's Persona visited whose address or title contains the text, ignoring the spaces at either end and the case of ASCII letters, or all of them for empty text, most visited first, each with its title, visit count, and last visit in that Persona, so that nothing of other Personas' visits shows. At most `limit` entries, and never more than 100 (`PluginManager.historyLimit`). A plugin with `ai` gets none on a site excluded from AI, and still up to `limit` of the others. Throws `PluginError.stopped` once the instance stops, also while the search runs.
+    /// Needs `history`. The pages that the plugin's Persona visited whose address or title contains the text, ignoring the spaces at either end and the case of ASCII letters, or all of them for empty text, most visited first, each with its title, visit count, and last visit in that Persona, so that nothing of other Personas' visits shows. At most `limit` entries, with no cap past it. A plugin with `ai` gets none on a site excluded from AI, and still up to `limit` of the others. Throws `PluginError.stopped` once the instance stops, also while the search runs.
     func history(matching text: String, limit: Int) async throws -> [PluginHistoryEntry]
     /// Posts a local notification under this plugin's name. Needs `notifications`.
     func notify(title: String, body: String) throws
-    /// Sends one bounded HTTPS request to a host in the `network` grant, without browser cookies or credentials.
+    /// Sends an HTTP(S) request to a host in the `network` grant, without ambient browser cookies or credentials.
     func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
     /// Needs `agent.browse`. Calls the same browser tool host as outside agents, within this Persona. History also needs `history`; this grants no agent runs or event subscription.
     func callAgentTool(_ name: String, arguments: [String: PluginValue]) async throws -> PluginValue
-    /// Needs `tabs.manage`. Opens a tab at the web address, `http` or `https`, in the space the options name, which must be one of the Persona's, or else in the last main window's space while it is the Persona's, or the Persona's first space, in the engine they name or the default engine, where a new tab that the user opens goes, and selects it unless they say not to, as `selectTab(_:)` does. Returns its identifier. The tab's opening, its selection with the space switch that the selection brings, and its first address and first load come with the plugin as their cause, and the plugin hears of them, as a web extension hears of the tabs it creates. Until the user acts in the tab's page, as with a click there, or loads an address in it, it downloads no file without asking, and at a file's address it closes without downloading. Throws `PluginError.invalidAddress` for any other address, `notGranted` for a space that is not the Persona's, `tooManyTabs` once the plugin has opened 10 tabs within the last minute, and `closed` once the Persona is gone.
+    /// Needs `tabs.manage`. Opens a tab at the web address, `http` or `https`, in the space the options name, which must be one of the Persona's, or else in the last main window's space while it is the Persona's, or the Persona's first space, in the engine they name or the default engine, where a new tab that the user opens goes, and selects it unless they say not to, as `selectTab(_:)` does. Returns its identifier. The tab's opening, its selection with the space switch that the selection brings, and its first address and first load come with the plugin as their cause, and the plugin hears of them, as a web extension hears of the tabs it creates. Until the user acts in the tab's page, as with a click there, or loads an address in it, it downloads no file without asking, and at a file's address it closes without downloading. Throws `PluginError.invalidAddress` for any other address, `notGranted` for a space that is not the Persona's, and `closed` once the Persona is gone.
     func openTab(_ url: URL, _ options: PluginOpenTabOptions) throws -> PluginTab.ID
     /// Needs `tabs.manage`. Closes one of the tabs the plugin reaches without asking its page, as a web extension's `tabs.remove` does: a pinned tab unloads and keeps its place, a favorite's tab ends, and any other tab joins the closed list, from which Reopen Last Closed Tab and the Library reopen it; ⌘Z then reopens none of the tabs that the user closed before it, as after a page's own close. The close, and the selection of another tab in each window that had the tab selected, come with the plugin as their cause, and the plugin hears of them. Throws `PluginError.notGranted` for any other tab, and `stopped` for the event's tab of a hook step of the plugin once the scheduler has stopped the step, since the tab can show another document by then; a script plugin's panel closes outside any step.
     func closeTab(_ id: PluginTab.ID) throws
@@ -98,7 +98,7 @@ public protocol PluginContext: AnyObject {
     func renameTab(_ id: PluginTab.ID, to name: String?) throws -> Bool
     /// Needs `ai`. The AI interface under the plugin's own feature, `plugin.<id>`, whose requests carry text only: each request goes out under that feature and its route, whatever feature, route, or model it names. The client belongs to the plugin's hook step that runs at this call, if any, and a script plugin's panel's to none: its requests count toward the scheduler's pause, end with `cancelled` when the scheduler stops the step, and end at once after that, so a plugin asks for a client for each request. Every request stops when the instance stops.
     func ai() throws -> any AIClient
-    /// Runs the script once in the main frame of the tab's page, in the world of the plugin's page scripts, as the body of a function with the world's channel as `arch`, and returns what the body returns at once as JSON: null for `undefined`, a function, or a symbol. A script that has to wait sends its result with `arch.send`. The tab must be one the plugin reaches, its document one the granted sites cover, and for a plugin that reaches its sites `whenInvoked` on the host where the user ran one of its commands in the tab, and for a plugin with `ai` neither the document nor the address the tab shows on a site excluded from AI; the script runs only while the granted sites cover the document, and its value comes back only while the tab still shows that document. Throws `PluginError.notGranted` for another tab, `siteNotGranted` for a page outside the sites, `noPage` for a tab without a page to run in or whose page changed meanwhile, `invalidPageScript` for a script the plugin may not run, `pageScriptFailed` with what the script threw, `pageRunUnavailable` where the tab's engine could run the script only with the user's gesture, as a WebKit tab while the flags switch plugins' page runs off, `timedOut` for a run that the page leaves unanswered for the hang limit, 10 seconds, as while a script loops, and `stopped` for one that the instance's stop ends.
+    /// Runs the script once in the main frame of the tab's page, in the world of the plugin's page scripts, as the body of a function with the world's channel as `arch`, and returns what the body returns at once as JSON: null for `undefined`, a function, or a symbol. A script that has to wait sends its result with `arch.send`. The tab must be one the plugin reaches, its document one the granted sites cover, and for a plugin that reaches its sites `whenInvoked` on the host where the user ran one of its commands in the tab, and for a plugin with `ai` neither the document nor the address the tab shows on a site excluded from AI; the script runs only while the granted sites cover the document, and its value comes back only while the tab still shows that document. Throws `PluginError.notGranted` for another tab, `siteNotGranted` for a page outside the sites, `noPage` for a tab without a page to run in or whose page changed meanwhile, `invalidPageScript` for a script the plugin may not run, `pageScriptFailed` with what the script threw, `pageRunUnavailable` where the tab's engine could run the script only with the user's gesture, as a WebKit tab while the flags switch plugins' page runs off, `timedOut` for a run that the page leaves unanswered for the hang limit where one is set, or that Chromium's engine gives up on after its 10-second wait, and `stopped` for one that the instance's stop ends.
     func runPageScript(_ script: PluginScript, in tab: PluginTab.ID) async throws -> PluginValue
     /// Delivers the value to the `arch.onMessage` listeners of the plugin's page scripts in the main frame of the tab's page, under the rules of `runPageScript(_:in:)` for the tab and its page, without the user's gesture: where the tab's engine could deliver it only with the gesture, as a WebKit tab while the flags switch plugins' page runs off, it throws `PluginError.pageRunUnavailable`. Nothing happens where no page script listens.
     func postMessage(_ message: PluginValue, toTab tab: PluginTab.ID) throws
@@ -459,7 +459,7 @@ extension PluginValue: Codable {
 public protocol PluginStorage: AnyObject {
     /// Nil for a key the storage does not hold, and for a reserved key.
     func value(forKey key: String) -> PluginValue?
-    /// nil removes the key. Throws `PluginError.reservedKey` for a key that starts with the prefix of the plugin's settings, `PluginError.quotaExceeded` when the storage would grow past its limit, and an encoding error for a value JSON cannot hold, such as infinity or arrays and objects nested more than 510 levels deep; the storage then keeps its previous value.
+    /// nil removes the key. Throws `PluginError.reservedKey` for a key that starts with the prefix of the plugin's settings and an encoding error for a value JSON cannot hold, such as infinity or arrays and objects nested more than 510 levels deep; the storage then keeps its previous value.
     func setValue(_ value: PluginValue?, forKey key: String) throws
     /// In ascending order, without the reserved keys.
     func allKeys() -> [String]
@@ -469,7 +469,7 @@ public protocol PluginStorage: AnyObject {
 @MainActor
 public protocol PluginSecrets: AnyObject {
     func secret(forKey key: String) async throws -> String?
-    /// nil deletes the Keychain item. Throws `PluginError.quotaExceeded` for a secret of more than 16 KB, and for a new key once the plugin keeps 64 secrets in the Persona, its secret settings among them.
+    /// nil deletes the Keychain item. No count or size caps a plugin's secrets; a Keychain failure throws.
     func setSecret(_ secret: String?, forKey key: String) async throws
 }
 
@@ -515,18 +515,12 @@ public enum PluginError: Error, Hashable, Sendable {
     case pageRunUnavailable
     /// The address that the plugin would open a tab at is not a web page's, `http` or `https`, such as a file's or an internal page's, as the text gives it.
     case invalidAddress(String)
-    /// The plugin has opened as many tabs within the last minute as it may, 10 (`PluginManager.tabOpenLimit`).
-    case tooManyTabs
-    /// The network request names an address that is not HTTPS on port 443 at a granted host, or a host that does not resolve or resolves to an address that is not public.
+    /// The network request names an invalid HTTP(S) destination, a host outside its grant, or a host that does not resolve.
     case hostRefused
     /// The request reached no host or lost its connection: no network, a refused connection, a certificate that is not valid for the host, or a connection that broke before the response ended.
     case networkUnavailable
-    /// A redirect leaves the grant, uses another scheme, or exceeds five hops.
+    /// A redirect leaves the grant, uses another scheme, or goes past the redirects that Settings ▸ Plugins' Redirects to Follow allows.
     case redirectRefused
-    /// A plugin started 60 network requests within a minute.
-    case rateLimited
-    /// The network response exceeds five megabytes.
-    case responseTooLarge
     /// A network response has no HTTP status or is not UTF-8 text.
     case invalidResponse
     /// A network request has an unsupported method, refused header, or oversized body.
@@ -557,12 +551,9 @@ extension PluginError: LocalizedError {
         case let .pageScriptFailed(message): return message
         case .pageRunUnavailable: return localized("Arch cannot reach this tab\u{2019}s page for the plugin without your gesture now.")
         case let .invalidAddress(text): return localized("\u{201C}\(text)\u{201D} is not the address of a web page.")
-        case .tooManyTabs: return localized("The plugin opened as many tabs within a minute as it may.")
         case .hostRefused: return localized("The plugin may not reach this network host.")
         case .networkUnavailable: return localized("The plugin's network request could not reach its host.")
         case .redirectRefused: return localized("The network redirect is outside the plugin's grant.")
-        case .rateLimited: return localized("The plugin has made as many requests within a minute as it may.")
-        case .responseTooLarge: return localized("The network response is too large.")
         case .invalidResponse: return localized("The network response is not UTF-8 text.")
         case .invalidRequest: return localized("The network request has an unsupported method, header, or body.")
         }

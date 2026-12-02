@@ -65,7 +65,17 @@ final class EngineRuntime {
     private var personaEngines: [Persona.ID: PersonaEngines] = [:]
     /// Private runtime keys are never Persona IDs in `personas`, and never acquire a profile folder.
     private var privateRuntimes: [UUID: [EngineKind: EngineRuntime]] = [:]
-    private var privateDownloads: [DownloadEntry] = []
+    /// The downloads of the private windows' sessions, which leave no record. The private windows' event source follows them.
+    @Published private(set) var privateDownloads: [DownloadEntry] = []
+    /// The Persona each private window that the user opened was opened from, by its session: the Persona of the window that was in front, else of the last main window, else the default Persona. The allowed plugins, extensions, and hooks run in each window's isolated session.
+    private var privateOrigins: [UUID: Persona.ID] = [:]
+    private var privateOriginSpaces: [UUID: Space.ID] = [:]
+    /// Each private window's copy of its Persona's plugins, with the plugins the user allows in private windows (`PluginManager.init(privateWindow:of:runtimes:events:browserHost:)`), by session.
+    private var privatePlugins: [UUID: PluginManager] = [:]
+    /// Each private window's runtime of the web extensions the user allows in private windows, over the session's in-memory profiles, by session.
+    private var privateWebExtensions: [UUID: WebExtensionRuntime] = [:]
+    /// The private windows' sessions that closed, whose identifiers still name no Persona: a late call for their plugins gets a closed copy rather than a Persona's manager.
+    private var endedPrivateSessions: Set<UUID> = []
     /// The runtimes of Personas deleted since launch, kept without tabs until quit, because the download items in their rows refer to their download lists and profiles unowned.
     private var retiredPersonaEngines: [PersonaEngines] = []
     /// The deleted Personas whose stored data is still on disk.
@@ -240,6 +250,7 @@ final class EngineRuntime {
         folders = snapshot.folders?.filter { folder in snapshot.spaces.contains { $0.id == folder.spaceID } } ?? []
         closedTabs = snapshot.closedTabs ?? []
         downloadNotifier.showWaitingAgent = { [weak self] owner in self?.showWaitingAgent(owner) }
+        downloadNotifier.showEndedAgent = { [weak self] owner in self?.showEndedAgent(owner) }
         start(primary)
         nativeMessagingHosts.gateWidens = { [weak self] in await self?.takeGatedVersionsOutOfChromium() }
         // The default Persona's runtime of the primary engine starts with the session, so the other engine's runtime in that Persona, whenever it starts, takes its cookies from the primary engine.
@@ -269,6 +280,8 @@ final class EngineRuntime {
             AIService.shared.hooks.scheduler.cancel(subject: tab, otherThan: address, documentID: documentID)
         }
         eventSource.attach(to: self)
+        privateEventSource.documentDidChange = eventSource.documentDidChange
+        privateEventSource.attach(to: self)
         if removesLiveFolderData || repairsFavoriteRows { scheduleSave() }
     }
 
@@ -279,7 +292,7 @@ final class EngineRuntime {
 
     // MARK: Private windows
 
-    /// Opens independent in-memory storage, with no Persona, space, plugins, or saved window record.
+    /// Opens independent in-memory storage, with no Persona, space, or saved window record; allowed plugins use an isolated copy.
     @discardableResult
     public func openPrivateWindow(ownerID: UUID? = nil) -> BrowserWindowModel {
         let window = makePrivateWindow(ownerID: ownerID, createsNativeWindow: true)
@@ -288,14 +301,35 @@ final class EngineRuntime {
         return window
     }
 
-    /// The headless form lets session tests verify isolation without opening an AppKit window.
-    func makePrivateWindow(ownerID: UUID? = nil, createsNativeWindow: Bool = false) -> BrowserWindowModel {
+    /// Opens a private window as `openPrivateWindow(ownerID:)` does for the user, from the Persona `origin`, as for a private window that an extension of another private window asks for.
+    @discardableResult
+    func openPrivateWindow(from origin: Persona.ID) -> BrowserWindowModel {
+        let window = makePrivateWindow(createsNativeWindow: true, origin: origin)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    /// The headless form lets session tests verify isolation without opening an AppKit window. A window the user opens records the Persona it was opened from, `origin` or else that of the window in front, whose plugins, web extensions, and hooks that the user allows in private windows run in it.
+    func makePrivateWindow(ownerID: UUID? = nil, createsNativeWindow: Bool = false, origin: Persona.ID? = nil, originSpace: Space.ID? = nil) -> BrowserWindowModel {
         let id = UUID()
+        privateOrigins[id] = origin ?? activeWindow.flatMap { $0.isPrivate ? privateOrigins[$0.privateSessionID ?? id] : $0.personaID } ?? lastMainWindow?.personaID ?? Persona.defaultID
+        privateOriginSpaces[id] = originSpace ?? activeWindow.flatMap { $0.isPrivate ? privateOriginSpaces[$0.privateSessionID ?? id] : $0.currentSpaceID }
         privateRuntimes[id] = [:]
         let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: id, selectedTabID: nil, isSidebarVisible: true)
         let window = BrowserWindowModel(session: self, record: record, kind: .main, privateSessionID: id, privateOwnerID: ownerID)
         windows.insert(window, at: 0)
         if createsNativeWindow { windowControllers.append(BrowserWindowController(model: window, cascadingFrom: nil)) }
+        updateFocusedTab()
+        return window
+    }
+
+    /// A web extension can open another window within its existing isolated session.
+    func makeWindow(inPrivateSession id: UUID) -> BrowserWindowModel? {
+        guard hasPrivateSession(id), let existing = windows.first(where: { $0.privateSessionID == id }) else { return nil }
+        let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: id, selectedTabID: nil, isSidebarVisible: true)
+        let window = BrowserWindowModel(session: self, record: record, kind: .main, privateSessionID: id, privateOwnerID: existing.privateOwnerID)
+        windows.insert(window, at: 0)
+        if existing.nsWindow != nil { windowControllers.append(BrowserWindowController(model: window, cascadingFrom: existing.nsWindow)) }
         updateFocusedTab()
         return window
     }
@@ -312,13 +346,79 @@ final class EngineRuntime {
         let preferred = engine ?? defaultEngine
         let page = makeWebContents(url: url, engine: preferred, state: nil, in: id, agentTab: ownerID != nil)
         let tab = adoptPrivate(page, sessionID: id, ownerID: ownerID)
+        tab.privateWindowID = window.id
         tab.preferredEngine = preferred
         if select { window.selectTab(tab.id) }
         return tab
     }
 
+    /// Whether the private window's session with this ID is open.
+    func hasPrivateSession(_ id: UUID) -> Bool {
+        privateRuntimes[id] != nil
+    }
+
+    /// Whether the private window's session with this ID is open and the user opened its window, not an agent.
+    func isUserPrivateSession(_ id: UUID) -> Bool {
+        privateRuntimes[id] != nil && windows.contains { $0.privateSessionID == id && $0.privateOwnerID == nil }
+    }
+
+    /// The Persona whose private-window settings this session uses; nil once the session closed.
+    func privateOrigin(of id: UUID) -> Persona.ID? {
+        privateRuntimes[id] == nil ? nil : privateOrigins[id]
+    }
+
+    func privateOriginSpace(of id: UUID) -> Space.ID? {
+        privateRuntimes[id] == nil ? nil : privateOriginSpaces[id]
+    }
+
+    /// The private window's copy of the plugins of the Persona it was opened from, made at first use with a runtime of web extensions over the session's in-memory profiles. A session that has closed gets a copy that is closed at once and runs nothing.
+    private func privatePluginManager(of id: UUID) -> PluginManager {
+        if let plugins = privatePlugins[id] { return plugins }
+        let origin = privateOrigin(of: id)
+        let source = plugins(in: origin ?? Persona.defaultID)
+        let webExtensions = WebExtensionRuntime(persona: id, host: webExtensionHost, hostLinks: nativeMessagingHosts)
+        let plugins = PluginManager(privateWindow: id, of: source, runtimes: origin == nil ? [] : [webExtensions], events: privateEvents, browserHost: pluginBrowserHost)
+        guard origin != nil else {
+            plugins.close()
+            if privateRuntimes[id] != nil { privatePlugins[id] = plugins }
+            return plugins
+        }
+        plugins.nativeAppGate = nativeMessagingHosts
+        privatePlugins[id] = plugins
+        privateWebExtensions[id] = webExtensions
+        webExtensionHost.follow(webExtensions, of: id, in: self)
+        for runtime in (privateRuntimes[id] ?? [:]).values {
+            if let extensions = runtime.context.extensions { webExtensions.profileDidStart(with: extensions, of: runtime.kind) }
+        }
+        pluginPages.follow(plugins, of: id)
+        return plugins
+    }
+
+    /// The private session's in-memory profiles in the engines whose extension runtime runs in one, by engine, which start if they have not: WebKit's (`WKWebExtensionController` over a non-persistent configuration). Chromium's runtime gives an in-memory profile no extensions (`ChromiumApplication.createEphemeralBrowserContext(completion:)`), so its tabs in a private window run none.
+    private func privateExtensionEngines(of id: UUID) -> [EngineKind: any EngineExtensions] {
+        guard hasPrivateSession(id) else { return [:] }
+        var engines: [EngineKind: any EngineExtensions] = [:]
+        for kind in extensionRuntimeVersions.keys {
+            let runtime = privateRuntimes[id]?[kind] ?? privateRuntime(exactly: kind, sessionID: id)
+            if let extensions = runtime?.context.extensions { engines[kind] = extensions }
+        }
+        return engines
+    }
+
+    /// An agent tab of a session started in a private window: in that window's session, with its in-memory storage, among the window's tabs without selecting it. It keeps no history or favicon, as every private tab.
+    func openAgentTab(url: URL, engine: EngineKind?, owner: UUID, inPrivateSession id: UUID) -> Tab? {
+        guard hasPrivateSession(id) else { return nil }
+        let preferred = engine ?? defaultEngine
+        let page = makeWebContents(url: url, engine: preferred, state: nil, in: id, agentTab: true)
+        let tab = adoptPrivate(page, sessionID: id, ownerID: owner)
+        tab.preferredEngine = preferred
+        return tab
+    }
+
     func openPrivateAgentTab(url: URL, engine: EngineKind?, owner: AgentTabOwner) -> Tab? {
-        let window = openPrivateWindow(ownerID: owner.id)
+        let origin = spaces.first { $0.id == owner.spaceID }?.resolvedPersonaID ?? privateOrigin(of: owner.spaceID)
+        let window = makePrivateWindow(ownerID: owner.id, createsNativeWindow: true, origin: origin, originSpace: owner.spaceID)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
         return openPrivateTab(url: url, in: window, ownerID: owner.id, engine: engine)
     }
 
@@ -326,6 +426,8 @@ final class EngineRuntime {
     func adoptPrivate(_ page: any EngineWebContents, sessionID: UUID, ownerID: UUID?, opener: (any EngineWebContents)? = nil) -> Tab {
         let tab = makeTab(page, id: UUID(), spaceID: nil, personaID: sessionID, pinned: false)
         tab.privateAgentOwnerID = ownerID
+        tab.privateWindowID = opener.flatMap { page in tabs.first { $0.webContents === page }?.privateWindowID }
+            ?? windows.first { $0.privateSessionID == sessionID }?.id
         tab.opener = opener
         tabs.append(tab)
         return tab
@@ -334,29 +436,45 @@ final class EngineRuntime {
     private func privateRuntime(for kind: EngineKind, sessionID: UUID) -> EngineRuntime? {
         if let existing = privateRuntimes[sessionID]?[kind] { return existing }
         for candidate in [kind] + registry.registeredKinds.filter({ $0 != kind }) {
-            if let existing = privateRuntimes[sessionID]?[candidate] { return existing }
-            guard let application = application(for: candidate) else { continue }
-            var created: Result<any EngineBrowserContext, Error>?
-            application.createEphemeralBrowserContext { created = $0 }
-            guard let context = try? created?.get() else { continue }
-            let runtime = EngineRuntime(kind: candidate, personaID: sessionID, context: context, browser: application.createBrowser(context: context))
-            privateRuntimes[sessionID]?[candidate] = runtime
-            context.downloads.delegate = self
-            context.delegate = self
-            // One copy of global download preferences, without a subscription retaining this private context after close.
-            context.preferences.downloadFilePath = Self.savedDownloadsFolder
-            context.preferences.promptForDownloadPath = UserDefaults.standard.bool(forKey: Self.asksWhereToSaveDownloadsKey)
-            return runtime
+            if let runtime = privateRuntimes[sessionID]?[candidate] ?? privateRuntime(exactly: candidate, sessionID: sessionID) { return runtime }
         }
         return nil
     }
 
+    /// Starts the private session's in-memory profile in the engine `kind` only. A private session asks for one with extensions, which the engine gives where its extension runtime runs in memory, and the window's runtime of web extensions, once it exists, attaches it (`WebExtensionRuntime.profileDidStart(with:of:)`).
+    private func privateRuntime(exactly kind: EngineKind, sessionID: UUID) -> EngineRuntime? {
+        guard privateRuntimes[sessionID] != nil, let application = application(for: kind) else { return nil }
+        var created: Result<any EngineBrowserContext, Error>?
+        application.createEphemeralBrowserContext(runsExtensions: hasPrivateSession(sessionID)) { created = $0 }
+        guard let context = try? created?.get() else { return nil }
+        let runtime = EngineRuntime(kind: kind, personaID: sessionID, context: context, browser: application.createBrowser(context: context))
+        privateRuntimes[sessionID]?[kind] = runtime
+        context.downloads.delegate = self
+        context.delegate = self
+        // One copy of global download preferences, without a subscription retaining this private context after close.
+        context.preferences.downloadFilePath = Self.savedDownloadsFolder
+        context.preferences.promptForDownloadPath = UserDefaults.standard.bool(forKey: Self.asksWhereToSaveDownloadsKey)
+        if let extensions = context.extensions { privateWebExtensions[sessionID]?.profileDidStart(with: extensions, of: kind) }
+        return runtime
+    }
+
     private func closePrivateSession(_ id: UUID) {
+        // The agent sessions that ran in the window go with it. Their end runs in a task, which starts after this close, so the window's tabs close first and the sessions find them gone.
+        if let agents { Task { await agents.closePrivateSessions(id) } }
         for tab in tabs where tab.privateSessionID == id { removeTab(tab, closedRecord: nil, reason: .user) }
         privateDownloads.filter { $0.personaID == id && $0.canCancel }.forEach { $0.item.cancel() }
         privateDownloads.removeAll { $0.personaID == id }
         for page in downloadPages where page.runtime.personaID == id { page.runtime.browser.closeWebContents(page.webContents) }
         downloadPages.removeAll { $0.runtime.personaID == id }
+        // The plugins and web extensions that ran in the window stop, and what they kept in memory goes with them.
+        pluginPages.stopFollowing(id)
+        webExtensionHost.stopFollowing(id)
+        privatePlugins.removeValue(forKey: id)?.close()
+        privateWebExtensions[id] = nil
+        privateOrigins[id] = nil
+        privateOriginSpaces[id] = nil
+        endedPrivateSessions.insert(id)
+        privateSessionDidClose?(id)
         privateRuntimes.removeValue(forKey: id)?.values.forEach {
             $0.context.downloads.delegate = nil
             $0.context.delegate = nil
@@ -393,9 +511,33 @@ final class EngineRuntime {
     }
 
     /// Opening a notification selects its still-waiting conversation without navigating the user's page: in a window that already shows it, else in a main window of the owner's Persona, one without a panel first, whose composer draft stays kept otherwise.
+    /// A task-ended notice's click: the conversation opens, the running session or the one Arch kept, in a window already showing it, or else a main window of its Persona, as for a waiting agent; no card needs to wait.
+    func showEndedAgent(_ ownerID: UUID) {
+        guard let agents else { return }
+        if let privateID = agents.session(withID: ownerID)?.privateSessionID {
+            // A private window's session opens in its own private window, which it never leaves.
+            guard let window = windows.first(where: { $0.privateSessionID == privateID && $0.privateOwnerID == nil }) else { return }
+            window.openAgentConversation(ownerID)
+            window.nsWindow?.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let personaID = agents.session(withID: ownerID)?.personaID ?? agents.savedSessions.first(where: { $0.id == ownerID })?.personaID else { return }
+        let ownMain = windows.filter { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID }
+        let window = windows.first { !$0.isPrivate && $0.agentPanel == .session(ownerID) } ?? ownMain.first { $0.agentPanel == nil } ?? ownMain.first
+            ?? windows.first { !$0.isPrivate } ?? sidebarTarget()
+        window.openAgentConversation(ownerID)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+    }
+
     func showWaitingAgent(_ ownerID: UUID) {
         guard let agents, agents.pendingAttention(for: ownerID) else { return }
         let session = agents.session(withID: ownerID)
+        if let privateID = session?.privateSessionID {
+            guard let window = windows.first(where: { $0.privateSessionID == privateID && $0.privateOwnerID == nil }) else { return }
+            window.showAgentSession(ownerID)
+            window.nsWindow?.makeKeyAndOrderFront(nil)
+            return
+        }
         let panel: AgentPanelContent = session != nil ? .session(ownerID) : .client(ownerID)
         let personaID = session?.personaID ?? agents.grants.first { $0.id == ownerID }?.personaID
         let ownMain = windows.filter { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID }
@@ -478,8 +620,12 @@ final class EngineRuntime {
         window.prepareToClose()
         if window.kind == .main, !window.isPrivate { windowsToReopen = [window.record] }
         windows.removeAll { $0 === window }
-        if let id = window.privateSessionID, !windows.contains(where: { $0.privateSessionID == id }) {
-            closePrivateSession(id)
+        if let id = window.privateSessionID {
+            if windows.contains(where: { $0.privateSessionID == id }) {
+                for tab in window.privateTabs { removeTab(tab, closedRecord: nil, reason: .user) }
+            } else {
+                closePrivateSession(id)
+            }
         }
         applyPendingSyncEngines()
         windows.forEach { $0.updateShownTabs() }
@@ -1270,7 +1416,7 @@ final class EngineRuntime {
 
     /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:)`), which Chromium receives only with the browser it creates.
     func makeWebContents(url: URL?, engine: EngineKind?, state: Data?, in personaID: Persona.ID, agentTab: Bool = false) -> any EngineWebContents {
-        let pluginScripts = privateRuntimes[personaID] == nil ? plugins(in: personaID).contributions.pageScripts : []
+        let pluginScripts = plugins(in: personaID).contributions.pageScripts
         let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab)
         let requested = engine ?? defaultEngine
         // Without a profile the tab keeps its address in a stand-in, which opens the page once a profile can.
@@ -1353,7 +1499,7 @@ final class EngineRuntime {
                     self.agentMonitor?.agentTab(tab, owner: owner, didReport: .opened(tab: opened.id))
                     return
                 }
-                if disposition != .newBackgroundTab { self.windows.first { $0.privateSessionID == id }?.selectTab(opened.id) }
+                if disposition != .newBackgroundTab { self.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == opened.id } }?.selectTab(opened.id) }
                 return
             }
             if let owner = tab.agentOwnerID { return self.adoptAgentPopup(popup, targetURL: targetURL, opener: tab, owner: owner) }
@@ -1488,7 +1634,7 @@ final class EngineRuntime {
         tab.openURLInNewTab = { [weak self, weak tab] url in
             guard let self, let tab, self.allTabs.contains(where: { $0 === tab }) else { return }
             if tab.isPrivate {
-                if let window = self.windows.first(where: { $0.privateSessionID == tab.privateSessionID }) {
+                if let window = self.windows.first(where: { $0.privateSessionID == tab.privateSessionID && $0.privateTabs.contains { $0.id == tab.id } }) {
                     _ = self.openPrivateTab(url: url, in: window, engine: tab.preferredEngine, select: false)
                 }
                 return
@@ -1513,7 +1659,7 @@ final class EngineRuntime {
             guard let self, let tab else { return }
             let url = Self.searchResultsURL(for: text)
             if tab.isPrivate {
-                if let window = self.windows.first(where: { $0.privateSessionID == tab.privateSessionID }) {
+                if let window = self.windows.first(where: { $0.privateSessionID == tab.privateSessionID && $0.privateTabs.contains { $0.id == tab.id } }) {
                     _ = self.openPrivateTab(url: url, in: window, engine: tab.preferredEngine)
                 }
                 return
@@ -1559,13 +1705,18 @@ final class EngineRuntime {
         tab.chooseFiles = { [weak self, weak tab] request, completion in
             guard let self, let tab else { return completion(nil) }
             if let owner = tab.agentOwnerID { return self.chooseFiles(inAgentTab: tab, owner: owner, request: request, completion: completion) }
-            // A chooser that opens while an in-app session acts in the user's tab goes to that session, as in its own agent tabs (P7): its mode decides whether the agent answers with choose_files or the user on a card, so no panel the agent cannot answer opens on the user's screen.
-            if let agents = self.agents, let owner = agents.acting.actors(on: tab.id).first(where: { agents.session(withID: $0.id) != nil })?.id {
+            // A chooser that opens while an in-app session that may act in the user's tab acts in it goes to that session, as in its own agent tabs (P7): its mode decides whether the agent answers with choose_files or the user on a card, so no panel the agent cannot answer opens on the user's screen.
+            if let owner = self.agents?.actingSession(onUserTab: tab.id) {
                 return self.chooseFiles(inAgentTab: tab, owner: owner, request: request, completion: completion)
             }
             let panel = FileChooserPanel.make(for: request)
             let content = TabPromptContent.fileChooser(identity: PromptSiteIdentity.make(for: request.origin ?? request.pageOrigin, in: tab))
             self.enqueuePrompt(content, panel: panel, for: tab) { completion(TabPromptContent.fileChooserResult($0) ? FileChooserPanel.chosenURLs(of: panel) : nil) }
+        }
+        // A page's dialogs and HTTP sign-ins in the user's tab follow the mode of an in-app session that may act there while it acts in it, as in its own agent tabs (P9, P10).
+        tab.actingSessionOwner = { [weak self, weak tab] in
+            guard let self, let tab, tab.agentOwnerID == nil else { return nil }
+            return self.agents?.actingSession(onUserTab: tab.id)
         }
         // A tab is an agent's while an agent folder holds it.
         tab.agentOwnerOfFolder = { [weak self] id in self?.folders.first { $0.id == id }?.agentSessionID }
@@ -1583,7 +1734,7 @@ final class EngineRuntime {
     /// Selects a tab that no window shows. A space's tab goes to the front main window on its space, or else to the front main window of its Persona, which then shows the tab's space, so that a window of another Persona keeps its Persona / Space while one of the tab's Persona is open; only without either does it go to the sidebar target. A favorite's tab belongs to no space and leaves a window on its current space, so it goes to the front main window of its Persona, or else to the sidebar target moved to the Persona's preferred space, so that the window offers the tab's favorites and plugins.
     func selectUnshownTab(_ tab: Tab) {
         if let id = tab.privateSessionID {
-            windows.first { $0.privateSessionID == id }?.selectTab(tab.id)
+            windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == tab.id } }?.selectTab(tab.id)
             return
         }
         let window = windows.first { $0.kind == .main && !$0.isPrivate && tab.spaceID != nil && $0.currentSpaceID == tab.spaceID }
@@ -1711,12 +1862,13 @@ final class EngineRuntime {
         let favoriteID = favoriteTabs.first { $0.value === tab }?.key
         guard index != nil || favoriteID != nil else { return false }
         eventSource.tabWillClose(tab, reason: eventReason ?? BrowserTabCloseReason(reason))
+        privateEventSource.tabWillClose(tab, reason: eventReason ?? BrowserTabCloseReason(reason))
         let owner = tab.agentOwnerID
         let logs = owner == nil && !tab.isPrivate
         recordClose(of: tab, reason: reason, logs: logs)
         if let index { tabs.remove(at: index) }
         if let favoriteID { favoriteTabs[favoriteID] = nil }
-        if owner == nil, !tab.isPrivate { agentMonitor?.userDocumentDidEnd(in: tab.id, document: tab.documentID) }
+        if owner == nil { agentMonitor?.userDocumentDidEnd(in: tab.id, document: tab.documentID) }
         tabObservers[tab.id] = nil
         downloadOnlyTabIDs.remove(tab.id)
         retire(tab.webContents, of: tab.personaID)
@@ -1802,6 +1954,11 @@ final class EngineRuntime {
     /// Reopens the newest closed tab in its original space and folder, keeping its ID when available and its saved page when pinned, and selects it in the sidebar target. When its space is gone, it reopens in its Persona's preferred space, or in the sidebar target's current space once its Persona is gone too.
     /// The space of the tab that Reopen Closed Tab would reopen, for agents' `reopen_closed_tab`.
     var lastClosedTabSpaceID: UUID? { closedTabs.last?.spaceID }
+    /// A preflight ID only when reopening will preserve it; a collision would create a different tab.
+    var lastClosedTabID: UUID? {
+        guard let id = closedTabs.last?.id, !allTabs.contains(where: { $0.id == id }), !savedFavoriteTabs.values.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
 
     public func reopenLastClosedTab() {
         guard let record = closedTabs.popLast() else { return }
@@ -1974,8 +2131,9 @@ final class EngineRuntime {
         personaEngines[personaID]?.plugins
     }
 
-    /// The Persona's plugins, kept in its folder under the app's Application Support folder, created on first use, with the runtime of its web extensions, which reach the native apps that the host manifests in `nativeMessagingHosts` name, under the proof gate that staging and the review also follow.
+    /// The Persona's plugins, kept in its folder under the app's Application Support folder, created on first use, with the runtime of its web extensions, which reach the native apps that the host manifests in `nativeMessagingHosts` name, under the proof gate that staging and the review also follow. For a private window's session, its copy of the plugins of the Persona it was opened from (`privatePluginManager(of:)`).
     public func plugins(in personaID: Persona.ID) -> PluginManager {
+        if privateRuntimes[personaID] != nil || endedPrivateSessions.contains(personaID) { return privatePluginManager(of: personaID) }
         let engines = engines(of: personaID)
         if let plugins = engines.plugins { return plugins }
         let webExtensions = WebExtensionRuntime(persona: personaID, host: webExtensionHost, hostLinks: nativeMessagingHosts)
@@ -2013,7 +2171,7 @@ final class EngineRuntime {
 
     /// The name of the Persona's installed web extension whose page is at `url` (`WebExtensionRuntime.name(ofPageAt:)`), or nil for another address. It makes no runtime, since a Persona without one has no extension's page open.
     func extensionName(ofPageAt url: URL, in personaID: Persona.ID) -> String? {
-        personaEngines[personaID]?.webExtensions?.name(ofPageAt: url)
+        (privateWebExtensions[personaID] ?? personaEngines[personaID]?.webExtensions)?.name(ofPageAt: url)
     }
 
     /// Has the views that name the Persona's extension pages by their extensions read the names again, after an install, an update that renames an extension, or a removal changes `WebExtensionRuntime.pageNames` from `old` to `new`. Each of the Persona's tabs on a page outside the web schemes whose host is an identifier whose name changed announces a change, which the views that name the page follow: the address pill, a small window's top row, the sidebar's row, the tab switcher's and the palette's rows, the site settings popover's header, and floating developer tools each follow the tab, and the window's title follows the window's selected tab, which the window model passes on. Each of the Persona's windows whose palette is open announces one too, since the palette's Go to row names a typed address and its matches filter every tab by its name, which no tab's change reaches. A change that names no identifier differently, as a first list that names nothing, announces nothing.
@@ -2029,8 +2187,8 @@ final class EngineRuntime {
 
     /// The runtime of the Persona's web extensions, for their actions in the site settings popover.
     public func webExtensions(in personaID: Persona.ID) -> WebExtensionRuntime? {
-        guard privateRuntimes[personaID] == nil else { return nil }
         _ = plugins(in: personaID)
+        if privateRuntimes[personaID] != nil { return privateWebExtensions[personaID] }
         return engines(of: personaID).webExtensions
     }
 
@@ -2046,6 +2204,7 @@ final class EngineRuntime {
 
     /// The Persona's profiles in the engines that run web extensions, by engine, which start if they have not started. An engine whose application or profile does not start is left out: unlike a tab's runtime, it takes no other engine's profile, which would run each extension twice there.
     func extensionEngines(in personaID: Persona.ID) -> [EngineKind: any EngineExtensions] {
+        if privateRuntimes[personaID] != nil { return privateExtensionEngines(of: personaID) }
         guard personas.contains(where: { $0.id == personaID }) else { return [:] }
         let personaEngines = engines(of: personaID)
         var engines: [EngineKind: any EngineExtensions] = [:]
@@ -2214,6 +2373,10 @@ final class EngineRuntime {
     /// The browser event bus (`docs/hooks.md`, Browser events), which `eventSource` posts to and the app shell passes to the consumers it creates.
     public let events = BrowserEventBus()
     private lazy var eventSource = BrowserEventSource(bus: events)
+    /// The events of the tabs, windows, and downloads of the private windows that the user opened, apart from `events`, so that no outside client's `watch_events`, Persona's plugin, or built-in hook reads them. The app shell passes it to the hook registry, whose hooks get them while the user allows hooks in private windows, and each private window's copy of its plugins reads its own session's (`docs/agents.md`, Private windows).
+    public let privateEvents = BrowserEventBus()
+    public var privateSessionDidClose: ((UUID) -> Void)?
+    private lazy var privateEventSource = BrowserEventSource(bus: privateEvents, followsPrivateWindows: true)
     /// Turns the bus's events into the AI interface's hook events and applies their actions, once the session exists.
     private let hooks = BrowserHooks()
     /// Reaches the tabs for the plugins' and hook scripts' tab calls, once the session exists.
@@ -3334,8 +3497,17 @@ extension BrowserSession: @preconcurrency EngineBrowserContextDelegate {
     public func browserContext(_ context: any EngineBrowserContext, openTabWith url: URL, completion: @escaping ((any EngineWebContents)?) -> Void) {
         guard !isQuitting else { return completion(nil) }
         if let runtime = privateRuntimes.values.flatMap({ Array($0.values) }).first(where: { ($0.context as AnyObject) === (context as AnyObject) }) {
-            guard let window = windows.first(where: { $0.privateSessionID == runtime.personaID }), window.privateOwnerID == nil,
-                  let tab = openPrivateTab(url: url, in: window, engine: runtime.kind) else { return completion(nil) }
+            guard let window = windows.first(where: { $0.privateSessionID == runtime.personaID }),
+                  let tab = openPrivateTab(url: nil, in: window, ownerID: window.privateOwnerID, engine: runtime.kind, select: false) else { return completion(nil) }
+            if let owner = window.privateOwnerID {
+                guard agentMonitor?.agentTab(tab, owner: owner, mayLoad: url, kind: .popup) != false else {
+                    closeAgentTab(tab, reason: .page)
+                    return completion(nil)
+                }
+                agentMonitor?.agentTab(tab, owner: owner, didReport: .opened(tab: tab.id))
+            }
+            tab.webContents.navigationController.load(URLRequest(url: url))
+            window.selectTab(tab.id)
             completion(tab.webContents)
             return
         }
@@ -3422,7 +3594,8 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
     /// The library button shows a new download's progress, so the library itself stays as it is. The tab that only pointed at the file closes; another such tab waits for its own download, which closing it first would cancel.
     public func downloads(_ downloads: any EngineDownloads, didCreate item: any EngineDownloadItem) {
         guard let personaID = runtime(owning: downloads)?.personaID else { return }
-        let entry = DownloadEntry(item: item, personaID: personaID, session: self)
+        let sourceTabID = allTabs.first { $0.webContents === item.webContents }?.id
+        let entry = DownloadEntry(item: item, personaID: personaID, session: self, sourceTabID: sourceTabID)
         if privateRuntimes[personaID] != nil { privateDownloads.append(entry) } else { self.downloads.append(entry) }
         guard let tab = allTabs.first(where: { downloadOnlyTabIDs.contains($0.id) && $0.webContents === item.webContents }) else { return }
         downloadOnlyTabIDs.remove(tab.id)

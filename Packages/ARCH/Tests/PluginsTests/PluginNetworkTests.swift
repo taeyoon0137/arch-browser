@@ -1,55 +1,80 @@
-// Plugin network access: the host entries a manifest may list, the addresses a request may connect to, the requests and redirects the fetcher sends, the responses it reads, and the manager's checks at each request's start: the current grant, HTTPS on port 443 at a granted host, and 60 requests a minute, with `arch.net.fetch` through the bridge.
+// Plugin network access follows granted HTTP(S) hosts, including local destinations and explicit ports; tests cover host syntax, request framing, redirects, responses, and the current grant at each request.
 import Foundation
+import Network
 import Testing
 @testable import Plugins
 
 @Suite struct PluginNetworkHostTests {
-    @Test func refusesAddressesInEveryNotation() {
-        for entry in ["127.0.0.1", "127.1", "0x7f.0x1", "0x7f.0.0.1", "0x08.0x08.0x08.0x08", "010.0.0.1", "8.8.8.8", "example.123", "example.0x1f",
-                      "localhost", "a.localhost", "example", "example.com.", "-a.example.com", "a_b.example.com", "[::1]", "example.com:443"] {
+    @Test func acceptsLocalAndPublicHostsAndValidatesSyntax() {
+        for entry in ["", "-a.example.com", "a_b.example.com", "example..com", "example.com:443", "[not-ipv6]"] {
             #expect(PluginNetworkHost(entry) == nil, "\(entry)")
         }
-        for entry in ["api.example.com", "*.example.com", "API.Example.COM", "1password.com", "a1.b2"] {
+        for entry in ["api.example.com", "*.example.com", "API.Example.COM", "1password.com", "a1.b2", "localhost", "a.localhost", "printer",
+                      "example.com.", "127.0.0.1", "127.1", "0x7f.0x1", "10.0.0.1", "192.168.1.1", "[::1]", "fd12:3456::1"] {
             #expect(PluginNetworkHost(entry) != nil, "\(entry)")
         }
         let wildcard = PluginNetworkHost("*.example.com")!
         #expect(wildcard.covers("api.example.com") && !wildcard.covers("example.com") && !wildcard.covers("badexample.com"))
+        #expect(PluginNetworkHost("127.1")?.covers("127.0.0.1") == true)
+        #expect(PluginNetworkHost("[::1]")?.covers("0:0:0:0:0:0:0:1") == true)
+        #expect(PluginNetworkHost("example.com.")?.covers("example.com") == true)
     }
 
-    @Test func connectsOnlyToPublicAddresses() {
-        func v6(_ text: String) -> [UInt8] {
-            var address = in6_addr()
-            #expect(inet_pton(AF_INET6, text, &address) == 1, "\(text)")
-            return withUnsafeBytes(of: address) { Array($0) }
+    @Test func resolvesGrantedLocalAddresses() async throws {
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            let addresses = try await PluginNetworkFetch.resolve(URL(string: "http://\(host):8080/")!, hosts: [PluginNetworkHost(host)!])
+            #expect(!addresses.isEmpty)
         }
-        let refused: [[UInt8]] = [
-            [0, 0, 0, 0], [10, 1, 2, 3], [100, 64, 0, 1], [100, 127, 255, 255], [127, 0, 0, 1], [169, 254, 169, 254], [172, 16, 0, 1], [172, 31, 255, 255],
-            [192, 0, 0, 1], [192, 0, 2, 1], [192, 88, 99, 1], [192, 168, 1, 1], [198, 18, 0, 1], [198, 19, 255, 255], [198, 51, 100, 1], [203, 0, 113, 1],
-            [224, 0, 0, 1], [239, 255, 255, 250], [240, 0, 0, 1], [255, 255, 255, 255],
-            v6("::"), v6("::1"), v6("::127.0.0.1"), v6("::ffff:127.0.0.1"), v6("::ffff:10.0.0.1"), v6("::ffff:169.254.169.254"), v6("::ffff:100.64.0.1"),
-            v6("::ffff:224.0.0.1"), v6("::ffff:0.0.0.1"), v6("64:ff9b::7f00:1"), v6("64:ff9b::a9fe:a9fe"), v6("64:ff9b:1::808:808"), v6("2002:7f00:1::1"),
-            v6("2002:c0a8:101::1"), v6("2001::1"), v6("2001:db8::1"), v6("3fff::1"), v6("fc00::1"), v6("fd12:3456::1"), v6("fe80::1"), v6("fec0::1"),
-            v6("ff02::1"), v6("100::1"),
-        ]
-        for address in refused {
-            #expect(!PluginNetworkAddress.isPublic(address), "\(address)")
-        }
-        let accepted: [[UInt8]] = [[8, 8, 8, 8], [1, 1, 1, 1], [172, 32, 0, 1], [100, 128, 0, 1], [192, 169, 0, 1],
-                                   v6("2606:4700:4700::1111"), v6("::ffff:8.8.8.8"), v6("64:ff9b::808:808"), v6("2002:808:808::1")]
-        for address in accepted {
-            #expect(PluginNetworkAddress.isPublic(address), "\(address)")
-        }
-        #expect(!PluginNetworkAddress.isPublic([1, 2, 3]))
     }
 
-    @Test func reachesOnlyGrantedHostsOverHTTPSOnPort443() {
-        let hosts = [PluginNetworkHost("api.example.com")!, PluginNetworkHost("*.example.org")!]
+    @Test func fetchesFromAGrantedLoopbackHTTPPort() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let queue = DispatchQueue(label: "arch.plugin-network-test")
+        let (ports, ready) = AsyncThrowingStream<UInt16, any Error>.makeStream()
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                if let port = listener.port { ready.yield(port.rawValue) }
+                ready.finish()
+            case .failed(let error): ready.finish(throwing: error)
+            default: break
+            }
+        }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in
+                let response = Data("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nlocal".utf8)
+                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: queue)
+        defer {
+            listener.stateUpdateHandler = nil
+            listener.newConnectionHandler = nil
+            listener.cancel()
+        }
+        var iterator = ports.makeAsyncIterator()
+        let port = try #require(try await iterator.next())
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/status")!)
+        request.timeoutInterval = 5
+        let (body, response) = try await PluginNetworkFetch(hosts: [PluginNetworkHost("127.0.0.1")!]).run(request)
+        #expect(response.statusCode == 200 && body == Data("local".utf8))
+    }
+
+    @Test func reachesGrantedHTTPHostsAtTheRequestedPort() {
+        let hosts = [PluginNetworkHost("api.example.com")!, PluginNetworkHost("*.example.org")!, PluginNetworkHost("localhost")!, PluginNetworkHost("127.0.0.1")!, PluginNetworkHost("::1")!]
         func host(_ address: String) -> String? { PluginNetworkFetch.checkedHost(of: URL(string: address)!, hosts: hosts) }
         #expect(host("https://api.example.com/v1?q=1") == "api.example.com")
         #expect(host("https://API.example.com:443/") == "api.example.com")
         #expect(host("https://a.example.org/") == "a.example.org")
-        for address in ["http://api.example.com/", "https://api.example.com:22/", "https://api.example.com:8443/", "https://user@api.example.com/",
-                        "https://example.com/", "https://example.org/", "https://127.0.0.1/", "https://[::1]/", "wss://api.example.com/"] {
+        #expect(host("http://api.example.com/") == "api.example.com")
+        #expect(host("https://api.example.com:8443/") == "api.example.com")
+        #expect(host("http://localhost:8080/") == "localhost")
+        #expect(host("http://127.0.0.1:8080/") == "127.0.0.1")
+        #expect(host("http://[::1]:8080/") == "::1")
+        #expect(host("https://user@api.example.com/") == "api.example.com")
+        for address in ["https://api.example.com:0/", "https://api.example.com:65536/",
+                        "https://example.com/", "https://example.org/", "https://192.168.1.2/", "wss://api.example.com/"] {
             #expect(host(address) == nil, "\(address)")
         }
     }
@@ -67,19 +92,33 @@ import Testing
     }
 
     @Test func refusesHeadersAndBodiesItDoesNotSend() {
-        for headers in [["Cookie": "a=b"], ["Host": "evil.example"], ["Origin": "https://a"], ["Transfer-Encoding": "chunked"], ["Connection": "upgrade"],
-                        ["Upgrade": "websocket"], ["TE": "trailers"], ["Expect": "100-continue"], ["Proxy-Authorization": "x"], ["Proxy-Anything": "x"],
-                        ["Accept-Encoding": "gzip"], ["Bad Name": "x"], ["Naïve": "x"], ["X-Null": "a\u{0}b"],
-                        ["X-Big": String(repeating: "a", count: PluginNetworkFetch.headerLimit)]] {
+        for headers in [["Host": "evil.example"], ["Transfer-Encoding": "chunked"], ["Connection": "upgrade"], ["Upgrade": "websocket"],
+                        ["Accept-Encoding": "gzip"], ["Bad Name": "x"], ["Naïve": "x"], ["X-Null": "a\u{0}b"]] {
             #expect(throws: PluginError.invalidRequest, "\(headers)") { try PluginNetworkFetch.validate(request(headers: headers)) }
         }
         // URLRequest drops a value with a line break, and the bridge checks the plugin's headers before they reach one.
         #expect(!PluginNetworkFetch.isAllowedHeader(name: "X-Split", value: "a\r\nInjected: b") && !PluginNetworkFetch.isAllowedHeader(name: "X-Split", value: "a\nb"))
         #expect(PluginNetworkFetch.isAllowedHeader(name: "X-Tab", value: "a\tb"))
-        #expect(throws: PluginError.invalidRequest) { try PluginNetworkFetch.validate(request(body: "a")) }
-        #expect(throws: PluginError.invalidRequest) { try PluginNetworkFetch.validate(request(method: "HEAD")) }
-        #expect(throws: PluginError.invalidRequest) { try PluginNetworkFetch.validate(request("https://u:p@api.example.com/")) }
+        #expect(throws: Never.self) { try PluginNetworkFetch.validate(request(body: "a")) }
+        for method in ["HEAD", "OPTIONS", "PROPFIND", "CUSTOM"] {
+            #expect(throws: Never.self) { try PluginNetworkFetch.validate(request(method: method)) }
+        }
+        #expect(throws: Never.self) { try PluginNetworkFetch.validate(request("https://u:p@api.example.com/")) }
+        #expect(throws: Never.self) { try PluginNetworkFetch.validate(request(headers: ["Cookie": "a=b", "Origin": "https://a", "Referer": "https://a/path", "Proxy-Authorization": "x"])) }
+        #expect(throws: PluginError.invalidRequest) { try PluginNetworkFetch.validate(request(method: "BAD METHOD")) }
         #expect(throws: Never.self) { try PluginNetworkFetch.validate(request(method: "POST", headers: ["Content-Type": "application/json", "Authorization": "Bearer t"], body: "{}")) }
+        // No size caps a request's headers or body.
+        #expect(throws: Never.self) { try PluginNetworkFetch.validate(request(method: "POST", headers: ["X-Big": String(repeating: "a", count: 100_000)], body: String(repeating: "b", count: 2_000_000))) }
+    }
+
+    /// No fixed time ends a request: only a finite `timeoutInterval` above 0, which the plugin's own `timeout` option sets, gives it a deadline.
+    @Test func endsARequestOnlyAtTheTimeoutItNames() {
+        let now = Date()
+        var timed = request()
+        timed.timeoutInterval = 5
+        #expect(PluginNetworkFetch.deadline(of: timed, from: now) == now.addingTimeInterval(5))
+        timed.timeoutInterval = .infinity
+        #expect(PluginNetworkFetch.deadline(of: timed, from: now) == nil)
     }
 
     @Test func writesAnHTTP11RequestThatClosesTheConnection() throws {
@@ -87,6 +126,12 @@ import Testing
         #expect(get == "GET /v1/items?q=a%20b HTTP/1.1\r\nHost: api.example.com\r\nX-Key: k\r\nAccept: */*\r\nUser-Agent: Arch\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n")
         let post = String(decoding: try PluginNetworkFetch.message(for: request("https://api.example.com", method: "POST", headers: ["Accept": "text/plain"], body: "hé")), as: UTF8.self)
         #expect(post == "POST / HTTP/1.1\r\nHost: api.example.com\r\nAccept: text/plain\r\nUser-Agent: Arch\r\nAccept-Encoding: identity\r\nConnection: close\r\nContent-Length: 3\r\n\r\nhé")
+        let local = String(decoding: try PluginNetworkFetch.message(for: request("http://[::1]:8080/status")), as: UTF8.self)
+        #expect(local.contains("Host: [::1]:8080\r\n"))
+        let ipv6 = String(decoding: try PluginNetworkFetch.message(for: request("https://[2001:db8::1]/")), as: UTF8.self)
+        #expect(ipv6.contains("Host: [2001:db8::1]\r\n"))
+        let basic = String(decoding: try PluginNetworkFetch.message(for: request("https://u:p@api.example.com/")), as: UTF8.self)
+        #expect(basic.contains("Authorization: Basic dTpw\r\n"))
     }
 
     @Test func followsRedirectsOnlyWithinTheGrant() throws {
@@ -99,9 +144,11 @@ import Testing
         #expect(seeOther.value(forHTTPHeaderField: "Content-Type") == nil && seeOther.value(forHTTPHeaderField: "Authorization") == "Bearer t")
         let kept = try #require(try PluginNetworkFetch.redirect(of: post, by: response(307, "https://cdn.example.com/x"), hosts: hosts))
         #expect(kept.httpMethod == "POST" && kept.httpBody == Data("a".utf8) && kept.value(forHTTPHeaderField: "Authorization") == nil)
+        let otherPort = try #require(try PluginNetworkFetch.redirect(of: post, by: response(307, "http://api.example.com:8080/x"), hosts: hosts))
+        #expect(otherPort.url?.port == 8080 && otherPort.value(forHTTPHeaderField: "Authorization") == nil)
         #expect(try PluginNetworkFetch.redirect(of: post, by: response(200, "/x"), hosts: hosts) == nil)
         #expect(try PluginNetworkFetch.redirect(of: post, by: response(302, nil), hosts: hosts) == nil)
-        for location in ["http://api.example.com/", "https://evil.example/", "https://api.example.com:8443/", "https://127.0.0.1/", "file:///etc/passwd"] {
+        for location in ["https://evil.example/", "https://127.0.0.1/", "file:///etc/passwd"] {
             #expect(throws: PluginError.redirectRefused, "\(location)") { try PluginNetworkFetch.redirect(of: post, by: response(302, location), hosts: hosts) }
         }
     }
@@ -120,6 +167,8 @@ import Testing
         #expect(try parse("HTTP/1.1 200 OK\r\n\r\npart") == nil)
         let interim = try #require(try parse("HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n"))
         #expect(interim.status == 204 && interim.body.isEmpty)
+        let head = try #require(try PluginHTTPResponse.parse(Data("HTTP/1.1 200 OK\r\nContent-Length: 100\r\nContent-Encoding: gzip\r\n\r\n".utf8), ended: true, expectsBody: false))
+        #expect(head.status == 200 && head.body.isEmpty)
         #expect(try parse("HTTP/1.1 200 OK\r\nContent-Le") == nil)
         let repeated = try #require(try parse("HTTP/1.1 200 OK\r\nSet-Thing: a\r\nset-thing: b\r\nContent-Length: 0\r\n\r\n"))
         #expect(repeated.headerFields == ["Set-Thing": "a, b", "Content-Length": "0"])
@@ -129,9 +178,14 @@ import Testing
                           "HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nab\r\n", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+4\r\nWiki\r\n0\r\n\r\n", "HTTP/1.1 101 Switching\r\n\r\n"] {
             #expect(throws: PluginError.invalidResponse, "\(malformed)") { try parse(malformed) }
         }
-        #expect(throws: PluginError.responseTooLarge) { try parse("HTTP/1.1 200 OK\r\nContent-Length: \(PluginNetworkFetch.bodyLimit + 1)\r\n\r\n") }
-        #expect(throws: PluginError.responseTooLarge) { try parse("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\(String(PluginNetworkFetch.bodyLimit + 1, radix: 16))\r\n") }
-        #expect(throws: PluginError.responseTooLarge) { try parse("HTTP/1.1 200 OK\r\nX: " + String(repeating: "a", count: PluginNetworkFetch.headerLimit)) }
+        // No size caps the head or the body: a large one waits for the rest and then reads whole.
+        let large = 6 * 1024 * 1024
+        #expect(try parse("HTTP/1.1 200 OK\r\nContent-Length: \(large)\r\n\r\n") == nil)
+        #expect(try parse("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\(String(large, radix: 16))\r\n") == nil)
+        #expect(try parse("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n100000000\r\n") == nil)
+        #expect(try parse("HTTP/1.1 200 OK\r\nX: " + String(repeating: "a", count: 100_000)) == nil)
+        let whole = try #require(try parse("HTTP/1.1 200 OK\r\nContent-Length: \(large)\r\n\r\n" + String(repeating: "x", count: large)))
+        #expect(whole.body.count == large)
     }
 }
 
@@ -159,7 +213,8 @@ import Testing
         (Data("ok".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])!)
     }
 
-    @Test func startsAtMostSixtyRequestsAMinute() async throws {
+    /// No rate caps a plugin's requests: well past the sixty a minute an earlier build allowed, each one still goes out.
+    @Test func startsEveryRequestWithoutARateCap() async throws {
         let manager = manager()
         defer { manager.close() }
         let sent = Recorder()
@@ -169,11 +224,10 @@ import Testing
         }
         let context = manager.makeContext(for: try await install(in: manager))
         let request = URLRequest(url: URL(string: "https://api.example.com/a")!)
-        for _ in 0..<PluginManager.networkRequestLimit {
+        for _ in 0..<120 {
             #expect(try await context.fetch(request).0 == Data("ok".utf8))
         }
-        await #expect(throws: PluginError.rateLimited) { try await context.fetch(request) }
-        #expect(sent.requests.count == PluginManager.networkRequestLimit)
+        #expect(sent.requests.count == 120)
     }
 
     @Test func checksTheGrantAndTheAddressAtEachRequest() async throws {
@@ -182,8 +236,11 @@ import Testing
         manager.networkTransport = { request, hosts in Self.answer(request, hosts) }
         let installed = try await install(in: manager)
         let context = manager.makeContext(for: installed)
-        for address in ["http://api.example.com/", "https://api.example.com:8443/", "https://other.example.com/"] {
+        for address in ["https://other.example.com/", "https://localhost/"] {
             await #expect(throws: PluginError.hostRefused, "\(address)") { try await context.fetch(URLRequest(url: URL(string: address)!)) }
+        }
+        for address in ["http://api.example.com/", "https://api.example.com:8443/"] {
+            _ = try await context.fetch(URLRequest(url: URL(string: address)!))
         }
         let request = URLRequest(url: URL(string: "https://api.example.com/a")!)
         _ = try await context.fetch(request)
@@ -220,7 +277,7 @@ import Testing
         }
         let background = """
         arch.commands.onRun("get", async () => {
-          const reply = await arch.net.fetch("https://api.example.com/v1", { method: "POST", headers: { "Content-Type": "text/plain" }, body: "hi" });
+          const reply = await arch.net.fetch("https://api.example.com/v1", { method: "POST", headers: { "Content-Type": "text/plain" }, body: "hi", timeout: 12 });
           await arch.storage.set("reply", reply);
           try { await arch.net.fetch("https://api.example.com/v1", { headers: { "Transfer-Encoding": "chunked" } }); } catch (error) { await arch.storage.set("refused", error.message); }
         });
@@ -233,6 +290,8 @@ import Testing
         #expect(storage.value(forKey: "refused") == .string("invalidRequest"))
         let sent = recorder.requests.first
         #expect(recorder.requests.count == 1 && sent?.httpMethod == "POST" && sent?.httpBody == Data("hi".utf8) && sent?.value(forHTTPHeaderField: "Content-Type") == "text/plain")
+        // The plugin's own timeout sets the request's; none is set without it.
+        #expect(sent?.timeoutInterval == 12)
     }
 }
 

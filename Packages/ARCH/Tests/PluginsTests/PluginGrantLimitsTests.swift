@@ -1,4 +1,4 @@
-// What row 50's completion asks of plugins beyond their calls (`docs/plugins.md`, Permissions and Personas): each Persona's manager keeps its own installed plugins, `downloads` reads its Persona's download metadata only, `notifications` posts at most once every 10 seconds per plugin, and a revoke in Settings ▸ Plugins removes one part of an installed plugin's grant in its Persona, in the file too.
+// What row 50's completion asks of plugins beyond their calls (`docs/plugins.md`, Permissions and Personas): each Persona's manager keeps its own installed plugins, `downloads` reads its Persona's download metadata only, `notifications` posts each notification without a rate cap, and a revoke in Settings ▸ Plugins removes one part of an installed plugin's grant in its Persona, in the file too.
 import ARCHEngine
 import Events
 import Foundation
@@ -110,17 +110,19 @@ private final class QuietPlugin: NoticePlugin {
         #expect(value["name"] == .string("report.pdf") && value["completedBytes"] == .number(2048))
     }
 
-    @Test func notificationsPostAtMostOnceEveryTenSecondsForEachPlugin() throws {
+    /// Each notification posts its full title and body; macOS controls what its banner displays.
+    @Test func notificationsPostEachTimeWithoutARateCap() throws {
         let manager = manager([NoticePlugin.self, OtherNoticePlugin.self, QuietPlugin.self])
         let notice = try context(NoticePlugin.self, in: manager)
         try notice.notify(title: "First", body: "Posted.")
-        try notice.notify(title: "Second", body: "Ignored.")
-        try context(NoticePlugin.self, in: manager).notify(title: "Third", body: "Ignored by a context of its own too.")
-        // Another plugin's limit is its own.
+        try notice.notify(title: "Second", body: "Posted.")
+        try context(NoticePlugin.self, in: manager).notify(title: "Third", body: "Posted by a context of its own too.")
         try context(OtherNoticePlugin.self, in: manager).notify(title: String(repeating: "t", count: 150), body: String(repeating: "b", count: 600))
         #expect(throws: PluginError.permissionDenied(.notifications)) { try context(QuietPlugin.self, in: manager).notify(title: "No", body: "Refused.") }
         #expect(host.posts == [GrantLimitsHost.Post(pluginName: "Notice", title: "First", body: "Posted."),
-                               GrantLimitsHost.Post(pluginName: "Other Notice", title: String(repeating: "t", count: 100), body: String(repeating: "b", count: 500))])
+                               GrantLimitsHost.Post(pluginName: "Notice", title: "Second", body: "Posted."),
+                               GrantLimitsHost.Post(pluginName: "Notice", title: "Third", body: "Posted by a context of its own too."),
+                               GrantLimitsHost.Post(pluginName: "Other Notice", title: String(repeating: "t", count: 150), body: String(repeating: "b", count: 600))])
     }
 
     @Test func aSwitchedOffPluginPostsNothing() throws {

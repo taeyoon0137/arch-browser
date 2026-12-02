@@ -34,8 +34,9 @@ public enum AgentMCPSetupClient: String, CaseIterable, Sendable {
 
 /// Formats setup commands and MCP configuration for supported clients.
 public enum AgentMCPConfiguration {
-    /// Codex's tool timeout in the printed table. It covers a first call that waits on the grant sheet for up to the longest approval window, which Codex's own default (300 seconds in 0.164.0) covers only for the current 5-minute window; every other call answers within `callAnswerSeconds`.
-    public static let codexToolTimeoutSeconds = (AgentLimits.outsideApprovalMinuteChoices.max() ?? AgentLimits.outsideApprovalDefaultMinutes) * 60 + AgentLimits.callAnswerSeconds
+    /// Codex's tool timeout in the printed table. It covers a first call that waits on the grant sheet for up to the longest approval window the user can choose, which Codex's own default (300 seconds in 0.164.0) does not, and a call that waits for the user for up to the longest answer wait the user can choose.
+    public static let codexToolTimeoutSeconds = (AgentLimits.outsideApprovalMinuteChoices.max() ?? AgentLimits.outsideApprovalDefaultMinutes) * 60
+        + (AgentLimits.callAnswerSecondChoices.max() ?? AgentLimits.callAnswerSeconds)
 
     /// The command `setup` shows and runs, program first.
     public static func setupArguments(for client: AgentMCPSetupClient, mcpPath: String) -> [String] {

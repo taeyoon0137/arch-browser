@@ -26,11 +26,8 @@ public struct WebExtensionQuestion: Equatable {
     public var message: String?
     /// How long the extension keeps what the user allows.
     public var keeps: String?
-    /// Whether Touch ID or the login password confirms Allow next, as for access to every website.
-    public var confirmsNext: Bool
 
-    public init(kind: Kind, extensionName: String, version: EngineKind? = nil, pluginID: PluginID? = nil, items: [String] = [], message: String? = nil, keeps: String? = nil,
-                confirmsNext: Bool = false) {
+    public init(kind: Kind, extensionName: String, version: EngineKind? = nil, pluginID: PluginID? = nil, items: [String] = [], message: String? = nil, keeps: String? = nil) {
         self.kind = kind
         self.extensionName = extensionName
         self.version = version
@@ -38,6 +35,5 @@ public struct WebExtensionQuestion: Equatable {
         self.items = items
         self.message = message
         self.keeps = keeps
-        self.confirmsNext = confirmsNext
     }
 }

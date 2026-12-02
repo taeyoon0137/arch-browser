@@ -42,6 +42,10 @@ struct PluginsSection: View {
     @State private var personaID = Persona.defaultID
     /// Whether the shown list is busy (`PluginList.isBusy`), which a request for another Persona waits for.
     @State private var listIsBusy = false
+    /// Ask for Touch ID When Granting Broad Access, off by default (`PluginInstallTouchID`).
+    @AppStorage(PluginInstallTouchID.key) private var asksForTouchID = false
+    /// Redirects to Follow for plugins' network requests, 20 by default and 0 for no limit (`PluginRedirectSetting`).
+    @AppStorage(PluginRedirectSetting.key) private var redirects = PluginRedirectSetting.defaultValue
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -51,6 +55,16 @@ struct PluginsSection: View {
                         Picker(localized("Persona"), selection: $personaID) {
                             ForEach(personas) { Text($0.name).tag($0.id) }
                         }
+                    }
+                }
+                Section {
+                    Toggle(isOn: $asksForTouchID) {
+                        Text("Ask for Touch ID When Granting Broad Access", bundle: .module)
+                        Text("Installing a plugin that reaches every website or apps on this Mac asks for Touch ID or your login password first.", bundle: .module)
+                    }
+                    Stepper(value: $redirects, in: 0...1_000) {
+                        Text("Redirects to Follow: \(redirects == 0 ? localized("No limit") : String(redirects))", bundle: .module)
+                        Text("How many redirects a plugin's network request follows. 0 follows any number.", bundle: .module)
                     }
                 }
                 // Each Persona's list is a view of its own, so that a review sheet open while the user deletes its Persona closes instead of installing into the Persona shown next.
@@ -389,6 +403,11 @@ private struct PluginSection: View {
                 AccessRow(plugins: plugins, plugin: plugin)
                 UpdateRow(webStore: session.webStore, plugins: plugins, plugin: plugin) { reviewUpdate(plugin.id) }
             }
+            // Off by default. A private window runs the plugin in its own session, with storage that lasts only until the window closes; a web extension runs there on WebKit tabs only.
+            Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { plugins.privateWindowPlugins.contains(plugin.id) }, set: { plugins.setAllowsPrivateWindows($0, for: plugin.id) }))
+                .help(plugin.kind == .webExtension
+                    ? localized("The extension also runs on WebKit tabs in private sessions opened from this Persona. Its storage lasts until that session closes. Chromium does not provide an isolated private extension runtime.")
+                    : localized("The plugin also runs in private sessions opened from this Persona. It sees only that session's tabs, and its storage lasts until the session closes."))
             if plugin.grant.permissions.contains(.agentBrowse), let agents = session.agents {
                 PluginAgentGrantSettings(agents: agents, session: session, plugin: plugin, personaID: personaID)
             }
@@ -470,7 +489,7 @@ private struct PluginSection: View {
                         .foregroundStyle(.red)
                 }
                 if !isPair {
-                    FailureNotes(plugin: plugin)
+                    FailureNotes(plugin: plugin, scriptFailure: plugins.scriptFailures[plugin.id])
                 }
                 if NativeAppGuide.applies(to: versions), let outcomes = session.webExtensions(in: personaID)?.nativeAppOutcomes {
                     NativeAppNotes(links: session.nativeMessagingHosts, outcomes: outcomes, versions: versions)
@@ -738,13 +757,18 @@ private struct AccessRow: View {
     }
 }
 
-/// Why the manager switched the plugin off, if it did, and, while it is on, why it could not start on an engine.
+/// Why the manager switched the plugin off, if it did, and, while it is on, why it could not start on an engine and its background script's last failure, after which it stays on.
 private struct FailureNotes: View {
     let plugin: InstalledPlugin
+    let scriptFailure: String?
 
     var body: some View {
         if let reason = plugin.failure {
             Text(reason)
+                .foregroundStyle(.red)
+        }
+        if plugin.isEnabled, let scriptFailure {
+            Text(scriptFailure)
                 .foregroundStyle(.red)
         }
         // A plugin that failed on every engine is off, and its failure says why.
@@ -789,7 +813,7 @@ private struct VersionRow: View {
         }
         AccessRow(plugins: plugins, plugin: version)
         // Each failure is a red row of its own. A container would take a row in the form even without a failure.
-        FailureNotes(plugin: version)
+        FailureNotes(plugin: version, scriptFailure: plugins.scriptFailures[version.id])
             .font(.callout)
     }
 }

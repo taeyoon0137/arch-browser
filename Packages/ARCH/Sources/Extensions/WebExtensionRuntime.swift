@@ -558,7 +558,7 @@ extension WebExtensionRuntime: @preconcurrency EngineExtensionsDelegate {
         host.openWindow(with: urls, in: kind, persona: persona, focused: focused, completion: completion)
     }
 
-    /// A reload asks on its tab, whose Reload the engine follows. More access in the engine's own sentences asks as access does, naming the version of a pair, for the version that the calling engine loaded: Touch ID or the login password confirm it when what the extension may ask for at run time, its optional access and the sites its install left out, includes every website, and an extension that may ask for native messaging at run time without the install's grant, or whose optional access does not read, is refused, as Arch never grants native messaging at run time and the engine's sentences do not say which permissions they stand for. An install is refused, so that the engine installs nothing outside the plugin list; from a tab on a store page, it starts Arch's store install of the identifier in the Persona with the tab instead, whose review comes before anything installs.
+    /// A reload asks on its tab, whose Reload the engine follows. More access in the engine's own sentences asks as access does, naming the version of a pair, for the version that the calling engine loaded, and Allow gives it at once; an extension that may ask for native messaging at run time without the install's grant, or whose optional access does not read, is refused, as Arch never grants native messaging at run time and the engine's sentences do not say which permissions they stand for. An install is refused, so that the engine installs nothing outside the plugin list; from a tab on a store page, it starts Arch's store install of the identifier in the Persona with the tab instead, whose review comes before anything installs.
     public func extensions(_ extensions: any EngineExtensions, extension id: String, asks prompt: EngineExtensionPrompt, completion: @escaping (Bool) -> Void) {
         guard let host else { return completion(false) }
         switch prompt.kind {
@@ -574,17 +574,13 @@ extension WebExtensionRuntime: @preconcurrency EngineExtensionsDelegate {
             let lead = plugins.first { $0.id == installed.id || $0.id == installed.counterpart } ?? installed
             guard let requestable = WebExtensionManifest.runTimeAccess(of: installed),
                   !requestable.permissions.contains("nativeMessaging") || installed.grant.permissions.contains(.nativeMessaging) else { return completion(false) }
-            var question = WebExtensionEnginePrompt.permissionsQuestion(messages: messages, extensionName: lead.manifest.name, version: installed.pairEngine, engine: kind,
-                                                                       confirmsNext: requestable.grant.confirmationReason(for: lead.manifest.name) != nil)
+            var question = WebExtensionEnginePrompt.permissionsQuestion(messages: messages, extensionName: lead.manifest.name, version: installed.pairEngine, engine: kind)
             question.pluginID = lead.id
-            host.ask(question, for: prompt.tab) { allowed in
-                guard allowed else { return completion(false) }
-                Task { completion(await WebExtensionEnginePrompt.confirm(requestable.grant, extensionName: lead.manifest.name)) }
-            }
+            host.ask(question, for: prompt.tab, completion: completion)
         }
     }
 
-    /// Asks on the tab, naming for a version of a pair the pair and the calling engine's version, whose copy alone the answer reaches. Access that reaches every website also needs Touch ID or the login password, as at install. Native messaging is never granted here.
+    /// Asks on the tab, naming for a version of a pair the pair and the calling engine's version, whose copy alone the answer reaches. Allow gives the access at once. Native messaging is never granted here.
     public func extensions(_ extensions: any EngineExtensions, extension id: String, requests access: Set<EngineExtensionAccess>, in tab: (any EngineWebContents)?,
                            completion: @escaping (Set<EngineExtensionAccess>) -> Void) {
         guard let host, let loaded = loadedExtension(id, in: extensions) else { return completion([]) }
@@ -596,8 +592,7 @@ extension WebExtensionRuntime: @preconcurrency EngineExtensionsDelegate {
         var question = prompt.question()
         question.pluginID = lead.id
         host.ask(question, for: tab) { allowed in
-            guard allowed else { return completion([]) }
-            Task { completion(await prompt.confirm() ? prompt.access : []) }
+            completion(allowed ? prompt.access : [])
         }
     }
 

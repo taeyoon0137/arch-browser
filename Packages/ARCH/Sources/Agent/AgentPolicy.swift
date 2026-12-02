@@ -15,7 +15,7 @@ public enum AgentRule: String, CaseIterable, Sendable {
 public enum AgentRuleEffect: Equatable, Sendable {
     /// The step does not run, in any mode.
     case refuses
-    /// The user decides on a card. A sensitive card offers only Allow Once, Deny, Deny and Stop, Reply, and Take Over, has no default button, and for outside clients asks for Touch ID on Allow.
+    /// The user decides on a card. A sensitive card offers only Allow Once, Deny, Deny and Stop, Reply, and Take Over, has no default button, and follows the outside client's Touch ID setting on Allow.
     case asks(sensitive: Bool)
     /// Arch says no without asking and tells the agent.
     case denies
@@ -50,7 +50,7 @@ public enum AgentTabAccess: Equatable, Sendable {
     case agentTab
     /// A tab the user shared through `request_tab`, for acting or only for reading.
     case shared(acting: Bool)
-    /// Another session's or Persona's tab, or one the user took over.
+    /// A tab outside the client's granted reach, or one the user took over.
     case notTheClients
 }
 
@@ -210,18 +210,18 @@ public enum AgentPolicy {
         AgentRuleEntry(rule: .p10, trigger: "An alert in an agent tab", effect: .dismisses, sentence: "Arch dismissed the alert."),
         AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true),
                        sentence: "Opening another app follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes open it."),
-        AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared, in Ask Before Acting and Act in Agent Tabs", effect: .asks(sensitive: true),
-                       sentence: "In Ask Before Acting and Act in Agent Tabs, every action in a tab the user shared asks the user; Always Allow acts there without asking."),
+        AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared for acting, in Ask Before Acting", effect: .asks(sensitive: true),
+                       sentence: "In Ask Before Acting, every action in a tab the user shared asks the user; Act in Agent Tabs and Always Allow act there without asking."),
         AgentRuleEntry(rule: .p13, trigger: "In-app navigation by a written address that is not a seen address, the search engine's results address, or the bare origin of a site in scope; a redirect hop of a written address's navigation to a site outside the scope",
                        effect: .asks(sensitive: true), sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
         AgentRuleEntry(rule: .p15, trigger: "request_approval", effect: .asks(sensitive: true), sentence: "The agent asks the user to approve a step."),
-        AgentRuleEntry(rule: .p16, trigger: "Navigation, a redirect hop, a page's own navigation, or a popup to a site excluded from AI, an internal page, a file: address, or another scheme; any read of a page on an excluded site",
+        AgentRuleEntry(rule: .p16, trigger: "Navigation, a redirect hop, a page's own navigation, or a popup to a site excluded from AI, a local file the user excluded, an internal page, or another scheme; any read of a page on an excluded site",
                        effect: .refuses, sentence: excludedSentence),
-        AgentRuleEntry(rule: .p17, trigger: "Closing a tab the session did not open; acting on a tab of another session or Persona", effect: .refuses,
-                       sentence: "Agents close only their own agent tabs, and act only in them, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range."),
+        AgentRuleEntry(rule: .p17, trigger: "Acting on or closing a tab outside the session's reach: another session's agent tab, or a user's tab outside its tab range or not given to it", effect: .refuses,
+                       sentence: "Agents act in their own agent tabs, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range; they close a user's tab there as the session's mode allows."),
         AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .followsMode, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
-        AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: the client's own agent tab freely, a tab the user shared after asking once per tab, and no other tab; a run renames its run tabs without asking", effect: .asks(sensitive: false),
-                       sentence: "Renaming a tab the user shared asks the user once for that tab."),
+        AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: Read Only refuses; Ask Before Acting asks once for a shared tab; Act in Agent Tabs and Always Allow rename tabs in reach without asking", effect: .asks(sensitive: false),
+                       sentence: "Renaming a shared tab asks once in Ask Before Acting and follows the selected mode otherwise."),
     ]
 
     /// Returns the numbered policy rule's table entry.
@@ -240,14 +240,8 @@ public enum AgentPolicy {
 
     // MARK: Decisions
 
-    /// The decision for a step: refusals first, then sensitive cards, which no allowance covers, then the cards the mode asks for, which earlier allowances cover. Only Always Allow, which the user chooses, answers cards without the user (`AgentService.alwaysAllowAnswer(_:)`).
+    /// The decision for a step: refusals first, then Ask Before Acting's sensitive cards and ordinary cards, which earlier allowances may cover. Act in Agent Tabs allows actions directly; Always Allow also answers explicit approval requests (`AgentService.alwaysAllowAnswer(_:)`).
     public static func decide(_ step: AgentPolicyStep, client: AgentClientKind, mode: AgentAccessLevel, allowances: AgentAllowances = AgentAllowances()) -> AgentDecision {
-        if client == .run {
-            // A run cannot ask, so its cards are refusals, except in Always Allow, where the user approved them ahead.
-            let decision = decide(step, client: .outside, mode: mode, allowances: allowances)
-            if mode == .alwaysAllow, case .ask = decision { return .allow }
-            return runDecision(decision)
-        }
         switch step {
         case .interaction(let interaction): return decide(interaction, client: client, mode: mode, allowances: allowances)
         case .navigation(let facts):
@@ -258,6 +252,7 @@ public enum AgentPolicy {
             return .allow
         case .approvalRequest:
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
+            if mode == .actInAgentTabs { return .allow }
             return .ask(AgentAsk(rules: [.p15], isSensitive: true))
         case .download:
             // Read Only refuses the steps the other modes ask about or allow; it asks nothing.
@@ -294,14 +289,11 @@ public enum AgentPolicy {
         case .agentTab, .shared(acting: true): break
         }
         if let element = step.element {
-            // No tool writes a file input's value. In an agent tab, a click on one runs as other clicks do, and a chooser it opens follows P7. In a tab the user shared, Ask Before Acting refuses a click or a press that activates one, since the user picks files there; Act in Agent Tabs asks under P12 as for any action there, and Always Allow clicks it, and the chooser then follows P7 as in an agent tab.
-            if element.isFileInput {
-                if step.tool == "type" { return .refuse(.p7, fileInputSentence) }
-                if case .shared = step.tab, mode == .askBeforeActing, step.tool == "click" || (step.tool == "press" && pressActivates(step.text, on: element)) { return .refuse(.p7, sharedFileInputSentence) }
-            }
+            // No tool writes a file input's value. A click on one runs as other clicks do: in an agent tab as the mode runs it, and in a tab the user shared for acting on P12's card in Ask Before Acting, as for any action there, and without asking in Act in Agent Tabs and Always Allow. The chooser it opens then follows P7 as in an agent tab.
+            if element.isFileInput, step.tool == "type" { return .refuse(.p7, fileInputSentence) }
         }
         if mode == .readOnly, !changesNoData { return .refuse(nil, readOnlySentence) }
-        // Sensitive cards, which no allowance covers: Ask Before Acting's, and in Act in Agent Tabs only for a tab the user shared, which the mode leaves out. Always Allow asks nothing.
+        // Sensitive cards, which no allowance covers: Ask Before Acting's only. Act in Agent Tabs and Always Allow ask nothing.
         var rules: [AgentRule] = []
         if mode == .askBeforeActing, let element = step.element {
             // Enter or Space on a control is a click on it, and a submit control's click submits its form.
@@ -315,7 +307,8 @@ public enum AgentPolicy {
             if control || submitter { rules.append(.p4) }
             if submits, step.typedIntoForm, let action = element.formActionHost, let page = step.pageHost, site(ofHost: action) != site(ofHost: page) { rules.append(.p5) }
         }
-        if case .shared = step.tab, mode == .askBeforeActing || mode == .actInAgentTabs { rules.append(.p12) }
+        // A tab the user shared for acting, or in Always Allow one the session's tab range reaches, follows the mode as every step does: Ask Before Acting asks on P12's card for each action there, and Act in Agent Tabs and Always Allow act without asking.
+        if case .shared = step.tab, mode == .askBeforeActing { rules.append(.p12) }
         if !rules.isEmpty { return .ask(AgentAsk(rules: rules, isSensitive: true)) }
         if changesNoData { return .allow }
         // The mode's cards, which an earlier allowance covers.
@@ -331,18 +324,21 @@ public enum AgentPolicy {
         }
     }
 
-    /// Rule P19 for `rename_tab`, in every mode, since a name changes no page: a session's or an outside client's own agent tab renames freely, a tab the user shared asks once per tab on a card that is not sensitive, after which `allowedOnce` holds for the tab, and any other tab is refused with P17. A run renames its run tabs without asking, which for an outside client's run are its own agent tabs and the tabs shared with it, so a shared tab not yet allowed once is refused with `wouldAsk`.
-    public static func renameDecision(client: AgentClientKind, tab: AgentTabAccess, allowedOnce: Bool) -> AgentDecision {
+    /// Renaming follows the selected mode. Ask Before Acting asks once for a shared tab; an agent's own tab needs no shared-tab allowance.
+    public static func renameDecision(client: AgentClientKind, tab: AgentTabAccess, allowedOnce: Bool, mode: AgentAccessLevel = .askBeforeActing) -> AgentDecision {
+        if tab == .notTheClients { return .refuse(.p17, entry(.p17).sentence) }
+        if mode == .readOnly { return .refuse(nil, readOnlySentence) }
+        if mode == .actInAgentTabs || mode == .alwaysAllow { return .allow }
         switch tab {
         case .notTheClients: return .refuse(.p17, entry(.p17).sentence)
         case .agentTab: return .allow
         case .shared:
             let decision: AgentDecision = allowedOnce ? .allow : .ask(AgentAsk(rules: [.p19], isSensitive: false))
-            return client == .run ? runDecision(decision) : decision
+            return decision
         }
     }
 
-    /// Whether `press` presses Enter or Space, with or without modifiers, on an element other than a text field or a select: a page's own key handlers can act on such a key as on a click, untrusted events too, on any element, such as a menu item or a tab, so the step counts as a click on it for P3, P4, and P5, and on a file input as a click, whose chooser follows P7, and which P7 refuses in a tab the user shared in Ask Before Acting. P4 reads a generic element's name only when it is labeled, since the script names only some roles by their text.
+    /// Whether `press` presses Enter or Space, with or without modifiers, on an element other than a text field or a select: a page's own key handlers can act on such a key as on a click, untrusted events too, on any element, such as a menu item or a tab, so the step counts as a click on it for P3, P4, and P5, and on a file input as a click, whose chooser follows P7. P4 reads a generic element's name only when it is labeled, since the script names only some roles by their text.
     static func pressActivates(_ keys: String?, on element: AgentElementFacts) -> Bool {
         guard let key = keys?.split(separator: "+", omittingEmptySubsequences: false).last, ["Enter", "Space", " "].contains(String(key)) else { return false }
         return !element.isEditable && !element.isSelect && !["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider"].contains(element.role)
@@ -350,15 +346,17 @@ public enum AgentPolicy {
 
     // MARK: Addresses
 
-    /// The schemes of addresses agents open and pages they read.
+    /// The schemes of web addresses, which need a host.
     static let webSchemes: Set<String> = ["http", "https"]
+    /// The schemes of addresses agents open and pages they read: web pages and local files, as the AI interface sends them (`AISitePattern.sendableSchemes`), unless the user excluded them from AI.
+    static let openableSchemes: Set<String> = webSchemes.union(["file"])
 
     static let excludedSentence = "The user excluded this site from AI in Settings \u{25B8} AI, so agents neither open nor read it."
-    static let schemeSentence = "Agents open and read only http and https pages: never internal pages, files, or other apps' links."
+    static let schemeSentence = "Agents open and read only http, https, and file pages: never internal pages or other apps' links."
 
-    /// An address the agent writes, for `open_tab` and `navigate` (P16): an http or https address on a site not excluded from AI.
+    /// An address the agent writes, for `open_tab` and `navigate` (P16): an http or https address with a host, or a local file, that the user did not exclude from AI; a file address follows the user's exclusions as a site does (`file:`).
     static func mayOpen(_ url: URL, allowsAI: (URL) -> Bool) -> AgentRuleOutcome {
-        guard let scheme = url.scheme?.lowercased(), webSchemes.contains(scheme), url.host?.isEmpty == false else { return .refused(.p16, schemeSentence) }
+        guard let scheme = url.scheme?.lowercased(), openableSchemes.contains(scheme), !webSchemes.contains(scheme) || url.host?.isEmpty == false else { return .refused(.p16, schemeSentence) }
         return allowsAI(url) ? .allowed : .refused(.p16, excludedSentence)
     }
 
@@ -386,14 +384,14 @@ public enum AgentPolicy {
 
     // MARK: Words
 
-    /// Words that name a secret in a field's label, name, or ID (P1), and in the text of the user's cards. A value of such a field never leaves the page.
+    /// Words that name a secret in a field's label, name, or ID (P1), and in the text of the user's cards. The caller's mode decides whether its value is masked.
     public static let secretWords = [
         "password", "passwords", "passwd", "pwd", "passcode", "passphrase", "pin", "pin code", "cvv", "cvc", "cvv2", "csc", "security code", "verification code", "one time code",
         "one time password", "otp", "2fa", "token", "api key", "secret", "social security number", "ssn", "card number", "credit card", "card no",
         "비밀번호", "암호", "패스워드", "인증번호", "인증 번호", "인증코드", "보안코드", "보안 코드", "주민등록번호", "주민번호", "카드번호", "카드 번호",
     ]
 
-    /// `autocomplete` tokens of fields whose values never leave the page: credentials, one-time codes, and payment details.
+    /// `autocomplete` tokens that classify credentials, one-time codes, and payment details for mode-based masking.
     static let hiddenAutocomplete = ["current-password", "new-password", "one-time-code"]
     static let hiddenAutocompletePrefix = "cc-"
     /// `autocomplete` tokens of personal data, whose values show as `<personal>`.
@@ -486,7 +484,4 @@ public enum AgentPolicy {
 
     /// P7's refusal of `type` into a file input, whose value would name a file.
     static let fileInputSentence = "type does not fill a file input. Click it to open the page's file chooser; in Act in Agent Tabs and Always Allow answer the chooser with choose_files, and in Ask Before Acting the user picks in Arch's panel."
-
-    /// P7's refusal, in Ask Before Acting, of a click on a file input in a tab the user shared.
-    static let sharedFileInputSentence = "In Ask Before Acting, the user picks the files in a tab the user shared. Hand the step to the user with hand_to_user."
 }

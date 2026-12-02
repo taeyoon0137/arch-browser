@@ -1,28 +1,29 @@
 // A script plugin runs its background script in a hidden web view inside the plugin sandbox.
 // Its first command, panel, page script value, or event activates it. Each panel shows a package HTML file in the same sandbox while its popover is open.
-// An unanswered background call fails the instance after the hang limit. Time waiting for an accepted AI reply or a page script does not count, up to the same limit.
-// An instance also stops when its web content process ends, or after the idle limit with no calls or open panel.
+// An installed plugin's instance has no hang or idle limit: its calls run until they settle, and it runs until it is switched off, updated, removed, or its web content process ends.
+// A caller that sets a hang limit, as a hook with its timeout, fails the instance at an unanswered call after it; time waiting for an accepted AI reply or a page script does not count. One that sets an idle limit stops the instance after that long with no calls or open panel.
 // Stopping releases its web view, ends its panel documents, closes their popovers, and tells its owner. The plugin manager or hook runner starts a new instance at the next use.
+import AI
 import JavaScriptCore
 import WebKit
 
-/// How long, in seconds, a background script may leave a call unanswered before it counts as hung, and an instance may go without calls before it stops.
+/// How long, in seconds, a background script may leave a call unanswered before it counts as hung, and an instance may go without calls before it stops. Nil sets no limit.
 public struct ScriptPluginLimits: Sendable {
-    public var hang: TimeInterval
-    public var idle: TimeInterval
+    public var hang: TimeInterval?
+    public var idle: TimeInterval?
 
-    public init(hang: TimeInterval, idle: TimeInterval) {
+    public init(hang: TimeInterval?, idle: TimeInterval?) {
         self.hang = hang
         self.idle = idle
     }
 
-    /// The starting values of `docs/plugins.md`.
-    public static let standard = ScriptPluginLimits(hang: 10, idle: 30)
+    /// The installed plugins' values in `docs/plugins.md`: no limit, so that no timer ends a plugin's automated work.
+    public static let standard = ScriptPluginLimits(hang: nil, idle: nil)
 }
 
 /// Why a script plugin's instance stopped on its own.
 public enum ScriptPluginStop: Equatable, Sendable {
-    /// It went without calls for the idle limit.
+    /// It went without calls for the idle limit, where one is set.
     case idle
     /// Its background script hung, or its web content process ended, as the sentence says.
     case failed(String)
@@ -89,7 +90,7 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
         return "\(text) (line \(line.toInt32()))"
     }
 
-    /// Compiles the sandbox's rule list for a plugin with a background script or a panel, then loads the background document in a new web view and waits, at most for the hang limit, until the background script has run and set its listeners.
+    /// Compiles the sandbox's rule list for a plugin with a background script or a panel, then loads the background document in a new web view and waits, at most for the hang limit where one is set, until the background script has run and set its listeners.
     public func activate(in context: any PluginContext) async throws {
         self.context = context
         let hasPanels = package.manifest.settingsPage != nil || package.manifest.contributions.sidebarItems.contains { Self.page(of: $0) != nil }
@@ -192,7 +193,7 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
         }
     }
 
-    /// Starts a call that settles through the closure `start` receives, and waits for it at most for the hang limit, not counting the time the background script waits for Arch's answer to an AI request or a page call. A call still unsettled then means that the background script hangs: the instance fails, and every waiting call throws `timedOut`.
+    /// Starts a call that settles through the closure `start` receives, and waits for it until it settles or, where a hang limit is set, at most for that limit, not counting the time the background script waits for Arch's answer to an AI request or a page call. A call still unsettled then means that the background script hangs: the instance fails, and every waiting call throws `timedOut`.
     private func call(_ start: (@escaping @MainActor (Result<Any?, any Error>) -> Void) -> Void) async throws -> Any? {
         let number = nextCallNumber
         nextCallNumber += 1
@@ -205,15 +206,16 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
             start { [weak self] result in
                 self?.waitingCalls.removeValue(forKey: number)?.resume(with: result)
             }
-            Task { [weak self, hang = Duration.seconds(limits.hang)] in
+            guard let seconds = limits.hang else { return }
+            Task { [weak self, hang = AIClock.duration(seconds: seconds)] in
                 var deadline = startedAt + hang
                 while true {
-                    try? await Task.sleep(until: deadline, clock: .continuous)
+                    try? await AIClock.sleep(until: deadline)
                     guard let self, waitingCalls[number] != nil else { return }
                     // The time the script waited for Arch's answers is Arch's, not the call's.
                     let counted = ContinuousClock.now - startedAt - (archWaited - waitedBefore)
                     guard counted < hang else {
-                        return fail(localized("The background script left a call unanswered for \(String(format: "%g", limits.hang)) seconds."), throwing: .timedOut)
+                        return fail(localized("The background script left a call unanswered for \(String(format: "%g", seconds)) seconds."), throwing: .timedOut)
                     }
                     deadline = .now + max(hang - counted, .milliseconds(100))
                 }
@@ -244,12 +246,12 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
         }
     }
 
-    /// Stops the instance once it has gone without calls for the idle limit, unless it is held, waits for Arch's answer to an AI request or a page call, or has a panel that shows.
+    /// Stops the instance once it has gone without calls for the idle limit, where one is set, unless it is held, waits for Arch's answer to an AI request or a page call, or has a panel that shows.
     private func stopWhenIdle() {
         idleStop?.cancel()
-        guard waitingCalls.isEmpty, archWaits == 0, context != nil, !isHeld, !panels.allObjects.contains(where: \.isShown) else { return }
-        idleStop = Task { [weak self, idle = limits.idle] in
-            try? await Task.sleep(for: .seconds(idle))
+        guard let idle = limits.idle, waitingCalls.isEmpty, archWaits == 0, context != nil, !isHeld, !panels.allObjects.contains(where: \.isShown) else { return }
+        idleStop = Task { [weak self] in
+            try? await AIClock.sleep(for: AIClock.duration(seconds: idle))
             guard let self, !Task.isCancelled else { return }
             end(failing: .stopped)
             onStop?(.idle)

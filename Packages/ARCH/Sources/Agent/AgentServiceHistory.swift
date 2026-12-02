@@ -14,9 +14,9 @@ public struct AgentConversationRow: Identifiable, Equatable {
 }
 
 extension AgentService {
-    /// Keeps a session's conversation: only one the user started in Arch, with something in it. An archived one stays archived.
+    /// Keeps a session's conversation: only one the user started in Arch, with something in it, and never one of a private window, which stays in memory and goes with the window. An archived one stays archived.
     func keep(_ session: AgentSession) {
-        guard session.origin == .app, !session.items.isEmpty else { return }
+        guard session.origin == .app, !session.isPrivate, !session.items.isEmpty else { return }
         var saved = session.saved(at: dependencies.now())
         saved.archivedAt = savedSessions.first { $0.id == saved.id }?.archivedAt
         archive.save(saved)
@@ -66,6 +66,8 @@ extension AgentService {
     /// Archives a conversation: an open session archives its thread with the agent's own archive where the agent has one, as Codex's `codex archive`, and ends, keeping its thread; the conversation moves to the archived list. Claude Code keeps no conversation of its own, so only Arch's list holds it.
     public func archiveConversation(_ id: UUID) async {
         if let open = session(withID: id) {
+            // A private window's session is never kept, so it has nothing to archive.
+            guard !open.isPrivate else { return }
             keep(open)
             let archivedByAgent = await open.archiveThread()
             await closeForArchive(open, keepingThread: archivedByAgent)

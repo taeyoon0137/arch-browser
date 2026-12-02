@@ -671,16 +671,6 @@
         }
       }
     },
-    "All Personas, automatic approvals, and Always require Touch ID or your login password." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모든 Persona, 자동 승인, 항상 허용을 선택하면 Touch ID 또는 로그인 암호로 확인해야 합니다."
-          }
-        }
-      }
-    },
     "All Spaces" : {
       "localizations" : {
         "ko" : {
@@ -971,16 +961,6 @@
         }
       }
     },
-    "Arch asks for Touch ID or your password next." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다음에 Arch가 Touch ID 또는 암호를 요청합니다."
-          }
-        }
-      }
-    },
     "Arch could not read this page." : {
       "localizations" : {
         "ko" : {
@@ -1147,16 +1127,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에 관해 질문하기"
-          }
-        }
-      }
-    },
-    "Authentication was not completed. The plugin’s access has not changed." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "인증이 완료되지 않았습니다. 플러그인의 접근 권한은 변경되지 않았습니다."
           }
         }
       }
@@ -1717,16 +1687,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "명령 인수"
-          }
-        }
-      }
-    },
-    "Confirm this plugin’s browser access." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 플러그인의 브라우저 접근 권한을 확인하세요."
           }
         }
       }

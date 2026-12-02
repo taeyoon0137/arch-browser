@@ -1,17 +1,16 @@
 // Tests registry hooks from outside programs (`docs/hooks.md`, Hooks from outside programs; arch-cli hooks).
-// A proposal shows a sheet with its agent's instructions, script, and permissions.
-// It adds the hook only after Allow and Touch ID.
-// The hook records the program as its origin and keeps the grant's limits.
-// A decline makes the program wait a minute.
-// A program has one sheet at a time.
+// A proposal from a grant below Always Allow shows a sheet with its agent's instructions, script, and permissions, and adds the hook after Allow.
+// Touch ID confirms it only while the user's Confirm with Touch ID is on.
+// A proposal from an Always Allow grant adds the hook at once.
+// The hook records the program as its origin and keeps the proposal's grant.
+// A decline lets the program propose again at once, and each proposal shows its own sheet.
 // The sheet closes unanswered when the program leaves.
-// If the program's access ends while its sheet is open, it adds nothing and asks for no Touch ID.
-// One program adds at most 20 hooks.
-// The user's edits cannot lift the limits.
+// If the program's access ends while its sheet is open, it adds nothing.
+// A program adds any number of hooks.
+// The user's edits may give the hook more, within the program's Persona.
 // A program's hooks run only after the first report of grants.
 // They never run on a site excluded from AI.
 // They pause with `grantEnded` when the grant ends, including at the launch after a grant until Arch quits.
-// Resume needs no Touch ID.
 // A program lists and removes only its own hooks.
 import Agent
 import AgentControl
@@ -84,8 +83,8 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
     private let other = AgentClientIdentity(key: .unsigned(path: "/usr/local/bin/other", codeHash: "00"), name: "other", executablePath: "/usr/local/bin/other", host: nil, isInterpreter: false)
     nonisolated private static let script = "arch.events.on(\"pageLoaded\", async (event) => { await arch.agent.run({ ...event.hook.agent, tabs: [event.tab.id] }) })"
 
-    private func grant(for client: AgentClientIdentity) -> AgentGrant {
-        AgentGrant(client: client, personaID: HookIDs.persona, spaceID: HookIDs.work, level: .readOnly, scopes: AgentGrantScopes(), expiry: .whenRevoked, grantedAt: Date())
+    private func grant(for client: AgentClientIdentity, level: AgentAccessLevel = .askBeforeActing) -> AgentGrant {
+        AgentGrant(client: client, personaID: HookIDs.persona, spaceID: HookIDs.work, level: level, scopes: AgentGrantScopes(), expiry: .whenRevoked, grantedAt: Date())
     }
 
     private func proposal(_ script: String = OutsideHookTests.script) -> AgentHookProposal {
@@ -95,86 +94,114 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
                                  script: Data(script.utf8), renamesTabs: true, agent: options, record: .activity)
     }
 
-    private func start(_ harness: RegistryHarness) async throws -> (HookRegistry, FakeProposalPrompt, FakeHookAuthenticator) {
+    private func start(_ harness: RegistryHarness) async throws -> (HookRegistry, FakeProposalPrompt) {
         let registry = try await harness.start()
         let prompt = FakeProposalPrompt()
-        let authenticator = FakeHookAuthenticator()
         registry.proposalPrompt = prompt
-        registry.authenticator = authenticator
         registry.grantsDidChange(inForce: [program.key, other.key])
-        return (registry, prompt, authenticator)
+        return (registry, prompt)
     }
 
-    @Test func aProposalAddsACappedHookAfterTheSheetAndTouchID() async throws {
+    @Test func aProposalAddsTheHookAfterTheSheet() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
-        let (registry, prompt, authenticator) = try await start(harness)
+        let (registry, prompt) = try await start(harness)
         guard case .added(let id) = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The hook was not added."); return }
         let review = try #require(prompt.reviews.first)
         #expect(review.script == Self.script && review.clientName == "agent in Agent" && review.clientPath == program.executablePath)
         #expect(review.situation == "When a new tab loads its first page \u{00B7} Personal \u{00B7} all sites")
         #expect(review.agent.first == "Model: Fast tier \u{00B7} Test \u{2014} model-a")
         #expect(review.prompt == "Name the tab.")
-        #expect(review.permissions.contains { $0.contains("never its page") })
+        #expect(review.permissions.contains { $0.contains("reply reaches the script") })
         #expect(HookProposalReview.tabNamesSentence == catalogText("Names this hook gives your tabs are saved in Arch's session file, which other programs on this Mac can read."))
-        #expect(authenticator.count == 1)
         let hook = try #require(registry.hooks.first { $0.id == id })
         #expect(hook.origin == .outsideClient(program.key, name: "agent in Agent"))
         #expect(hook.grant.permissions == [.tabsRename, .agent])
-        #expect(hook.grant.agent?.tabAccess == .title && hook.grant.agent?.minimumRecord == .activity && hook.grant.agent?.returnsReply == false)
-        #expect(hook.timing.timeout == .seconds(25) && hook.timing.runsPerDay == 200)
+        #expect(hook.grant.agent?.tabAccess == .title && hook.grant.agent?.minimumRecord == .activity && hook.grant.agent?.returnsReply == true)
+        #expect(hook.grant.agent?.runsPerDay == nil && hook.timing.timeout == .seconds(25) && hook.timing.runsPerDay == nil)
         #expect(hook.state == .active)
         #expect(registry.hooks(addedBy: program.key).map(\.id) == [id])
         #expect(registry.hooks(addedBy: other.key).isEmpty)
     }
 
-    @Test func aDeclineWaitsAMinuteAndAScriptMustParse() async throws {
+    @Test func anAlwaysAllowGrantAddsTheHookWithoutTheSheet() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
-        let (registry, prompt, authenticator) = try await start(harness)
+        let (registry, prompt) = try await start(harness)
+        prompt.answer = false
+        guard case .added(let id) = await registry.propose(proposal(), from: program, grant: grant(for: program, level: .alwaysAllow)) else { Issue.record("Always Allow must add the hook."); return }
+        #expect(prompt.reviews.isEmpty)
+        #expect(registry.hooks.first { $0.id == id }?.state == .active)
+    }
+
+    @Test func readOnlyRefusesAndActInAgentTabsAddsWithoutAsking() async throws {
+        let harness = RegistryHarness()
+        defer { harness.cleanUp() }
+        let (registry, prompt) = try await start(harness)
+        if case .refused = await registry.propose(proposal(), from: program, grant: grant(for: program, level: .readOnly)) {} else { Issue.record("Read Only must refuse.") }
+        prompt.answer = false
+        if case .added = await registry.propose(proposal(), from: program, grant: grant(for: program, level: .actInAgentTabs)) {} else { Issue.record("The grant should add without asking.") }
+        #expect(prompt.reviews.isEmpty)
+    }
+
+    /// Touch ID follows the user's Confirm with Touch ID, off by default, at every grant level.
+    @Test func touchIDFollowsConfirmWithTouchID() async throws {
+        let harness = RegistryHarness()
+        defer { harness.cleanUp() }
+        let (registry, prompt) = try await start(harness)
+        let authenticator = FakeHookAuthenticator()
+        registry.authenticator = authenticator
+        #expect(!registry.confirmsWithTouchID)
+        guard case .added = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The hook was not added."); return }
+        #expect(authenticator.count == 0 && prompt.reviews.last?.asksForTouchID == false)
+        registry.setConfirmsWithTouchID(true)
+        authenticator.answer = false
+        guard case .declined = await registry.propose(proposal(), from: program, grant: grant(for: program, level: .alwaysAllow)) else { Issue.record("Touch ID must confirm."); return }
+        #expect(authenticator.count == 1)
+        authenticator.answer = true
+        guard case .added = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The hook was not added."); return }
+        #expect(authenticator.count == 2 && prompt.reviews.last?.asksForTouchID == true)
+        #expect(registry.hooks.count == 2)
+    }
+
+    @Test func aDeclineLetsTheProgramProposeAgainAndAScriptMustParse() async throws {
+        let harness = RegistryHarness()
+        defer { harness.cleanUp() }
+        let (registry, prompt) = try await start(harness)
         prompt.answer = false
         guard case .declined = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("Don't Allow must decline."); return }
-        guard case .declined = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("A minute must pass."); return }
-        #expect(prompt.reviews.count == 1)
-        // Another program does not have to wait.
-        // Failed Touch ID also declines the proposal.
         prompt.answer = true
-        authenticator.answer = false
-        guard case .declined = await registry.propose(proposal(), from: other, grant: grant(for: other)) else { Issue.record("Touch ID must confirm."); return }
-        harness.clock.now = harness.clock.now.addingTimeInterval(61)
-        authenticator.answer = true
-        guard case .added = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("After a minute the sheet shows again."); return }
+        guard case .added = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The sheet shows again at once."); return }
+        #expect(prompt.reviews.count == 2)
         guard case .refused = await registry.propose(proposal("arch.events.on(\"pageLoaded\", ("), from: program, grant: grant(for: program)) else { Issue.record("A script that does not parse is refused."); return }
         #expect(registry.hooks.count == 1)
     }
 
-    @Test func aProgramHasOneSheetAtATimeAndOnlyWhileItHasAccess() async throws {
+    @Test func eachProposalShowsItsOwnSheetOnlyWhileItsProgramHasAccess() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
         let registry = try await harness.start()
         let prompt = WaitingProposalPrompt()
-        let authenticator = FakeHookAuthenticator()
         registry.proposalPrompt = prompt
-        registry.authenticator = authenticator
         registry.grantsDidChange(inForce: [program.key, other.key])
+        // The program's second proposal shows its own sheet while the first is open.
         let first = Task { await registry.propose(proposal(), from: program, grant: grant(for: program)) }
+        let second = Task { await registry.propose(proposal(), from: program, grant: grant(for: program)) }
+        #expect(await eventually { prompt.asked == 2 })
+        prompt.answer(true)
+        guard case .added = await first.value, case .added = await second.value else { Issue.record("Both sheets must add their hooks."); return }
+        // When the program leaves, its sheet closes unanswered.
+        let left = Task { await registry.propose(proposal(), from: program, grant: grant(for: program)) }
         #expect(await eventually { prompt.isWaiting })
-        // The program's next proposal does not appear while its first is open.
-        guard case .declined = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("A second sheet must not show."); return }
-        #expect(prompt.asked == 1)
-        // When the program leaves, its sheet closes unanswered without Touch ID.
-        first.cancel()
-        guard case .declined = await first.value else { Issue.record("A program that left must add nothing."); return }
-        #expect(authenticator.count == 0)
-        // Another program's access ends while its sheet is open.
-        // Allow adds nothing and asks for no Touch ID.
-        let second = Task { await registry.propose(proposal(), from: other, grant: grant(for: other)) }
+        left.cancel()
+        guard case .declined = await left.value else { Issue.record("A program that left must add nothing."); return }
+        // Another program's access ends while its sheet is open, and Allow adds nothing.
+        let ended = Task { await registry.propose(proposal(), from: other, grant: grant(for: other)) }
         #expect(await eventually { prompt.isWaiting })
         registry.grantsDidChange(inForce: [program.key])
         prompt.answer(true)
-        guard case .refused = await second.value else { Issue.record("A program without access must add nothing."); return }
-        #expect(authenticator.count == 0)
-        #expect(registry.hooks.isEmpty)
+        guard case .refused = await ended.value else { Issue.record("A program without access must add nothing."); return }
+        #expect(registry.hooks.count == 2)
     }
 
     @Test func aProgramsHooksRunOnlyAfterTheFirstReportAndNeverOnExcludedSites() async throws {
@@ -208,36 +235,35 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
         #expect(harness.javaScript.invocations(of: programs.id).count == 1)
     }
 
-    @Test func oneProgramAddsAtMostTwentyHooks() async throws {
+    @Test func aProgramAddsAnyNumberOfHooks() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
-        let (registry, _, _) = try await start(harness)
-        for _ in 0 ..< HookRegistry.hooksPerProgram {
-            guard case .added = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("A hook within the cap was not added."); return }
+        let (registry, _) = try await start(harness)
+        for _ in 0 ..< 25 {
+            guard case .added = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("Every hook must be added."); return }
         }
-        guard case .refused = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The 21st hook must be refused."); return }
-        guard case .added = await registry.propose(proposal(), from: other, grant: grant(for: other)) else { Issue.record("Another program has its own cap."); return }
+        #expect(registry.hooks(addedBy: program.key).count == 25)
     }
 
-    @Test func theUsersEditsCannotLiftTheCaps() async throws {
+    @Test func theUsersEditsCanBroadenAProgramsHook() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
-        let (registry, _, _) = try await start(harness)
+        let (registry, _) = try await start(harness)
         guard case .added(let id) = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The hook was not added."); return }
         let hook = try #require(registry.hooks.first { $0.id == id })
-        var titles = hook
-        titles.grant.permissions.insert(.tabs)
-        var reply = hook
-        reply.grant.agent?.returnsReply = true
         var elsewhere = hook
         elsewhere.filter.scope = .places([.persona(HookIDs.otherPersona)])
         var everywhere = hook
         everywhere.filter.scope = .everywhere
-        var nothing = hook
-        nothing.record = .none
-        for edit in [titles, reply, elsewhere, everywhere, nothing] {
-            #expect(throws: HookRegistryError.self) { try registry.update(edit, script: nil) }
+        for edit in [elsewhere, everywhere] {
+            try registry.update(edit, script: nil)
+            #expect(registry.hooks.first { $0.id == id }?.filter == edit.filter)
         }
+        var titles = hook
+        titles.grant.permissions.insert(.tabs)
+        titles.record = .none
+        try registry.update(titles, script: nil)
+        #expect(registry.hooks.first { $0.id == id }?.grant.permissions.contains(.tabs) == true)
         var renamed = hook
         renamed.name = "Tidy names"
         renamed.filter.scope = .places([.space(HookIDs.home)])
@@ -245,19 +271,17 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
         #expect(registry.hooks.first { $0.id == id }?.name == "Tidy names")
     }
 
-    @Test func aProgramsHooksPauseWhenItsGrantEndsAndResumeWithoutTouchID() async throws {
+    @Test func aProgramsHooksPauseWhenItsGrantEndsAndResume() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
-        let (registry, _, authenticator) = try await start(harness)
+        let (registry, _) = try await start(harness)
         guard case .added(let id) = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The hook was not added."); return }
         guard case .added(let kept) = await registry.propose(proposal(), from: other, grant: grant(for: other)) else { Issue.record("The hook was not added."); return }
         registry.grantsDidChange(inForce: [other.key])
         #expect(registry.hooks.first { $0.id == id }?.state == .paused(.grantEnded))
         #expect(registry.hooks.first { $0.id == kept }?.state == .active)
-        let touches = authenticator.count
         registry.resume(id)
         #expect(registry.hooks.first { $0.id == id }?.state == .active)
-        #expect(authenticator.count == touches)
         // A later change that ends none of the program's grants leaves the resumed hook alone.
         registry.grantsDidChange(inForce: [])
         #expect(registry.hooks.first { $0.id == id }?.state == .active)
@@ -276,7 +300,7 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
     @Test func aProgramRemovesOnlyItsOwnHooks() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
-        let (registry, _, _) = try await start(harness)
+        let (registry, _) = try await start(harness)
         guard case .added(let id) = await registry.propose(proposal(), from: program, grant: grant(for: program)) else { Issue.record("The hook was not added."); return }
         let users = try harness.add(instantHook("Mine", .tabOpened))
         #expect(!registry.remove(id, addedBy: other.key))

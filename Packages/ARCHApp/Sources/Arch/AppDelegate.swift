@@ -7,6 +7,7 @@ import ARCHEngine
 import ARCHEngineChromium
 import ARCHEngineWebKit
 import Browsing
+import Events
 import History
 import Hooks
 import Import
@@ -175,13 +176,22 @@ import Terminal
         session.agents = agents
         // Grants with Watch Browser Events read the session's events through the outside view.
         agents.attach(events: session.events)
+        agents.attachPrivateEvents(session.privateEvents)
         session.signInToAgentTool = { PreferencesWindowController.signInToAgentTool($0) }
         // Before the windows open, so that it hears the first tabs' events once `hooks.json` is read. It shares the AI hook center's scheduler, so one event's hooks run in one chain. JavaScript hooks run in the plugin sandbox, and shell hooks run their trusted copies with the bundle's tools first on PATH, binding `arch-cli` through the agents' socket.
         let settings = AIService.shared.settings
         let scriptHost = session.pluginBrowserHost
         // A script's agent runs, `arch.agent.run` and a shell script's `arch-cli agent run`, rename under the hooks' rules with the run's cause.
+        // A run on a private window's event keeps nothing: no activity entry, no kept session, and no content in the AI interface's records.
         let runAgent: HookScriptRunner.AgentCall = { request, invocation in
-            await agents.runs.run(request, personaID: invocation.personaID) { tab, name, document, applying in
+            var request = request
+            if invocation.isPrivate {
+                request.privateSessionID = invocation.personaID
+                request.options.record = .none
+                request.grant.minimumRecord = .none
+                request.grant.maximumRecord = .none
+            }
+            return await agents.runs.run(request, personaID: invocation.personaID) { tab, name, document, applying in
                 scriptHost.renameTab(tab, to: name, showing: document, cause: invocation.cause, applying: applying)
             }
         }
@@ -191,18 +201,39 @@ import Terminal
         let hooks = HookRegistry(directory: supportDirectory, bus: session.events, host: BrowserHookHost(session: session),
                                  javaScript: javaScript, shell: shell)
         self.hooks = hooks
+        // The private windows' events reach the user's hooks only while Allow in Private Windows is on, and never an outside client's `watch_events`, which reads `session.events` alone.
+        hooks.attachPrivateWindows(session.privateEvents)
+        session.privateSessionDidClose = { [weak hooks] id in hooks?.closePrivateSession(id) }
         PreferencesWindowController.hooks = hooks
         agents.didStopAll = { [weak hooks] in hooks?.stopAgentHooks() }
         agents.revokeHookAccess = { [weak hooks] in hooks?.pause($0) }
         agents.hookActivityName = { [weak hooks] id in hooks?.hooks.first { $0.id == id }?.name }
         // Hooks that outside programs propose show their sheet in the front main window, as the grant sheet does, and pause when the program's grant ends.
-        hooks.proposalPrompt = HookProposalSheetPresenter(window: { [weak agents] in agents?.host.windowForSheet() })
+        hooks.proposalPrompt = HookProposalSheetPresenter(window: { [weak agents] in agents?.host.windowForSheet() },
+                                                          approvalWindow: { [weak agents] in agents?.outsideApprovalWindow })
+        // Outside hooks follow the places in the program's current grant.
+        hooks.programFilter = { [weak agents] key in
+            guard let grant = agents?.grants.first(where: { $0.client.key == key }) else { return nil }
+            let scope: BrowserEventScope
+            if let spaces = grant.scope?.spaceIDs {
+                scope = .places(spaces.map(BrowserPlace.space))
+            } else if let personas = grant.scope?.personaIDs {
+                scope = .places(personas.map(BrowserPlace.persona))
+            } else {
+                scope = grant.scope == nil ? .places([.persona(grant.personaID)]) : .everywhere
+            }
+            return BrowserEventFilter(scope: scope, tabKinds: Set(BrowserTabKind.allCases))
+        }
         agents.hookRegistrar = hooks
-        // A plugin folder that a session installs, as its mode allows, installs in the session's Persona as one the user installs, enabled.
+        // A plugin folder that a session installs, as its mode allows, installs in the session's Persona as one the user installs, enabled; the agent service then gives a plugin that uses agent tools the access the mode implies.
         agents.installPlugin = { [weak session] folder, personaID in
             guard let session else { return .failure(AgentPluginRefusal("Arch is closing.")) }
             do {
-                return .success(try await session.plugins(in: personaID).installFromAgent(folder).rawValue)
+                let plugins = session.plugins(in: personaID)
+                let id = try await plugins.installFromAgent(folder)
+                let installed = plugins.plugins.first { $0.id == id }
+                return .success(AgentInstalledPlugin(id: id.rawValue, name: installed?.manifest.name ?? id.rawValue,
+                                                     usesAgentTools: installed?.grant.permissions.contains(.agentBrowse) == true))
             } catch {
                 return .failure(AgentPluginRefusal((error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
             }
@@ -683,7 +714,6 @@ import Terminal
     @objc private func togglePageReader() { session.activeWindow?.togglePageReader() }
     /// The agent panel shows in the active window, a small window included, whose session goes to the space Move to Main Window would use.
     @objc private func newAgentTask() {
-        guard session.activeWindow?.isPrivate != true else { return }
         guard agents?.agentModels().isEmpty == false else { return showAgentModelSetup() }
         (session.activeWindow ?? frontSidebarTarget()).showAgentComposer()
     }
@@ -703,14 +733,12 @@ import Terminal
     }
 
     @objc private func toggleAgentConversations() {
-        guard session.activeWindow?.isPrivate != true else { return }
         let window = session.activeWindow ?? frontSidebarTarget()
         guard window.canToggleAgentPanel else { return showAgentModelSetup() }
         window.toggleAgentConversations()
     }
 
     @objc private func toggleAgentPanel() {
-        guard session.activeWindow?.isPrivate != true else { return }
         let window = session.activeWindow ?? frontSidebarTarget()
         guard window.canToggleAgentPanel else { return showAgentModelSetup() }
         window.toggleAgentPanel()
@@ -968,8 +996,8 @@ import Terminal
                 #selector(newPersona), #selector(renamePersona), #selector(deletePersona), #selector(mergePersona),
                 #selector(togglePinned), #selector(addFavorite), #selector(openInSplitView), #selector(moveTabUp), #selector(moveTabDown),
                 #selector(goBackToSavedPage), #selector(useCurrentPageAsSavedPage), #selector(editSavedAddress),
-                #selector(toggleDownloads), #selector(reopenClosedTab), #selector(toggleAgentPanel), #selector(toggleAgentConversations), #selector(newAgentTask),
-                #selector(togglePageReader), #selector(goHome), #selector(importBookmarksAndHistory), #selector(importFromBrowser)]
+                #selector(toggleDownloads), #selector(reopenClosedTab),
+                #selector(goHome), #selector(importBookmarksAndHistory), #selector(importFromBrowser)]
             if let action = item.action, unavailable.contains(action) { return false }
             if item.action == #selector(nextTab) || item.action == #selector(previousTab) || item.action == #selector(closeOtherTabs) {
                 return activeWindow?.selectedTab != nil

@@ -1,4 +1,4 @@
-// The Agents Persona's exception to Persona rule 6 (agent decision 9): its profiles take no remembered permission answers, also when the answers are made with it, as the session makes them before any engine starts, its requests are denied without a card and remembered nowhere, also not in the profile, and a profile of it follows its own Persona's answers once it becomes an ordinary Persona again. And the one sidebar order that AppleScript's `tabs` and the agents' `list_tabs` read (`BrowserSession.tabsInSidebarOrder`).
+// The Agents Persona's exception to Persona rule 6 (agent decision 9): its profiles take no remembered permission answers, also when the answers are made with it, as the session makes them before any engine starts, its requests ask on the card as in any Persona, which an agent tab reaches only in Ask Before Acting, and their answers are remembered nowhere, also not in the profile, and a profile of it follows its own Persona's answers once it becomes an ordinary Persona again. And the one sidebar order that AppleScript's `tabs` and the agents' `list_tabs` read (`BrowserSession.tabsInSidebarOrder`).
 import AppKit
 import ARCHEngine
 import Foundation
@@ -82,7 +82,7 @@ import Testing
         #expect(profile.kept.isEmpty)
     }
 
-    @Test func theAgentsPersonasRequestsAreDeniedWithoutACardAndNotRemembered() async throws {
+    @Test func theAgentsPersonasRequestsAskOnTheCardAndAreNotRemembered() async throws {
         let folder = try Folder()
         let store = SitePermissionStore(directory: folder.url)
         store.set(.allow, for: [.camera], origin: Self.origin, in: Persona.defaultID)
@@ -93,20 +93,25 @@ import Testing
         let identity = PromptIdentity(icon: .symbol("globe"), name: "example.com", isSecure: true)
         var cards = 0
         var granted: [Bool] = []
+        // The card asks, with no remembered answer of the Persona's to take; the user's Allow grants the request and is remembered nowhere.
         answers.answer(EnginePermissionRequest(origin: Self.site, types: [.camera, .geolocation]), forTab: UUID(), personaID: agents, in: profile, identity: identity,
-                       ask: { _, _ in cards += 1 }) { granted.append($0) }
-        #expect(granted == [false])
-        #expect(cards == 0)
+                       ask: { _, respond in
+                           cards += 1
+                           respond(.answered(PromptAnswer(buttonID: "allow")))
+                       }) { granted.append($0) }
+        #expect(granted == [true])
+        #expect(cards == 1)
         #expect(store.decision(for: .geolocation, origin: Self.origin, in: Persona.defaultID) == nil)
-        // The profile forgets the denial on the next turn, as Chromium would otherwise keep it.
+        #expect(store.decision(for: .geolocation, origin: Self.origin, in: agents) == nil && store.decision(for: .camera, origin: Self.origin, in: agents) == nil)
+        // The profile forgets the answer on the next turn, as Chromium would otherwise keep it.
         try await Task.sleep(for: .milliseconds(50))
         #expect(profile.kept["camera \(Self.site.absoluteString)"] == .some(nil))
         #expect(profile.kept["geolocation \(Self.site.absoluteString)"] == .some(nil))
         // Another Persona's request still takes the remembered answer.
         answers.answer(EnginePermissionRequest(origin: Self.site, types: [.camera]), forTab: UUID(), personaID: Persona.defaultID, in: nil, identity: identity,
                        ask: { _, _ in cards += 1 }) { granted.append($0) }
-        #expect(granted == [false, true])
-        #expect(cards == 0)
+        #expect(granted == [true, true])
+        #expect(cards == 1)
     }
 
     /// The permission card and Settings ▸ Websites name the Persona only while more than one Persona keeps answers, and the Agents Persona takes none.

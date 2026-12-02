@@ -17,16 +17,19 @@ public struct AIAgentToolServer: Sendable, Equatable {
     public var environment: [String: String]
     /// The tools of the server's first `tools/list` answer on the session's connection, by MCP name, such as `session_info`. Claude Code's first `init` must list each as `mcp__arch__<name>`.
     public var tools: [String]
+    /// How long the CLI waits for the server to start, in seconds, from Arch's settings. Tool-call deadlines use each CLI's supported transport range.
+    public var startupTimeoutSeconds: Int
 
-    public init(executable: URL, arguments: [String], environment: [String: String], tools: [String]) {
+    public init(executable: URL, arguments: [String], environment: [String: String], tools: [String], startupTimeoutSeconds: Int = 20) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.tools = tools
+        self.startupTimeoutSeconds = startupTimeoutSeconds
     }
 }
 
-/// Arch's skills for one session, in a folder that only that session reads (agent decision 16). The folder is a Claude Code plugin: `.claude-plugin/plugin.json` names `plugin`, and `skills/<name>/SKILL.md` holds each of `names`. Claude Code loads it with `--plugin-dir` and its skill tool, and a message that starts with `/` is refused, since Claude Code would run it as one of its commands. Codex cannot read a skill file in a session, whose shell and file tools are off, so it ignores this and keeps the `guide` topics.
+/// Arch's skills for one session, in a folder that only that session reads (agent decision 16). The folder is a Claude Code plugin: `.claude-plugin/plugin.json` names `plugin`, and `skills/<name>/SKILL.md` holds each of `names`. Claude Code loads it with `--plugin-dir` and its skill tool, beside the user's own skills (`ClaudeCodeAgent.UserSkills`). Codex lists the user's skills, which the agent reads with `read_file`, and keeps the `guide` topics for Arch's own.
 public struct AIAgentSkills: Sendable, Equatable {
     public var folder: URL
     public var plugin: String
@@ -142,6 +145,8 @@ enum AIAgentStreamEvent {
     /// The model's output: Claude Code's `message_start`, or a Codex item other than an error.
     case output
     case reportedModel(String)
+    /// A rejected Claude Code model change; the running process still uses its previous model.
+    case modelSwitchRefused(String)
     case text(String)
     case thinking(String)
     case notice(String)
@@ -180,7 +185,7 @@ public final class AIAgentSession {
     /// Answers a call of a tool on one of the user's own MCP servers (`AIAgentSessionRequest.usesToolServers`); without it, every such call is denied.
     public var toolPermission: ((AIAgentToolPermission) async -> AIAgentToolPermission.Answer)?
 
-    /// Output must start within this and continue within `outputTimeout`; the latter pauses while a host tool call runs.
+    /// How long the turn waits for output to start, and then to continue, before it checks its process; the latter pauses while a host tool call runs. A turn whose process is still alive keeps waiting (`idleTimedOut`).
     var firstOutputTimeout: Duration = .seconds(120)
     var outputTimeout: Duration = .seconds(180)
     /// How long Stop waits for Claude Code to end the turn after the interrupt before it ends the process group.
@@ -270,7 +275,7 @@ public final class AIAgentSession {
 
     // MARK: Messages
 
-    /// Sends the user's message. The first carries the user's words and the preamble with tab handles (agent decision 12). A message sent while a turn runs waits for it. Throws `blockedByPolicy(.agentMessageIsCommand)` for a message that starts with `/`, after any white space, while Claude Code can hold a session with skills, since Claude Code runs it as one of its own commands without the model.
+    /// Sends the user's message. The first carries the user's words and the preamble with tab handles (agent decision 12). A message sent while a turn runs waits for it. Claude Code receives leading-slash requests as ordinary model input, so a first message can name a skill before the process lists it.
     public func send(_ message: String) throws {
         if hasEnded && !request.ephemeral { return }
         try checkMessage(message)
@@ -293,22 +298,15 @@ public final class AIAgentSession {
         if request.ephemeral && (isTurnRunning || hasEnded) {
             throw AIError.invalidRequest("A one-time agent run takes one message.")
         }
-        if request.skills != nil, message.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"),
-           candidates.contains(where: { candidate in
-               guard case .commandLine(let tool) = candidate.provider.kind else { return false }
-               return tool.agent == .claudeCode
-           }) {
-            throw AIError.blockedByPolicy(.agentMessageIsCommand)
-        }
     }
 
-    /// Switches the session to another model of the same tool from its next message, which keeps the conversation: Claude Code's running process gets a `set_model` control request before that message, a new process starts with `--model`, and Codex's next `exec resume` takes `-m`. Throws for a model the session cannot take: one of another tool, whose runner could not carry the conversation, or one not usable for agents. The model the session reports changes when the next message starts.
+    /// Switches the session to another model of the same tool from its next message, which keeps the conversation: Claude Code's running process gets a `set_model` control request before that message, a new process starts with `--model`, and Codex's next `exec resume` takes `-m`. Throws for a model this runner cannot take in place: one of another tool, which `AgentSession` serves with a new runner that receives the conversation so far, or one not usable for agents. The model the session reports changes when the next message starts.
     public func changeModel(to ref: AIModelRef) throws {
         guard !hasEnded, !request.ephemeral else { throw AIError.invalidRequest("This session has ended.") }
         let next = try service.agentSessionCandidates(named: ref, for: feature, commandLineOnly: true)[0]
         let provider = model?.provider ?? (pendingCandidate ?? candidates.first)?.provider.id
         guard model != nil || candidates.count == 1, next.provider.id == provider else {
-            throw AIError.invalidRequest("A session keeps its tool; choose another model of the same tool.")
+            throw AIError.invalidRequest("This runner switches only among its own tool's models; a model of another tool needs a new runner.")
         }
         pendingCandidate = next
     }
@@ -662,27 +660,33 @@ public final class AIAgentSession {
             throw AIError.providerUnavailable(candidate.provider.id, detail: localized("The session folder could not be written."))
         }
         offeredTools = [currentTools]
-        let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills, usesToolServers: request.usesToolServers))
+        // The user's own skills join a session with Arch's skill folder. A folder that cannot be written leaves the session with Arch's skills alone.
+        let userSkills = request.skills == nil ? nil : try? ClaudeCodeAgent.writeUserSkills(inSessionFolder: folder, environment: environment)
+        let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills, userPlugins: userSkills?.plugins ?? [:],
+                                                                               usesToolServers: request.usesToolServers))
         claude = ClaudeCodeStreamDecoder(check: check, provider: candidate.provider.id)
         codex = nil
         // The tool's conversation ended with the previous process, so the new one starts from Arch's transcript.
         needsEarlierConversation = transcript.count > 1
         let arguments = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: configuration, instructions: request.instructions,
-                                                         model: candidate.model.name, effort: request.effort, skills: request.skills, maxTurns: request.maxTurns,
+                                                         model: candidate.model.name, effort: request.effort, skills: request.skills, userSkills: userSkills,
+                                                         maxTurns: request.maxTurns,
                                                          usesToolServers: request.usesToolServers)
         processModel = candidate.model.name
         try startProcess(kind: .claudeCode, executable: tool.executable, arguments: arguments,
-                         environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills, usesToolServers: request.usesToolServers),
+                         environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills, usesToolServers: request.usesToolServers, server: request.toolServer),
                          input: Data(), keepsInputOpen: true)
     }
 
     /// Starts one CLI process for a new or resumed conversation turn.
     private func startCodexTurn(_ message: String, on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], probe: AIAgentProbeResult) throws {
         let server = request.toolServer
+        // A session with Arch's skill folder lists the user's own skills too.
+        let userSkills = request.skills == nil ? nil : CodexAgent.userSkillsFolder(environment: environment)
         let arguments: [String]
         var prompt = message
         if let threadID, threadIsResumable {
-            arguments = CodexAgent.resumeArguments(thread: threadID, server: server, instructions: request.instructions, disabled: probe.disabledFeatures,
+            arguments = CodexAgent.resumeArguments(thread: threadID, server: server, instructions: request.instructions, userSkills: userSkills, disabled: probe.disabledFeatures,
                                                    model: candidate.model.name, effort: request.effort, levels: probe.effortLevels)
             runningResume = (message, candidate, tool, environment, probe)
         } else {
@@ -693,7 +697,7 @@ public final class AIAgentSession {
                 needsEarlierConversation = transcript.count > 1
                 prompt = messageWithEarlierConversation(message)
             }
-            arguments = CodexAgent.firstTurnArguments(server: server, instructions: request.instructions, disabled: probe.disabledFeatures,
+            arguments = CodexAgent.firstTurnArguments(server: server, instructions: request.instructions, userSkills: userSkills, disabled: probe.disabledFeatures,
                                                       model: candidate.model.name, effort: request.effort, levels: probe.effortLevels, folder: folder, ephemeral: request.ephemeral)
             runningResume = nil
         }
@@ -799,6 +803,11 @@ public final class AIAgentSession {
         if case .permission(let requestID, let permission, let input) = event {
             return answerPermission(requestID: requestID, permission: permission, input: input)
         }
+        if case .modelSwitchRefused(let text) = event {
+            processModel = nil
+            continuation.yield(.notice(text))
+            return
+        }
         guard let turn else { return }
         switch event {
         case .started(let thread):
@@ -856,7 +865,7 @@ public final class AIAgentSession {
         case .turnFailed(let error):
             // A turn the user stopped ends as stopped, whatever the tool reports for the interrupted step.
             complete(turn.isStopping ? .finished(.stopped) : .failed(error))
-        case .permission:
+        case .permission, .modelSwitchRefused:
             break
         }
     }
@@ -913,9 +922,10 @@ public final class AIAgentSession {
         }
     }
 
-    /// Ends a turn when its provider stops responding.
+    /// Ends a turn when its provider stops responding and its process no longer runs. While the CLI process is alive, silence does not end the turn, as when the model thinks long or a tool of its own runs: the process's exit ends it (`processEnded`), or the user's Stop.
     private func idleTimedOut() {
         guard let turn, turn.outcome == nil else { return }
+        if let processID, kill(processID, 0) == 0 || errno == EPERM { return armIdleTimer(outputTimeout) }
         endProcess()
         complete(.failed(.providerUnavailable(turn.candidate.provider.id, detail: localized("The provider stopped responding."))))
     }
@@ -942,8 +952,8 @@ extension AIService {
 
     /// Starts a CLI runner. A task authorized to use the user's subscription falls back only to another CLI preset.
     public func startAgentSession(_ request: AIAgentSessionRequest) throws -> AIAgentSession {
-        if let limit = request.maxTurns, !(1...ClaudeCodeAgent.maxTurns).contains(limit) {
-            throw AIError.invalidRequest("The agent turn limit must be between 1 and \(ClaudeCodeAgent.maxTurns).")
+        if let limit = request.maxTurns, limit < 1 {
+            throw AIError.invalidRequest("The agent turn limit must be at least 1.")
         }
         guard let feature = features.first(where: { $0.id == request.feature }) else { throw AIError.notConfigured(.unknownFeature) }
         let candidates = try agentSessionCandidates(named: request.model, route: request.route, for: feature, commandLineOnly: true)

@@ -36,6 +36,16 @@ struct AgentSettingsPage: View {
         Section {
             Toggle(localized("Allow Outside Clients (arch-cli and arch-mcp)"), isOn: Binding(get: { service.settings.allowsOutsideClients }, set: setAllowsOutsideClients))
                 .disabled(!service.canChangeSettings || isChangingAccess)
+            Group {
+                Toggle(localized("Ask for Touch ID When Allowing Programs"), isOn: Binding(get: { service.settings.grantsAskForTouchID }, set: service.setGrantsAskForTouchID))
+                Picker(localized("Cards and sheets wait for"), selection: Binding(get: { service.settings.outsideApprovalMinutes }, set: service.setOutsideApprovalMinutes)) {
+                    ForEach(Self.choices(AgentLimits.outsideApprovalMinuteChoices, including: service.settings.outsideApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
+                }
+                Picker(localized("A waiting call answers after"), selection: Binding(get: { service.settings.callAnswerSeconds }, set: service.setCallAnswerSeconds)) {
+                    ForEach(Self.choices(AgentLimits.callAnswerSecondChoices, including: service.settings.callAnswerSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
+                }
+            }
+            .disabled(!service.canChangeSettings)
             if let accessError {
                 Text(accessError).font(.callout).foregroundStyle(.red)
             }
@@ -73,10 +83,16 @@ struct AgentSettingsPage: View {
             Toggle(localized("Let In-App Agents Search History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
             Toggle(localized("Keep Codex\u{2019}s Copy of Agent Conversations"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
             Toggle(localized("Let In-App Agents Use Claude Code\u{2019}s Own MCP Servers"), isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers))
+            Picker(localized("Cards wait for"), selection: Binding(get: { service.settings.inAppApprovalMinutes }, set: service.setInAppApprovalMinutes)) {
+                ForEach(Self.choices(AgentLimits.inAppApprovalMinuteChoices, including: service.settings.inAppApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
+            }
+            Picker(localized("Arch\u{2019}s tools may take to start"), selection: Binding(get: { service.settings.toolServerStartSeconds }, set: service.setToolServerStartSeconds)) {
+                ForEach(Self.choices(AgentLimits.toolServerStartSecondChoices, including: service.settings.toolServerStartSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
+            }
         } header: {
             Text("Agent Sessions", bundle: .module)
         } footer: {
-            formFootnote(localized("A session you start begins in this mode, and you can change its mode at any time. Sessions a program starts with arch-cli task begin at the access you granted the program. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions. Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; their tools follow the session\u{2019}s mode: Read Only refuses them, Ask Before Acting asks before each call, and the other modes run them."))
+            formFootnote(localized("A session you start begins in this mode, and you can change its mode at any time. Sessions a program starts with arch-cli task begin at the access you granted the program. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions. Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; their tools follow the session\u{2019}s mode: Read Only refuses them, Ask Before Acting asks before each call, and the other modes run them. Sessions on Claude Code and Codex also use your own skills, and an agent installs a skill by writing it to your skills folder: Read Only cannot, Ask Before Acting asks first, and the other modes write it."))
         }
         .disabled(!service.canChangeSettings)
     }
@@ -125,6 +141,7 @@ struct AgentSettingsPage: View {
                     if grant.client.reachedThroughShell {
                         Text(AgentClientIdentity.shellNote).font(.caption).foregroundStyle(.secondary)
                     }
+                    accessRows(of: grant)
                     if grant.scopes.startTasks {
                         runsPerDayRow(of: grant)
                     }
@@ -141,6 +158,119 @@ struct AgentSettingsPage: View {
         } footer: {
             formFootnote(localized("Revoking ends a program's access at once: its connections close, and its next command asks again."))
         }
+    }
+
+    /// The grant's access and extra scopes, which the user changes here without revoking the program's access.
+    @ViewBuilder private func accessRows(of grant: AgentGrant) -> some View {
+        Picker(localized("Access"), selection: Binding(get: { grant.level }, set: { service.setAccess($0, scopes: grant.scopes, for: grant.id) })) {
+            ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+        }
+        .font(.caption)
+        LabeledContent {
+            Menu(personaSummary(of: grant)) {
+                Toggle(String(localized: "All Personas", bundle: service.host.grantLocalizationBundle), isOn: allPersonas(of: grant))
+                Divider()
+                ForEach(service.host.personas) { persona in
+                    Toggle(persona.name, isOn: personaBinding(persona.id, of: grant))
+                }
+            }
+            .fixedSize()
+        } label: {
+            Text("Personas", bundle: .module).font(.caption).foregroundStyle(.secondary)
+        }
+        LabeledContent {
+            Menu(spaceSummary(of: grant)) {
+                Toggle(String(localized: "All Spaces", bundle: service.host.grantLocalizationBundle), isOn: allSpaces(of: grant))
+                Divider()
+                ForEach(scopeSpaces(of: grant), id: \.space.id) { entry in
+                    // A Persona's place reads as "Persona / Space".
+                    Toggle("\(entry.persona) / \(entry.space.name)", isOn: spaceBinding(entry.space.id, of: grant))
+                }
+            }
+            .fixedSize()
+        } label: {
+            Text("Spaces", bundle: .module).font(.caption).foregroundStyle(.secondary)
+        }
+        Toggle(localized("Search history"), isOn: scope(\.searchHistory, of: grant)).font(.caption)
+        Toggle(localized("Start agent tasks"), isOn: scope(\.startTasks, of: grant)).font(.caption)
+        Toggle(localized("Watch browser events"), isOn: scope(\.watchEvents, of: grant)).font(.caption)
+    }
+
+    private func scope(_ path: WritableKeyPath<AgentGrantScopes, Bool>, of grant: AgentGrant) -> Binding<Bool> {
+        Binding(get: { grant.scopes[keyPath: path] }, set: { isOn in
+            var scopes = grant.scopes
+            scopes[keyPath: path] = isOn
+            service.setAccess(grant.level, scopes: scopes, for: grant.id)
+        })
+    }
+
+    // MARK: Grant scope
+
+    /// The grant's Personas as a set, nil for All Personas; a grant from before explicit scopes reaches its one Persona.
+    private func scopePersonas(of grant: AgentGrant) -> Set<UUID>? {
+        guard let scope = grant.scope else { return [grant.personaID] }
+        return scope.personaIDs
+    }
+
+    /// The spaces the grant's Personas hold, each with its Persona's name, which the Spaces menu offers.
+    private func scopeSpaces(of grant: AgentGrant) -> [(persona: String, space: AgentSpaceInfo)] {
+        grant.allowedPersonas(in: service.host).flatMap { persona in service.host.spaces(in: persona.id).map { (persona.name, $0) } }
+    }
+
+    private func personaSummary(of grant: AgentGrant) -> String {
+        guard scopePersonas(of: grant) != nil else { return String(localized: "All Personas", bundle: service.host.grantLocalizationBundle) }
+        return grant.allowedPersonas(in: service.host).map(\.name).joined(separator: ", ")
+    }
+
+    private func spaceSummary(of grant: AgentGrant) -> String {
+        guard grant.scope?.spaceIDs != nil else { return String(localized: "All Spaces", bundle: service.host.grantLocalizationBundle) }
+        return grant.allowedSpaces(in: service.host).map(\.name).joined(separator: ", ")
+    }
+
+    /// Applies a new scope at once; the service refuses one that leaves no space, and asks for Touch ID only while the user's setting is on.
+    private func applyScope(personaIDs: Set<UUID>?, spaceIDs: Set<UUID>?, for grant: AgentGrant) {
+        Task { await service.setScope(personaIDs: personaIDs, spaceIDs: spaceIDs, for: grant.id) }
+    }
+
+    private func allPersonas(of grant: AgentGrant) -> Binding<Bool> {
+        Binding(get: { scopePersonas(of: grant) == nil }, set: { isOn in
+            applyScope(personaIDs: isOn ? nil : Set(grant.allowedPersonas(in: service.host).prefix(1).map(\.id)), spaceIDs: grant.scope?.spaceIDs, for: grant)
+        })
+    }
+
+    private func personaBinding(_ id: UUID, of grant: AgentGrant) -> Binding<Bool> {
+        Binding(get: { scopePersonas(of: grant)?.contains(id) ?? true }, set: { isOn in
+            var ids = scopePersonas(of: grant) ?? Set(service.host.personas.map(\.id))
+            if isOn { ids.insert(id) } else { ids.remove(id) }
+            applyScope(personaIDs: ids, spaceIDs: grant.scope?.spaceIDs, for: grant)
+        })
+    }
+
+    private func allSpaces(of grant: AgentGrant) -> Binding<Bool> {
+        Binding(get: { grant.scope?.spaceIDs == nil }, set: { isOn in
+            applyScope(personaIDs: scopePersonas(of: grant), spaceIDs: isOn ? nil : Set(grant.allowedSpaces(in: service.host).prefix(1).map(\.id)), for: grant)
+        })
+    }
+
+    private func spaceBinding(_ id: UUID, of grant: AgentGrant) -> Binding<Bool> {
+        Binding(get: { grant.scope?.spaceIDs?.contains(id) ?? true }, set: { isOn in
+            var ids = grant.scope?.spaceIDs ?? Set(scopeSpaces(of: grant).map(\.space.id))
+            if isOn { ids.insert(id) } else { ids.remove(id) }
+            applyScope(personaIDs: scopePersonas(of: grant), spaceIDs: ids, for: grant)
+        })
+    }
+
+    /// The choices a picker offers, with a value a hand-written `agent.json` set among them in order.
+    static func choices(_ values: [Int], including value: Int) -> [Int] {
+        values.contains(value) ? values : (values + [value]).sorted()
+    }
+
+    static func minutes(_ value: Int) -> String {
+        value == 1 ? localized("1 minute") : localized("\(value) minutes")
+    }
+
+    static func seconds(_ value: Int) -> String {
+        localized("\(value) seconds")
     }
 
     /// The agent runs `arch-cli agent run` may start a day under the grant, which the user can type or step, labeled as the row's other details are.

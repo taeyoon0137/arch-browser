@@ -1,7 +1,7 @@
 // This sheet reviews a plugin package the user chose, a web extension, or a plugin written by AI.
 // It shows the package's name, version, origin, supported engines, refused engines, permissions, sites, and files.
 // For an AI-written plugin, it also shows each file's source after the requests. A package blocked by the native app gate shows its reason on Chromium's line.
-// The user may exclude sites before installing. Access to every website or native apps requires Touch ID or the login password.
+// The user may exclude sites before installing. Access to every website or native apps asks for Touch ID or the login password only while Ask for Touch ID When Granting Broad Access is on in Settings ▸ Plugins, which is off by default.
 // The subtitle identifies a file, the Web Store, or AI as the source. With multiple Personas, it names the installation Persona (`docs/windows-personas.md`, Persona rule 7).
 // A Web Store package starts in the store sheet; this review replaces that first step.
 // Updates from a different source warn that the package takes over plugin data, since only a `.crx` signature proves an identifier.
@@ -15,6 +15,18 @@ import Extensions
 import LocalAuthentication
 import Plugins
 import SwiftUI
+
+/// Settings ▸ Plugins' Ask for Touch ID When Granting Broad Access, off by default: while it is on, a review that grants every website as listed or native apps asks for Touch ID or the login password before it installs.
+enum PluginInstallTouchID {
+    static let key = "plugins.asksForTouchIDWhenGrantingBroadAccess"
+
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+
+    /// The reason Touch ID states for the grant while the setting is on, or nil when the install asks nothing.
+    static func reason(for grant: PluginGrant, pluginName: String) -> String? {
+        isOn ? grant.confirmationReason(for: pluginName) : nil
+    }
+}
 
 /// What the sheet reviews: a staged package, and, for Install <Engine> Version…, the plugin it joins and the engine it is the version for.
 struct PluginReview: Identifiable {
@@ -439,7 +451,7 @@ private struct PluginReviewView: View {
         siteAccess = grant.siteAccess
     }
 
-    /// Installs with every permission the manifest asks for, the chosen sites, and for a script plugin the chosen site access, once the user confirms a grant of every website as listed or of native apps.
+    /// Installs with every permission the manifest asks for, the chosen sites, and for a script plugin the chosen site access, after Touch ID for a grant of every website as listed or of native apps while the setting asks for it.
     private func install(isEnabled: Bool) {
         var package = package
         package.updates = target?.id
@@ -449,7 +461,7 @@ private struct PluginReviewView: View {
         let engine = choiceEngine
         let isNewPlugin = version == nil && target == nil
         Task {
-            if let reason = grant.confirmationReason(for: package.manifest.name) {
+            if let reason = PluginInstallTouchID.reason(for: grant, pluginName: package.manifest.name) {
                 guard await Self.authorize(reason) else { return }
             }
             do {
@@ -596,11 +608,11 @@ private struct PluginPairReviewView: View {
         }
     }
 
-    /// Installs both versions with every permission and network host either asks for and the chosen sites, once the user confirms a grant of every website as listed or of native apps.
+    /// Installs both versions with every permission and network host either asks for and the chosen sites, after Touch ID for a grant of every website as listed or of native apps while the setting asks for it.
     private func install(isEnabled: Bool) {
         let grant = PluginGrant(permissions: Set(permissions), sites: allSites.filter(sites.contains), network: network)
         Task {
-            if let reason = grant.confirmationReason(for: name) {
+            if let reason = PluginInstallTouchID.reason(for: grant, pluginName: name) {
                 guard (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false else { return }
             }
             do {

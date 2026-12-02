@@ -1,5 +1,5 @@
 // Settings lists each plugin's agent grant and edits its scope, actions, approvals, and duration.
-// Broad access is confirmed by the agent service through device-owner authentication.
+// Save applies the choice at once, broad ones included; no Touch ID stands between the user's choice and the plugin's grant.
 import Agent
 import AgentControl
 import Plugins
@@ -48,7 +48,7 @@ public struct PluginAgentGrantSettings: View {
     }
 }
 
-/// Each broad choice has its own picker; Save authenticates before the service changes access.
+/// Each broad choice has its own picker; Save changes access at once.
 private struct PluginAgentGrantEditor: View {
     @ObservedObject var agents: AgentService
     @ObservedObject var session: BrowserSession
@@ -154,11 +154,6 @@ private struct PluginAgentGrantEditor: View {
                         Text("Until Arch Quits", bundle: .module).tag(AgentPluginGrantChoice.Duration.untilQuit)
                         Text("For 1 day", bundle: .module).tag(AgentPluginGrantChoice.Duration.day)
                         Text("Always", bundle: .module).tag(AgentPluginGrantChoice.Duration.always)
-                    }
-                    if choice.needsAuthentication {
-                        Text("All Personas, automatic approvals, and Always require Touch ID or your login password.", bundle: .module)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
                     }
                 }
             }

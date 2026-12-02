@@ -39,7 +39,7 @@ struct CommandPaletteView: View {
 
     /// Matching commands of the enabled plugins of the window's Persona.
     private var pluginCommands: [Attributed<PluginCommand>] {
-        if windowModel.isPrivate || argumentCommand != nil { return [] }
+        if argumentCommand != nil { return [] }
         return Array(windowModel.plugins.contributions.paletteCommands(matching: text).prefix(5))
     }
 
@@ -87,7 +87,7 @@ struct CommandPaletteView: View {
 
     /// The name of the web extension in the window's Persona whose page is at `url`, which the primary row names as the address pill does (`AddressPillView.extensionName(ofPageAt:in:session:)`).
     private func extensionName(ofPageAt url: URL) -> String? {
-        windowModel.isPrivate ? nil : session.extensionName(ofPageAt: url, in: windowModel.personaID)
+        session.extensionName(ofPageAt: url, in: windowModel.personaID)
     }
 
     /// Ask About This Page appears once the typed words begin its name, while the selected tab's page can be asked about.
@@ -126,14 +126,15 @@ struct CommandPaletteView: View {
     }
 
     private var askAgentOffer: AskAgentOffer? {
-        windowModel.isPrivate ? nil : windowModel.askAgentOffer(for: text, settings: aiSettings)
+        windowModel.askAgentOffer(for: text, settings: aiSettings)
     }
 
     /// The live agent sessions whose titles contain the text, ignoring case, to show in the panel.
     private var matchingAgentSessions: [AgentSession] {
         let query = text.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !windowModel.isPrivate, !query.isEmpty, let agents = session.agents else { return [] }
-        return Array(agents.sessions.filter { !$0.hasEnded && $0.title.lowercased().contains(query) }.prefix(5))
+        guard !query.isEmpty, let agents = session.agents else { return [] }
+        // A private window lists its own private session's sessions, and another window none of them.
+        return Array(agents.sessions.filter { !$0.hasEnded && $0.privateSessionID == windowModel.privateSessionID && $0.title.lowercased().contains(query) }.prefix(5))
     }
 
     /// The palette's distance from the window's top.

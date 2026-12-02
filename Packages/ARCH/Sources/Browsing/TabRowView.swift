@@ -155,7 +155,7 @@ struct TabRowView: View {
             Button(localized("Use Current Page as Saved Page")) { session.useCurrentPageAsSavedPage(tab) }.disabled(!session.canUseCurrentPageAsSavedPage(tab))
             Button(localized("Edit Saved Address\u{2026}")) { windowModel.promptToEditSavedAddress(of: tab) }
         }
-        if !tab.isPrivate { SidebarAgentMenuItem(windowModel: windowModel, tab: tab) }
+        SidebarAgentMenuItem(windowModel: windowModel, tab: tab)
         Button(localized("Copy Address")) { tab.url.map(Tab.copyToPasteboard) }.disabled(tab.url == nil)
         Button(localized("Duplicate")) { withAnimation(.easeInOut(duration: 0.15)) { windowModel.duplicate(tab) } }
         Button(localized("Picture in Picture")) { windowModel.togglePictureInPicture(tab) }
@@ -171,9 +171,7 @@ struct TabRowView: View {
         if tab.isPinned {
             Button(localized("Delete Tab")) { session.requestDeleteTab(tab) }
         }
-        if !tab.isPrivate {
-            PluginMenuSections(plugins: session.plugins(in: tab.personaID), location: .tabContextMenu) { windowModel.runPluginCommand($0, onTab: tab) }
-        }
+        PluginMenuSections(plugins: session.plugins(in: tab.personaID), location: .tabContextMenu) { windowModel.runPluginCommand($0, onTab: tab) }
     }
 }
 

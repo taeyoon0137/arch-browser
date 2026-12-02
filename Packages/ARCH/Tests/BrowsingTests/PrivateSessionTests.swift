@@ -136,6 +136,45 @@ import Testing
         }
     }
 
+    @Test(arguments: [false, true])
+    func serviceWorkerPagesKeepTheirPrivateSessionAndOwner(agentOwned: Bool) async throws {
+        try await fixture { session, engine, _ in
+            let host = BrowserAgentHost(session: session)
+            let owner: UUID? = agentOwned ? UUID() : nil
+            let window = session.makePrivateWindow(ownerID: owner)
+            let initial = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/"), in: window, ownerID: owner))
+            let context = try #require(session.runtime(of: initial)?.context)
+            let address = try #require(URL(string: "https://private.invalid/notification"))
+            var checks = 0
+            var reports = 0
+            host.agentTabMayLoad = { checkedOwner, _, url, kind in
+                #expect(checkedOwner == owner && url == address && kind == .popup)
+                checks += 1
+                return true
+            }
+            host.agentTabDidReport = { checkedOwner, _, report in
+                #expect(checkedOwner == owner)
+                if case .opened = report { reports += 1 }
+            }
+            var page: (any EngineWebContents)?
+            session.browserContext(context, openTabWith: address) { page = $0 }
+            let opened = try #require(session.tabs.first { $0.webContents === page })
+            #expect(opened.privateSessionID == initial.privateSessionID && opened.agentOwnerID == owner)
+            #expect(session.runtime(of: opened)?.context === context)
+            #expect(window.selectedTabID == opened.id && session.windows.count == 1)
+            #expect((opened.webContents.navigationController as? NavigationDouble)?.loads == [address])
+            #expect(engine.ephemeralContextCount == 1)
+            #expect(checks == (agentOwned ? 1 : 0) && reports == (agentOwned ? 1 : 0))
+
+            if agentOwned {
+                host.agentTabMayLoad = { _, _, _, _ in false }
+                let tabs = session.tabs.map(\.id)
+                session.browserContext(context, openTabWith: address) { #expect($0 == nil) }
+                #expect(session.tabs.map(\.id) == tabs && window.selectedTabID == opened.id)
+            }
+        }
+    }
+
     @Test func privatePermissionAnswersNeverEnterThePersonaStore() async throws {
         try await fixture { session, _, directory in
             let window = session.makePrivateWindow()

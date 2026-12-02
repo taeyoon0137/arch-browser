@@ -212,15 +212,18 @@ import UserNotifications
         #expect(first.queuedMessages.isEmpty && first.transcript.lastUserMessage == "Summarize this tab")
 
         first.messageDraft = "/help"
-        #expect(throws: AIError.self) { try first.sendDraft() }
-        #expect(first.messageDraft == "/help" && first.queuedMessages.isEmpty)
+        try first.sendDraft()
+        #expect(first.messageDraft.isEmpty && first.queuedMessages == ["/help"])
         first.messageDraft = "Send this follow-up"
         try first.sendDraft()
         try first.sendDraft()
-        #expect(first.messageDraft.isEmpty && first.queuedMessages == ["Send this follow-up"])
+        #expect(first.messageDraft.isEmpty && first.queuedMessages == ["/help", "Send this follow-up"])
         runner.emit(.turnFinished(.completed))
         try await waitUntil { runner.sent.count == 2 }
-        #expect(runner.sent[1] == "Send this follow-up")
+        #expect(runner.sent[1] == "/help")
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { runner.sent.count == 3 }
+        #expect(runner.sent[2] == "Send this follow-up")
         first.messageDraft = "Unsent at deletion"
         await service.deleteSession(first.id)
         #expect(first.messageDraft.isEmpty && other.messageDraft == "Separate draft")
@@ -519,6 +522,12 @@ import UserNotifications
         }
         _ = await service.approvals.answer(card.id, with: change == .decline ? .deny : .tab(tab.id))
         let reply = try await request.value
+        if change == .unload {
+            // Unloading keeps the reviewed document; a later read loads it again.
+            #expect(reply.status == .ok && service.approvals.pending.isEmpty)
+            #expect(session.handles.sharedTabIDs == [tab.id] && reply.structured?["tab"] == "t1")
+            return
+        }
         #expect(reply.status != .ok && service.approvals.pending.isEmpty && session.handles.sharedTabIDs.isEmpty)
         #expect(!reply.text.contains(tab.title) && !reply.text.contains("fixture.invalid"))
         #expect(reply.structured?["tab"] == nil)
@@ -766,7 +775,7 @@ import UserNotifications
         #expect(request.instructions == AgentHarness.sessionInstructions)
         #expect(request.toolServer.arguments == ["--session"])
         #expect(request.toolServer.environment == [AgentMCPServer.ticketVariable: try #require(session.ticket).text])
-        #expect(request.toolServer.tools == ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"])
+        #expect(request.toolServer.tools == ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"])
         #expect(request.skills?.plugin == "arch")
         #expect(request.skills?.names == AgentHarness.sessionSkills.map(\.name))
         let skills = try #require(request.skills)
@@ -982,22 +991,20 @@ import UserNotifications
         #expect(AgentReaderExcerpt(tabID: UUID(), documentID: UUID(), url: page, selection: "", reply: nil) == nil)
     }
 
-    @Test func aMessageThatStartsWithASlashStaysInTheComposer() async throws {
+    @Test func aMessageThatStartsWithASlashStartsAndContinuesASession() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let persona = FakeHost.defaultPersona.id
         let space = try #require(harness.host.spaces(in: persona).first)
-        #expect(throws: AIError.self) {
-            try service.startSession(AgentService.SessionStart(task: "/model opus", personaID: persona, spaceID: space.id, attachedTabIDs: [], mode: .readOnly, model: nil, effort: nil))
-        }
-        #expect(service.sessions.isEmpty)
-        let (session, runner) = try start(service, harness)
+        let session = try service.startSession(AgentService.SessionStart(task: "/user:notes", personaID: persona, spaceID: space.id, attachedTabIDs: [], mode: .readOnly, model: nil, effort: nil))
+        let runner = try #require(harness.runners.last)
+        #expect(runner.sent.first?.contains("/user:notes") == true)
         runner.emit(.turnFinished(.completed))
         try await waitUntil { !session.isTurnRunning }
-        #expect(throws: AIError.self) { try session.send("  /context") }
-        #expect(runner.sent.count == 1)
-        #expect(!session.items.contains { $0.kind == .user("/context") })
+        try session.send("/user:notes Continue.")
+        #expect(runner.sent.count == 2)
+        #expect(session.items.contains { $0.kind == .user("/user:notes Continue.") })
     }
 
     // MARK: Calls
@@ -1028,7 +1035,8 @@ import UserNotifications
         #expect(info.text.contains("Interactions other than scroll and hover are refused"))
         #expect(info.text.contains("Arch refuses only sites excluded from AI, internal pages, and tabs you were not given."))
         #expect(!info.text.contains("Arch refuses typing passwords"))
-        #expect(info.text.contains("\(AgentLimits.toolCallsPerTurn - 1) of \(AgentLimits.toolCallsPerTurn) tool calls left for this message"))
+        // No count of calls, tabs, or actions limits the session, so its details name none.
+        #expect(!info.text.contains("Limits:") && info.structured?["limits"] == nil)
         // The step keeps the result's text for the panel to show.
         #expect(session.items.contains { $0.kind == .step(AgentStep(tool: "session_info", sentence: catalogText("Read the session\u{2019}s details"), tabHandle: nil, tabID: nil, status: .ok, sourceSentence: "Read the session\u{2019}s details", resultText: info.text)) })
         #expect(service.activity.entries.last?.sessionID == session.id && service.activity.entries.last?.tool == "session_info")
@@ -1040,13 +1048,13 @@ import UserNotifications
         // Raising the mode tells the session's connection, and the next list, which adds the interactions and request_approval, reaches the runner once; a list that differs from the last one reported reaches it again.
         session.setMode(.askBeforeActing)
         #expect(try await client.receive() == .notification(method: AgentControlMethod.toolsChangedNotification, params: nil))
-        #expect(try await client.call(AgentControlMethod.toolsList) == ["tools": ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]])
+        #expect(try await client.call(AgentControlMethod.toolsList) == ["tools": ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]])
         _ = try await client.call(AgentControlMethod.toolsList)
-        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]])
+        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]])
         session.reportedTools = ["session_info"]
         _ = try await client.call(AgentControlMethod.toolsList)
         _ = try await client.call(AgentControlMethod.toolsList)
-        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"], ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]])
+        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"], ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]])
         // While the user has taken the session over, calls wait until Hand Back.
         session.takeOver()
         let waiting = Task { try await client.callTool("list_spaces") }
@@ -1136,8 +1144,11 @@ import UserNotifications
         func takeOver() { service.takeOver(session) { shown.append($0) } }
         session.record(AgentStep(tool: "read_text", sentence: "Read second", tabHandle: "t2", tabID: second.id, status: .ok))
         session.record(AgentStep(tool: "read_text", sentence: "Other", tabHandle: "t3", tabID: other.id, status: .refused))
+        var releasedChecks = 0
+        host.onPageScript = { releasedChecks += 1 }
         takeOver()
         #expect(shown == [second.id])
+        #expect(releasedChecks == 2)
         takeOver()
         #expect(shown == [second.id])
         session.handBack()
@@ -1375,7 +1386,7 @@ import UserNotifications
         let read = AgentToolCall(name: "read_text")
         #expect(AgentStepText.sentence(for: read, result: AgentToolResult(status: .refused, code: "stopped", text: "x")) == "Read the page text: stopped with the turn")
         #expect(AgentStepText.sentence(for: read, result: AgentToolResult(status: .refused, code: "P17", text: "x")) == "Read the page text: refused by an Arch rule")
-        #expect(AgentStepText.sentence(for: read, result: AgentToolResult(status: .error, code: "limitReached", text: "x")) == "Read the page text: reached the call limit")
+        #expect(AgentStepText.sentence(for: read, result: AgentToolResult(status: .error, code: "limitReached", text: "x")) == "Read the page text: the result was too long")
         let ask = AgentToolCall(name: "ask_user")
         #expect(AgentStepText.sentence(for: ask, result: AgentToolResult(status: .denied, code: "notAvailable", text: "x")) == "Asked you a question: not available in this session")
         #expect(AgentStepText.sentence(for: ask, result: AgentToolResult(status: .denied, text: "x")) == "Asked you a question: you said no")
@@ -1388,7 +1399,7 @@ import UserNotifications
         defer { harness.cleanUp() }
         let apiModel = AIModelRef(provider: AIProviderID(rawValue: "http"), model: "api-model")
         harness.agentModels.append(apiModel)
-        harness.sessionRoute = { _ in .http(pinnedModel: apiModel) }
+        harness.sessionRoute = { $0 == apiModel ? .http(pinnedModel: apiModel) : .commandLine }
         let service = try await harness.makeOpenService()
         harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.workPersona.id), level: .actInAgentTabs, scopes: AgentGrantScopes(startTasks: true))]
         let client = try TestClient(harness.location)
@@ -1401,7 +1412,10 @@ import UserNotifications
         let session = try #require(service.session(withID: answer.id))
         #expect(session.commandLineRunner != nil)
         #expect(session.ticket != nil)
-        await #expect(throws: AgentClientError.self) { try await client.call(AgentControlMethod.taskStart, params: AgentJSON(encoding: AgentTaskStart(task: "Read", model: apiModel.model))) }
+        // A task may also run on a model the user connected with an API key.
+        let apiAnswer = try await client.call(AgentControlMethod.taskStart, params: AgentJSON(encoding: AgentTaskStart(task: "Read", model: apiModel.model))).decode(as: AgentSessionSummary.self)
+        let apiSession = try #require(service.session(withID: apiAnswer.id))
+        #expect(apiSession.commandLineRunner == nil && apiSession.ticket == nil && apiSession.isFromOutsideClient)
         #expect(session.personaID == FakeHost.workPersona.id)
         #expect(session.siteScope.isEmpty)
         #expect(session.origin == .outsideClient(grantID: try #require(service.grants.first).id, clientName: "agent in Agent", deniesApprovals: true))
@@ -1409,15 +1423,15 @@ import UserNotifications
         let denied = try await bound.callTool("ask_user", ["question": "Show a question despite the task setting"])
         #expect(denied.status == .denied && service.approvals.pending.isEmpty)
         let tools = try await bound.call(AgentControlMethod.toolsList).decode(as: AgentToolList.self)
-        // A session an outside client started opens its own agent tabs but asks for none of the user's.
-        #expect(!tools.tools.contains("request_tab") && tools.tools.contains("open_tab"))
+        // A session an outside client started may ask for one of the user's tabs; this one was started with approvals denied, so no card opens.
+        #expect(tools.tools.contains("request_tab") && tools.tools.contains("open_tab"))
         let outsidePick = try await bound.callTool("request_tab", ["access": "read", "reason": "Pick any tab"])
-        #expect(outsidePick.status == .refused && service.approvals.pending.isEmpty && session.handles.sharedTabIDs.isEmpty)
+        #expect(outsidePick.status == .denied && service.approvals.pending.isEmpty && session.handles.sharedTabIDs.isEmpty)
         // A space of another Persona is not the grant's.
         await #expect(throws: AgentClientError.self) { try await client.call(AgentControlMethod.taskStart, params: AgentJSON(encoding: AgentTaskStart(task: "Read", space: "Home"))) }
         // The client lists and stops only its own sessions.
         let list = try await client.call(AgentControlMethod.sessionsList).decode(as: AgentSessionList.self)
-        #expect(list.sessions.map(\.id) == [answer.id])
+        #expect(Set(list.sessions.map(\.id)) == [answer.id, apiAnswer.id])
         #expect(try await client.call(AgentControlMethod.taskStop, params: AgentJSON(encoding: AgentSessionReference(session: answer.id))) == ["stopped": true])
         #expect(harness.runners.last?.stops == 1)
     }
@@ -1435,7 +1449,7 @@ import UserNotifications
         #expect(throws: AgentTaskPlan.Refusal(message: "The grant's Persona has no space named Home.")) {
             try AgentTaskPlan.make(for: AgentTaskStart(task: "t", space: "Home"), grant: grant, spaces: [office, lab], models: models)
         }
-        #expect(throws: AgentTaskPlan.Refusal(message: "No Claude Code or Codex model is named opus in Settings \u{25B8} AI.")) {
+        #expect(throws: AgentTaskPlan.Refusal(message: "No model that can run an agent session is named opus in Settings \u{25B8} AI.")) {
             try AgentTaskPlan.make(for: AgentTaskStart(task: "t", model: "opus"), grant: grant, spaces: [office, lab], models: models)
         }
         // The grant's space is gone: the Persona's first.

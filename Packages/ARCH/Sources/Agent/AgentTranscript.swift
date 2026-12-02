@@ -297,7 +297,7 @@ enum AgentStepText {
         // The sentence names a known code in words and never quotes the result's text; the activity log keeps the code.
         let coded: String? = switch result.code {
         case "stopped", "ended": text("stopped with the turn")
-        case "limitReached": text("reached the call limit")
+        case "limitReached": text("the result was too long")
         case "tabNotFound": text("the tab is gone")
         case "pageChanged": text("the page changed")
         case "invalidArguments", "unknownTool", "notAvailable": text("not available in this session")

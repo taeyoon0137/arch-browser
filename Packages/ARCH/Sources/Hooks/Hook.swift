@@ -10,7 +10,7 @@ public struct Hook: Identifiable, Codable, Sendable {
     public var id: UUID
     public var name: String
     public var trigger: HookTrigger
-    /// Also the hook's reach: its runs act only on the tabs it covers in the event's Persona (hook decision 16). Its kinds come from the trigger, and it never names agent tabs.
+    /// Also the hook's reach: its runs act only on the tabs it covers in the event's Persona (hook decision 16). Its kinds come from the trigger; it reaches agent tabs only when it names them.
     public var filter: BrowserEventFilter
     public var script: HookScript
     public var grant: HookGrant
@@ -189,19 +189,32 @@ public struct HookGrant: Codable, Hashable, Sendable {
     }
 }
 
-/// In JSON the durations are in seconds: `{"delay": 1.5, "timeout": 25, "runsPerDay": 300}`.
+/// In JSON the durations are in seconds: `{"delay": 1.5, "timeout": 25, "runsPerDay": 300}`; a hook without `runsPerDay` runs for every event of the day.
 public struct HookTiming: Codable, Hashable, Sendable {
-    /// 0 to 60 seconds; 1.5 seconds by default for `pageLoaded` and 1 second for `addressChanged` and `titleChanged`. A newer event of the same kind for the same subject during the wait replaces the waiting run.
+    /// Zero or more; 1.5 seconds by default for `pageLoaded` and 1 second for `addressChanged` and `titleChanged`. A newer event of the same kind for the same subject during the wait replaces the waiting run.
     public var delay: Duration
-    /// 1 second to 10 minutes, 30 seconds by default; for an agent hook, the agent run's time limit and 5 seconds.
+    /// Any positive time the user sets, 30 seconds by default; for an agent hook, the agent run's time limit and 5 seconds.
     public var timeout: Duration
-    /// 500 by default.
-    public var runsPerDay: Int
+    /// The runs a day the user set, at least 1; nil, the default, counts no runs a day.
+    public var runsPerDay: Int?
 
-    public init(delay: Duration, timeout: Duration = .seconds(30), runsPerDay: Int = 500) {
+    public init(delay: Duration, timeout: Duration = .seconds(30), runsPerDay: Int? = nil) {
         self.delay = delay
         self.timeout = timeout
         self.runsPerDay = runsPerDay
+    }
+
+    /// Saturates only at the stored duration's representable whole seconds, so a large editor value cannot trap.
+    public static func duration(seconds: Double) -> Duration {
+        if seconds >= Double(Int64.max) { return .seconds(Int64.max) }
+        if seconds <= Double(Int64.min) { return .seconds(Int64.min) }
+        return .seconds(seconds)
+    }
+
+    /// Leaves startup time above an agent's timeout without overflowing its stored seconds.
+    public static func timeoutIncludingStartup(_ timeout: Duration) -> Duration {
+        let largest = Duration.seconds(Int64.max)
+        return timeout >= largest - .seconds(5) ? largest : timeout + .seconds(5)
     }
 
     /// The defaults for a trigger.
@@ -220,9 +233,9 @@ public struct HookTiming: Codable, Hashable, Sendable {
     /// Decodes the delay and timeout in seconds from stored hook timing.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        delay = .seconds(try container.decode(Double.self, forKey: .delay))
-        timeout = .seconds(try container.decode(Double.self, forKey: .timeout))
-        runsPerDay = try container.decode(Int.self, forKey: .runsPerDay)
+        delay = Self.duration(seconds: try container.decode(Double.self, forKey: .delay))
+        timeout = Self.duration(seconds: try container.decode(Double.self, forKey: .timeout))
+        runsPerDay = try container.decodeIfPresent(Int.self, forKey: .runsPerDay)
     }
 
     /// Encodes the delay and timeout in seconds for storage.
@@ -230,7 +243,7 @@ public struct HookTiming: Codable, Hashable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(delay.hookSeconds, forKey: .delay)
         try container.encode(timeout.hookSeconds, forKey: .timeout)
-        try container.encode(runsPerDay, forKey: .runsPerDay)
+        try container.encodeIfPresent(runsPerDay, forKey: .runsPerDay)
     }
 }
 
@@ -273,7 +286,7 @@ public enum HookState: Codable, Hashable, Sendable {
 
 /// The reason a hook remains paused until its owner or settings change.
 public enum HookPauseReason: String, Codable, Hashable, Sendable {
-    /// `failures` covers three failed or timed-out runs in a row; `providerErrors` the scheduler's pause after three authentication or provider errors, which a change to the hook's tier route lifts; `scriptChanged` a shell hook's interpreter too; `grantEnded` an outside program's hook whose grant ended; `unknownProvider` a run that would reach a provider Arch did not see the user set up (Known providers).
+    /// `failures`, `providerErrors`, and `ranTooOften` are pauses an earlier Arch recorded after failed runs, provider errors, or runs in a minute, which Arch no longer makes and the user resumes; `scriptChanged` covers a shell hook's interpreter too; `grantEnded` an outside program's hook whose grant ended; `unknownProvider` a run that would reach a provider Arch did not see the user set up (Known providers).
     case user, failures, providerErrors, ranTooOften, stopAllAgents, placeDeleted, scriptChanged, shellScriptsOff, needsNewerArch, grantEnded, unknownProvider
 }
 

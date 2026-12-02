@@ -11,8 +11,6 @@ import Plugins
 @MainActor
 /// Runs a JavaScript hook in a bounded plugin instance for its Persona.
 public final class HookScriptRunner: HookScriptRunning {
-    /// The largest script the runner runs.
-    public nonisolated static let maximumScriptSize = 256 * 1024
     /// The instances a hook keeps in one Persona.
     public static let instancesPerHook = 2
 
@@ -36,16 +34,14 @@ public final class HookScriptRunner: HookScriptRunning {
         self.idleLimit = idleLimit
     }
 
-    /// Why the runner would not run `script`, as a sentence, or nil when it would: a classic script of at most 256 KB of UTF-8 text that parses, which JavaScriptCore checks without running any of it. The editor checks a script with it when the user saves one.
+    /// Why the runner would not run `script`, as a sentence, or nil when it would: a classic script of UTF-8 text of any size that parses, which JavaScriptCore checks without running any of it. The editor checks a script with it when the user saves one.
     public nonisolated static func problem(in script: Data) -> String? {
-        guard script.count <= maximumScriptSize else { return "The script is larger than \(maximumScriptSize / 1024) KB." }
         guard let source = String(data: script, encoding: .utf8) else { return "The script is not UTF-8 text." }
         return ScriptPlugin.syntaxError(in: source).map { "The script does not parse: \($0)." }
     }
 
     /// As `problem(in:)`, in the language Arch runs in, for the editor; `problem(in:)` stays English for the programs that propose hooks. JavaScriptCore's own words for a syntax error stay as it gives them.
     public nonisolated static func localizedProblem(in script: Data) -> String? {
-        guard script.count <= maximumScriptSize else { return localized("The script is larger than \(maximumScriptSize / 1024) KB.") }
         guard let source = String(data: script, encoding: .utf8) else { return localized("The script is not UTF-8 text.") }
         return ScriptPlugin.syntaxError(in: source).map { localized("The script does not parse: \($0).") }
     }
@@ -59,7 +55,7 @@ public final class HookScriptRunner: HookScriptRunning {
         let instance = instance(for: invocation)
         running[invocation.run] = instance
         let watchdog = Task { [weak self] in
-            try await Task.sleep(until: invocation.deadline, clock: .continuous)
+            try await AIClock.sleep(until: invocation.deadline)
             self?.end(run: invocation.run, as: .timedOut)
         }
         defer {

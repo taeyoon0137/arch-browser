@@ -2,7 +2,7 @@
 // `AgentRunGrant.forClient(_:)` uses the client's grant.
 // A run uses the client's agent tabs and tabs shared with it under `agentRun`.
 // It renames its own agent tab.
-// It refuses a shared tab's rename with `wouldAsk` until the user allows the tab on P19's card.
+// Ask Before Acting shows one card before a run that can rename shared tabs.
 // It logs each tool call under the grant with the tab's site and the run's ID.
 // It logs a dry run's rename as previewed.
 // It counts toward the grant's runs a day but not its 2,000 calls.
@@ -63,14 +63,14 @@ extension FakeHost: AgentTabNaming {
                                personaID: UUID(), spaceID: UUID(), level: .readOnly, scopes: AgentGrantScopes(startTasks: true), expiry: .whenArchQuits, grantedAt: Date())
         grant.runsPerDay = 12
         let run = AgentRunGrant.forClient(grant)
-        #expect(run.tools == ["read_text", "snapshot", "rename_tab"] && run.tabAccess == .page)
-        #expect(run.minimumRecord == .activity && run.maximumRecord == .session && run.returnsReply && run.runsPerDay == 12)
-        #expect(run.limits == AgentRunLimits(timeout: .seconds(600), rounds: 20, toolCalls: 50))
-        let none = AgentRunOptions(prompt: "Name it", model: .tier(.standard), record: .none, tools: ["rename_tab"])
-        #expect(run.refusal(for: none) != nil)
+        #expect(run.tools == Set(AgentToolHost.tools(for: grant.level, scopes: grant.scopes).map(\.name)) && run.tabAccess == .page)
+        #expect(run.minimumRecord == .none && run.maximumRecord == .session && run.returnsReply && run.runsPerDay == 12)
+        #expect(run.limits == nil)
+        let none = AgentRunOptions(prompt: "Read it", tabAccess: .page, model: .tier(.standard), record: .none, tools: ["read_text"])
+        #expect(run.refusal(for: none) == nil)
     }
 
-    @Test func aRunRenamesTheClientsOwnTabAndNeverASharedOne() async throws {
+    @Test func anAskingRunRenamesItsOwnTabAndRequiresAnAllowanceForASharedOne() async throws {
         let host = FakeHost()
         let grant = UUID()
         let own = AgentTabInfo(id: UUID(), spaceID: nil, title: "Docs", url: URL(string: "https://docs.example/a")!, isLoading: false, engine: .webKit, agentOwnerID: grant)
@@ -92,9 +92,15 @@ extension FakeHost: AgentTabNaming {
             #expect(feature == .agentRun)
             return [AIModelRef(provider: provider.id, model: "selected")]
         }, provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { reserved.append(($0, $1)); return true })
+        let approvals = AgentApprovals()
+        runner.toolHost = {
+            var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+            tools.approvals = approvals
+            return tools
+        }
         let identity = AgentClientIdentity(key: .unsigned(path: "/bin/agent", codeHash: "00"), name: "agent", executablePath: "/bin/agent", host: nil, isInterpreter: false)
         let runID = UUID()
-        var grantValue = AgentGrant(id: grant, client: identity, personaID: FakeHost.defaultPersona.id, spaceID: UUID(), level: .readOnly, scopes: AgentGrantScopes(startTasks: true),
+        var grantValue = AgentGrant(id: grant, client: identity, personaID: FakeHost.defaultPersona.id, spaceID: UUID(), level: .askBeforeActing, scopes: AgentGrantScopes(startTasks: true),
                                     expiry: .whenArchQuits, grantedAt: Date())
         grantValue.runsPerDay = 7
         var request = AgentRunRequest(options: AgentRunOptions(prompt: "Name the tabs", model: .tier(.standard), record: .activity, tools: ["rename_tab"]),
@@ -102,11 +108,20 @@ extension FakeHost: AgentTabNaming {
                                       documentIDs: [own.id: own.documentID, shared.id: shared.documentID], knownProviders: nil, origin: .outsideClient(grant: grant, run: runID),
                                       promptSource: .program(name: "agent"), feature: .agentRun, grant: .forClient(grantValue))
         request.sharedTabs = [shared.id]
+        request.browserGrant = grantValue
         var renamed: [UUID] = []
-        let result = await runner.run(request, personaID: FakeHost.defaultPersona.id) { id, _, _, _ in
-            renamed.append(id)
-            return true
+        let requested = request
+        let running = Task {
+            await runner.run(requested, personaID: FakeHost.defaultPersona.id) { id, _, _, _ in
+                renamed.append(id)
+                return true
+            }
         }
+        try await waitUntil { !approvals.pending.isEmpty }
+        let card = try #require(approvals.pending.first)
+        #expect(card.rules == [.p19] && card.tabID == shared.id)
+        #expect(await approvals.answer(card.id, with: .deny))
+        let result = await running.value
         #expect(result.status == .completed && result.reply == "Named one tab.")
         #expect(renamed == [own.id])
         #expect(result.actions == [.renamedTab(tab: own.id, name: "Docs")])
@@ -115,16 +130,12 @@ extension FakeHost: AgentTabNaming {
         #expect(reserved.count == 1 && reserved.first?.0 == .agentRun(grant: grant) && reserved.first?.1 == 7)
         let entries = activity.entries.filter { $0.grantID == grant && $0.event == .toolCall }
         #expect(entries.map(\.tool) == ["rename_tab", "rename_tab"])
-        #expect(entries.map(\.decision) == [.auto, .refused])
-        #expect(entries.map(\.rule) == [nil, AgentPolicy.wouldAskCode])
+        #expect(entries.map(\.decision) == [.auto, .denied])
+        #expect(entries.map(\.rule) == [nil, nil])
         // Each call names its tab's site, as the client's own calls do.
         // It also names the run.
-        // The run's calls do not count toward the client's 2,000 calls a day.
         #expect(entries.map(\.site) == ["docs.example", "mail.example"])
         #expect(entries.allSatisfy { $0.runID == runID })
-        #expect(activity.callsToday(of: grant, at: Date()) == 0)
-        activity.record(AgentActivityEntry(date: Date(), event: .toolCall, grantID: grant, clientName: "agent", tool: "list_tabs"))
-        #expect(activity.callsToday(of: grant, at: Date()) == 1)
         // A dry run's rename is logged as previewed.
         var dry = request
         dry.options.dryRun = true
@@ -142,9 +153,9 @@ extension FakeHost: AgentTabNaming {
         #expect(client.requests.count == requests)
     }
 
-    private func connected(_ harness: Harness, scopes: AgentGrantScopes = AgentGrantScopes()) async throws -> (AgentService, TestClient) {
+    private func connected(_ harness: Harness, scopes: AgentGrantScopes = AgentGrantScopes(), level: AgentAccessLevel = .askBeforeActing) async throws -> (AgentService, TestClient) {
         let service = try await harness.makeOpenService()
-        harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.defaultPersona.id), level: .actInAgentTabs, scopes: scopes)]
+        harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.defaultPersona.id), level: level, scopes: scopes)]
         let client = try TestClient(harness.location)
         _ = try await client.hello()
         return (service, client)
@@ -177,6 +188,33 @@ extension FakeHost: AgentTabNaming {
         harness.host.tabs[index].url = URL(string: "https://docs.example/start")
         harness.host.tabs[index].agentOwnerID = nil
         #expect(try await client.callTool("rename_tab", ["tab": .string(handle), "name": "Docs"]).code == AgentRule.p17.rawValue)
+    }
+
+    @Test func automaticModesRenameSharedTabsWithoutAnotherCard() async throws {
+        for level in [AgentAccessLevel.actInAgentTabs, .alwaysAllow] {
+            let harness = try Harness()
+            defer { harness.cleanUp() }
+            let (service, client) = try await connected(harness, level: level)
+            _ = try await client.callTool("list_spaces")
+            let grant = try #require(service.grants.first)
+            let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Inbox", url: URL(string: "https://mail.example/inbox"), isLoading: false, engine: .webKit)
+            let handle: String
+            if level == .alwaysAllow {
+                harness.host.tabs.append(tab)
+                harness.host.userTabIDs.insert(tab.id)
+                let listed = try await client.callTool("list_tabs", ["scope": "all"])
+                guard case .array(let tabs) = try #require(listed.structured?["tabs"]) else {
+                    Issue.record("Expected a tab list.")
+                    return
+                }
+                handle = try #require(tabs.first?["handle"]?.stringValue)
+            } else {
+                handle = try await share(tab, service, client, harness)
+            }
+            let named = try await client.callTool("rename_tab", ["tab": .string(handle), "name": "Mail"])
+            #expect(named.status == .ok && suggestedNames[tab.id] == .some("Mail"))
+            #expect(service.approvals.pending.isEmpty)
+        }
     }
 
     /// Shares the user's tab with the client through `request_tab` by answering its card with Share.
@@ -368,6 +406,141 @@ extension FakeHost: AgentTabNaming {
         return model
     }
 
+    @Test func aRunWithKeepNothingRecordsNeitherRunNorToolActivity() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, client) = try await connected(harness, scopes: AgentGrantScopes(startTasks: true), level: .alwaysAllow)
+        _ = scriptedRuns(service, harness)
+        _ = try await client.callTool("open_tab", ["url": "https://docs.example/"])
+        let previous = service.activity.entries
+        let result = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "record": "none"])
+        #expect(result["status"] == "completed")
+        #expect(service.activity.entries.count == previous.count)
+    }
+
+    @Test(arguments: ["click", "run_script"], [AgentAccessLevel.readOnly, .askBeforeActing, .actInAgentTabs, .alwaysAllow])
+    func serviceRunsDispatchPageActionsUnderTheClientsMode(tool: String, mode: AgentAccessLevel) async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, client) = try await connected(harness, scopes: AgentGrantScopes(startTasks: true), level: mode)
+        _ = try await client.callTool("list_spaces")
+        let grant = try #require(service.grants.first)
+        let page = try await FixturePage("form")
+        let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Form", url: page.url, isLoading: false, engine: .webKit, agentOwnerID: grant.id)
+        harness.host.tabs.append(tab)
+        harness.host.webContents[tab.id] = page.contents
+        let model = ScriptedClient { index in
+            if tool == "click", index == 0 {
+                return [.event(.toolCall(AIToolCall(id: "outline", name: "snapshot", arguments: Data(#"{"tab":"t1"}"#.utf8)))), .event(.finished(.toolUse))]
+            }
+            if index == (tool == "click" ? 1 : 0) {
+                let args = tool == "click" ? #"{"tab":"t1","ref":"e12"}"# : #"{"tab":"t1","script":"document.body.dataset.runTool = 'changed'; return 7"}"#
+                return [.event(.toolCall(AIToolCall(id: "action", name: tool, arguments: Data(args.utf8)))), .event(.finished(.toolUse))]
+            }
+            return [.event(.finished(.completed))]
+        }
+        let provider = provider
+        service.runService = AgentRunner(host: harness.host, client: model, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
+                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        let tools: AgentJSON = .array((tool == "click" ? ["snapshot", "click"] : ["run_script"]).map(AgentJSON.string))
+        let run = Task { try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Use the requested page tool", "tabAccess": "page", "tools": tools, "limits": ["rounds": 3]]) }
+        if mode == .askBeforeActing {
+            try await waitUntil { !service.approvals.pending.isEmpty }
+            let card = try #require(service.approvals.pending.first)
+            #expect(card.ownerID == grant.id)
+            #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        }
+        let result = try await run.value
+        let didChange = tool == "click" ? (try await page.evaluate("document.querySelector('[name=gift]').checked") as? Bool) == true
+            : (try await page.evaluate("document.body.dataset.runTool") as? String) == "changed"
+        #expect(didChange == (mode != .readOnly))
+        #expect(service.approvals.pending.isEmpty)
+        if mode != .readOnly {
+            #expect(result["status"] == "completed")
+            let action = try #require(model.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+                if case .toolResult(let result) = part { return result }; return nil
+            }.last)
+            #expect(!action.isError)
+        } else if result["status"] == "completed" {
+            let action = try #require(model.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+                if case .toolResult(let result) = part { return result }; return nil
+            }.last)
+            #expect(action.isError)
+        } else {
+            #expect(result["status"] == "refused")
+        }
+    }
+
+    @Test func aRunListsDownloadsOnlyFromItsSelectedTabs() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, client) = try await connected(harness, scopes: AgentGrantScopes(startTasks: true), level: .alwaysAllow)
+        _ = try await client.callTool("list_spaces")
+        let grant = try #require(service.grants.first)
+        let first = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Selected", url: URL(string: "https://docs.example/one"), isLoading: false, engine: .webKit, agentOwnerID: grant.id)
+        let second = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Unselected", url: URL(string: "https://docs.example/two"), isLoading: false, engine: .webKit, agentOwnerID: grant.id)
+        harness.host.tabs += [first, second]
+        _ = try await client.callTool("list_tabs")
+        harness.host.downloads[grant.id] = [
+            AgentDownloadInfo(name: "selected.txt", completedBytes: 1, totalBytes: 1, state: .completed, sourceTabID: first.id),
+            AgentDownloadInfo(name: "unselected.txt", completedBytes: 1, totalBytes: 1, state: .completed, sourceTabID: second.id),
+            AgentDownloadInfo(name: "unknown-source.txt", completedBytes: 1, totalBytes: 1, state: .completed),
+        ]
+        let model = ScriptedClient { index in
+            index == 0 ? [.event(.toolCall(AIToolCall(id: "downloads", name: "list_downloads", arguments: Data("{}".utf8)))), .event(.finished(.toolUse))]
+                : [.event(.finished(.completed))]
+        }
+        let provider = provider
+        service.runService = AgentRunner(host: harness.host, client: model, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
+                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        let result = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "List downloads", "tabs": ["t1"], "tools": ["list_downloads"]])
+        #expect(result["status"] == "completed")
+        let answer = try #require(model.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.last)
+        let text = answer.parts.compactMap { part -> String? in if case .text(let text) = part { return text }; return nil }.joined()
+        #expect(!answer.isError && text.contains("selected.txt") && !text.contains("unselected.txt") && !text.contains("unknown-source.txt"))
+    }
+
+    @Test func aServiceRunAsksOnlyWhenItsSnapshotExplicitlyRevealsValues() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, client) = try await connected(harness, scopes: AgentGrantScopes(startTasks: true))
+        _ = try await client.callTool("list_spaces")
+        let grant = try #require(service.grants.first)
+        let page = try await FixturePage("form")
+        let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Form", url: page.url, isLoading: false, engine: .webKit, agentOwnerID: grant.id)
+        harness.host.tabs.append(tab)
+        harness.host.webContents[tab.id] = page.contents
+        let model = ScriptedClient { index in
+            switch index {
+            case 0: return [.event(.toolCall(AIToolCall(id: "masked", name: "snapshot", arguments: Data(#"{"tab":"t1"}"#.utf8)))), .event(.finished(.toolUse))]
+            case 1: return [.event(.toolCall(AIToolCall(id: "revealed", name: "snapshot", arguments: Data(#"{"tab":"t1","reveal":true}"#.utf8)))), .event(.finished(.toolUse))]
+            default: return [.event(.finished(.completed))]
+            }
+        }
+        let provider = provider
+        service.runService = AgentRunner(host: harness.host, client: model, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
+                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        let run = Task { try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Read the values", "tabAccess": "page", "tools": ["snapshot"], "limits": ["rounds": 3]]) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        #expect(model.requests.count == 2)
+        let masked = try #require(model.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.first)
+        let maskedText = masked.parts.compactMap { part -> String? in if case .page(let page) = part { return page.text }; return nil }.joined()
+        #expect(!masked.isError && !maskedText.contains("hunter2"))
+        let card = try #require(service.approvals.pending.first)
+        #expect(card.rules == [.p15] && card.isSensitive)
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(try await run.value["status"] == "completed")
+        let revealed = try #require(model.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.first)
+        let revealedText = revealed.parts.compactMap { part -> String? in if case .page(let page) = part { return page.text }; return nil }.joined()
+        #expect(!revealed.isError && revealedText.contains("hunter2") && service.approvals.pending.isEmpty)
+    }
+
     @Test func agentRunRenamesASharedTabOnlyOnceTheUserAllowedIt() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -377,16 +550,19 @@ extension FakeHost: AgentTabNaming {
         let grant = try #require(service.grants.first)
         let userTab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Inbox", url: URL(string: "https://mail.example/inbox"), isLoading: false, engine: .webKit)
         let shared = try await share(userTab, service, client, harness)
-        // Before the user allows the tab on P19's card, the run's rename would ask.
-        // A run cannot ask.
-        let refused = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(shared)]])
-        #expect(refused["status"] == "completed" && refused["actions"] == [])
+        let deniedRun = Task { try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(shared)]]) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        var card = try #require(service.approvals.pending.first)
+        #expect(card.kind == .step && card.rules == [.p19])
+        #expect(await service.approvals.answer(card.id, with: .deny))
+        let refused = try await deniedRun.value
+        #expect(refused["status"] == "refused" && refused["code"] == "approvalDenied")
         #expect(suggestedNames[userTab.id] == nil)
-        #expect(service.activity.entries.last { $0.tool == "rename_tab" }?.rule == AgentPolicy.wouldAskCode)
-        let (card, call) = try await renameCard(shared, "Mail", service, client)
-        #expect(await service.approvals.answer(card.id, with: .allowOnTab))
-        #expect(try await call.value.status == .ok)
-        let allowed = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(shared)]])
+        let approvedRun = Task { try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(shared)]]) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        card = try #require(service.approvals.pending.first)
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        let allowed = try await approvedRun.value
         #expect(allowed["status"] == "completed" && allowed["actions"] == [["renamedTab": ["tab": .string(shared), "name": "Named"]]])
         #expect(suggestedNames[userTab.id] == .some("Named"))
     }

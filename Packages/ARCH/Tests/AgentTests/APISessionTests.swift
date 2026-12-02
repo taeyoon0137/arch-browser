@@ -268,6 +268,8 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         try await waitUntil { session.state == .done }
         let requests = client.requests
         try #require(requests.count == 2)
+        #expect(requests[0].instructions?.contains("User skills:") == true)
+        #expect(requests[0].instructions?.contains("Read Only refuses writes and commands") == true)
         #expect(requests.first?.pinnedModel == (choosesModel ? model : nil))
         #expect(requests.last?.pinnedModel == model)
         let firstMessage = requests[0].messages.description
@@ -386,7 +388,7 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         try await waitUntil { !service.approvals.pending.isEmpty }
         let card = try #require(service.approvals.pending.first)
         #expect(card.ownerID == session.id && !card.needsAuthentication(for: .tab(approved.id)))
-        #expect(card.kind == .shareSessionTab([approved, other]))
+        #expect(card.kind == .shareSessionTab([approved, other, tabs[4]]))
         #expect(client.requests.count == 1 && session.handles.sharedTabIDs.isEmpty && session.handles.tabs.id(for: "t1") == nil)
         let initial = try #require(client.requests.first)
         let initialTool = try #require(initial.tools.first { $0.name == "request_tab" })
@@ -682,19 +684,19 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         #expect(events.entries == ["ready:model-a", "text:Cut", "notice:\(AgentAPISession.outputLimitNotice)", "turnFinished:completed"])
     }
 
-    @Test func theRoundLimitEndsTheTurnAndTheSessionGoesOn() async throws {
+    @Test func noCountOfRoundsEndsAMessage() async throws {
+        // Past the 50 rounds a message once had: the model's own last reply ends it.
         let client = ScriptedClient { number in
-            number < AgentAPISession.roundsPerMessage ? roundSteps([toolCall("c\(number)", "session_info")]) : roundSteps(text: "Fine.")
+            number < 120 ? roundSteps([toolCall("c\(number)", "session_info")]) : roundSteps(text: "Fine.")
         }
         let tools = FakeSessionTools()
         let session = AgentAPISession(client: client, tools: tools)
         let events = SessionEvents(session)
         session.send("Loop.")
-        try await waitUntil { events.entries.contains("turnFinished:turnLimit") }
-        #expect(client.requests.count == 50)
-        #expect(tools.calls.count == 49)
-        session.send("Stop looping.")
         try await waitUntil { events.entries.contains("turnFinished:completed") }
+        #expect(client.requests.count == 121)
+        #expect(tools.calls.count == 120)
+        #expect(!events.entries.contains("turnFinished:turnLimit"))
         #expect(events.entries.suffix(2) == ["text:Fine.", "turnFinished:completed"])
     }
 

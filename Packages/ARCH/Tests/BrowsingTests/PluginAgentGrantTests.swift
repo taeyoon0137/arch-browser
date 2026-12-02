@@ -1,4 +1,4 @@
-// Configurable plugin grants require owner authentication for broad choices, retain revocations, and expire without renewal.
+// Configurable plugin grants take effect at once, broad choices included, retain revocations, and expire without renewal.
 import AgentControl
 import Foundation
 import Testing
@@ -12,7 +12,6 @@ import Testing
         let choice = AgentPluginGrantChoice()
         #expect(choice.persona == .own && choice.spaces == .own && choice.level == .readOnly)
         #expect(choice.scopes.isEmpty && choice.approvals == .ask && choice.duration == .untilQuit)
-        #expect(!choice.needsAuthentication)
         #expect(await fixture.grant(choice, service: service))
         #expect(fixture.authenticator.count == 0)
         let grant = try #require(service.pluginGrant(pluginID: fixture.pluginID, personaID: fixture.personaID))
@@ -20,7 +19,7 @@ import Testing
         #expect(service.fullControlPluginGrants.isEmpty)
     }
 
-    @Test func eachBroadChoiceRequiresSuccessfulDeviceOwnerAuthentication() async throws {
+    @Test func eachBroadChoiceTakesEffectWithoutDeviceOwnerAuthentication() async throws {
         for field in 0..<3 {
             let fixture = try PluginGrantFixture()
             defer { fixture.cleanUp() }
@@ -29,56 +28,20 @@ import Testing
             if field == 0 { choice.persona = .all }
             if field == 1 { choice.approvals = .automatic }
             if field == 2 { choice.duration = .always }
-            #expect(choice.needsAuthentication)
             fixture.authenticator.answer = false
-            #expect(!(await fixture.grant(choice, service: service)))
-            #expect(fixture.authenticator.count == 1)
-            #expect(service.pluginGrantRecords.isEmpty)
-            fixture.authenticator.answer = true
             #expect(await fixture.grant(choice, service: service))
-            #expect(fixture.authenticator.count == 2)
+            #expect(fixture.authenticator.count == 0)
             #expect(service.pluginGrantRecords.count == 1)
             #expect(service.fullControlPluginGrants.count == (field < 2 ? 1 : 0))
         }
     }
 
-    @Test func failedAuthenticationPreservesExistingNarrowGrant() async throws {
-        let fixture = try PluginGrantFixture()
-        defer { fixture.cleanUp() }
-        let service = await fixture.makeService()
-        #expect(await fixture.grant(AgentPluginGrantChoice(), service: service))
-        let previous = service.pluginGrantRecords.first
-        var broad = AgentPluginGrantChoice()
-        broad.approvals = .automatic
-        fixture.authenticator.answer = false
-        #expect(!(await fixture.grant(broad, service: service)))
-        #expect(service.pluginGrantRecords.first == previous)
-        #expect(service.fullControlPluginGrants.isEmpty)
-    }
-
-    @Test func revocationDuringAuthenticationCannotRestoreAccess() async throws {
-        let fixture = try PluginGrantFixture()
-        defer { fixture.cleanUp() }
-        let service = await fixture.makeService()
-        #expect(await fixture.grant(AgentPluginGrantChoice(), service: service))
-        fixture.authenticator.duringAuthentication = {
-            service.revokePluginGrant(pluginID: fixture.pluginID, personaID: fixture.personaID)
-        }
-        var choice = AgentPluginGrantChoice()
-        choice.approvals = .automatic
-        #expect(!(await fixture.grant(choice, service: service)))
-        #expect(service.pluginGrantRecords.isEmpty)
-        #expect(await fixture.call("list_spaces", service: service, accessID: UUID()).code == "notGranted")
-    }
-
-    @Test func deletedSelectionDuringAuthenticationCannotReceiveAccess() async throws {
+    @Test func deletedSelectionCannotReceiveAccess() async throws {
         let fixture = try PluginGrantFixture()
         defer { fixture.cleanUp() }
         let service = await fixture.makeService()
         let space = fixture.spaceID
-        fixture.authenticator.duringAuthentication = {
-            fixture.host.spacesByPersona[fixture.personaID]?.removeAll { $0.id == space }
-        }
+        fixture.host.spacesByPersona[fixture.personaID]?.removeAll { $0.id == space }
         var choice = AgentPluginGrantChoice()
         choice.approvals = .automatic
         #expect(!(await service.setPluginGrant(choice, pluginID: fixture.pluginID, name: "Test Plugin", personaID: fixture.personaID, spaceID: space)))

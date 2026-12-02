@@ -1,7 +1,7 @@
 // A grant with Watch Browser Events sees its Persona's browser events (`docs/hooks.md`, Outside programs).
 // Their own agent tabs and shared tabs use handles and addresses without queries. Other tabs use watch IDs and hosts; windows use handles, never identifiers.
-// Each grant keeps its latest 500 events in memory for `--after` and `watch_events` to replay.
-// Each connection has at most 4 subscriptions. Their queue holds 1,000 events before dropping the oldest. Nothing is stored on disk.
+// Each grant keeps its events in memory for `--after` and `watch_events` to replay.
+// Connections queue every matching event until delivery. Nothing is stored on disk.
 import AgentControl
 import AI
 import ARCHEngine
@@ -41,7 +41,7 @@ struct AgentBufferedEvent {
     var view: AgentJSON
 }
 
-/// One grant's events in the outside view, the last 500, with the grant's watch IDs (`w1`, `w2`, …) and window handles (`win1`, `win2`, …), which last while Arch runs and are never reused.
+/// One grant's events in the outside view, with the grant's watch IDs (`w1`, `w2`, …) and window handles (`win1`, `win2`, …), which last while Arch runs and are never reused.
 @MainActor final class AgentEventBuffer {
     private(set) var events: [AgentBufferedEvent] = []
     var watches = AgentHandleTable(prefix: "w")
@@ -52,7 +52,6 @@ struct AgentBufferedEvent {
 
     func append(_ event: AgentBufferedEvent) {
         events.append(event)
-        if events.count > AgentLimits.eventBuffer { events.removeFirst(events.count - AgentLimits.eventBuffer) }
         lastSequence = max(lastSequence, event.event.sequence)
     }
 
@@ -81,16 +80,13 @@ struct AgentBufferedEvent {
     let grantID: UUID
     private(set) var filters: [Int: AgentEventMatch] = [:]
     private var nextID = 1
-    /// Events waiting to be written, oldest first, and how many each subscription dropped since its last delivered event.
+    /// Events waiting to be written, oldest first.
     var queue: [(subscription: Int, view: AgentJSON)] = []
-    var dropped: [Int: Int] = [:]
     var flushScheduled = false
 
     init(grantID: UUID) {
         self.grantID = grantID
     }
-
-    var isFull: Bool { filters.count >= AgentLimits.subscriptionsPerConnection }
 
     func add(_ filter: AgentEventMatch) -> Int {
         let id = nextID
@@ -102,26 +98,17 @@ struct AgentBufferedEvent {
     /// Queues a buffered event for one subscription, as `after` replays them.
     func enqueue(_ view: AgentJSON, for id: Int) {
         queue.append((id, view))
-        while queue.count > AgentLimits.eventQueue {
-            let oldest = queue.removeFirst()
-            dropped[oldest.subscription, default: 0] += 1
-        }
     }
 
     @discardableResult func remove(_ id: Int) -> Bool {
-        dropped[id] = nil
         queue.removeAll { $0.subscription == id }
         return filters.removeValue(forKey: id) != nil
     }
 
-    /// Queues the event for each subscription that takes it; past the queue's 1,000 events the oldest drops and counts.
+    /// Queues the event for each subscription that takes it.
     func enqueue(_ event: AgentBufferedEvent, allowsAI: (URL) -> Bool) {
         for (id, filter) in filters.sorted(by: { $0.key < $1.key }) where filter.matches(event.event, allowsAI: allowsAI) {
             queue.append((id, event.view))
-        }
-        while queue.count > AgentLimits.eventQueue {
-            let oldest = queue.removeFirst()
-            dropped[oldest.subscription, default: 0] += 1
         }
     }
 }

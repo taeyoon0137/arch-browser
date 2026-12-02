@@ -77,7 +77,8 @@ extension AgentToolHost {
           return JSON.stringify(run);
         }
         """
-        let timeout = arguments["timeout_ms"].flatMap(Self.integer).map { Double($0) / 1000 } ?? Double(AgentLimits.toolWaitSeconds)
+        let timeoutMilliseconds = arguments["timeout_ms"].flatMap(Self.integer) ?? AgentLimits.toolWaitSeconds * 1000
+        let timeout = Double(timeoutMilliseconds) / 1000
         let deadline = Date().addingTimeInterval(timeout)
         struct Run: Decodable { var done: Bool; var ok: Bool?; var value: String?; var error: String? }
         while Date() < deadline {
@@ -94,7 +95,7 @@ extension AgentToolHost {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return Outcome(result: AgentToolResult(status: .timeout, code: "timeout", text: "The script in \(handle) did not settle within \(Self.number(Int(timeout * 1000))) milliseconds. It may still be running in the page.",
+        return Outcome(result: AgentToolResult(status: .timeout, code: "timeout", text: "The script in \(handle) did not settle within \(Self.number(timeoutMilliseconds)) milliseconds. It may still be running in the page.",
                                                structured: ["tab": .string(handle)]), site: site, decision: decision)
     }
 

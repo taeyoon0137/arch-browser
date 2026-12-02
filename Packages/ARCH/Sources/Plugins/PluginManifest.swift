@@ -160,7 +160,7 @@ public enum PluginPermission: String, Hashable, Codable, Sendable, CaseIterable 
     case renameDownloads = "downloads.rename"
     /// Post local notifications under the plugin's name.
     case notifications
-    /// Send requests to the listed HTTPS hosts without Persona cookies.
+    /// Send HTTP(S) requests to the listed hosts without ambient Persona cookies.
     case network
     /// Search the pages that the plugin's Persona visited (`PluginContext.history(matching:limit:)`).
     case history
@@ -268,7 +268,7 @@ public struct PluginGrant: Hashable, Sendable {
         sites.isEmpty ? [] : [siteAccess.summary].compactMap { $0 }
     }
 
-    /// The reason that Touch ID or the login password states before Arch gives the grant to `pluginName`, at install and when a web extension asks while it runs, or nil when the grant needs no confirmation: access to every website and to native apps need it. A grant of every website with `whenInvoked` reaches a page only after the user runs one of the plugin's commands on it, so it needs none.
+    /// The reason that Touch ID or the login password states before Arch gives the grant to `pluginName` in the install sheet, or nil when the grant needs no confirmation: access to every website and to native apps need it. A grant of every website with `whenInvoked` reaches a page only after the user runs one of the plugin's commands on it, so it needs none.
     public func confirmationReason(for pluginName: String) -> String? {
         let access = [siteAccess == .listedSites && sites.contains(where: \.coversEverySite) ? localized("run scripts on every website") : nil,
                       permissions.contains(.nativeMessaging) ? localized("exchange messages with apps on this Mac") : nil].compactMap { $0 }

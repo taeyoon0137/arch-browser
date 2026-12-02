@@ -11,6 +11,10 @@ public struct HookSettings: Sendable {
     public var runsHooks = true
     /// Allow Shell Scripts; off by default.
     public var allowsShellScripts = false
+    /// Allow in Private Windows; off by default.
+    public var allowsPrivateWindows = false
+    /// Confirm with Touch ID: a program's hook and a trusted shell script ask for Touch ID or the login password before Arch adds them; off by default.
+    public var confirmsWithTouchID = false
     /// The providers Arch saw the user set up (`docs/hooks.md`, Known providers).
     public var knownProviders: [HookKnownProvider] = []
     /// In run order. A hook this build cannot read is listed paused with `needsNewerArch`, and the store writes it back as it read it.
@@ -169,6 +173,8 @@ public final class HookStore {
         var settings = HookSettings()
         settings.runsHooks = (try? members["runsHooks"]?.decode(as: Bool.self)) ?? true
         settings.allowsShellScripts = (try? members["allowsShellScripts"]?.decode(as: Bool.self)) ?? false
+        settings.allowsPrivateWindows = (try? members["allowsPrivateWindows"]?.decode(as: Bool.self)) ?? false
+        settings.confirmsWithTouchID = (try? members["confirmsWithTouchID"]?.decode(as: Bool.self)) ?? false
         settings.knownProviders = (try? members["knownProviders"]?.decode(as: [HookKnownProvider].self)) ?? []
         storedHooks = [:]
         unreadableHooks = []
@@ -218,6 +224,8 @@ public final class HookStore {
         written["version"] = .number(Double(writtenVersion))
         written["runsHooks"] = .bool(settings.runsHooks)
         written["allowsShellScripts"] = .bool(settings.allowsShellScripts)
+        written["allowsPrivateWindows"] = .bool(settings.allowsPrivateWindows)
+        written["confirmsWithTouchID"] = .bool(settings.confirmsWithTouchID)
         written["knownProviders"] = try AgentJSON(encoding: settings.knownProviders)
         written["hooks"] = .array(try settings.hooks.map { hook in
             if unreadableHooks.contains(hook.id), let stored = storedHooks[hook.id] { return stored }

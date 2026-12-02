@@ -28,11 +28,11 @@ public enum BrowserWindowKind {
     public let kind: BrowserWindowKind
     public let privateSessionID: UUID?
     /// An agent-owned private window never shares storage with tabs opened by the user or another agent.
-    let privateOwnerID: UUID?
+    @Published var privateOwnerID: UUID?
     public var isPrivate: Bool { privateSessionID != nil }
     public var privateTabs: [Tab] {
         guard let privateSessionID else { return [] }
-        return session.tabs.filter { $0.privateSessionID == privateSessionID }
+        return session.tabs.filter { $0.privateSessionID == privateSessionID && ($0.privateWindowID == nil || $0.privateWindowID == id) }
     }
     /// The AppKit window, set when it is created. Window sheets, printing, export, and sharing use it.
     public weak var nsWindow: NSWindow?
@@ -178,7 +178,8 @@ public enum BrowserWindowKind {
         draftSpaceObserver = session.$spaces.dropFirst().sink { [weak self] spaces in
             guard let self, !agentDrafts.isEmpty else { return }
             agentDrafts = agentDrafts.filter { spaceID, draft in
-                spaces.contains { $0.id == spaceID && $0.resolvedPersonaID == draft.personaID }
+                // A private window's draft belongs to its private session, which no space change touches.
+                draft.privateSessionID != nil || spaces.contains { $0.id == spaceID && $0.resolvedPersonaID == draft.personaID }
             }
             if case .composer(let draft) = agentPanel, agentDrafts[draft.spaceID] == nil { hideAgentPanel() }
         }
@@ -1123,7 +1124,6 @@ public enum BrowserWindowKind {
 
     /// Shows a plugin's sidebar panel while its space and plugin remain active.
     func showSidebarPanel(_ controller: NSViewController, for item: Attributed<PluginSidebarItem>, in space: Space.ID, plugins: PluginManager) {
-        guard !isPrivate else { return }
         guard currentSpaceID == space else { return }
         closeSidebarPanel()
         sidebarPanel = SidebarPluginPanel(spaceID: space, title: item.item.title, controller: controller)
@@ -1141,14 +1141,13 @@ public enum BrowserWindowKind {
         sidebarPanel = nil
     }
 
-    /// The plugins of the window's Persona, whose contributions the window shows.
+    /// The plugins of the window's Persona, whose contributions the window shows; for a private window, its copy of the plugins the user allows in private windows (`BrowserSession.plugins(in:)`).
     var plugins: PluginManager {
         session.plugins(in: personaID)
     }
 
     /// Runs a plugin command on the selected tab through the plugins of the window's Persona, as the palette, the Plugins menu, and sidebar items do.
     public func runPluginCommand(_ command: PluginCommandRef, source: PluginInvocation.Source = .menu, argument: String? = nil) {
-        guard !isPrivate else { return }
         let invocation = PluginInvocation(tab: selectedPluginTab(of: personaID), source: source, argument: argument)
         let plugins = self.plugins
         Task { await plugins.run(command, invocation) }
@@ -1156,7 +1155,6 @@ public enum BrowserWindowKind {
 
     /// Runs a plugin command from a tab row's context menu on that tab, with the plugins of the tab's Persona.
     func runPluginCommand(_ command: PluginCommandRef, onTab tab: Tab) {
-        guard !isPrivate else { return }
         let invocation = PluginInvocation(tab: session.pluginTab(tab), source: .contextMenu)
         Task { await session.plugins(in: tab.personaID).run(command, invocation) }
     }
@@ -1170,7 +1168,6 @@ public enum BrowserWindowKind {
 
     /// The selected tab, for the plugins of `personaID`, before the manager applies a plugin's grant: for their commands, and for their `selectedTab()` from the window that last became main. A plugin sees only its Persona's tabs, so it gets no tab of another Persona, such as a favorite's, and none while an internal page or the preview panel covers the tab's page.
     func selectedPluginTab(of personaID: Persona.ID) -> PluginTab? {
-        guard !isPrivate else { return nil }
         guard !isSelectedPageCovered, let tab = selectedTab, tab.personaID == personaID else { return nil }
         return session.pluginTab(tab)
     }
@@ -1179,13 +1176,11 @@ public enum BrowserWindowKind {
 
     /// The reader opens beside a selected tab that no internal page covers, and closes at any time.
     public var canTogglePageReader: Bool {
-        guard !isPrivate else { return false }
-        return isPageReaderVisible || (selectedTab != nil && internalPage == nil)
+        isPageReaderVisible || (selectedTab != nil && internalPage == nil)
     }
 
     /// Shows or hides the page reader. Showing it summarizes the selected tab's page unless its conversation has begun or AI is off for its site; hiding it has the session stop the reader's replies (`BrowserSession.pageReaderDidHide`). The agent panel, which takes the same place, closes.
     public func togglePageReader() {
-        guard !isPrivate else { return }
         withAnimation(SidebarView.pageSpring) {
             isPageReaderVisible.toggle()
             if isPageReaderVisible { agentPanel = nil }
@@ -1199,16 +1194,23 @@ public enum BrowserWindowKind {
 
     // MARK: Agent panel
 
-    /// Whether a connected model can run a session, for the palette's Ask Agent row and Continue as Agent Task.
+    /// Whether a connected model can run a session, for the palette's Ask Agent row and Continue as Agent Task. A private window that an agent opened belongs to that agent alone, so the user's tasks start in no such window, which keeps the agent's storage apart from every other session's.
     var canStartAgentTask: Bool {
-        guard !isPrivate else { return false }
-        return !(session.agents?.agentModels().isEmpty ?? true)
+        privateOwnerID == nil && !(session.agents?.agentModels().isEmpty ?? true)
     }
 
-    /// Where a session started in this window goes and what it starts with: the window's current space, which for a small window is the space Move to Main Window would use, its Persona, and the selected tab unless an internal page or the preview covers it.
+    /// Where a session started in this window goes and what it starts with: the window's current space, which for a small window is the space Move to Main Window would use, its Persona, and the selected tab unless an internal page or the preview covers it. A private window's session runs in the window's private session instead.
     func agentComposerContext(text: String = "") -> AgentComposerContext {
-        Self.agentComposerContext(in: currentSpace, personas: session.personas, selectedTab: selectedTab.map(BrowserAgentHost.info(of:)),
-                                  isPageCovered: isSelectedPageCovered, text: text)
+        let selected = selectedTab.map(BrowserAgentHost.info(of:))
+        if let privateSessionID {
+            return Self.privateAgentComposerContext(privateSessionID, selectedTab: selected, isPageCovered: isSelectedPageCovered, text: text)
+        }
+        return Self.agentComposerContext(in: currentSpace, personas: session.personas, selectedTab: selected, isPageCovered: isSelectedPageCovered, text: text)
+    }
+
+    /// The context for a private window's session `id`, which stands in for the Persona and the space, with `selectedTab` unless an internal page or the preview covers its page.
+    static func privateAgentComposerContext(_ id: UUID, selectedTab: AgentTabInfo?, isPageCovered: Bool, text: String) -> AgentComposerContext {
+        AgentComposerContext(personaID: id, spaceID: id, place: AgentService.privateWindowPlace, tab: isPageCovered ? nil : selectedTab, text: text, privateSessionID: id)
     }
 
     /// The context for `space` and its Persona among `personas`, named "Persona / Space", with `selectedTab` unless an internal page or the preview covers its page.
@@ -1219,10 +1221,15 @@ public enum BrowserWindowKind {
 
     /// The sidebar command is about its row, including a background tab, while the window keeps its selected page.
     func sidebarAgentDraft(for tab: Tab, settings: AISettingsStore? = nil) -> AgentComposerContext? {
-        guard !isPrivate, !tab.isPrivate else { return nil }
+        // A private window's row is one of its own private session's tabs, in a window the user opened.
+        guard tab.privateSessionID == privateSessionID, privateOwnerID == nil else { return nil }
         let settings = settings ?? AIService.shared.settings
         guard kind == .main, session.agents != nil, settings.route(for: .agent).isEnabled, tab.personaID == personaID, tab.isLoaded,
               session.allTabs.contains(where: { $0 === tab }) else { return nil }
+        if let privateSessionID {
+            let context = Self.privateAgentComposerContext(privateSessionID, selectedTab: BrowserAgentHost.info(of: tab), isPageCovered: false, text: "")
+            return context.attachableTab(allowsAI: settings.allowsAI(on:)) == nil ? nil : context
+        }
         return Self.sidebarAgentDraft(for: BrowserAgentHost.info(of: tab), in: currentSpace, personas: session.personas, allowsAI: settings.allowsAI(on:))
     }
 
@@ -1248,13 +1255,11 @@ public enum BrowserWindowKind {
 
     /// File ▸ New Agent Task: the composer for the window's current space and its Persona, with the selected tab to attach and `text` as the task.
     public func showAgentComposer(text: String = "") {
-        guard !isPrivate else { return }
         showAgentPanel(.composer(agentComposerContext(text: text)))
     }
 
     func askAgentOffer(for text: String, settings: AISettingsStore) -> AskAgentOffer? {
-        guard !isPrivate else { return nil }
-        return AskAgentOffer(text: text, canRunSession: canStartAgentTask, context: agentComposerContext(), allowsAI: settings.allowsAI(on:))
+        AskAgentOffer(text: text, canRunSession: canStartAgentTask, context: agentComposerContext(), allowsAI: settings.allowsAI(on:))
     }
 
     /// Start only with the place and disclosure offered in the palette. A changed context leaves the task for review.
@@ -1282,7 +1287,6 @@ public enum BrowserWindowKind {
 
     /// Continue as Agent Task in the page reader and the question popover, whose questions are about the selected tab's page: the composer with the question and that tab.
     func continueAsAgentTask(_ question: String, from source: AgentHandoffSource, excerpt: AgentReaderExcerpt?, settings: AISettingsStore? = nil) {
-        guard !isPrivate else { return }
         let settings = settings ?? AIService.shared.settings
         guard !isSelectedPageCovered, let tab = selectedTab, tab.id == source.tabID, tab.documentID == source.documentID,
               let url = tab.url, url == source.url, settings.allowsAI(on: url) else { return }
@@ -1367,6 +1371,8 @@ public enum BrowserWindowKind {
 
     /// A reply link opens in the invoking Persona, in the current space or a small window of its own.
     func openReplyLink(_ url: URL, in personaID: Persona.ID) {
+        // A private window's links stay in its private session.
+        if isPrivate { _ = session.openPrivateTab(url: url, in: self); return }
         switch kind {
         case .main:
             let space = self.personaID == personaID ? currentSpaceID : session.preferredSpace(in: personaID).id
@@ -1398,7 +1404,7 @@ public enum BrowserWindowKind {
     }
 
     /// An open panel and this space’s unfinished setup draft stay reachable before a model can run.
-    public var canToggleAgentPanel: Bool { !isPrivate && (agentPanel != nil || resumableAgentDraft != nil || canStartAgentTask) }
+    public var canToggleAgentPanel: Bool { agentPanel != nil || (privateOwnerID == nil && resumableAgentDraft != nil) || canStartAgentTask }
 
     /// Hides the panel, or resumes its draft in this space before showing the most recent session or a new composer.
     /// View ▸ Show Earlier Agent Tasks: the panel's sidebar of earlier conversations, opening the panel first when it is closed.
@@ -1452,7 +1458,6 @@ public enum BrowserWindowKind {
 
     /// Shows agent content in the trailing column and preserves a composer's draft.
     private func showAgentPanel(_ content: AgentPanelContent) {
-        guard !isPrivate else { return }
         if case .composer(let context) = content { agentDrafts[context.spaceID] = context }
         if isPageReaderVisible { session.pageReaderDidHide(in: self) }
         withAnimation(SidebarView.pageSpring) {
@@ -1463,7 +1468,6 @@ public enum BrowserWindowKind {
 
     /// Whether the palette offers Ask About This Page: a provider can answer, and the selected tab shows a page that neither an internal page nor the preview panel covers.
     var canAskAboutPage: Bool {
-        guard !isPrivate else { return false }
         guard !isSelectedPageCovered, !hasPromptOnSelectedTab, let url = selectedTab?.url else { return false }
         return PageAssistant.isQuestionAvailable && PageAssistant.canRead(url)
     }
@@ -1476,7 +1480,6 @@ public enum BrowserWindowKind {
 
     /// From the page's context menu, so the tab is this window's selected tab: a click in another pane selects that pane's tab first.
     func askAboutSelection(_ selection: AISelection, in tab: Tab) {
-        guard !isPrivate, !tab.isPrivate else { return }
         guard selectedTabID == tab.id, PageAssistant.isQuestionAvailable, !session.prompts.hasPrompt(for: tab.id),
               selection.pageURL == tab.url, PageAssistant.canRead(selection.pageURL) else { return }
         openPageQuestion(in: tab, selection: selection)
@@ -1496,7 +1499,6 @@ public enum BrowserWindowKind {
 
     /// Replaces the question popover with a conversation for the tab's current document.
     func openPageQuestion(in tab: Tab, selection: AISelection?) {
-        guard !isPrivate else { return }
         pageQuestion?.conversation.cancel()
         pageQuestion = PageQuestion(tabID: tab.id, documentID: tab.documentID, selection: selection, conversation: session.pageAssistant.makeQuestionConversation(for: tab))
     }

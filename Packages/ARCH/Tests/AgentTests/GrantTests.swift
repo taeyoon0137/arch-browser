@@ -56,7 +56,7 @@ import Testing
         // Before a grant, the list names every served tool because the sheet may allow any of them.
         let names = try await client.call("tools/list").decode(as: AgentToolList.self).tools
         let acting = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
-                      "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies",
+                      "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch",
                       "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"]
         // The service serves rename_tab alongside the tool host's tools.
         // It also serves watch_events because the grant sheet may allow Watch Browser Events.
@@ -66,7 +66,7 @@ import Testing
         // Read Only leaves out actions that change data, run_script and the cookie changes among them, and the sensitive request_approval.
         // The others come with Ask Before Acting.
         // search_history comes with its scope.
-        let readOnly = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "scroll", "hover", "read_cookies", "wait_for", "list_downloads", "ask_user", "hand_to_user", "approval_wait", "guide", "list_sidebar"]
+        let readOnly = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "wait_for", "list_downloads", "ask_user", "hand_to_user", "approval_wait", "guide", "list_sidebar"]
         #expect(AgentToolHost.tools(for: .readOnly, scopes: AgentGrantScopes()).map(\.name) == readOnly)
         #expect(AgentToolHost.tools(for: .actInAgentTabs, scopes: AgentGrantScopes(searchHistory: true)).map(\.name) == acting)
     }
@@ -115,7 +115,6 @@ import Testing
         await #expect(throws: AgentClientError.noGrant("You did not allow agent in Agent to use Arch.")) { try await client.callTool("session_info") }
         #expect(harness.authenticator.count == 1)
         #expect(service.grants.isEmpty)
-        harness.now += AgentService.askInterval + 1
         harness.authenticator.answer = true
         let result = try await client.callTool("session_info")
         #expect(result.text.hasPrefix("This client has Ask Before Acting access in Work / Office (s1)."))
@@ -128,21 +127,93 @@ import Testing
         #expect(harness.host.agentOnlyPersonaID == nil)
     }
 
-    @Test func dontAllowAsksAgainOnlyAfterAMinute() async throws {
+    @Test func dontAllowLetsTheProgramAskAgainAtOnce() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let client = try TestClient(harness.location)
         _ = try await client.hello()
         await #expect(throws: AgentClientError.noGrant("You did not allow agent in Agent to use Arch.")) { try await client.callTool("list_tabs") }
-        await #expect(throws: AgentClientError.noGrant("You did not allow agent in Agent to use Arch a moment ago. Arch asks again after a minute.")) { try await client.callTool("list_tabs") }
         #expect(harness.prompt.requests.count == 1)
-        harness.now += AgentService.askInterval + 1
+        // No cooldown: the next call shows the sheet again.
         harness.prompt.answers = [AgentGrantChoice()]
         #expect(try await client.callTool("list_tabs").status == .ok)
         #expect(harness.prompt.requests.count == 2)
         #expect(service.activity.entries.filter { $0.event == .declined }.count == 1)
         #expect(AgentClientError.noGrant("").exitCode.rawValue == 6)
+    }
+
+    /// A second program that asks while a sheet is open waits in line for its own sheet instead of being refused.
+    @Test func aSecondProgramWaitsInLineForItsSheet() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        harness.prompt.holdsAnswers = true
+        harness.prompt.answers = [AgentGrantChoice(), AgentGrantChoice()]
+        let first = try TestClient(harness.location)
+        _ = try await first.hello()
+        let firstCall = Task { try await first.callTool("list_tabs") }
+        try await waitUntil { harness.prompt.requests.count == 1 }
+        harness.identity.value = AgentClientIdentity(key: .signed(identifier: "com.example.other", team: "ABCDE12345"), name: "other", executablePath: "/Applications/Other.app/Contents/MacOS/other", host: "Other", isInterpreter: false)
+        let second = try TestClient(harness.location)
+        _ = try await second.hello()
+        let secondCall = Task { try await second.callTool("list_tabs") }
+        // The second sheet does not open while the first waits.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(harness.prompt.requests.count == 1)
+        harness.prompt.release()
+        #expect(try await firstCall.value.status == .ok)
+        #expect(try await secondCall.value.status == .ok)
+        #expect(harness.prompt.requests.map(\.client.name) == ["agent", "other"])
+        #expect(service.grants.count == 2)
+    }
+
+    /// A grant's Personas and spaces change in place from Settings, without revoking it, and its destination follows the new scope.
+    @Test func aGrantsScopeChangesInPlace() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try harness.makeService()
+        try await harness.settled(service)
+        try await service.setAllowsOutsideClients(true)
+        harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.workPersona.id), level: .askBeforeActing)]
+        let client = try TestClient(harness.location)
+        _ = try await client.hello()
+        #expect(try await client.callTool("session_info").status == .ok)
+        let grant = try #require(service.grants.first)
+        // All Personas, at once and without Touch ID while the setting is off.
+        #expect(await service.setScope(personaIDs: nil, spaceIDs: nil, for: grant.id))
+        #expect(service.grants.first?.allowedPersonas(in: harness.host).count == harness.host.personas.count)
+        #expect(harness.authenticator.count == 0 && service.grants.map(\.id) == [grant.id])
+        // Only the default Persona: the destination moves into it.
+        #expect(await service.setScope(personaIDs: [FakeHost.defaultPersona.id], spaceIDs: nil, for: grant.id))
+        let moved = try #require(service.grants.first)
+        #expect(moved.personaID == FakeHost.defaultPersona.id && harness.host.spaces(in: FakeHost.defaultPersona.id).contains { $0.id == moved.spaceID })
+        // A scope with no Persona or no space changes nothing.
+        #expect(!(await service.setScope(personaIDs: [], spaceIDs: nil, for: grant.id)))
+        #expect(!(await service.setScope(personaIDs: [FakeHost.defaultPersona.id], spaceIDs: [UUID()], for: grant.id)))
+        #expect(service.grants.first?.scope == AgentGrantScope(personaIDs: [FakeHost.defaultPersona.id], spaceIDs: nil))
+        // With the Touch ID setting on, a failed Touch ID changes nothing.
+        service.setGrantsAskForTouchID(true)
+        harness.authenticator.answer = false
+        #expect(!(await service.setScope(personaIDs: nil, spaceIDs: nil, for: grant.id)))
+        #expect(harness.authenticator.count == 1 && service.grants.first?.scope?.personaIDs == [FakeHost.defaultPersona.id])
+    }
+
+    /// Touch ID on the grant sheet is the user's setting, off by default.
+    @Test func aGrantAsksForTouchIDOnlyWhenTheUserTurnedItOn() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try harness.makeService()
+        try await harness.settled(service)
+        try await service.setAllowsOutsideClients(true)
+        #expect(!service.settings.grantsAskForTouchID)
+        harness.prompt.answers = [AgentGrantChoice(level: .askBeforeActing, duration: .untilRevoked)]
+        let client = try TestClient(harness.location)
+        _ = try await client.hello()
+        #expect(try await client.callTool("session_info").status == .ok)
+        #expect(harness.authenticator.count == 0)
+        #expect(harness.prompt.requests.first?.asksForTouchID == false)
+        #expect(service.activity.entries.first { $0.event == .granted }?.decision == .approved)
     }
 
     @Test func disconnectEmptiesTheSidebarAndKeepsTheGrantForReconnect() async throws {
@@ -206,7 +277,6 @@ import Testing
         harness.identity.value = AgentClientIdentity(key: .process(path: "/bin/zsh", codeHash: "ab", processID: 4242, start: start), name: "zsh", executablePath: "/bin/zsh", host: "Arch\u{2019}s terminal", isInterpreter: false)
         harness.processStarts.value = [4242: start]
         harness.prompt.answers = [AgentGrantChoice()]
-        harness.now += AgentService.askInterval + 1
         let shell = try TestClient(harness.location)
         _ = try await shell.hello()
         _ = try await shell.callTool("list_spaces")

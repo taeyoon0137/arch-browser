@@ -417,14 +417,21 @@ import Testing
         let step = try #require(SessionFolderStepLine.waitingStep(in: service.approvals, of: session.id))
         #expect(step.sentence == card.action && step.count == 1)
 
-        // Dragging the tab out of the folder makes it the user's: the card is withdrawn, the folder goes with its last tab, and the handle is refused (P17).
+        // Dragging the tab out makes it the user's: the old card is withdrawn and the next action follows the session's mode.
         browser.moveOutOfFolder(tab)
         #expect(await navigation.value.status == .stale)
         #expect(tab.agentOwnerID == nil && !browser.folders.contains { $0.id == folder.id })
         #expect(!service.approvals.isPending(card.id) && session.state == .running)
         #expect(SessionFolderStepLine.waitingStep(in: service.approvals, of: session.id) == nil)
-        let refused = await tools.run(AgentToolCall(name: "navigate", arguments: ["tab": .string(handle), "action": "reload"]))
-        #expect(refused.code == "P17")
+        let reload = Task { await tools.run(AgentToolCall(name: "navigate", arguments: ["tab": .string(handle), "action": "reload"])) }
+        defer { reload.cancel() }
+        try #require(await eventually { service.approvals.pending.contains { $0.ownerID == session.id } })
+        let userTabCard = try #require(service.approvals.pending.first { $0.ownerID == session.id })
+        #expect(userTabCard.id != card.id && userTabCard.tabID == tab.id)
+        #expect((tab.webContents.navigationController as? NavigationDouble)?.reloads.isEmpty == true)
+        try #require(await service.approvals.answer(userTabCard.id, with: .deny))
+        #expect(await reload.value.status == .denied)
+        #expect((tab.webContents.navigationController as? NavigationDouble)?.reloads.isEmpty == true)
         await service.endSessionsForQuit()
         #expect(browser.tabs.contains { $0.id == tab.id })
     }
@@ -547,6 +554,10 @@ import Testing
         main.hideAgentPanel()
         browser.showWaitingAgent(session.id)
         #expect(small.agentPanel == nil && main.agentPanel == nil && popup.raises == 0 && front.raises == 2)
+        // A task-ended notice opens the conversation with no card waiting, in the Home main window.
+        browser.showEndedAgent(session.id)
+        #expect(main.agentPanel == .session(session.id) && small.agentPanel == nil && front.raises == 3 && popup.raises == 0)
+        main.hideAgentPanel()
 
         // A previous client owns the selected tab. The notification must show the client whose card is pending.
         let previous = UUID(), waiting = UUID()
@@ -563,11 +574,11 @@ import Testing
         service.approvals.open(card) { _ in }
         #expect(main.agentPanel == clientDraft)
         browser.showWaitingAgent(waiting)
-        #expect(small.agentPanel == .client(waiting) && main.agentPanel == clientDraft && popup.raises == 1 && front.raises == 2)
+        #expect(small.agentPanel == .client(waiting) && main.agentPanel == clientDraft && popup.raises == 1 && front.raises == 3)
         small.showAgentSession(session.id)
         // Both panels are occupied, so the explicit click opens the waiting client in the active window.
         browser.showWaitingAgent(waiting)
-        #expect(front.raises == 3 && popup.raises == 1 && main.agentPanel == .client(waiting))
+        #expect(front.raises == 4 && popup.raises == 1 && main.agentPanel == .client(waiting))
         #expect(main.selectedTabID == owned.id && main.currentSpaceID == home.id && small.agentPanel == .session(session.id))
         main.selectTab(owned.id)
         #expect(main.agentPanel == .client(waiting))
@@ -576,7 +587,7 @@ import Testing
         #expect(main.agentPanel == .client(previous))
         service.approvals.end(card.id, because: "Client left")
         browser.showWaitingAgent(waiting)
-        #expect(main.agentPanel == .client(previous) && front.raises == 3 && popup.raises == 1)
+        #expect(main.agentPanel == .client(previous) && front.raises == 4 && popup.raises == 1)
         await service.endSessionsForQuit()
     }
 }

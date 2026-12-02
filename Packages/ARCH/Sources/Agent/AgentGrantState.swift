@@ -1,6 +1,6 @@
 // The tool host keeps this state for one grant or in-app session during the launch (docs/agents.md, Tools; Page snapshots and refs; Approval interface).
 // It holds the client's handles, events since its last call, and reports from its agent tabs that waits read.
-// It also holds today's calls, each tab's latest snapshot and ref fingerprints, and the user's session allowances.
+// It also holds each tab's latest snapshot and ref fingerprints, and the user's session allowances.
 // Stop cancels running calls. Calls waiting for the user may outlast the first answer. Each tab also keeps its current file chooser.
 import AgentControl
 import ARCHEngine
@@ -148,8 +148,6 @@ struct AgentEvent: Equatable {
         case refused(URL)
         /// Rule P13 stopped a redirect hop of a written address's navigation to a site outside the session's scope, since no call waited to ask the user.
         case hopStopped
-        /// A page opened a tab beyond the limit of agent tabs, which Arch closed.
-        case closedOverLimit
         /// The user answered a card about a download, a link to another app, or a file chooser that a page started, with the sentence to say.
         case decided(String)
         /// Rule P7: a page in the tab opened a file chooser for this, which waits for the user.
@@ -189,9 +187,6 @@ struct AgentTabActivity: Equatable {
     private(set) var events: [AgentEvent] = []
     private var sequence = 0
     private var activity: [UUID: AgentTabActivity] = [:]
-    /// The day the count is for, as the start of the day, and the calls made in it.
-    private var callsDay: Date?
-    private var calls = 0
     /// Each tab's latest snapshot, and how many it had this launch. A session replaces the store at Stop and Take Over, so that no ref or diff outlives them.
     var snapshots = AgentSnapshotStore()
     /// An in-app session's navigations by an address the agent wrote, by tab: their redirect hops are checked against the site scope (P13) until the navigation commits a document, stops at a hop, or another navigation of the session replaces it, or its tab closes or leaves the session, whether or not a call still waits for it.
@@ -213,8 +208,6 @@ struct AgentTabActivity: Equatable {
     var pendingCalls: [String: AgentCallBox] = [:]
     /// The calls that still run.
     var runningCalls: [AgentCallBox] = []
-    /// When the latest actions ran, for the limit of actions a second.
-    var actionTimes: [Date] = []
     /// Agent tabs whose trusted input reached no target check, as when the page moved another site's frame under the point, which act through DOM events for the rest of the session (docs/agents.md, Actions).
     var domInputTabs: Set<UUID> = []
     /// Agent tabs with a trusted action between its first `prepare` and its last read of the target check, whose next trusted action, and `hand_to_user`, wait for it.
@@ -243,7 +236,7 @@ struct AgentTabActivity: Equatable {
         case .report(.stoppedLoading): tab.stops += 1
         case .report(.closed), .report(.takenOver): tab.isGone = true
         case .refused: tab.refusals += 1
-        case .report, .closedOverLimit, .decided, .hopStopped, .fileChooserAsked, .fileChooserForAgent, .fileChooserEnded, .watchFired: break
+        case .report, .decided, .hopStopped, .fileChooserAsked, .fileChooserForAgent, .fileChooserEnded, .watchFired: break
         }
         activity[tabID] = tab
         switch kind {
@@ -344,23 +337,5 @@ struct AgentTabActivity: Equatable {
     func takeEvents() -> [AgentEvent] {
         defer { events = [] }
         return events
-    }
-
-    /// Starts today's count from the calls the activity log already holds for the grant, as after a relaunch.
-    func seedCalls(_ count: Int, at date: Date, calendar: Calendar = .current) {
-        callsDay = calendar.startOfDay(for: date)
-        calls = count
-    }
-
-    /// Counts a call against the grant's calls today, and says whether it is within the limit.
-    func countCall(at date: Date, calendar: Calendar = .current) -> Bool {
-        let day = calendar.startOfDay(for: date)
-        if callsDay != day {
-            callsDay = day
-            calls = 0
-        }
-        guard calls < AgentLimits.toolCallsPerGrantPerDay else { return false }
-        calls += 1
-        return true
     }
 }

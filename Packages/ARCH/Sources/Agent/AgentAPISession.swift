@@ -20,14 +20,14 @@ extension AgentSessionTools {
 
 /// Runs an HTTP agent conversation through the AI interface and the session tool host.
 @MainActor public final class AgentAPISession {
-    /// Rounds of model requests per user message.
-    public nonisolated static let roundsPerMessage = 50
+    /// Rounds of model requests per user message: no count ends a message's work; the model ends it, or the user stops it.
+    public nonisolated static let roundsPerMessage = Int.max
     /// The output tokens each round may use, in place of the interface's 4,096, which a reasoning model can spend on thinking before its first tool call. Current models with tools take at least this many.
     public nonisolated static let outputTokensPerRound = 8192
     /// The notice before `turnFinished` when the message's last reply stopped at `outputTokensPerRound`.
     public nonisolated static let outputLimitNotice = localized("The reply reached the output limit.")
 
-    /// `ready` with the model before the session's first text or tool call, then each message's text, `outputLimitNotice` when its reply was cut, its usage, and `turnFinished` (`completed`, `stopped`, or `turnLimit` after `roundsPerMessage` rounds) or `turnFailed`. A failed message leaves the session open; the stream ends, without an error, only at `end()`.
+    /// `ready` with the model before the session's first text or tool call, then each message's text, `outputLimitNotice` when its reply was cut, its usage, and `turnFinished` (`completed` or `stopped`) or `turnFailed`. A failed message leaves the session open; the stream ends, without an error, only at `end()`.
     public nonisolated let events: AsyncThrowingStream<AIAgentEvent, any Error>
     public let id: UUID
     /// The model that holds the conversation: the one the session was made with, or from `ready` on the one that served its first round. Every later request is pinned to it.
@@ -43,6 +43,8 @@ extension AgentSessionTools {
     private let tools: any AgentSessionTools
     private let feature: AIFeatureID
     private let instructions: String
+    /// Whether the session runs in a private window, whose conversation stays out of the AI interface's Activity content (`AIRequest.recordsContent`).
+    private let isPrivate: Bool
     private let continuation: AsyncThrowingStream<AIAgentEvent, any Error>.Continuation
     private var isReady = false
     /// The number of the latest message's turn. A stopped turn's task can still deliver events and rounds, which its number tells apart and drops.
@@ -54,8 +56,9 @@ extension AgentSessionTools {
 
     /// `client` is the app's `AIService`. With `model` nil, the first round takes the feature's route, whose later models serve only when the earlier fail before any output, and command-line tools never serve, since the requests carry tools.
     public init(client: any AIClient, tools: any AgentSessionTools, feature: AIFeatureID = .agent, model: AIModelRef? = nil,
-                instructions: String = AgentHarness.sessionInstructions, id: UUID = UUID()) {
+                instructions: String = AgentHarness.sessionInstructions, id: UUID = UUID(), isPrivate: Bool = false) {
         (events, continuation) = AsyncThrowingStream.makeStream()
+        self.isPrivate = isPrivate
         self.client = client
         self.tools = tools
         self.feature = feature
@@ -123,13 +126,20 @@ extension AgentSessionTools {
         }
         turnUsage = nil
         let number = turn
-        let request = AIRequest(feature: feature, instructions: instructions, messages: conversation, maxOutputTokens: Self.outputTokensPerRound, pinnedModel: model)
+        let request = AIRequest(feature: feature, instructions: instructions, messages: conversation, maxOutputTokens: Self.outputTokensPerRound, pinnedModel: model,
+                                recordsContent: !isPrivate)
         let handlers = tools.tools.map { handler(for: $0, turn: number) }
         turnTask = Task { await runTurn(number, request, handlers) }
     }
 
     /// Streams one message's model rounds and reports its completion or failure.
     private func runTurn(_ number: Int, _ request: AIRequest, _ handlers: [AIToolHandler]) async {
+        var request = request
+        if tools.tools.contains(where: { $0.name == "read_file" }) {
+            let environment = await AILoginShell.environment() ?? ProcessInfo.processInfo.environment
+            request.instructions = (request.instructions ?? "") + "\n\n" + AgentSessionSkills.userInstructions(environment: environment)
+        }
+        guard isCurrent(number) else { return }
         let stream = client.run(request, tools: handlers, maxRounds: Self.roundsPerMessage) { [weak self] messages in
             await self?.keep(messages, turn: number)
         }

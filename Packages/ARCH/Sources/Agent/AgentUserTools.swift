@@ -13,6 +13,10 @@ extension AgentToolHost {
         if acting, let level = client.pluginLevel, level != .actInAllTabs {
             return Self.error("notGranted", "This plugin's grant does not allow acting in user tabs.")
         }
+        // In Always Allow the client already reads and acts in every user tab its grant reaches, so no card asks the user to share one.
+        if client.pluginLevel == nil, client.level == .alwaysAllow {
+            return Outcome(result: Self.alwaysAllowTabRequest)
+        }
         let reason = arguments["reason"]?.stringValue ?? ""
         // An in-app session picks from the tabs its tab range reaches, of its Persona or of every Persona.
         let candidates = client.session != nil ? sessionUserTabs(client) : userTabs(for: client)
@@ -36,13 +40,17 @@ extension AgentToolHost {
         let text = "The user shared \(handle): \(title) on \(tab.url?.host ?? "a page"), for \(acting ? "reading and acting; the session's mode decides whether each action asks the user (P12)" : "reading only; to act in it, call request_tab again with access act")."
         let structured: [String: AgentJSON] = ["tab": .string(handle), "access": .string(acting ? "act" : "read"),
                                                 "title": .string(title), "host": tab.url?.host.map(AgentJSON.string) ?? .null]
-        // An outside client's Share counted only after Touch ID or the login password (`AgentApproval.needsAuthentication(for:)`).
+        // An outside client's Share counted only after Touch ID or the login password, unless its grant is in Always Allow (`AgentApprovals.asksForAuthentication(_:for:)`).
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: .object(structured)), site: tab.url.flatMap(AgentActivityEntry.site(of:)),
                        step: "You shared \(handle) for \(acting ? "reading and acting" : "reading")",
                        // The panel names the tab by its title; handles are for tools only.
                        shownStep: acting ? localized("You shared \u{201C}\(title)\u{201D} for reading and acting") : localized("You shared \u{201C}\(title)\u{201D} for reading"),
-                       decision: card.needsAuthentication(for: answer) ? .approvedWithTouchID : .approved)
+                       decision: approvals.asksForAuthentication(card, for: answer) ? .approvedWithTouchID : .approved)
     }
+
+    /// `request_tab`'s answer in Always Allow, without a card.
+    static let alwaysAllowTabRequest = AgentToolResult(status: .ok, text: "In Always Allow you read and act in every user tab you reach without the user sharing it. Call list_tabs with scope all for their handles.",
+                                                       structured: ["access": "all"])
 
     func askUser(_ arguments: [String: AgentJSON], _ client: AgentToolClient, box: AgentCallBox? = nil) async -> Outcome {
         let question = arguments["question"]?.stringValue ?? ""
@@ -60,6 +68,10 @@ extension AgentToolHost {
         let summary = arguments["summary"]?.stringValue ?? ""
         let kind = arguments["kind"]?.stringValue ?? "other"
         switch AgentPolicy.decide(.approvalRequest, client: client.kind, mode: client.level) {
+        case .allow:
+            if let handle = arguments["tab"]?.stringValue, case .outcome(let failure) = readableTab(handle, client, state: state) { return failure }
+            return Outcome(result: AgentToolResult(status: .ok, text: "The selected mode approved: \(summary)", structured: ["decision": "approved"]),
+                           step: "The selected mode approved: \(summary)", shownStep: localized("The selected mode approved: \(summary)"), decision: .auto)
         case .refuse(_, let sentence):
             return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: sentence, structured: ["rule": .string(AgentPolicy.readOnlyCode)]))
         case .ask(let ask):
@@ -152,7 +164,7 @@ extension AgentToolHost {
         }
     }
 
-    /// An outside client's `rename_tab` (`docs/hooks.md`, Tools; P19) renames its own agent tab freely. A shared tab needs one P19 card, which is not sensitive, so Allow for This Tab needs no Touch ID. That allowance lasts while the tab stays shared.
+    /// An outside client's or in-app session's `rename_tab` (`docs/hooks.md`, Tools; P19) renames its own agent tab freely. A shared tab needs one P19 card, which is not sensitive, so Allow for This Tab needs no Touch ID. That allowance lasts while the tab stays shared.
     /// Another tab is refused with P17; an AI-excluded site is refused with P16. A user-named or declined name answers `userNamed` without a card.
     /// A name belongs to the committed document, ignoring its fragment. Loading another address answers `stale`; a shared tab's document ending or tab closing withdraws its card and also answers `stale`.
     /// After Allow, cancellation renames nothing. The tab is checked again: one moved into the client's agent folder follows the agent-tab rule; one that left the client is refused with P17.
@@ -174,8 +186,9 @@ extension AgentToolHost {
             if let refusal = await approvePluginMutation("rename_tab", arguments: arguments, tab: tab, client: client, box: box) { return refusal }
         }
         let tabAccess = access(to: tab, client, state: state)
-        let decision = AgentPolicy.renameDecision(client: client.kind, tab: tabAccess, allowedOnce: client.pluginLevel != nil || state.handles.renamingSharedTabIDs.contains(id))
-        if case .refuse(let rule, let sentence) = decision { return refused(rule?.rawValue ?? AgentPolicy.wouldAskCode, sentence) }
+        let decision = AgentPolicy.renameDecision(client: client.kind, tab: tabAccess,
+                                                  allowedOnce: client.pluginLevel != nil || state.handles.renamingSharedTabIDs.contains(id), mode: client.level)
+        if case .refuse(let rule, let sentence) = decision { return refused(rule?.rawValue ?? (client.level == .readOnly ? AgentPolicy.readOnlyCode : AgentPolicy.wouldAskCode), sentence) }
         guard let naming = host as? AgentTabNaming else { return Self.notAvailable("This build of Arch cannot name tabs.") }
         // A name belongs to the document the tab has committed, which a tab that loads another address is leaving.
         guard let url = naming.committedAddress(ofTab: id), AgentRunner.sameDocument(tab.url, url) else {
@@ -280,13 +293,9 @@ extension AgentToolHost {
         }
     }
 
-    /// Whether a page's link to another app gets a card: one at a time per tab, so that a page cannot pile them up, and only when an app opens it. Otherwise the agent hears what Arch decided instead.
+    /// Whether a page's link has an installed app that can open it; each request follows the selected mode.
     func asksAboutExternalApp(_ url: URL, in tabID: UUID, state: AgentGrantState) -> Bool {
         let handle = state.handles.tabs.handle(for: tabID)
-        if approvals.pending.contains(where: { if case .externalApp = $0.kind { return $0.tabID == tabID } else { return false } }) {
-            state.record(.decided("A page in \(handle) tried to open another link in another app while one waits for the user, so Arch did not ask again."), tab: tabID)
-            return false
-        }
         guard host.appName(forOpening: url) != nil else {
             state.record(.decided("No app on this Mac opens the link that \(handle) tried to open."), tab: tabID)
             return false
@@ -353,11 +362,11 @@ extension AgentToolHost {
                        step: "Choose files in \(handle)")
     }
 
-    /// answer_sign_in: answers the HTTP sign-in that waits in the agent tab, where the session's mode accepts dialogs.
+    /// answer_sign_in: answers the HTTP sign-in that waits in the agent tab, or in a user's tab an in-app session may act in, where the session's mode accepts dialogs.
     func answerSignIn(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState) -> Outcome {
         let handle = arguments["tab"]?.stringValue ?? ""
-        guard let tabID = state.handles.tabs.id(for: handle), let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == client.id else {
-            return Self.error("tabNotFound", "This client has no agent tab \(handle).")
+        guard let tabID = state.handles.tabs.id(for: handle), let tab = host.tabs(withIDs: [tabID]).first, actsAsInItsOwnTab(tab, client, state: state) else {
+            return Self.error("tabNotFound", "This client has no agent tab \(handle), and no tab it may act in by that handle.")
         }
         guard AgentPolicy.decide(.dialog, client: client.kind, mode: client.level) == .allow else {
             return Self.error("userAnswers", "In this session's mode the user answers the sign-in in Arch.")
@@ -367,9 +376,16 @@ extension AgentToolHost {
         return Outcome(result: AgentToolResult(status: .ok, text: "Answered the sign-in in \(handle).", structured: ["tab": .string(handle)]), step: "Sign in in \(handle)")
     }
 
-    /// P7: a card about a file chooser that a page in an agent tab opened, whatever started it: a trusted click, a DOM `click()`, or the page's own script after an earlier activation. It comes before any panel, in every mode, and one chooser at a time per tab, while its card waits or Arch's panel shows for it. It names who asks as Arch's panel does, from the request's origins and never from the tab's address, what the page asks for, and its accepted types. Allow Once opens Arch's panel as a sheet on the window of the card that the user answered, or else the front main window, and the page receives only what the user picks there. Deny, Deny and Stop, and the card's timeout give the page no file, and so do Stop and Take Over while the card waits. `Browsing` ends the chooser with no file at a new document, a change of engine, the tab's close, and quit, also while its panel shows (`AgentFileChooser.end()`), so a load or an address change within the document leaves the card waiting. The agent learns that the page asked, then only how many items the user chose, or that the user cancelled, never a name or a path.
+    /// Whether the page's dialogs, HTTP sign-ins, and file choosers in the tab follow the client's mode as in its own agent tabs: its own agent tab, or a user's tab an in-app session may act in, one the user shared with it for acting or in Always Allow one its tab range reaches.
+    func actsAsInItsOwnTab(_ tab: AgentTabInfo, _ client: AgentToolClient, state: AgentGrantState) -> Bool {
+        if tab.agentOwnerID == client.id { return true }
+        return client.session != nil && tab.agentOwnerID == nil && access(to: tab, client, state: state) == .shared(acting: true)
+    }
+
+    /// P7: a card about a file chooser that a page in an agent tab opened, whatever started it: a trusted click, a DOM `click()`, or the page's own script after an earlier activation. In Ask Before Acting it comes before the file panel, with one chooser at a time per tab, while its card waits or Arch's panel shows for it. It names who asks as Arch's panel does, from the request's origins and never from the tab's address, what the page asks for, and its accepted types. Allow Once opens Arch's panel as a sheet on the window of the card that the user answered, or else the front main window, and the page receives only what the user picks there. Deny, Deny and Stop, and the card's timeout give the page no file, and so do Stop and Take Over while the card waits. `Browsing` ends the chooser with no file at a new document, a change of engine, the tab's close, and quit, also while its panel shows (`AgentFileChooser.end()`), so a load or an address change within the document leaves the card waiting. The agent learns that the page asked, then only how many items the user chose, or that the user cancelled, never a name or a path.
     func askAboutFileChooser(_ chooser: AgentFileChooser, in tabID: UUID, of ownerID: UUID, state: AgentGrantState?, client: AgentToolClient?) {
-        guard let state, let client, host.tabs(withIDs: [tabID]).first?.agentOwnerID == ownerID else { return chooser.deny() }
+        guard let state, let client, let tab = host.tabs(withIDs: [tabID]).first,
+              tab.agentOwnerID == ownerID || (client.id == ownerID && actsAsInItsOwnTab(tab, client, state: state)) else { return chooser.deny() }
         let decision = AgentPolicy.decide(.fileChooser, client: client.kind, mode: client.level)
         let handle = state.handles.tabs.handle(for: tabID)
         // Act in Agent Tabs and Always Allow leave the chooser to the agent, which answers it with choose_files.

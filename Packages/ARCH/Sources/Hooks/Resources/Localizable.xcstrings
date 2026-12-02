@@ -131,22 +131,32 @@
         }
       }
     },
+    "Allow" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용"
+          }
+        }
+      }
+    },
+    "Allow in Private Windows is off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창에서 허용이 꺼져 있습니다."
+          }
+        }
+      }
+    },
     "Allow “%@” to add the hook “%@”?" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@”에서 훅 “%2$@” 추가를 허용하겠습니까?"
-          }
-        }
-      }
-    },
-    "Allowing asks for Touch ID or your login password. The hook becomes one of your own, which you can edit or remove in Settings ▸ AI ▸ Hooks." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "허용하려면 Touch ID 또는 로그인 암호가 필요합니다. 이 훅은 사용자의 훅이 되며, 설정 ▸ AI ▸ 훅에서 편집하거나 제거할 수 있습니다."
           }
         }
       }
@@ -351,32 +361,32 @@
         }
       }
     },
-    "It can run an agent that sees the event's tab's title and address, never its page, and suggests the tab's name. The agent's reply never reaches the script, and Arch logs each run and tool call." : {
+    "It can run an agent that sees the titles and addresses of the tabs it reaches and suggests their names. The agent's reply reaches the script, and Arch logs each run and tool call." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이벤트 탭의 제목과 주소만 보고(페이지는 보지 않음) 탭 이름을 제안하는 에이전트를 실행할 수 있습니다. 에이전트의 응답은 스크립트에 전달되지 않으며, Arch가 각 실행과 도구 호출을 기록합니다."
+            "value" : "접근하는 탭의 제목과 주소를 보고 탭 이름을 제안하는 에이전트를 실행할 수 있습니다. 에이전트의 응답은 스크립트에 전달되며, Arch는 각 실행과 도구 호출을 기록합니다."
           }
         }
       }
     },
-    "It can suggest a name for the event's tab. Your own names always win." : {
+    "It can suggest names for the tabs it reaches. Your own names always win." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이벤트 탭의 이름을 제안할 수 있습니다. 직접 지정한 이름이 항상 우선합니다."
+            "value" : "접근하는 탭의 이름을 제안할 수 있습니다. 직접 지정한 이름이 항상 우선합니다."
           }
         }
       }
     },
-    "It receives each event of its situation without tab titles or addresses, and reaches only the event's tab." : {
+    "It receives each event of its situation without tab titles or addresses, and reaches the tabs its situation covers." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "해당 상황의 각 이벤트를 탭 제목이나 주소 없이 받으며, 이벤트의 탭에만 접근합니다."
+            "value" : "해당 상황의 각 이벤트를 탭 제목이나 주소 없이 받으며, 상황이 포함하는 탭에 접근합니다."
           }
         }
       }
@@ -431,12 +441,12 @@
         }
       }
     },
-    "Limits: %lld seconds, %@, %@, %lld runs a day" : {
+    "Limits: %lld seconds, %@, %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "제한: %1$lld초, %2$@, %3$@, 하루 %4$lld회 실행"
+            "value" : "제한: %1$lld초, %2$@, %3$@"
           }
         }
       }
@@ -571,6 +581,16 @@
         }
       }
     },
+    "The hook pauses when this program's access ends." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로그램의 접근 권한이 끝나면 훅이 일시 정지됩니다."
+          }
+        }
+      }
+    },
     "The script and every command it runs can then read the event's page through agent runs." : {
       "localizations" : {
         "ko" : {
@@ -621,26 +641,6 @@
         }
       }
     },
-    "The script is larger than %lld KB." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스크립트가 %lldKB보다 큽니다."
-          }
-        }
-      }
-    },
-    "The script is larger than 1 MB." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스크립트가 1MB보다 큽니다."
-          }
-        }
-      }
-    },
     "The script is not UTF-8 text." : {
       "localizations" : {
         "ko" : {
@@ -677,16 +677,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 초안은 이미 테스트를 실행 중입니다."
-          }
-        }
-      }
-    },
-    "This editor tests only your own hooks." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 편집기는 직접 만든 훅만 테스트합니다."
           }
         }
       }

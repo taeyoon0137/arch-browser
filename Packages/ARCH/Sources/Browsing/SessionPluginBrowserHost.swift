@@ -1,5 +1,5 @@
 // The session serves tab and page calls from plugins and hook scripts (`docs/plugins.md`, Manager, runtimes, and the browser host).
-// It lists each Persona's open tabs as plugins see them, omitting agent tabs. Suggested names follow AI hook rules (`docs/hooks.md`, hook decision 13), and their events name the caller's cause.
+// It lists each Persona's open tabs and each private runtime's isolated tabs. Suggested names follow AI hook rules (`docs/hooks.md`, hook decision 13), and their events name the caller's cause.
 // It also gives plugins access to tabs' pages and to each Persona's own history. One host serves every Persona's plugin manager and the JavaScript hook runner.
 import ARCHEngine
 import Agent
@@ -22,23 +22,27 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
         self.session = session
     }
 
-    /// Lists one Persona's sidebar tabs for plugins, excluding agent tabs.
+    /// Lists one Persona's sidebar tabs for plugins. For a private window's session, its tabs, which only the window's copy of its plugins and the hooks that run on its events ask for (`PluginManager.tabScope`).
     public func tabs(in persona: PersonaID) -> [PluginTab] {
         guard let session else { return [] }
-        return session.tabsInSidebarOrder.filter { $0.personaID == persona && !$0.isPrivate && BrowserEventSource.kind(of: $0) != .agent }.map(session.pluginTab)
+        if session.hasPrivateSession(persona) {
+            return session.tabs.filter { $0.privateSessionID == persona }.map(session.pluginTab)
+        }
+        return session.tabsInSidebarOrder.filter { $0.personaID == persona && !$0.isPrivate }.map(session.pluginTab)
     }
 
     /// Lists one Persona's downloads with the metadata available to plugins.
     public func downloads(in persona: PersonaID) -> [PluginDownload] {
-        session?.downloads.filter { $0.personaID == persona }.map {
+        guard let session else { return [] }
+        return (session.downloads + session.privateDownloads).filter { $0.personaID == persona }.map {
             PluginDownload(id: $0.id, name: $0.filename, state: $0.state.rawValue,
                            completedBytes: $0.completedBytes, totalBytes: $0.totalBytes)
-        } ?? []
+        }
     }
 
     /// Renames a download only when it belongs to the requested Persona.
     public func renameDownload(_ id: UUID, to name: String, in persona: PersonaID) -> Bool {
-        guard let entry = session?.downloads.first(where: { $0.id == id && $0.personaID == persona }) else { return false }
+        guard let session, let entry = (session.downloads + session.privateDownloads).first(where: { $0.id == id && $0.personaID == persona }) else { return false }
         return entry.rename(to: name)
     }
 
@@ -57,10 +61,14 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
 
     public func callAgentTool(_ name: String, arguments: [String: PluginValue], accessID: UUID, pluginID: PluginID, pluginName: String,
                               in persona: PersonaID, searchesHistory: Bool) async throws -> PluginValue {
-        guard let session, session.personas.contains(where: { $0.id == persona }), let agents = session.agents else { throw PluginError.closed }
+        guard let session, let agents = session.agents else { throw PluginError.closed }
+        let privateID = session.hasPrivateSession(persona) ? persona : nil
+        let origin = privateID.flatMap(session.privateOrigin(of:)) ?? persona
+        guard session.personas.contains(where: { $0.id == origin }) else { throw PluginError.closed }
         let values = try JSONDecoder().decode([String: AgentJSON].self, from: JSONEncoder().encode(arguments))
         let result = await agents.callPluginTool(AgentToolCall(name: name, arguments: values), accessID: accessID,
-                                                pluginID: pluginID.rawValue, name: pluginName, personaID: persona, searchesHistory: searchesHistory, spaceID: session.preferredSpace(in: persona).id)
+                                                pluginID: pluginID.rawValue, name: pluginName, personaID: origin, searchesHistory: searchesHistory,
+                                                spaceID: session.preferredSpace(in: origin).id, privateSessionID: privateID)
         return try JSONDecoder().decode(PluginValue.self, from: JSONEncoder().encode(result))
     }
 
@@ -74,9 +82,9 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
 
     /// Only a space's tab takes a suggested name; a favorite's tab goes by its favorite's name. The rename's title change posts inside `withCause`, so it names its cause.
     public func renameTab(_ id: UUID, to name: String?, showing document: URL?, cause: BrowserEventCause, applying: Bool) -> Bool {
-        guard let session, let tab = session.tabs.first(where: { $0.id == id }), !tab.isPrivate, BrowserEventSource.kind(of: tab) != .agent,
+        guard let session, let tab = pluginTab(id), session.tabs.contains(where: { $0 === tab }),
               let document = document ?? tab.committedURL else { return false }
-        return session.events.withCause(cause) { BrowserHooks.suggest(name, for: document, to: tab, applying: applying) }
+        return (tab.isPrivate ? session.privateEvents : session.events).withCause(cause) { BrowserHooks.suggest(name, for: document, to: tab, applying: applying) }
     }
 
     /// The page of an open tab, a favorite's among them; the manager has checked that the tab is its Persona's.
@@ -86,13 +94,23 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
 
     /// The tab that a command from the window that last became main gets (`BrowserWindowModel.selectedPluginTab(of:)`).
     public func selectedTab(in persona: PersonaID) -> UUID? {
-        guard let window = session?.activeWindow, !window.isPrivate else { return nil }
+        guard let window = session?.activeWindow else { return nil }
         return window.selectedPluginTab(of: persona)?.id
     }
 
-    /// The tab goes where a new tab that the user opens in the space goes, and its `tabOpened`, `tabSelected`, the `spaceSwitched` that the selection brings, and its first `addressChanged` and `pageLoaded` carry the cause, which the tab keeps for its first load. Its downloads ask until the user acts in its page or loads an address in it, and an address of a file downloads nothing (`PageDownloadGate.holdUntilUserActs()`).
+    /// The tab goes where a new tab that the user opens in the space goes, and its `tabOpened`, `tabSelected`, the `spaceSwitched` that the selection brings, and its first `addressChanged` and `pageLoaded` carry the cause, which the tab keeps for its first load. Downloads follow the same page and site settings as tabs the user opens.
     public func openTab(_ url: URL, _ options: PluginOpenTabOptions, in persona: PersonaID, cause: BrowserEventCause) throws -> UUID {
-        guard let session, session.personas.contains(where: { $0.id == persona }) else { throw PluginError.closed }
+        guard let session else { throw PluginError.closed }
+        // A private window's plugin opens its tab in that window, in the window's session, which has no spaces.
+        if session.hasPrivateSession(persona) {
+            guard options.spaceID == nil else { throw PluginError.notGranted(options.spaceID!) }
+            guard let window = session.windows.first(where: { $0.privateSessionID == persona }) else { throw PluginError.closed }
+            return try session.privateEvents.withCause(cause) {
+                guard let tab = session.openPrivateTab(url: url, in: window, ownerID: window.privateOwnerID, engine: options.engine, select: options.select) else { throw PluginError.closed }
+                return tab.id
+            }
+        }
+        guard session.personas.contains(where: { $0.id == persona }) else { throw PluginError.closed }
         let space: Space
         if let id = options.spaceID {
             guard let named = session.spaces.first(where: { $0.id == id }), named.resolvedPersonaID == persona else { throw PluginError.notGranted(id) }
@@ -102,7 +120,6 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
         }
         return session.events.withCause(cause) {
             let tab = session.openTab(url: url, in: space.id, select: false, engine: options.engine)
-            tab.pageDownloads.holdUntilUserActs()
             if options.select { select(tab, in: session) }
             return tab.id
         }
@@ -112,14 +129,14 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
     public func closeTab(_ id: UUID, cause: BrowserEventCause) {
         guard let session, let tab = pluginTab(id) else { return }
         let remembers = TabCloseAction.of(tab, reason: .plugin) == .close(remember: true)
-        let closed = session.events.withCause(cause) { session.closeTab(tab, reason: .plugin) }
+        let closed = (tab.isPrivate ? session.privateEvents : session.events).withCause(cause) { session.closeTab(tab, reason: .plugin) }
         if closed, remembers { session.forgetUndoableCloses() }
     }
 
     /// The `tabSelected` and the `spaceSwitched` that the selection brings carry the cause.
     public func selectTab(_ id: UUID, cause: BrowserEventCause) {
         guard let session, let tab = pluginTab(id) else { return }
-        session.events.withCause(cause) { select(tab, in: session) }
+        (tab.isPrivate ? session.privateEvents : session.events).withCause(cause) { select(tab, in: session) }
     }
 
     /// The tab moves as a drag to a tab's row (`BrowserSession.moveTab(_:to:after:)`) or a drop on a space's symbol (`moveTab(_:toSpace:)`) moves it, or to the end of its own list (`moveTabToListEnd(_:pinned:)`), and keeps its list, so that it stays pinned or open; `setPinned(_:tab:cause:)` changes the list. A move next to a tab of another space first goes to that space, which takes the tab out of its split view and has each window that selects it follow it there, with the `spaceSwitched` carrying the cause. A tab that a space's lists do not show, a favorite's or a small window's, neither move nor take a tab next to them.
@@ -157,6 +174,10 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
 
     /// Selects the tab in a window of its Persona only, so that a window of another Persona keeps its Persona / Space, which selecting a favorite's tab of another Persona would change: the window of the Persona that shows it, else the front main window on its space, else the front main window of its Persona, which then shows the tab's space, or for a favorite's tab stays on its own. None selects it without such a window. A window that has the tab selected already stays as it is, so that the internal page, palette, or find bar that the user has open there stays.
     private func select(_ tab: Tab, in session: BrowserSession) {
+        if let id = tab.privateSessionID {
+            if let window = session.windows.first(where: { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == tab.id } }), window.selectedTabID != tab.id { window.selectTab(tab.id) }
+            return
+        }
         let window = session.windows.first { !$0.isPrivate && $0.personaID == tab.personaID && $0.shows(tab) }
             ?? session.windows.first { !$0.isPrivate && $0.kind == .main && tab.spaceID != nil && $0.currentSpaceID == tab.spaceID }
             ?? session.windows.first { !$0.isPrivate && $0.kind == .main && $0.personaID == tab.personaID }
@@ -164,9 +185,10 @@ public final class SessionPluginBrowserHost: PluginBrowserHost {
         window.selectTab(tab.id)
     }
 
-    /// An open tab other than an agent tab, a favorite's among them.
+    /// An open tab other than an agent tab, a favorite's among them, or a tab of a private window that the user opened. The managers reach only the tabs that `tabs(in:)` lists for their scope.
     private func pluginTab(_ id: UUID) -> Tab? {
-        guard let tab = session?.allTabs.first(where: { $0.id == id }), !tab.isPrivate, BrowserEventSource.kind(of: tab) != .agent else { return nil }
+        guard let session, let tab = session.allTabs.first(where: { $0.id == id }),
+              tab.privateSessionID.map(session.hasPrivateSession) ?? true else { return nil }
         return tab
     }
 }

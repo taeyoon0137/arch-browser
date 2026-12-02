@@ -215,7 +215,7 @@ struct SidebarView: View {
         .onDisappear { swipeFeedback.cancel() }
     }
 
-    /// Private windows have one flat list of their own tabs, without Persona content or drop targets.
+    /// Private windows have one flat list of their own tabs, without Persona content or drop targets, below the items of the plugins the user allows in private windows, whose sidebar panel takes the list's place while it shows. The window's session stands in for its space (`BrowserWindowModel.currentSpaceID`).
     private var privateTabs: some View {
         VStack(alignment: .leading, spacing: Self.rowSpacing) {
             HStack(spacing: 8) {
@@ -232,12 +232,23 @@ struct SidebarView: View {
             .padding(.trailing, 6)
             .background(Color(white: 0.11).opacity(0.3), in: Capsule())
             .padding(.horizontal, 5)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(windowModel.privateTabs) { tab in
-                        TabRowView(session: session, tab: tab)
+            if let panel = windowModel.sidebarPanel, panel.spaceID == windowModel.currentSpaceID {
+                GeometryReader { proxy in
+                    ScrollView {
+                        SidebarPluginPanelContent(panel: panel, windowModel: windowModel)
+                            .frame(height: max(320, proxy.size.height))
                     }
-                    NewTabButton(action: { windowModel.showCommandPalette(.newTab, from: .sidebar) })
+                    .scrollIndicators(.never)
+                }
+            } else {
+                PluginSidebarItemsView(plugins: windowModel.plugins, spaceID: windowModel.currentSpaceID)
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(windowModel.privateTabs) { tab in
+                            TabRowView(session: session, tab: tab)
+                        }
+                        NewTabButton(action: { windowModel.showCommandPalette(.newTab, from: .sidebar) })
+                    }
                 }
             }
         }

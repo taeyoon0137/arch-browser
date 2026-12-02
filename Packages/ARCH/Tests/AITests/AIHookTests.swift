@@ -1,4 +1,4 @@
-// The hook center: ordering by priority, `stop`, allowed actions, replacement by a newer event for the same subject, `cancel(subject:)`, timeouts, also of a hook that does not stop when cancelled, actions dropped after cancellation, the checks that keep hooks from running, the errors each feature's row shows, and pausing after consecutive failed requests.
+// The hook center: ordering by priority, `stop`, allowed actions, replacement by a newer event for the same subject, `cancel(subject:)`, timeouts, also of a hook that does not stop when cancelled, actions dropped after cancellation, the checks that keep hooks from running, the errors each feature's row shows, and failed requests that pause no hook.
 import Foundation
 import Testing
 @testable import AI
@@ -280,30 +280,21 @@ import Testing
         #expect(log.requests.count == 1)
     }
 
-    @Test func consecutiveProviderErrorsPauseTheHookUntilResumed() async {
+    @Test func consecutiveProviderErrorsNeverPauseTheHook() async {
         let fixture = HookFixture(script: ["model-a": [.fail(.providerUnavailable(AIProviderID(), detail: "down"))]])
         let hookLog = HookLog()
         fixture.center.subscribe(requestingRegistration(log: hookLog))
-        for count in 1...AIHookCenter.failuresBeforePause {
+        for count in 1...5 {
             fixture.center.post(pageLoad())
             #expect(await eventually { hookLog.entries.filter { $0 == "failed" }.count == count })
-            if count < AIHookCenter.failuresBeforePause {
-                try? await Task.sleep(for: .milliseconds(50))
-                #expect(fixture.center.pausedFeatures.isEmpty)
-            }
         }
-        #expect(await eventually { fixture.center.pausedFeatures == [automaticFeature.id] })
+        #expect(fixture.center.pausedFeatures.isEmpty)
         guard case .providerUnavailable = fixture.center.lastErrors[automaticFeature.id] as? AIError else {
             Issue.record("Expected providerUnavailable")
             return
         }
         fixture.center.post(pageLoad())
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(hookLog.entries.filter { $0 == "request" }.count == AIHookCenter.failuresBeforePause)
-
-        fixture.center.resume(automaticFeature.id)
-        fixture.center.post(pageLoad())
-        #expect(await eventually { hookLog.entries.filter { $0 == "request" }.count == AIHookCenter.failuresBeforePause + 1 })
+        #expect(await eventually { hookLog.entries.filter { $0 == "request" }.count == 6 })
     }
 
     @Test func aHookThatSendsNoRequestLeavesTheErrorAndTheCount() async {
@@ -318,7 +309,8 @@ import Testing
                 #expect(fixture.center.lastErrors[automaticFeature.id] != nil)
             }
         }
-        #expect(await eventually { fixture.center.pausedFeatures == [automaticFeature.id] })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(fixture.center.pausedFeatures.isEmpty)
     }
 
     @Test func aHooksOwnErrorShowsWithoutStartingTheCountAgain() async {
@@ -332,7 +324,9 @@ import Testing
         #expect(await eventually { fixture.center.lastErrors[automaticFeature.id] is HookTestError })
         #expect(fixture.center.pausedFeatures.isEmpty)
         fixture.center.post(pageLoad(path: "/request"))
-        #expect(await eventually { fixture.center.pausedFeatures == [automaticFeature.id] })
+        #expect(await eventually { log.entries.count == 4 })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(fixture.center.pausedFeatures.isEmpty)
     }
 
     @Test func aRequestThatSucceedsClearsTheError() async {
@@ -344,11 +338,11 @@ import Testing
         #expect(await eventually { fixture.center.lastErrors.isEmpty })
     }
 
-    @Test func changingTheRouteResumesAPausedHookAndClearsItsError() async {
+    @Test func changingTheRouteClearsTheHooksError() async {
         let fixture = HookFixture(script: ["model-a": [.fail(.authentication(AIProviderID()))]])
         fixture.center.subscribe(requestingRegistration(log: HookLog()))
-        for _ in 1...AIHookCenter.failuresBeforePause { fixture.center.post(pageLoad()) }
-        #expect(await eventually { fixture.center.pausedFeatures.contains(automaticFeature.id) })
+        fixture.center.post(pageLoad())
+        #expect(await eventually { fixture.center.lastErrors[automaticFeature.id] != nil })
         var route = fixture.service.settings.route(for: automaticFeature.id)
         route.isEnabled = false
         fixture.service.settings.setRoute(route, for: automaticFeature.id)

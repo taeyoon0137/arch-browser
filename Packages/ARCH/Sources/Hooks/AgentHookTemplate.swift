@@ -37,15 +37,15 @@ public enum AgentHookTemplate {
         """
     }
 
-    /// The hook's timeout is the agent run's time limit and 5 seconds, since the hook's counts from its step's start, before its script and the agent run start.
-    public static func configure(_ hook: inout Hook, options: AgentRunOptions, dailyLimit: Int, delay: Duration, generated: Bool) {
+    /// The hook's timeout is the agent run's time limit and 5 seconds, since the hook's counts from its step's start, before its script and the agent run start. A nil `dailyLimit` counts no runs a day.
+    public static func configure(_ hook: inout Hook, options: AgentRunOptions, dailyLimit: Int?, delay: Duration, generated: Bool) {
         hook.agent = options
         hook.record = options.record
         hook.grant.permissions.insert(.agent)
         if generated { hook.grant.permissions = [.agent] }
         hook.grant.agent = AgentRunGrant(tools: Set(options.tools), tabAccess: options.tabAccess, minimumRecord: options.record,
                                         maximumRecord: options.record, runsPerDay: dailyLimit, limits: options.limits)
-        hook.timing = HookTiming(delay: delay, timeout: options.limits.timeout + .seconds(5), runsPerDay: dailyLimit)
+        hook.timing = HookTiming(delay: delay, timeout: HookTiming.timeoutIncludingStartup(options.limits.timeout), runsPerDay: dailyLimit)
         hook.script = .javaScript(digest: hook.script.digest, generated: generated)
     }
 }

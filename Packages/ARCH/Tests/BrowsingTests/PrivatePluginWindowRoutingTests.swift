@@ -57,4 +57,52 @@ import Testing
             #expect(session.window(showing: tab) == nil)
         }
     }
+    @Test func extensionWindowsShareOnlyTheirPrivateSessionAndCloseIndependently() throws {
+        try withSession { session in
+            let first = session.makePrivateWindow()
+            let privateID = try #require(first.privateSessionID)
+            let firstTab = try #require(session.openPrivateTab(url: URL(string: "https://example.org/first"), in: first))
+            var openedID: UUID?
+            session.webExtensionHost.openWindow(with: [URL(string: "https://example.org/second")!, URL(string: "https://example.org/third")!], in: .webKit,
+                                               persona: privateID, focused: false) { openedID = $0 }
+            let second = try #require(session.windows.first { $0.id == openedID })
+            #expect(second.privateSessionID == privateID && second !== first)
+            #expect(first.privateTabs.map(\.id) == [firstTab.id] && second.privateTabs.count == 2)
+            let secondTab = try #require(second.privateTabs.first)
+            #expect(session.runtime(of: firstTab)?.context === session.runtime(of: secondTab)?.context)
+            session.windowWillClose(second)
+            #expect(session.hasPrivateSession(privateID) && session.tabs.contains { $0.id == firstTab.id })
+            #expect(!session.tabs.contains { $0.id == secondTab.id })
+            session.windowWillClose(first)
+            #expect(!session.hasPrivateSession(privateID))
+        }
+    }
+
+    @Test func privatePageActionsStayInTheTabsWindowWhenItsSessionHasSeveralWindows() throws {
+        try withSession { session in
+            let first = session.makePrivateWindow()
+            let privateID = try #require(first.privateSessionID)
+            let source = try #require(session.openPrivateTab(url: URL(string: "https://example.org/source"), in: first))
+            let other = try #require(session.makeWindow(inPrivateSession: privateID))
+            let otherTab = try #require(session.openPrivateTab(url: URL(string: "https://example.org/other"), in: other))
+            let background = try #require(session.openPrivateTab(url: URL(string: "https://example.org/background"), in: first, select: false))
+            let host = BrowserAgentHost(session: session)
+            host.showTab(background.id)
+            #expect(first.selectedTabID == background.id && other.selectedTabID == otherTab.id)
+            session.selectUnshownTab(source)
+            #expect(first.selectedTabID == source.id && other.selectedTabID == otherTab.id)
+
+            source.searchInNewTab?("private query")
+            let search = try #require(first.selectedTab)
+            #expect(search.id != source.id && search.privateWindowID == first.id)
+            #expect(other.privateTabs.map(\.id) == [otherTab.id] && other.selectedTabID == otherTab.id)
+
+            let popup = PageDouble(url: URL(string: "https://example.org/popup"))
+            source.webContents(source.webContents, didCreateNewWebContents: popup, targetURL: popup.url, disposition: .newForegroundTab)
+            let opened = try #require(session.tabs.first { $0.webContents === popup })
+            #expect(opened.privateWindowID == first.id && first.selectedTabID == opened.id)
+            #expect(other.selectedTabID == otherTab.id)
+        }
+    }
+
 }

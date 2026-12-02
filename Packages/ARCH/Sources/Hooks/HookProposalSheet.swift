@@ -1,7 +1,7 @@
-// The hook proposal sheet shows an outside program's `arch-cli hooks add` request in Arch's front main window (`docs/hooks.md`, Hooks from outside programs).
+// The hook proposal sheet shows an outside program's `arch-cli hooks add` request in Arch's front main window when the program's grant is below Always Allow (`docs/hooks.md`, Hooks from outside programs). Each proposal shows its own sheet.
 // A background notification has no content. The sheet names the client and path, hook name, situation with Persona / Space entries, permissions, agent options, and tab-name rule.
 // It shows the agent's instructions and full script read-only. No button is the default; Escape means Don't Allow.
-// Allow needs a pointer click no other program posted, then the registry asks for Touch ID or the login password.
+// Allow needs a pointer click no other program posted, and the registry then adds the hook, after Touch ID or the login password while Confirm with Touch ID is on.
 // An unanswered sheet closes as Don't Allow after the approval window. A canceled asking task, as when the program leaves, closes it the same way.
 import Agent
 import AgentControl
@@ -24,8 +24,8 @@ public struct HookProposalReview: Sendable {
     /// The agent run's instructions, which the program wrote; nil without `agent`.
     public var prompt: String?
     public var script: String
-    /// Proposed by an in-app agent session for the user, so the hook becomes the user's own and no program's access can pause it.
-    public var isFromSession = false
+    /// Confirm with Touch ID is on, so Allow asks for Touch ID or the login password.
+    public var asksForTouchID = false
 
     /// What the sheet says about the names a hook gives (`docs/hooks.md`, Hooks from outside programs).
     public static let tabNamesSentence = localized("Names this hook gives your tabs are saved in Arch's session file, which other programs on this Mac can read.")
@@ -43,10 +43,13 @@ public protocol HookProposalPrompting: AnyObject {
 @MainActor
 public final class HookProposalSheetPresenter: HookProposalPrompting {
     private let window: () -> NSWindow?
+    /// How long a sheet stays open before it closes as Don't Allow: the outside approval window the user chose in Settings ▸ AI ▸ Agents.
+    private let approvalWindow: @MainActor () -> TimeInterval?
     private var openSheets: [UUID: (Bool) -> Void] = [:]
 
-    public init(window: @escaping () -> NSWindow?) {
+    public init(window: @escaping () -> NSWindow?, approvalWindow: @escaping @MainActor () -> TimeInterval? = { nil }) {
         self.window = window
+        self.approvalWindow = approvalWindow
     }
 
     public func ask(_ review: HookProposalReview) async -> Bool {
@@ -65,7 +68,7 @@ public final class HookProposalSheetPresenter: HookProposalPrompting {
                 sheet = window
                 openSheets[id] = finish
                 parent.beginSheet(window)
-                DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(AgentLimits.outsideApprovalDefaultMinutes * 60)) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + (approvalWindow() ?? TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60))) {
                     MainActor.assumeIsolated { finish(false) }
                 }
             }
@@ -149,15 +152,15 @@ struct HookProposalSheetView: View {
             .frame(height: 220)
             .background(Color(nsColor: .textBackgroundColor))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
-            Text(review.isFromSession ? localized("Allowing asks for Touch ID or your login password. The hook becomes one of your own, which you can edit or remove in Settings ▸ AI ▸ Hooks.")
-                                      : localized("Allowing asks for Touch ID or your login password. The hook pauses when this program's access ends."))
+            Text(review.asksForTouchID ? localized("Allowing asks for Touch ID or your login password. The hook pauses when this program's access ends.")
+                                       : localized("The hook pauses when this program's access ends."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 AgentApprovalButton(title: localized("Don\u{2019}t Allow"), keyEquivalent: "\u{1B}", requiresPointer: false) { finish(false) }
-                AgentApprovalButton(title: localized("Allow\u{2026}"), requiresPointer: true) { finish(true) }
+                AgentApprovalButton(title: review.asksForTouchID ? localized("Allow\u{2026}") : localized("Allow"), requiresPointer: true) { finish(true) }
             }
         }
         .padding(20)

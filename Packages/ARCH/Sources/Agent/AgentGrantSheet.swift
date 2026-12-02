@@ -2,7 +2,7 @@
 // It names the client and executable, explains when programs in its shell share access, and describes what the grant lets them read.
 // Persona, space, access, extra scopes, and duration start at their safe defaults. Allow is the default button.
 // Allow requires a tracked click or Return that passes `AgentPointerCheck`. A background notification contains no page content.
-// An unanswered sheet closes as Don't Allow after the outside-client approval window.
+// An unanswered sheet closes as Don't Allow after the outside-client approval window the user chose in Settings ▸ AI ▸ Agents.
 import AgentControl
 import AppKit
 import SwiftUI
@@ -57,7 +57,7 @@ extension AgentAccessLevel {
             sheet = window
             openSheets[id] = finish
             parent.beginSheet(window)
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(AgentLimits.outsideApprovalDefaultMinutes * 60)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + request.window) {
                 MainActor.assumeIsolated { finish(nil) }
             }
         }
@@ -252,7 +252,7 @@ struct AgentGrantSheetView: View {
             HStack(spacing: 10) {
                 Spacer()
                 AgentPointerButton(title: text("Don’t Allow"), keyEquivalent: "\u{1B}", requiresPointer: false) { finish(nil) }
-                AgentPointerButton(title: choice.needsAuthentication ? text("Allow…") : text("Allow"), requiresPointer: true,
+                AgentPointerButton(title: asksForTouchID ? text("Allow…") : text("Allow"), requiresPointer: true,
                                    onRejected: { inputWasRejected = true }) { finish(choice) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(Self.validationMessage(for: choice, request: request) != nil)
@@ -350,9 +350,12 @@ struct AgentGrantSheetView: View {
         if request.client.isInterpreter { notes.append(text("This access also covers scripts run by this client.")) }
         if request.client.reachedThroughShell { notes.append(text("Programs in this shell can share this access.")) }
         if request.client.isBoundToProcess { notes.append(text("Access also ends when this client process exits.")) }
-        if choice.needsAuthentication { notes.append(text("Allowing requires Touch ID or your login password.")) }
+        if asksForTouchID { notes.append(text("Allowing requires Touch ID or your login password.")) }
         return notes.joined(separator: " ")
     }
+
+    /// Allow asks for Touch ID only when the user turned that on in Settings and the choice needs it.
+    private var asksForTouchID: Bool { request.asksForTouchID && choice.needsAuthentication }
 
     /// Kept for callers that describe the existing events scope.
     static func watchSentence(persona: String) -> String {

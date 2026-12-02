@@ -1,6 +1,6 @@
 // The hook registry (`docs/hooks.md`, Hook registry) stores hooks from `hooks.json` and matches browser events to them.
 // It runs each match after the AI hook center's hooks for the same event, as a step in the shared scheduler.
-// It enforces concurrency, loop, rate, and daily limits, and keeps pauses and the run log.
+// It starts every match at once, skips a hook's own effects, applies the runs a day the user set, and keeps pauses and the run log.
 // A `HookScriptRunning` runs the script; the registry does not run an agent itself.
 import Agent
 import AgentControl
@@ -22,8 +22,14 @@ public protocol HookBrowserHost: AnyObject {
     func tabs(inPersona id: UUID) -> [BrowserTabRef]
     /// A listed tab's shown name and committed address, which while its `tabClosed` is delivered are the closing tab's last ones; nil once the tab is gone. The registry asks only at a close and for a test that treats an open tab as closed.
     func closingTab(_ id: UUID) -> AgentRunClosedTab?
+    /// Places whose private-window settings apply to this isolated session; nil for a regular Persona.
+    func privatePlaces(in sessionID: UUID) -> Set<BrowserPlace>?
     /// Set by the registry; called after Personas or spaces change.
     var placesDidChange: (() -> Void)? { get set }
+}
+
+extension HookBrowserHost {
+    public func privatePlaces(in sessionID: UUID) -> Set<BrowserPlace>? { nil }
 }
 
 /// A Persona and its spaces, which filters name as "Persona" and "Persona / Space".
@@ -68,7 +74,7 @@ extension HookScriptRunning {
 public struct HookInvocation: Sendable {
     public var hook: Hook
     public var run: UUID
-    /// The event's Persona, whose tabs the run reaches.
+    /// The event's Persona, used as the default place for new tabs.
     public var personaID: UUID
     /// The event in the hook's script view: addresses and download details with `tabs`, nothing from a site excluded from AI for a hook with `agent`.
     public var event: BrowserEventScriptView
@@ -82,19 +88,25 @@ public struct HookInvocation: Sendable {
     public var appliesActions: Bool
     /// The script's bytes, checked against the digest in `hooks.json`.
     public var script: Data
-    /// The run's tabs: the open tabs the hook's filter covers in the event's Persona, or the event's tab alone for an outside program's hook (`docs/hooks.md`, Run tabs).
+    /// The run's tabs: the open tabs its filters and current grant cover; private runs stay in their session.
     public var tabs: Set<UUID>
+    public var tabPersonas: [UUID: UUID] = [:]
+    public var tabPersonaIDs: [UUID] { [personaID] + Set(tabPersonas.values).filter { $0 != personaID }.sorted { $0.uuidString < $1.uuidString } }
     /// The event's tab among the run's tabs: a tab event's tab, or a finished download's tab while it is open; nil for a close and a space switch.
     public var eventTab: UUID?
     /// The document each run tab's renames belong to: the event's address for the event's tab of a page, address, or title event, and each other run tab's committed address as the run starts. A tab without a committed address has none and takes no name.
     public var documents: [UUID: URL]
     public var documentIDs: [UUID: UUID] = [:]
+    /// Whether the run keeps the program caps: a program's hook while its grant is below Always Allow.
+    public var programCapsApply = true
     /// A close run's closed tab, kept in memory only.
     public var closedTab: AgentRunClosedTab?
     /// `knownProviders` by provider, for the run's agent runs (`docs/hooks.md`, Known providers).
     public var knownProviders: [AIProviderID: String]
     /// Reports each AI request's end, nil for a reply, so the scheduler can pause the hook after consecutive authentication or provider errors.
     public var requestDidEnd: @MainActor @Sendable ((any Error)?) -> Void
+    /// Whether the event is a private window's, whose run keeps its records in memory only, so that its agent runs keep nothing (`AgentRunRecord.none`).
+    public var isPrivate = false
 }
 
 /// How a script's run ended.
@@ -154,6 +166,7 @@ public struct HookRunSummary: Identifiable, Sendable {
     /// The last 4 KB a shell script wrote to standard error, in memory only and never at Keep Nothing.
     public var errorOutput: String?
     public var test: Bool
+    var privateSessionID: UUID?
 
     init(_ entry: HookRunEntry, message: String?, errorOutput: String? = nil) {
         id = entry.id
@@ -182,7 +195,7 @@ public struct HookRunSummary: Identifiable, Sendable {
     }
 }
 
-/// A hook's runs and failures on one day, which its row shows and its daily count limits.
+/// A hook's runs and failures on one day, which its row shows and the runs a day the user set limit.
 public struct HookDayCount: Hashable, Sendable {
     /// The day's start.
     public var day: Date
@@ -194,10 +207,8 @@ public struct HookDayCount: Hashable, Sendable {
 public enum HookRegistryError: LocalizedError, Equatable {
     case duplicate
     case unknownHook
-    /// Hooks never see agent tabs, so a filter may not name them.
-    case namesAgentTabs
     case invalidAgentOptions(String)
-    /// Allow Shell Scripts is off, or the shell hook comes from an outside program, which may add none (hook decision 4).
+    /// Allow Shell Scripts is off.
     case shellScriptsOff
     case invalidScript(String)
     /// An edit would lift a cap of a hook from an outside program (`docs/hooks.md`, Hooks from outside programs).
@@ -207,7 +218,6 @@ public enum HookRegistryError: LocalizedError, Equatable {
         switch self {
         case .duplicate: return "A hook with this identifier exists already."
         case .unknownHook: return "Arch has no hook it can change with this identifier."
-        case .namesAgentTabs: return "Hooks cannot run for agent tabs."
         case .invalidAgentOptions(let reason), .invalidScript(let reason), .outsideCaps(let reason): return reason
         case .shellScriptsOff: return "Turn on Allow Shell Scripts first."
         }
@@ -219,14 +229,6 @@ public enum HookRegistryError: LocalizedError, Equatable {
 @MainActor
 /// Stores, schedules, limits, and records hooks matched to browser events.
 public final class HookRegistry: ObservableObject {
-    /// Registry runs at once, in all and for one hook; steps beyond them wait in arrival order, at most `maximumWaiting`.
-    public static let maximumRunning = 4
-    public static let maximumRunningPerHook = 2
-    public static let maximumWaiting = 100
-    /// Consecutive failed or timed-out runs that pause a hook.
-    public static let failuresBeforePause = 3
-    /// An event whose hook chain holds this many hooks reaches none.
-    public static let maximumHookChain = 3
     /// The runs each hook's row keeps.
     public static let keptRunSummaries = 20
     /// The registry's steps run after built-in hooks (100) and plugin hooks (200), at this order plus their place in the list.
@@ -240,6 +242,11 @@ public final class HookRegistry: ObservableObject {
     }
     /// Settings ▸ AI ▸ Hooks ▸ Allow Shell Scripts, off by default, which `setAllowsShellScripts(_:)` changes.
     @Published public private(set) var allowsShellScripts = false
+    /// Settings ▸ AI ▸ Hooks ▸ Allow in Private Windows, off by default, which `setAllowsPrivateWindows(_:)` changes: whether the events of the tabs in private windows that the user opened reach the user's hooks (`attachPrivateWindows(_:)`). Outside programs' hooks never get them, and their runs' records stay in memory.
+    @Published public private(set) var allowsPrivateWindows = false
+    private var endedPrivateSessions: Set<UUID> = []
+    /// Settings ▸ AI ▸ Hooks ▸ Confirm with Touch ID, off by default, which `setConfirmsWithTouchID(_:)` changes: while it is on, a program's hook and a shell script the user trusts are added only after Touch ID or the login password.
+    @Published public private(set) var confirmsWithTouchID = false
     /// The last runs of each hook, newest last, in memory (`docs/hooks.md`, Run log).
     @Published public private(set) var lastRuns: [UUID: [HookRunSummary]] = [:]
     /// Each hook's runs and failures today.
@@ -255,10 +262,12 @@ public final class HookRegistry: ObservableObject {
     /// Clear Activity emptied every row's last runs. The app shell deletes every kept agent run.
     public var activityDidClear: (() -> Void)?
     public let log: HookRunLog
-    /// Shows the proposal sheet of hooks from outside programs; the app shell sets it.
+    /// Shows the proposal sheet of hooks from outside programs in Ask Before Acting; the app shell sets it.
     public var proposalPrompt: (any HookProposalPrompting)?
-    /// Touch ID or the login password, which a proposal's Allow asks for.
+    /// Touch ID or the login password, which Confirm with Touch ID asks for.
     public var authenticator: any AgentAuthenticating = AgentDeviceOwnerAuthentication()
+    /// The places an outside program's current grant reaches; the app shell reads the agents' grants.
+    public var programFilter: @MainActor (AgentClientIdentity.Key) -> BrowserEventFilter? = { _ in nil }
 
     private let store: HookStore
     private let ai: AIService
@@ -271,10 +280,9 @@ public final class HookRegistry: ObservableObject {
     /// Each provider's destination as last seen, from launch on: one that differs when `ai.json` changes is one the user set up in Arch.
     private var seenProviders: [AIProviderID: String]
     private var subscription: BrowserEventSubscription?
+    /// The private windows' bus, whose events reach the hooks only while `allowsPrivateWindows` is on.
+    private var privateSubscription: BrowserEventSubscription?
     private var cancellables: Set<AnyCancellable> = []
-    private var limiter = BrowserEventRateLimiter()
-    private let slots = HookRunSlots(total: HookRegistry.maximumRunning, perHook: HookRegistry.maximumRunningPerHook, waiting: HookRegistry.maximumWaiting)
-    private var failureCounts: [UUID: Int] = [:]
     /// The edited hook for each draft test, so changing its grant also ends its preview.
     private var draftOwner: [UUID: UUID] = [:]
     /// Scripts that must stop immediately when their grant changes, including tests outside the scheduler.
@@ -285,15 +293,11 @@ public final class HookRegistry: ObservableObject {
     private var firstLoadCarryOvers: [UUID: Set<UUID>] = [:]
     /// The routes in `ai.json` as last seen, to notice the tier routes the user changes.
     private var seenRoutes: [String: AIRoute]
-    /// When each hook last logged a skip for each limit, so a hook past a limit logs one skip a minute, or a day for its daily count.
+    /// When each hook last logged a skip for each limit, so a hook past a limit logs one skip a minute, or a day for its runs a day.
     private var loggedSkips: [UUID: [HookRunEntry.SkipReason: Date]] = [:]
     private var isLoading = false
     private var isApplyingSettings = false
     private var isPreparingKey = false
-    /// When each program's last proposal was declined, so that its next one waits a minute.
-    private var proposalDeclines: [AgentClientIdentity.Key: Date] = [:]
-    /// The programs whose proposal sheet is open, each of which has at most one.
-    private var openProposals: Set<AgentClientIdentity.Key> = []
     /// The identities with a grant in force, as the agents' service last said, and as the registry last applied them.
     private var reportedPrograms: Set<AgentClientIdentity.Key>?
     private var appliedPrograms: Set<AgentClientIdentity.Key>?
@@ -316,7 +320,7 @@ public final class HookRegistry: ObservableObject {
         log = HookRunLog(fileURL: store.directory.appendingPathComponent("hooks-activity.json"), now: now)
         seenProviders = Self.destinations(of: ai.settings.providers)
         seenRoutes = ai.settings.routes
-        subscription = bus.subscribe(.everything) { [weak self] event in self?.handle(event) }
+        subscription = bus.subscribe(BrowserEventFilter(tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in self?.handle(event) }
         host.placesDidChange = { [weak self] in self?.placesDidChange() }
         // A published value reaches its subscribers before the store holds it, so each change comes with its new value.
         ai.settings.$providers.dropFirst()
@@ -352,6 +356,8 @@ public final class HookRegistry: ObservableObject {
         runsHooks = settings.runsHooks
         isApplyingSettings = false
         allowsShellScripts = settings.allowsShellScripts
+        allowsPrivateWindows = settings.allowsPrivateWindows
+        confirmsWithTouchID = settings.confirmsWithTouchID
         knownProviders = settings.knownProviders
         hooks = settings.hooks
         notice = store.notice
@@ -392,6 +398,8 @@ public final class HookRegistry: ObservableObject {
         var settings = HookSettings()
         settings.runsHooks = runsHooks
         settings.allowsShellScripts = allowsShellScripts
+        settings.allowsPrivateWindows = allowsPrivateWindows
+        settings.confirmsWithTouchID = confirmsWithTouchID
         settings.knownProviders = knownProviders
         settings.hooks = hooks
         do {
@@ -432,14 +440,12 @@ public final class HookRegistry: ObservableObject {
         let stored = hooks[index]
         if let script { try checkShellScript(of: hook, script: script, origin: stored.origin) }
         var updated = try Self.checked(hook)
-        if case .outsideClient = stored.origin, let problem = programCapsProblem(updated, of: stored) { throw HookRegistryError.outsideCaps(problem) }
         updated.origin = stored.origin
         updated.created = stored.created
         updated.state = stored.state
         updated.script = try script.map { try store.writeScript($0, for: updated) } ?? stored.script
         if script != nil, updated.script.isShell, stored.state == .paused(.scriptChanged) {
             updated.state = .active
-            failureCounts[updated.id] = nil
         }
         hooks[index] = updated
         register(updated)
@@ -458,17 +464,15 @@ public final class HookRegistry: ObservableObject {
         featureDidEnd?(.agentHook(id))
         lastRuns[id] = nil
         dayCounts[id] = nil
-        failureCounts[id] = nil
         loggedSkips[id] = nil
-        limiter.reset(hook.owner)
         for tab in firstLoadCarryOvers.keys { firstLoadCarryOvers[tab]?.remove(id) }
         persist()
     }
 
-    /// Refuses a shell script while Allow Shell Scripts is off, from an outside program, and when the shell runner would not run its bytes.
+    /// Refuses a shell script while Allow Shell Scripts is off, and when the shell runner would not run its bytes.
     private func checkShellScript(of hook: Hook, script: Data, origin: HookOrigin? = nil) throws {
         guard hook.script.isShell else { return }
-        guard allowsShellScripts, case .user = origin ?? hook.origin else { throw HookRegistryError.shellScriptsOff }
+        guard allowsShellScripts else { throw HookRegistryError.shellScriptsOff }
         if let problem = HookShellScript.problem(in: script) { throw HookRegistryError.invalidScript(problem) }
     }
 
@@ -479,12 +483,41 @@ public final class HookRegistry: ObservableObject {
         if isOn {
             for index in hooks.indices where hooks[index].state == .paused(.shellScriptsOff) && mayResume(hooks[index], from: .shellScriptsOff) {
                 hooks[index].state = .active
-                failureCounts[hooks[index].id] = nil
-                limiter.reset(hooks[index].owner)
             }
         } else {
             _ = pauseShellHooks()
         }
+        persist()
+    }
+
+    /// Hears the events of the tabs in the private windows the user opened, which their own bus carries apart from the session's, so that no outside client's `watch_events` and no plugin of a Persona reads them. They reach the user's hooks while `allowsPrivateWindows` is on.
+    public func attachPrivateWindows(_ bus: BrowserEventBus) {
+        privateSubscription = bus.subscribe(BrowserEventFilter(tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in self?.handle(event, isPrivate: true) }
+    }
+
+    /// Closing the last window forgets this session's activity and stops its remaining runs.
+    public func closePrivateSession(_ id: UUID) {
+        endedPrivateSessions.insert(id)
+        for run in activeRuns.values where run.isPrivate && run.event.personaID == id { run.cancelScript() }
+        for hook in lastRuns.keys {
+            lastRuns[hook]?.removeAll { $0.privateSessionID == id }
+        }
+    }
+
+    /// Allow in Private Windows: turning it off stops every run of a private window's event at once.
+    public func setAllowsPrivateWindows(_ isOn: Bool) {
+        guard isReady, isOn != allowsPrivateWindows else { return }
+        allowsPrivateWindows = isOn
+        if !isOn {
+            for run in activeRuns.values where run.isPrivate { run.cancelScript() }
+        }
+        persist()
+    }
+
+    /// Confirm with Touch ID, which the user turns on or off.
+    public func setConfirmsWithTouchID(_ isOn: Bool) {
+        guard isReady, isOn != confirmsWithTouchID else { return }
+        confirmsWithTouchID = isOn
         persist()
     }
 
@@ -533,9 +566,9 @@ public final class HookRegistry: ObservableObject {
         scheduler.cancel(owner: hook.owner)
     }
 
-    /// Provider destinations on this paused hook’s current route that the user has not yet approved.
+    /// Provider destinations on this hook’s current route that the user has not yet approved, which its runs wait for while the hook stays active.
     public func providersForReview(of id: UUID) -> [HookKnownProvider] {
-        guard let hook = hook(withID: id), hook.state == .paused(.unknownProvider), let route = hook.agent?.model,
+        guard let hook = hook(withID: id), let route = hook.agent?.model,
               let models = try? ai.resolvedModels(for: .agentHook(id), route: route) else { return [] }
         let ids = Set(models.map(\.provider))
         return ai.settings.providers.filter { ids.contains($0.id) }.map(HookKnownProvider.init).filter { !knownProviders.contains($0) }
@@ -560,12 +593,10 @@ public final class HookRegistry: ObservableObject {
         persist()
     }
 
-    /// Resumes a paused hook and clears its failure and rate counts. A hook from a newer Arch, one whose script still differs from its digest, one with no place left, and a shell hook while shell scripts are off stay paused.
+    /// Resumes a paused hook. A hook from a newer Arch, one whose script still differs from its digest, one with no place left, and a shell hook while shell scripts are off stay paused.
     public func resume(_ id: UUID) {
         guard let index = index(of: id), let reason = hooks[index].state.pauseReason, mayResume(hooks[index], from: reason) else { return }
         hooks[index].state = .active
-        failureCounts[id] = nil
-        limiter.reset(hooks[index].owner)
         scheduler.resume(owner: hooks[index].owner)
         persist()
     }
@@ -616,9 +647,8 @@ public final class HookRegistry: ObservableObject {
         persist()
     }
 
-    /// The hook as the registry keeps it: its filter's kinds are its trigger's, and its filter names no agent tabs.
+    /// The hook as the registry keeps it: its filter's kinds are its trigger's, and its agent options are within its grant.
     static func checked(_ hook: Hook) throws -> Hook {
-        guard !hook.filter.tabKinds.contains(.agent) else { throw HookRegistryError.namesAgentTabs }
         if let options = hook.agent {
             guard hook.usesAgent, let grant = hook.grant.agent else { throw HookRegistryError.invalidAgentOptions("Agent options need an agent grant.") }
             if let reason = grant.refusal(for: options) { throw HookRegistryError.invalidAgentOptions(reason) }
@@ -749,7 +779,7 @@ public final class HookRegistry: ObservableObject {
     // MARK: Matching
 
     /// Matches the event to the active hooks in list order and posts one step for each to the event's chain. A close and a new document end the tab's other chains, as `BrowserHooks` does for every owner, so the registry's runs end without it too.
-    private func handle(_ event: BrowserEvent) {
+    private func handle(_ event: BrowserEvent, isPrivate: Bool = false) {
         let previousDocument = event.tab.flatMap { lastDocuments[$0.id] }
         let carryOvers = event.tab.flatMap { firstLoadCarryOvers[$0.id] } ?? []
         let closedTab = event.kind == .tabClosed ? host.closingTab(event.subject) : nil
@@ -766,35 +796,23 @@ public final class HookRegistry: ObservableObject {
         default:
             break
         }
-        guard isReady, runsHooks else { return }
+        guard isReady, runsHooks, !isPrivate || allowsPrivateWindows else { return }
         var steps: [AIHookStep] = []
         for (index, hook) in hooks.enumerated() where hook.state == .active && hook.trigger.kind == event.kind {
-            guard hook.filter.matches(event),
+            guard filter(hook.filter, in: event.personaID).matches(event), programAllows(hook, event: event),
                   hook.trigger.matches(event, previousDocument: previousDocument, carriesFirstLoad: carryOvers.contains(hook.id)) else { continue }
             // A hook that may reach a model, or an outside program's hook, gets nothing from a site excluded from AI, which its log therefore does not name either.
             if hook.keepsToAISites, !event.urls.allSatisfy(ai.settings.allowsAI(on:)) { continue }
             if !mayRunProgramHook(hook) { continue }
-            let chain = event.cause?.hookChain ?? []
-            if chain.contains(hook.id) || chain.count >= Self.maximumHookChain {
-                recordSkip(of: hook, event: event, .loop)
-                continue
-            }
-            switch limiter.admit(hook.owner, subject: event.subject, at: now()) {
-            case .allowed:
-                break
-            case .overSubject:
-                // Code that answers each rename with another, as a plugin may, keeps such a hook running. A page's own title changes only skip, since a hook's name hides them.
-                if hook.trigger.kind == .titleChanged, event.cause != nil { pauseHook(hook.id, .ranTooOften) }
-                recordSkip(of: hook, event: event, .rateLimit)
-                continue
-            case .overOwner:
-                recordSkip(of: hook, event: event, .rateLimit)
+            // A hook never runs for its own run's effect, or for an effect of a chain it is already in; a chain of other hooks runs at any length.
+            if (event.cause?.hookChain ?? []).contains(hook.id) {
+                recordSkip(of: hook, event: event, .loop, isPrivate: isPrivate)
                 continue
             }
             if case .pageLoaded(.firstAfterOpen, _) = hook.trigger, let tab = event.tab {
                 firstLoadCarryOvers[tab.id, default: []].insert(hook.id)
             }
-            steps.append(step(for: hook, at: index, event: event, closedTab: closedTab))
+            steps.append(step(for: hook, at: index, event: event, closedTab: closedTab, isPrivate: isPrivate))
         }
         guard !steps.isEmpty else { return }
         // The effect of a running hook's own run, such as its rename's title change, joins that run's chain rather than stopping the run, and so does the effect of a plugin's call, such as a plugin hook's rename, for the plugin's running step.
@@ -812,8 +830,8 @@ public final class HookRegistry: ObservableObject {
     }
 
     /// A hook with agent options names its feature, its route, and the tier route in `ai.json` that its route resolves through, so the scheduler applies the feature's checks and pauses.
-    private func step(for hook: Hook, at index: Int, event: BrowserEvent, closedTab: AgentRunClosedTab?) -> AIHookStep {
-        let run = HookRun(hookID: hook.id, event: event, closedTab: closedTab, isTest: false)
+    private func step(for hook: Hook, at index: Int, event: BrowserEvent, closedTab: AgentRunClosedTab?, isPrivate: Bool) -> AIHookStep {
+        let run = HookRun(hookID: hook.id, event: event, closedTab: closedTab, isTest: false, isPrivate: isPrivate)
         let route = hook.usesAgent ? hook.agent?.model : nil
         return AIHookStep(owner: hook.owner, order: Self.firstOrder + index, feature: route == nil ? nil : .agentHook(hook.id), routes: Self.routes(of: hook), route: route,
                           delay: hook.timing.delay, timeout: hook.timing.timeout,
@@ -826,11 +844,14 @@ public final class HookRegistry: ObservableObject {
 
     /// The registry's checks after the delay (`docs/hooks.md`, Running, step 6).
     private func mayStart(_ run: HookRun) -> Bool {
-        guard isReady, runsHooks, let hook = hook(withID: run.hookID), hook.state == .active, !hook.script.isShell || allowsShellScripts, mayRunProgramHook(hook) else {
+        guard !run.isPrivate || !endedPrivateSessions.contains(run.event.personaID),
+              isReady, runsHooks, let hook = hook(withID: run.hookID), hook.state == .active, !hook.script.isShell || allowsShellScripts, mayRunProgramHook(hook),
+              !run.isPrivate || allowsPrivateWindows else {
             return decline(run, .inactive)
         }
-        guard dayCount(of: hook.id).runs < hook.timing.runsPerDay else { return decline(run, .dailyLimit) }
+        if let runsPerDay = hook.timing.runsPerDay, dayCount(of: hook.id).runs >= runsPerDay { return decline(run, .dailyLimit) }
         let event = run.event
+        guard programAllows(hook, event: event) else { return decline(run, .inactive) }
         // A close's subject is gone by design.
         if let tab = event.tab, event.kind != .tabClosed {
             guard let current = host.tab(tab.id) else { return decline(run, .subjectGone) }
@@ -847,22 +868,12 @@ public final class HookRegistry: ObservableObject {
         return false
     }
 
-    /// Waits for a slot, checks the daily count and the script against its digest, and runs it. The scheduler's timeout covers the wait.
+    /// Checks the script against its digest and runs it at once; every run starts without waiting for another.
     private func execute(_ run: HookRun, requestDidEnd: @escaping @MainActor @Sendable ((any Error)?) -> Void) async {
         guard let hook = hook(withID: run.hookID) else { return }
-        run.stepStartedAt = .now
         let deadline = ContinuousClock.now + hook.timing.timeout
-        do {
-            try await slots.acquire(run: run.id, hook: hook.id)
-        } catch is HookRunSlots.Dropped {
-            run.wasDropped = true
-            return
-        } catch {
-            return
-        }
-        defer { slots.release(run: run.id) }
         guard !Task.isCancelled, let current = self.hook(withID: run.hookID), current.state == .active else { return }
-        // A queued run may have lost its document, permissions or daily budget while waiting for a slot.
+        // Runs of other chains may have used up the runs a day the user set since this step's check.
         guard mayStart(run) else { return }
         run.startedAt = .now
         countRun(of: current.id)
@@ -911,16 +922,15 @@ public final class HookRegistry: ObservableObject {
         guard let view = event.view(access) else { return nil }
         // A close's own tab is gone, and a test treats it as closed.
         let closedID = event.kind == .tabClosed ? event.subject : nil
-        let covered = host.tabs(inPersona: event.personaID).filter { $0.id != closedID && Self.covers(hook.filter, $0) }
-        var tabs = covered.map(\.id)
+        let personas = run.isPrivate ? [event.personaID] : host.places.map(\.id)
+        let covered = personas.flatMap { host.tabs(inPersona: $0) }.filter { $0.id != closedID && covers(hook, tab: $0) }
         var eventTab: UUID?
         switch event.payload {
         case .downloadFinished(let download): eventTab = download.tabID
         case .tabClosed, .spaceSwitched: eventTab = nil
         default: eventTab = event.tab?.id
         }
-        if case .outsideClient = hook.origin { tabs = tabs.filter { $0 == eventTab } }
-        let runTabs = Set(tabs)
+        let runTabs = Set(covered.map(\.id))
         if let id = eventTab, !runTabs.contains(id) { eventTab = nil }
         var documents: [UUID: URL] = [:]
         var documentIDs: [UUID: UUID] = [:]
@@ -929,11 +939,30 @@ public final class HookRegistry: ObservableObject {
             documentIDs[tab.id] = tab.documentID
         }
         if let id = eventTab, let document = Self.document(of: event) { documents[id] = document }
-        let chain = Array(((event.cause?.hookChain ?? []) + [hook.id]).suffix(Self.maximumHookChain))
+        let chain = (event.cause?.hookChain ?? []) + [hook.id]
         return HookInvocation(hook: hook, run: run.id, personaID: event.personaID, event: view, cause: BrowserEventCause(origin: .hookRun(hook: hook.id, run: run.id), hookChain: chain),
-                              deadline: deadline, isTest: run.isTest, appliesActions: applying, script: script, tabs: runTabs, eventTab: eventTab, documents: documents, documentIDs: documentIDs,
+                              deadline: deadline, isTest: run.isTest, appliesActions: applying, script: script, tabs: runTabs, tabPersonas: Dictionary(uniqueKeysWithValues: covered.map { ($0.id, $0.personaID) }), eventTab: eventTab, documents: documents, documentIDs: documentIDs,
                               closedTab: run.closedTab, knownProviders: Dictionary(knownProviders.map { ($0.id, $0.destination) }, uniquingKeysWith: { first, _ in first }),
-                              requestDidEnd: requestDidEnd)
+                              requestDidEnd: requestDidEnd, isPrivate: run.isPrivate)
+    }
+
+    private func programAllows(_ hook: Hook, event: BrowserEvent) -> Bool {
+        guard let key = hook.origin.programKey, let grant = programFilter(key) else { return true }
+        return filter(grant, in: event.personaID).matches(event)
+    }
+
+    private func covers(_ hook: Hook, tab: BrowserTabRef) -> Bool {
+        guard Self.covers(filter(hook.filter, in: tab.personaID), tab) else { return false }
+        guard let key = hook.origin.programKey, let grant = programFilter(key) else { return true }
+        return Self.covers(filter(grant, in: tab.personaID), tab)
+    }
+
+    /// Private tabs keep their session identity while matching the places they were opened from.
+    private func filter(_ source: BrowserEventFilter, in personaID: UUID) -> BrowserEventFilter {
+        guard let origins = host.privatePlaces(in: personaID), case .places(let places) = source.scope else { return source }
+        var result = source
+        if !origins.isDisjoint(with: places) { result.scope = .places([.persona(personaID)]) }
+        return result
     }
 
     /// Whether the filter covers the tab: its places, sites, engines, and tab kinds, applied to the tab as to an event about it.
@@ -950,8 +979,6 @@ public final class HookRegistry: ObservableObject {
         case .finished:
             if let result = run.outcome {
                 record(result, of: run)
-            } else if run.wasDropped {
-                recordSkip(of: run, .dropped)
             } else if run.declined == .documentChanged {
                 keepsCarryOver = true
             } else if run.declined == .dailyLimit {
@@ -960,13 +987,7 @@ public final class HookRegistry: ObservableObject {
         case .failed(let error):
             record(.failed(code: "error", message: error.localizedDescription), of: run)
         case .timedOut:
-            // A run whose time passed while it waited for a slot never started, which is no failure of its script, and one that waited first had less than its time.
-            if let started = run.startedAt {
-                let waited = run.stepStartedAt.map { started - $0 > .seconds(1) } ?? false
-                record(.timedOut, of: run, countsAsFailure: !waited)
-            } else {
-                recordSkip(of: run, .dropped)
-            }
+            if run.startedAt != nil { record(.timedOut, of: run) }
         case .stopped:
             if run.startedAt != nil { record(.cancelled, of: run) }
             keepsCarryOver = true
@@ -980,8 +1001,8 @@ public final class HookRegistry: ObservableObject {
             case .budgetReached:
                 recordSkip(of: run, .budget)
             case .unavailable:
-                // As an empty tier: the hook's row shows the sentence, which no setting of the hook's own changes, so it counts toward no pause.
-                record(.failed(code: "notConfigured", message: unavailableMessage(for: run)), of: run, countsAsFailure: false)
+                // As an empty tier: the hook's row shows the sentence.
+                record(.failed(code: "notConfigured", message: unavailableMessage(for: run)), of: run)
             case .paused, .excludedSite:
                 break
             }
@@ -1002,7 +1023,7 @@ public final class HookRegistry: ObservableObject {
 
     // MARK: Test
 
-    /// Runs the hook once for the tab as if its event had happened: the editor's Test and a row's Run on Current Tab. A tab the hook's filter does not cover, such as an agent tab, is not run. Without `applying`, actions are reported, not applied. A close hook treats the tab as closed without closing it, with the rest of the tabs it reaches as the run's tabs (`docs/hooks.md`, Closed tabs). A test runs at once, outside the scheduler, within the hook's timeout, and counts toward neither the daily count nor the failures; it is logged with `test` at the first two record levels.
+    /// Runs the hook once for the tab as if its event had happened: the editor's Test and a row's Run on Current Tab. A tab the hook's filter does not cover, such as an agent tab for a filter that does not name agent tabs, is not run. Without `applying`, actions are reported, not applied. A close hook treats the tab as closed without closing it, with the rest of the tabs it reaches as the run's tabs (`docs/hooks.md`, Closed tabs). A test runs at once, outside the scheduler, within the hook's timeout, and counts toward neither the runs a day nor the hook's failures; it is logged with `test` at the first two record levels.
     public func test(_ id: UUID, onTab tabID: UUID, applying: Bool) async -> HookRunResult {
         guard isReady, let hook = hook(withID: id), !store.isUnreadable(id) else { return .notRun(localized("Arch cannot run this hook.")) }
         guard !hook.script.isShell || allowsShellScripts else { return .notRun(localized("Shell scripts are off.")) }
@@ -1016,7 +1037,6 @@ public final class HookRegistry: ObservableObject {
     /// Runs the editor's checked bytes in memory. A separate ID gives the draft its own AI scope while a saved hook remains active.
     public func testDraft(_ draft: Hook, script: Data, onTab tabID: UUID, applying: Bool) async -> HookRunResult {
         guard isReady, case .javaScript = draft.script, draft.usesAgent, draft.agent != nil else { return .notRun(localized("Choose an agent model first.")) }
-        if case .outsideClient = draft.origin { return .notRun(localized("This editor tests only your own hooks.")) }
         var preview = draft
         if hook(withID: preview.id) != nil { preview.id = UUID() }
         guard draftOwner[preview.id] == nil else { return .notRun(localized("This draft is already running a test.")) }
@@ -1042,10 +1062,12 @@ public final class HookRegistry: ObservableObject {
     private func test(_ hook: Hook, script: Data, onTab tabID: UUID, applying: Bool) async -> HookRunResult {
         let id = hook.id
         guard let tab = host.tab(tabID) else { return .notRun(localized("The tab is no longer open.")) }
-        // As for its events, a hook reaches only the tabs its filter covers, never an agent tab (hook decision 16).
-        guard Self.covers(hook.filter, tab) else { return .notRun(localized("This hook's filter does not cover this tab.")) }
+        let isPrivate = host.privatePlaces(in: tab.personaID) != nil
+        guard !isPrivate || allowsPrivateWindows else { return .notRun(localized("Allow in Private Windows is off.")) }
+        // As for its events, a hook reaches only the tabs its filter covers (hook decision 16).
+        guard covers(hook, tab: tab) else { return .notRun(localized("This hook's filter does not cover this tab.")) }
         guard let event = Self.testEvent(for: hook.trigger, tab: tab) else { return .notRun(localized("A test on a tab cannot stand in for a finished download.")) }
-        let run = HookRun(hookID: id, event: event, closedTab: hook.trigger.kind == .tabClosed ? host.closingTab(tabID) : nil, isTest: true)
+        let run = HookRun(hookID: id, event: event, closedTab: hook.trigger.kind == .tabClosed ? host.closingTab(tabID) : nil, isTest: true, isPrivate: isPrivate)
         let deadline = ContinuousClock.now + hook.timing.timeout
         guard var invocation = invocation(for: hook, run: run, script: script, deadline: deadline, applying: applying, requestDidEnd: { _ in }) else {
             return .notRun(localized("This hook gets no events from this site, since the site is excluded from AI."))
@@ -1057,7 +1079,7 @@ public final class HookRegistry: ObservableObject {
         run.startedAt = .now
         run.runner = runner
         let watchdog = Task { @MainActor in
-            try await Task.sleep(until: deadline, clock: .continuous)
+            try await AIClock.sleep(until: deadline)
             run.didTimeOut = true
             run.cancelScript()
         }
@@ -1089,8 +1111,8 @@ public final class HookRegistry: ObservableObject {
 
     // MARK: Records
 
-    /// Logs a run's outcome and pauses the hook after failures that count toward its limit.
-    private func record(_ outcome: HookRunOutcome, of run: HookRun, countsAsFailure: Bool = true) {
+    /// Logs a run's outcome and counts a failure in the hook's row. Failures pause no hook: a run that would reach a provider Arch did not see the user set up fails alone, and the hook's row offers the review.
+    private func record(_ outcome: HookRunOutcome, of run: HookRun) {
         guard let hook = hook(withID: run.hookID) else { return }
         var entry = Self.entry(for: hook, event: run.event, outcome: .completed, date: now(), isTest: run.isTest)
         // The run's ID, which its kept agent runs name, so that the row can offer Show Session on this run.
@@ -1104,7 +1126,6 @@ public final class HookRegistry: ObservableObject {
             if let agent, let model = agent.model {
                 entry.agent = HookRunEntry.AgentUse(provider: model.provider, model: model.model, inputTokens: agent.usage.inputTokens, outputTokens: agent.usage.outputTokens)
             }
-            if !run.isTest { failureCounts[hook.id] = nil }
         case .failed(let code, let text):
             entry.outcome = .failed
             entry.code = code
@@ -1116,34 +1137,24 @@ public final class HookRegistry: ObservableObject {
         case .cancelled:
             entry.outcome = .cancelled
         }
-        note(entry, message: message, errorOutput: run.errorOutput, of: hook)
+        note(entry, message: message, errorOutput: run.errorOutput, of: hook, isPrivate: run.isPrivate)
         // A shell hook whose interpreter changed pauses for Review, also after a test.
         if entry.code == "scriptChanged" { pauseHook(hook.id, .scriptChanged, stopping: true) }
         guard failed, !run.isTest else { return }
         dayCounts[hook.id] = dayCount(of: hook.id).adding(failures: 1)
-        if entry.code == "unknownProvider" {
-            pauseHook(hook.id, .unknownProvider, stopping: true)
-            return
-        }
-        // The agent runs' daily count, which `ai-usage.json` keeps across launches, says so in the row without pausing the hook.
-        // Nor does a shell run that could not read the login shell's PATH, which no setting of the hook's own changes.
-        guard countsAsFailure, entry.code != "dailyRuns", entry.code != "scriptChanged", entry.code != "loginShell" else { return }
-        let count = (failureCounts[hook.id] ?? 0) + 1
-        failureCounts[hook.id] = count
-        if count >= Self.failuresBeforePause { pauseHook(hook.id, .failures) }
     }
 
     private func recordSkip(of run: HookRun, _ reason: HookRunEntry.SkipReason) {
         guard let hook = hook(withID: run.hookID) else { return }
-        recordSkip(of: hook, event: run.event, reason)
+        recordSkip(of: hook, event: run.event, reason, isPrivate: run.isPrivate)
     }
 
-    /// A hook past a limit notes one skip of it a minute, or a day for its daily count, since a page that reloads itself would otherwise note one at each load. Keep Nothing keeps the skip in memory only, as for a run.
-    private func recordSkip(of hook: Hook, event: BrowserEvent, _ reason: HookRunEntry.SkipReason) {
+    /// A hook past a limit notes one skip of it a minute, or a day for its runs a day, since a page that reloads itself would otherwise note one at each load. Keep Nothing keeps the skip in memory only, as for a run.
+    private func recordSkip(of hook: Hook, event: BrowserEvent, _ reason: HookRunEntry.SkipReason, isPrivate: Bool = false) {
         let date = now()
         switch reason {
         case .rateLimit, .budget:
-            if let last = loggedSkips[hook.id]?[reason], date.timeIntervalSince(last) < BrowserEventRateLimiter.window { return }
+            if let last = loggedSkips[hook.id]?[reason], date.timeIntervalSince(last) < 60 { return }
         case .dailyLimit:
             if let last = loggedSkips[hook.id]?[reason], Calendar.current.isDate(last, inSameDayAs: date) { return }
         case .loop, .dropped:
@@ -1152,18 +1163,20 @@ public final class HookRegistry: ObservableObject {
         loggedSkips[hook.id, default: [:]][reason] = date
         var entry = Self.entry(for: hook, event: event, outcome: .skipped, date: date, isTest: false)
         entry.reason = reason
-        note(entry, message: nil, of: hook)
+        note(entry, message: nil, of: hook, isPrivate: isPrivate)
     }
 
-    /// Keep the Session and Keep Activity Only log the entry and keep it in the hook's last runs, with a shell script's standard error in memory; Keep Nothing keeps the last run's reduced summary in memory only.
-    private func note(_ entry: HookRunEntry, message: String?, errorOutput: String? = nil, of hook: Hook) {
-        let summary = HookRunSummary(entry, message: message, errorOutput: errorOutput)
+    /// Keep the Session and Keep Activity Only log the entry and keep it in the hook's last runs, with a shell script's standard error in memory; Keep Nothing keeps the last run's reduced summary in memory only. A private window's run is kept in the hook's last runs in memory only, whatever the hook keeps, and never reaches `hooks-activity.json`.
+    private func note(_ entry: HookRunEntry, message: String?, errorOutput: String? = nil, of hook: Hook, isPrivate: Bool = false) {
+        guard !isPrivate || !endedPrivateSessions.contains(entry.persona) else { return }
+        var summary = HookRunSummary(entry, message: message, errorOutput: errorOutput)
+        summary.privateSessionID = isPrivate ? entry.persona : nil
         let previous = lastRuns[hook.id] ?? []
         let runs: [HookRunSummary]
         if hook.record == .none {
             runs = [summary.reduced]
         } else {
-            log.record(entry)
+            if !isPrivate { log.record(entry) }
             runs = Array((previous + [summary]).suffix(Self.keptRunSummaries))
         }
         lastRuns[hook.id] = runs
@@ -1222,11 +1235,7 @@ final class HookRun {
     let closedTab: AgentRunClosedTab?
     let isTest: Bool
     var declined: Decline?
-    /// The run waited for a slot among more than the registry keeps waiting.
-    var wasDropped = false
-    /// When its step started, before the wait for a slot.
-    var stepStartedAt: ContinuousClock.Instant?
-    /// When its script started, after its slot.
+    /// When its script started.
     var startedAt: ContinuousClock.Instant?
     var outcome: HookRunOutcome?
     /// The end of a shell script's standard error, for the hook's last runs.
@@ -1234,90 +1243,20 @@ final class HookRun {
     var runner: (any HookScriptRunning)?
     var didTimeOut = false
 
-    init(hookID: UUID, event: BrowserEvent, closedTab: AgentRunClosedTab?, isTest: Bool) {
+    /// Whether the event is a private window's, whose records stay in memory.
+    let isPrivate: Bool
+
+    init(hookID: UUID, event: BrowserEvent, closedTab: AgentRunClosedTab?, isTest: Bool, isPrivate: Bool = false) {
         self.hookID = hookID
         self.event = event
         self.closedTab = closedTab
         self.isTest = isTest
+        self.isPrivate = isPrivate
     }
 
     func cancelScript() {
         runner?.cancel(run: id)
         runner = nil
-    }
-}
-
-// MARK: - Limits
-
-/// The registry's concurrency (`docs/hooks.md`, Running, step 5): at most `total` runs at once and `perHook` for one hook. Waiting runs start in arrival order as slots free, a run blocked by its hook's cap letting later ones pass; beyond `waiting` waiting runs, the oldest is dropped.
-@MainActor
-final class HookRunSlots {
-    /// Thrown to a waiting run that a newer one pushed out of the queue.
-    struct Dropped: Error {}
-
-    /// A run waiting for a slot, with its hook and the continuation that starts it.
-    private struct Waiter {
-        let run: UUID
-        let hook: UUID
-        let continuation: CheckedContinuation<Void, any Error>
-    }
-
-    let total: Int
-    let perHook: Int
-    let waiting: Int
-    /// Each running run's hook.
-    private var running: [UUID: UUID] = [:]
-    private var waiters: [Waiter] = []
-
-    init(total: Int, perHook: Int, waiting: Int) {
-        self.total = total
-        self.perHook = perHook
-        self.waiting = waiting
-    }
-
-    var runningCount: Int { running.count }
-    var waitingCount: Int { waiters.count }
-
-    /// Returns once the run holds a slot, which `release(run:)` frees. Throws `Dropped` when the run is dropped from the wait, or `CancellationError` when its task is canceled while it waits.
-    func acquire(run: UUID, hook: UUID) async throws {
-        try Task.checkCancellation()
-        // Every release grants the waiting runs it can, so no waiting run could take a slot this one can.
-        if canStart(hook) {
-            running[run] = hook
-            return
-        }
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                waiters.append(Waiter(run: run, hook: hook, continuation: continuation))
-                if waiters.count > waiting { waiters.removeFirst().continuation.resume(throwing: Dropped()) }
-            }
-        } onCancel: {
-            Task { @MainActor in self.withdraw(run) }
-        }
-    }
-
-    /// Frees a run's slot and grants available slots to waiting runs in order.
-    func release(run: UUID) {
-        guard running.removeValue(forKey: run) != nil else { return }
-        var index = 0
-        while index < waiters.count, running.count < total {
-            if canStart(waiters[index].hook) {
-                let waiter = waiters.remove(at: index)
-                running[waiter.run] = waiter.hook
-                waiter.continuation.resume()
-            } else {
-                index += 1
-            }
-        }
-    }
-
-    private func withdraw(_ run: UUID) {
-        guard let index = waiters.firstIndex(where: { $0.run == run }) else { return }
-        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
-    }
-
-    private func canStart(_ hook: UUID) -> Bool {
-        running.count < total && running.values.filter { $0 == hook }.count < perHook
     }
 }
 
@@ -1337,11 +1276,6 @@ extension Hook {
 }
 
 extension HookRegistry: AgentHookRegistrar {
-    /// The hooks one program's identity may have.
-    public static let hooksPerProgram = 20
-    /// How long a declined program waits before its next proposal shows.
-    static let proposalInterval: TimeInterval = 60
-
     /// Lists only the hooks added by this outside program.
     public func hooks(addedBy client: AgentClientIdentity.Key) -> [AgentHookSummary] {
         hooks.filter { $0.origin.programKey == client }.map { hook in
@@ -1393,15 +1327,9 @@ extension HookRegistry: AgentHookRegistrar {
         if changed { persist() }
     }
 
-    /// Shows one sheet per program at a time. The calling task's cancellation, as when the program's connection closes, closes the sheet as unanswered, and a program whose access ended or that left while the sheet showed adds nothing and is not asked for Touch ID.
+    /// Adds the hook as the program's grant level decides: Read Only refuses, Ask Before Acting shows a proposal sheet, and Act in Agent Tabs and Always Allow add it at once. While Confirm with Touch ID is on, Touch ID or the login password confirms it first. The calling task's cancellation, as when the program's connection closes, closes the sheet as unanswered, and a program whose access ended or that left while the sheet showed adds nothing.
     public func propose(_ proposal: AgentHookProposal, from client: AgentClientIdentity, grant: AgentGrant) async -> AgentHookDecision {
         guard isReady else { return .refused("Arch has not read its hooks yet. Try again in a moment.") }
-        func capped() -> Bool { hooks.filter { $0.origin.programKey == client.key }.count >= Self.hooksPerProgram }
-        if capped() { return .refused("\(client.displayName) has added \(Self.hooksPerProgram) hooks, the most for one program. Remove one first.") }
-        if let declined = proposalDeclines[client.key], now().timeIntervalSince(declined) < Self.proposalInterval {
-            return .declined("You did not allow a hook from \(client.displayName) a moment ago. Arch asks again after a minute.")
-        }
-        if openProposals.contains(client.key) { return .declined("Arch is already showing a hook from \(client.displayName). Wait for the answer to that one.") }
         if let problem = HookScriptRunner.problem(in: proposal.script) { return .refused(problem) }
         let hook: Hook
         do {
@@ -1409,24 +1337,23 @@ extension HookRegistry: AgentHookRegistrar {
         } catch {
             return .refused(error.localizedDescription)
         }
-        if let problem = programCapsProblem(hook, of: nil) { return .refused(problem) }
-        guard let proposalPrompt else { return .refused("Arch cannot show the proposal now.") }
-        openProposals.insert(client.key)
-        defer { openProposals.remove(client.key) }
-        let allowed = await proposalPrompt.ask(review(of: hook, script: proposal.script, client: client))
-        // The program's access may have ended, or the program left, while the sheet showed.
-        guard hasGrant(client.key) else { return .refused("The program's access to Arch ended while you answered.") }
-        guard allowed, !Task.isCancelled else {
-            proposalDeclines[client.key] = now()
-            return .declined(Task.isCancelled ? "The program left before you answered." : "You did not allow the hook \u{201C}\(hook.name)\u{201D}.")
+        guard grant.level != .readOnly else { return .refused("Read Only does not add hooks.") }
+        if grant.level == .askBeforeActing {
+            guard let proposalPrompt else { return .refused("Arch cannot show the proposal now.") }
+            let allowed = await proposalPrompt.ask(review(of: hook, script: proposal.script, client: client))
+            // The program's access may have ended, or the program left, while the sheet showed.
+            guard hasGrant(client.key) else { return .refused("The program's access to Arch ended while you answered.") }
+            guard allowed, !Task.isCancelled else {
+                return .declined(Task.isCancelled ? "The program left before you answered." : "You did not allow the hook \u{201C}\(hook.name)\u{201D}.")
+            }
         }
-        guard await authenticator.authenticate(reason: localized("add the hook \u{201C}\(hook.name)\u{201D} from \u{201C}\(client.displayName)\u{201D}")) else {
-            proposalDeclines[client.key] = now()
-            return .declined("Arch did not add the hook, since Touch ID or the login password did not confirm it.")
+        if confirmsWithTouchID {
+            guard await authenticator.authenticate(reason: localized("add the hook \u{201C}\(hook.name)\u{201D} from \u{201C}\(client.displayName)\u{201D}")) else {
+                return .declined("Arch did not add the hook, since Touch ID or the login password did not confirm it.")
+            }
+            guard hasGrant(client.key) else { return .refused("The program's access to Arch ended while you answered.") }
+            guard !Task.isCancelled else { return .declined("The program left before Arch added the hook.") }
         }
-        guard hasGrant(client.key) else { return .refused("The program's access to Arch ended while you answered.") }
-        guard !Task.isCancelled else { return .declined("The program left before Arch added the hook.") }
-        if capped() { return .refused("\(client.displayName) has added \(Self.hooksPerProgram) hooks, the most for one program. Remove one first.") }
         do {
             try add(hook, script: proposal.script)
         } catch {
@@ -1435,7 +1362,7 @@ extension HookRegistry: AgentHookRegistrar {
         return .added(hook.id)
     }
 
-    /// An in-app session's proposal: the same sheet, the minute after a decline, and Touch ID as a program's, with the session named as the client, and once allowed a hook of the user's own, since the user asked for it in Arch and may edit it freely.
+    /// An in-app session's proposal, which the session's mode already allowed: added at once without a sheet as a hook of the user's own, since the user asked for it in Arch and may edit it freely.
     public func addFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision {
         guard isReady else { return .refused("Arch has not read its hooks yet. Try again in a moment.") }
         let client = AgentClientIdentity(key: .unsigned(path: "arch-agent-session", codeHash: ""), name: sessionTitle,
@@ -1453,7 +1380,7 @@ extension HookRegistry: AgentHookRegistrar {
         return .added(hook.id)
     }
 
-    /// The hook a proposal describes: its event's trigger with the defaults, the proposal's filter, `tabs.rename` and `agent` with the proposal's agent grant, its agent run, record, delay, and time limit, which for an agent hook stays above the run's by 5 seconds, 200 runs a day, and the program as its origin.
+    /// The hook a proposal describes: its event's trigger with the defaults, the proposal's filter, `tabs`, `tabs.rename`, and `agent` with the proposal's agent grant, its agent run, record, delay, and time limit, which for an agent hook stays above the run's by 5 seconds, no runs a day, and the program as its origin.
     static func hook(from proposal: AgentHookProposal, client: AgentClientIdentity) -> Hook {
         let trigger: HookTrigger
         switch proposal.event {
@@ -1467,44 +1394,18 @@ extension HookRegistry: AgentHookRegistrar {
         case .spaceSwitched: trigger = .spaceSwitched(personaChangesOnly: false)
         }
         var permissions: Set<HookPermission> = proposal.renamesTabs ? [.tabsRename] : []
+        if proposal.readsTabs { permissions.insert(.tabs) }
         var agentGrant: AgentRunGrant?
         var timing = HookTiming(for: trigger)
-        timing.runsPerDay = AgentGrant.defaultRunsPerDay
         if let delay = proposal.delay { timing.delay = delay }
         if let timeout = proposal.timeout { timing.timeout = timeout }
         if let options = proposal.agent {
             permissions.insert(.agent)
             agentGrant = AgentHookProposal.agentGrant(for: options)
-            timing.timeout = max(proposal.timeout ?? .zero, options.limits.timeout + .seconds(5))
+            timing.timeout = max(proposal.timeout ?? .zero, HookTiming.timeoutIncludingStartup(options.limits.timeout))
         }
         return Hook(name: proposal.name, trigger: trigger, filter: proposal.filter, grant: HookGrant(permissions: permissions, agent: agentGrant), agent: proposal.agent,
                     record: proposal.record, timing: timing, origin: .outsideClient(client.key, name: client.displayName))
-    }
-
-    /// Why a hook from an outside program is outside its caps, so that neither the proposal nor the user's later edit lifts them: no `tabs`, agent runs at tab access `title` with at least Keep Activity Only and no reply, at least Keep Activity Only in the run log, a JavaScript script, and places of one Persona, the one the stored hook's places name for an edit.
-    func programCapsProblem(_ hook: Hook, of stored: Hook?) -> String? {
-        if hook.grant.permissions.contains(.tabs) { return "Hooks from programs cannot read tab titles and addresses." }
-        if hook.script.isShell { return "Programs cannot add shell scripts." }
-        if hook.record < .activity { return "Hooks from programs keep at least their activity." }
-        if let grant = hook.grant.agent, grant.tabAccess != .title || grant.minimumRecord < .activity || grant.returnsReply {
-            return "Agent runs of hooks from programs see titles and addresses only, keep their activity, and return no reply."
-        }
-        guard case .places(let places) = hook.filter.scope, let owner = persona(of: places) else { return "Hooks from programs run in one Persona." }
-        if let stored, case .places(let storedPlaces) = stored.filter.scope, let storedOwner = persona(of: storedPlaces), storedOwner != owner {
-            return "Hooks from programs stay in the Persona of the program that added them."
-        }
-        return nil
-    }
-
-    /// The one Persona the places belong to, or nil for places of several or of none.
-    private func persona(of places: [BrowserPlace]) -> UUID? {
-        let personas = Set(places.compactMap { place -> UUID? in
-            switch place {
-            case .persona(let id): return id
-            case .space(let id): return host.places.first { $0.spaces.contains { $0.id == id } }?.id
-            }
-        })
-        return personas.count == 1 && places.count > 0 ? personas.first : nil
     }
 
     /// What the proposal sheet shows of the hook.
@@ -1524,11 +1425,11 @@ extension HookRegistry: AgentHookRegistrar {
         }
         let sites = !hook.filter.sites.isEmpty ? localized("only \(hook.filter.sites.map(\.value).joined(separator: ", "))")
             : !hook.filter.exceptSites.isEmpty ? localized("all sites except \(hook.filter.exceptSites.map(\.value).joined(separator: ", "))") : localized("all sites")
-        var permissions: [String] = [localized("It receives each event of its situation without tab titles or addresses, and reaches only the event's tab.")]
-        if hook.grant.permissions.contains(.tabsRename) { permissions.append(localized("It can suggest a name for the event's tab. Your own names always win.")) }
+        var permissions: [String] = [localized("It receives each event of its situation without tab titles or addresses, and reaches the tabs its situation covers.")]
+        if hook.grant.permissions.contains(.tabsRename) { permissions.append(localized("It can suggest names for the tabs it reaches. Your own names always win.")) }
         var agent: [String] = []
         if let options = hook.agent {
-            permissions.append(localized("It can run an agent that sees the event's tab's title and address, never its page, and suggests the tab's name. The agent's reply never reaches the script, and Arch logs each run and tool call."))
+            permissions.append(localized("It can run an agent that sees the titles and addresses of the tabs it reaches and suggests their names. The agent's reply reaches the script, and Arch logs each run and tool call."))
             let model: String
             switch options.model {
             case .tier(let tier):
@@ -1541,11 +1442,11 @@ extension HookRegistry: AgentHookRegistrar {
                 localized("Model: \(model)"),
                 localized("Record: \(options.record == .session ? localized("Keeps the session") : localized("Keeps activity only"))"),
                 localized("Actions: \(options.tools.contains(AgentToolCatalog.renameTab.name) ? localized("Rename the tab") : localized("None"))"),
-                localized("Limits: \(Int(options.limits.timeout.components.seconds)) seconds, \(options.limits.rounds == 1 ? localized("1 round") : localized("\(options.limits.rounds) rounds")), \(options.limits.toolCalls == 1 ? localized("1 tool call") : localized("\(options.limits.toolCalls) tool calls")), \(hook.timing.runsPerDay) runs a day"),
+                localized("Limits: \(Int(options.limits.timeout.components.seconds)) seconds, \(options.limits.rounds == 1 ? localized("1 round") : localized("\(options.limits.rounds) rounds")), \(options.limits.toolCalls == 1 ? localized("1 tool call") : localized("\(options.limits.toolCalls) tool calls"))"),
             ]
         }
         return HookProposalReview(clientName: client.displayName, clientPath: client.executablePath, name: hook.name,
                                   situation: "\(hook.trigger.localizedSituationSentence) \u{00B7} \(places) \u{00B7} \(sites)", permissions: permissions, agent: agent,
-                                  prompt: hook.agent?.prompt, script: String(decoding: script, as: UTF8.self))
+                                  prompt: hook.agent?.prompt, script: String(decoding: script, as: UTF8.self), asksForTouchID: confirmsWithTouchID)
     }
 }

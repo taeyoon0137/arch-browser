@@ -19,11 +19,14 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
     lazy var windowEvents: any WebKitExtensionWindowEvents = controller
     /// The web contents that opened at a page of an extension the profile has not loaded, as restored tabs do before the app loads the extensions, until the extension loads or they navigate elsewhere.
     private let waitingPages = NSHashTable<WebKitWebContents>.weakObjects()
+    /// Whether the profile keeps its website data in memory only, as a private window's does: its extensions then get access to private data (`WKWebExtensionContext.hasAccessToPrivateData`), and its windows tell them they are private. WebKit's headers ask that private web views use a non-persistent `WKWebsiteDataStore` and a `WKUserContentController` of their own, which every web view of such a profile has, since each starts from a configuration of its own.
+    let isPrivate: Bool
 
     /// Keeps the extensions' data as the profile keeps its website data: nothing for a store that keeps nothing on disk, the default location for the default store, and otherwise under the store's identifier. Extensions reach cookies in the profile's store.
     init(context: WebKitBrowserContext) {
         let configuration = Self.configuration(forStorage: context.storageIdentifier, isPersistent: context.dataStore.isPersistent)
         configuration.defaultWebsiteDataStore = context.dataStore
+        isPrivate = !context.dataStore.isPersistent
         controller = WKWebExtensionController(configuration: configuration)
         super.init()
         controller.delegate = self
@@ -62,6 +65,8 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
         // As the profile's pages, which the browser bundled with macOS can inspect.
         context.isInspectable = true
         context.inspectionName = webExtension.displayName
+        // A private profile's extensions run only because the user allowed them in private windows, so they reach its private tabs and cookies.
+        context.hasAccessToPrivateData = isPrivate
         for permission in webExtension.requestedPermissions where `extension`.permissions.contains(permission.rawValue) {
             context.setPermissionStatus(.grantedExplicitly, for: permission)
         }
@@ -170,7 +175,7 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
         let previousActiveTabs = Dictionary(previousWindows.map { ($0.id, $0.activeTab) }, uniquingKeysWith: { first, _ in first })
         var reportedIDs: Set<UUID> = []
         windows = reported.filter { reportedIDs.insert($0.id).inserted }.map { report in
-            let window = previousWindows.first { $0.id == report.id } ?? WebKitExtensionWindow(id: report.id)
+            let window = previousWindows.first { $0.id == report.id } ?? WebKitExtensionWindow(id: report.id, isPrivate: isPrivate)
             window.tabs = report.tabs.compactMap(extensionTab(of:))
             window.activeTab = report.activeTab.flatMap(extensionTab(of:))
             window.window = report.window
@@ -254,10 +259,10 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
         }
     }
 
-    /// The app opens a window with the addresses as tabs. Tabs to move into it and its type, state, and frame are not followed.
+    /// The app opens a window with the addresses as tabs. Tabs to move into it and its type, state, and frame are not followed. A profile that keeps nothing on disk has only private windows, and another profile opens none.
     func webExtensionController(_ controller: WKWebExtensionController, openNewWindowUsing configuration: WKWebExtension.WindowConfiguration, for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping ((any WKWebExtensionWindow)?, (any Error)?) -> Void) {
-        guard let delegate, !configuration.shouldBePrivate else { return completionHandler(nil, WebKitExtensionError.windowNotOpened) }
+        guard let delegate, !configuration.shouldBePrivate || isPrivate else { return completionHandler(nil, WebKitExtensionError.windowNotOpened) }
         delegate.extensions(self, openWindowWith: configuration.tabURLs, focused: configuration.shouldBeFocused) { [weak self] id in
             guard let window = self?.windows.first(where: { $0.id == id }) else { return completionHandler(nil, WebKitExtensionError.windowNotOpened) }
             completionHandler(window, nil)
@@ -388,9 +393,12 @@ final class WebKitExtensionWindow: NSObject, WKWebExtensionWindow {
     var tabs: [WebKitExtensionTab] = []
     var activeTab: WebKitExtensionTab?
     weak var window: NSWindow?
+    /// Whether the window belongs to a profile that keeps nothing on disk, a private window's.
+    let isPrivate: Bool
 
-    init(id: UUID) {
+    init(id: UUID, isPrivate: Bool = false) {
         self.id = id
+        self.isPrivate = isPrivate
     }
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] { tabs }
@@ -405,7 +413,7 @@ final class WebKitExtensionWindow: NSObject, WKWebExtensionWindow {
         return window.styleMask.contains(.fullScreen) ? .fullscreen : .normal
     }
 
-    func isPrivate(for context: WKWebExtensionContext) -> Bool { false }
+    func isPrivate(for context: WKWebExtensionContext) -> Bool { isPrivate }
 
     /// Unknown while no AppKit window shows it.
     func frame(for context: WKWebExtensionContext) -> CGRect { window?.frame ?? .null }

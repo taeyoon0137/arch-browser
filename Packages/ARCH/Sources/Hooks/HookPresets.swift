@@ -14,7 +14,7 @@ public enum HookPresets {
         """
         let options = AgentRunOptions(prompt: prompt, tabAccess: .title, model: .tier(.fast), record: .none, tools: ["rename_tab"],
                                       limits: AgentRunLimits(timeout: .seconds(20), rounds: 1, toolCalls: 2))
-        AgentHookTemplate.configure(&hook, options: options, dailyLimit: 300, delay: .milliseconds(1500), generated: true)
+        AgentHookTemplate.configure(&hook, options: options, dailyLimit: nil, delay: .milliseconds(1500), generated: true)
         return hook
     }
 }

@@ -282,13 +282,13 @@ final class ScriptPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
                 catch { Self.reply(.failure(error), to: replyHandler) }
             }
         case "history.search":
-            // `{url, title, lastVisit, visitCount}` for each page. The limit is a whole number from 1, of which the context gives at most `PluginManager.historyLimit`, as it does without one or with null.
+            // `{url, title, lastVisit, visitCount}` for each page. The limit is a whole number from 1, which the context gives up to; without one or with null, `PluginManager.historyDefaultLimit`.
             let text: String
             let limit: Int
             do {
                 guard call.args.count <= 2 else { throw BridgeFailure.invalidCall }
                 text = try call.text(0)
-                limit = call.value(1) == nil || call.value(1) == .null ? PluginManager.historyLimit : try call.wholeNumber(1)
+                limit = call.value(1) == nil || call.value(1) == .null ? PluginManager.historyDefaultLimit : try call.wholeNumber(1)
                 guard limit >= 1 else { throw BridgeFailure.invalidCall }
             } catch {
                 return replyHandler(nil, BridgeFailure.invalidCall.rawValue)
@@ -482,10 +482,12 @@ final class ScriptPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
     private func networkRequest(of call: Call) throws -> URLRequest {
         guard (1...2).contains(call.args.count), let url = URL(string: try call.text(0)) else { throw BridgeFailure.invalidCall }
         var request = URLRequest(url: url)
+        // No timeout ends the request unless the plugin names one.
+        request.timeoutInterval = .infinity
         guard call.args.count == 2 else { return request }
         guard case .object(var fields)? = call.value(1) else { throw BridgeFailure.invalidCall }
         if let method = fields.removeValue(forKey: "method") {
-            guard case let .string(name) = method, ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(name) else { throw PluginError.invalidRequest }
+            guard case let .string(name) = method, PluginNetworkFetch.isHTTPToken(name) else { throw PluginError.invalidRequest }
             request.httpMethod = name
         }
         if let headers = fields.removeValue(forKey: "headers") {
@@ -496,8 +498,12 @@ final class ScriptPluginBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
         }
         if let body = fields.removeValue(forKey: "body") {
-            guard case let .string(text) = body, text.utf8.count <= PluginNetworkFetch.requestLimit else { throw PluginError.invalidRequest }
+            guard case let .string(text) = body else { throw PluginError.invalidRequest }
             request.httpBody = Data(text.utf8)
+        }
+        if let timeout = fields.removeValue(forKey: "timeout") {
+            guard case let .number(seconds) = timeout, seconds.isFinite, seconds > 0 else { throw PluginError.invalidRequest }
+            request.timeoutInterval = seconds
         }
         guard fields.isEmpty else { throw BridgeFailure.invalidCall }
         try PluginNetworkFetch.validate(request)
@@ -727,12 +733,9 @@ private extension PluginError {
         case .pageScriptFailed: return "pageScriptFailed"
         case .pageRunUnavailable: return "pageRunUnavailable"
         case .invalidAddress: return "invalidAddress"
-        case .tooManyTabs: return "tooManyTabs"
         case .hostRefused: return "hostRefused"
         case .networkUnavailable: return "networkUnavailable"
         case .redirectRefused: return "redirectRefused"
-        case .rateLimited: return "rateLimited"
-        case .responseTooLarge: return "responseTooLarge"
         case .invalidResponse: return "invalidResponse"
         case .invalidRequest: return "invalidRequest"
         }

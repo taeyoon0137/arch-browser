@@ -38,7 +38,7 @@ public enum AgentControlMethod {
 public enum AgentControlErrorCode {
     /// The client has no grant: the user did not allow it, or asked a moment ago, and `arch-cli` exits 6.
     public static let noGrant = -32001
-    /// More calls than `AgentLimits.callsPerConnection` run on the connection.
+    /// Kept for clients of earlier builds, which refused calls past a per-connection cap; Arch no longer sends it.
     public static let busy = -32002
 }
 
@@ -236,7 +236,7 @@ extension AgentHelloAnswer: Codable {
 
 // MARK: - Outside programs' events
 
-/// What an outside program with Watch Browser Events reads (`docs/hooks.md`, arch-cli events): `events/subscribe` with a filter starts a subscription on the connection, whose events then come as `events/event` notifications in the outside view, and `events/unsubscribe` ends it. Arch keeps the grant's last 500 events in memory, which `after` replays.
+/// What an outside program with Watch Browser Events reads (`docs/hooks.md`, arch-cli events): `events/subscribe` with a filter starts a subscription on the connection, whose events then come as `events/event` notifications in the outside view, and `events/unsubscribe` ends it. Arch keeps the grant's events in memory, which `after` replays.
 extension AgentControlMethod {
     /// Params `AgentEventSubscribe`, answered with an `AgentEventSubscription`. Needs the grant's Watch Browser Events scope, and asks for a grant first as a tool call does.
     public static let eventsSubscribe = "events/subscribe"
@@ -365,7 +365,7 @@ public enum AgentEventLine {
 
 // MARK: - Outside programs' hooks
 
-/// Hooks an outside program proposes (`docs/hooks.md`, Hooks from outside programs; arch-cli hooks): `hooks/add` shows the proposal sheet in Arch and waits for the user, and the hook takes effect only after Allow with Touch ID or the login password. `hooks/list` and `hooks/remove` reach only the hooks the client's identity added. No method edits, pauses, or resumes a hook.
+/// Hooks an outside program proposes (`docs/hooks.md`, Hooks from outside programs; arch-cli hooks): `hooks/add` adds the hook at once for a grant with Always Allow, and otherwise shows the proposal sheet in Arch and waits for the user's Allow. `hooks/list` and `hooks/remove` reach only the hooks the client's identity added. No method edits, pauses, or resumes a hook.
 extension AgentControlMethod {
     /// Answered with an `AgentHookListing` of the hooks this client's identity added.
     public static let hooksList = "hooks/list"
@@ -434,8 +434,6 @@ public struct AgentHookAdd: Codable, Equatable, Sendable {
                             permissions: strings("permissions"), agent: agent, record: arguments["record"]?.stringValue)
     }
 
-    /// The largest script `hooks add` sends, as for every JavaScript hook.
-    public static let scriptBytes = 256 * 1024
     public static let permissions = ["tabs.rename", "agent"]
     public static let loads = ["first", "new", "every"]
     public static let records = ["activity", "session"]

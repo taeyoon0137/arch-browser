@@ -58,6 +58,8 @@ final class FakeHookHost: HookBrowserHost {
     var places: [HookPersonaPlaces]
     var openTabs: [BrowserTabRef] = []
     var names: [UUID: String] = [:]
+    var privateOrigins: [UUID: Set<BrowserPlace>] = [:]
+    func privatePlaces(in sessionID: UUID) -> Set<BrowserPlace>? { privateOrigins[sessionID] }
     var placesDidChange: (() -> Void)?
 
     init(places: [HookPersonaPlaces]) {
@@ -69,7 +71,7 @@ final class FakeHookHost: HookBrowserHost {
     }
 
     func tabs(inPersona id: UUID) -> [BrowserTabRef] {
-        openTabs.filter { $0.personaID == id && $0.kind != .agent }
+        openTabs.filter { $0.personaID == id }
     }
 
     func closingTab(_ id: UUID) -> AgentRunClosedTab? {
@@ -260,7 +262,7 @@ final class TestClock: @unchecked Sendable {
 
 /// A hook that runs at once for `trigger`, logged at Keep Activity Only.
 func instantHook(_ name: String, _ trigger: HookTrigger, filter: BrowserEventFilter = .everything, grant: HookGrant = HookGrant(), agent: AgentRunOptions? = nil,
-                 record: AgentRunRecord = .activity, timeout: Duration = .seconds(30), runsPerDay: Int = 500) -> Hook {
+                 record: AgentRunRecord = .activity, timeout: Duration = .seconds(30), runsPerDay: Int? = nil) -> Hook {
     Hook(name: name, trigger: trigger, filter: filter, grant: grant, agent: agent, record: record, timing: HookTiming(delay: .zero, timeout: timeout, runsPerDay: runsPerDay))
 }
 

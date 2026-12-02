@@ -107,6 +107,8 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
     private let now: () -> Date
     private let entryLimit: Int
     private var pendingSave: DispatchWorkItem?
+    /// The entries that stay out of the file.
+    private var memoryOnlyIDs: Set<UUID> = []
 
     /// Tests give a smaller `keptEntries`.
     init(fileURL: URL, now: @escaping () -> Date, keptEntries: Int = AgentActivityLog.keptEntries) {
@@ -126,12 +128,31 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Appends an entry, removes expired or excess entries, and schedules a save.
-    func record(_ entry: AgentActivityEntry) {
+    /// Appends an entry, removes expired or excess entries, and schedules a save. An entry not `persisted`, as a private window's session's, stays in memory only: no save writes it.
+    func record(_ entry: AgentActivityEntry, persisted: Bool = true) {
         entries.append(entry)
+        if !persisted { memoryOnlyIDs.insert(entry.id) }
         dropOldEntries()
         dropOverflowingEntries()
-        scheduleSave()
+        if persisted { scheduleSave() }
+    }
+
+    /// Removes the in-memory entries of these sessions, as when their private window closes.
+    func forget(sessions ids: Set<UUID>) {
+        entries.removeAll { entry in
+            guard let session = entry.sessionID, ids.contains(session), memoryOnlyIDs.contains(entry.id) else { return false }
+            memoryOnlyIDs.remove(entry.id)
+            return true
+        }
+    }
+
+    /// Forgets memory-only activity when a private plugin instance ends.
+    func forget(grants ids: Set<UUID>) {
+        entries.removeAll { entry in
+            guard let grant = entry.grantID, ids.contains(grant), memoryOnlyIDs.contains(entry.id) else { return false }
+            memoryOnlyIDs.remove(entry.id)
+            return true
+        }
     }
 
     /// Keeps only Arch's identifiers, catalog metadata, and a fixed outcome. The caller supplies no model or page strings.
@@ -166,14 +187,10 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The tool calls under the grant today that its 2,000 calls a day count after a relaunch: all but its agent runs' calls, which count toward the runs' limits instead.
-    func callsToday(of grantID: UUID, at date: Date) -> Int {
-        entries.filter { $0.grantID == grantID && $0.event == .toolCall && $0.runID == nil && Calendar.current.isDate($0.date, inSameDayAs: date) }.count
-    }
-
     /// Settings' Clear Activity.
     public func clear() {
         entries = []
+        memoryOnlyIDs = []
         saveNow()
     }
 
@@ -203,7 +220,7 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
     func saveNow() {
         pendingSave?.cancel()
         pendingSave = nil
-        guard let data = try? Self.encoder.encode(File(entries: entries)) else { return }
+        guard let data = try? Self.encoder.encode(File(entries: entries.filter { !memoryOnlyIDs.contains($0.id) })) else { return }
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
     }

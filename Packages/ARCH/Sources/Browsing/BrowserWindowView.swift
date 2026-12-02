@@ -79,7 +79,7 @@ public struct BrowserWindowView: View {
                                     .padding(2 * Self.pageMargin)
                             }
                         }
-                    if !windowModel.isPrivate, !windowModel.isPageFullscreen {
+                    if !windowModel.isPageFullscreen {
                         if windowModel.agentPanel != nil {
                             AgentPanelColumn(session: session)
                         } else {

@@ -191,6 +191,66 @@
         }
       }
     },
+    "Let this agent run rename the tabs it reaches" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 에이전트 실행이 접근할 수 있는 탭의 이름을 바꾸도록 허용"
+          }
+        }
+      }
+    },
+    "Private Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창"
+          }
+        }
+      }
+    },
+    "Read field values, including passwords and payment details, in “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 비밀번호와 결제 정보를 포함한 필드 값 읽기"
+          }
+        }
+      }
+    },
+    "Remove the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 제거"
+          }
+        }
+      }
+    },
+    "The private window was closed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창이 닫혔습니다."
+          }
+        }
+      }
+    },
+    "The selected mode approved: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 모드에 따라 승인됨: %@"
+          }
+        }
+      }
+    },
     "a click" : {
       "localizations" : {
         "ko" : {
@@ -651,22 +711,22 @@
         }
       }
     },
+    "Agents act in their own agent tabs, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range; they close a user's tab there as the session's mode allows." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트는 자기 에이전트 탭, 사용자가 작업용으로 공유한 탭, 항상 허용에서는 세션의 탭 범위 안 사용자 탭에서 작업하고, 그 탭은 세션 모드에 따라 닫습니다."
+          }
+        }
+      }
+    },
     "Agents close and act only in their own agent tabs and the tabs the user shared with them." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트는 자신의 에이전트 탭과 사용자가 공유한 탭에서만 탭을 닫고 작업합니다."
-          }
-        }
-      }
-    },
-    "Agents close only their own agent tabs, and act only in them, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트는 자기 에이전트 탭만 닫습니다. 작업은 자기 탭, 사용자가 작업용으로 공유한 탭, 그리고 항상 허용 모드에서는 세션의 탭 범위 안에 있는 사용자 탭에서만 합니다."
           }
         }
       }
@@ -1101,6 +1161,16 @@
         }
       }
     },
+    "change where “%@” can browse" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”이(가) 탐색할 수 있는 범위 변경"
+          }
+        }
+      }
+    },
     "Change your sidebar" : {
       "localizations" : {
         "ko" : {
@@ -1297,6 +1367,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 닫기"
+          }
+        }
+      }
+    },
+    "Close the tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 탭 닫기"
           }
         }
       }
@@ -1961,12 +2041,12 @@
         }
       }
     },
-    "In Ask Before Acting and Act in Agent Tabs, every action in a tab the user shared asks the user; Always Allow acts there without asking." : {
+    "In Ask Before Acting, every action in a tab the user shared asks the user; Act in Agent Tabs and Always Allow act there without asking." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업 전에 묻기와 에이전트 탭에서 작업 모드에서는 사용자가 공유한 탭의 모든 동작을 사용자에게 묻습니다. 항상 허용은 묻지 않고 실행합니다."
+            "value" : "작업 전에 묻기 모드에서는 사용자가 공유한 탭의 모든 동작을 사용자에게 묻습니다. 에이전트 탭에서 작업과 항상 허용은 묻지 않고 실행합니다."
           }
         }
       }
@@ -2337,6 +2417,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭을 옮김"
+          }
+        }
+      }
+    },
+    "Navigate the tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 탭의 페이지 이동"
           }
         }
       }
@@ -2977,6 +3067,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Space 이름을 바꿈"
+          }
+        }
+      }
+    },
+    "Renaming a shared tab asks once in Ask Before Acting and follows the selected mode otherwise." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유된 탭의 이름 변경은 Ask Before Acting에서 한 번 확인하고, 다른 모드에서는 선택한 모드에 따릅니다."
           }
         }
       }
@@ -4291,6 +4391,16 @@
         }
       }
     },
+    "This session cannot move to another model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션은 다른 모델로 옮길 수 없습니다."
+          }
+        }
+      }
+    },
     "This session cannot use that model." : {
       "localizations" : {
         "ko" : {
@@ -4307,6 +4417,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 사이트"
+          }
+        }
+      }
+    },
+    "This Space’s Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Space의 탭"
           }
         }
       }
@@ -5041,16 +5161,6 @@
         }
       }
     },
-    "reached the call limit" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "호출 한도에 도달함"
-          }
-        }
-      }
-    },
     "refused" : {
       "localizations" : {
         "ko" : {
@@ -5137,6 +5247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페이지가 변경됨"
+          }
+        }
+      }
+    },
+    "the result was too long" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과가 너무 김"
           }
         }
       }

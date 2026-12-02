@@ -117,6 +117,7 @@ final class RecordingInput: EngineInput {
                            personaID: FakeHost.defaultPersona.id, spaceID: host.spaces(in: FakeHost.defaultPersona.id)[0].id, level: level, scopes: AgentGrantScopes(),
                            expiry: .whenArchQuits, grantedAt: Date())
         toolHost = AgentToolHost(host: host, allowsAI: { $0.host != "excluded.example" })
+        toolHost.approvals.authenticator = FakeAuthenticator()
         toolHost.scriptWait = 3
         toolHost.settleWait = 0.3
         toolHost.settlePause = 0.05
@@ -169,7 +170,7 @@ final class RecordingInput: EngineInput {
     func answerNextCard(_ answer: AgentApprovalAnswer) async throws -> AgentApproval {
         try await waitUntil { !self.toolHost.approvals.pending.isEmpty }
         let card = try #require(toolHost.approvals.pending.first)
-        await toolHost.approvals.answer(card.id, with: answer)
+        try #require(await toolHost.approvals.answer(card.id, with: answer))
         return card
     }
 }

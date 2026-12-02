@@ -6,6 +6,19 @@ import Testing
 @testable import Agent
 
 @MainActor @Suite(.serialized) struct ActivityAndToolHostTests {
+    @Test func callerSelectedWaitsAcceptLargeRepresentableMilliseconds() throws {
+        for name in ["run_script", "wait_for", "watch_events"] {
+            let tool = try #require(name == "watch_events" ? AgentToolCatalog.watchEvents : AgentToolCatalog.tools.first { $0.name == name })
+            var arguments: [String: AgentJSON] = ["timeout_ms": .number(Double(Int.max).nextDown)]
+            if name != "watch_events" { arguments["tab"] = "t1" }
+            if name == "run_script" { arguments["script"] = "return 1" }
+            if name == "wait_for" { arguments["load"] = true }
+            #expect(AgentToolHost.problem(with: arguments, for: tool) == nil)
+            arguments["timeout_ms"] = -1
+            #expect(AgentToolHost.problem(with: arguments, for: tool) != nil)
+        }
+    }
+
     @Test func entriesCarryNoAddressPathQueryOrText() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -167,7 +180,7 @@ import Testing
             (AgentToolCall(name: "navigate", arguments: ["tab": "t1", "url": "https://example.org/", "action": "reload"]), "navigate takes one of url, ref, or action."),
             (AgentToolCall(name: "wait_for", arguments: ["tab": "t1", "text": "a", "url": "b"]), "wait_for takes one of load, text, url, ref, or file_chooser."),
             (AgentToolCall(name: "open_tab", arguments: [:]), "open_tab needs url or ref."),
-            (AgentToolCall(name: "open_tab", arguments: ["url": "example.org"]), "url must be a full address with http:// or https://, such as https://example.org/."),
+            (AgentToolCall(name: "open_tab", arguments: ["url": "example.org"]), "url must be a full address with http://, https://, or file://, such as https://example.org/."),
         ] {
             let result = await toolHost.run(call, for: grant, state: state).result
             #expect(result.status == .error && result.code == "invalidArguments" && result.text == problem, "\(call.name)")

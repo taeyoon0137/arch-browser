@@ -80,7 +80,12 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
 
     /// The messages and replies so far, for the first message after the session reopens, since the model's own conversation did not outlive Arch.
     var earlierConversation: String? {
-        let lines = transcriptItems.compactMap { item -> String? in
+        Self.earlierConversation(transcriptItems, context: "which Arch reopened after it quit, without tool results. Your agent tabs and tab handles from then are gone; continue from it.")
+    }
+
+    /// The messages, replies, and Arch's notices in `items` for a runner that did not hold them, with `context` after "The conversation so far in this session,".
+    static func earlierConversation(_ items: [AgentTranscriptItem], context: String) -> String? {
+        let lines = items.compactMap { item -> String? in
             switch item.kind {
             case .user(let text): return "User: \(text)"
             case .reply(let text): return "Agent: \(text)"
@@ -89,7 +94,7 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
             }
         }
         guard !lines.isEmpty else { return nil }
-        return "<earlier-conversation>\nThe conversation so far in this session, which Arch reopened after it quit, without tool results. Your agent tabs and tab handles from then are gone; continue from it.\n\n"
+        return "<earlier-conversation>\nThe conversation so far in this session, \(context)\n\n"
             + lines.joined(separator: "\n\n") + "\n</earlier-conversation>\n\n"
     }
 }

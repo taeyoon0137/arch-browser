@@ -5,14 +5,16 @@ import Foundation
 @MainActor final class AgentPluginAccess {
     let record: AgentPluginGrant
     let grant: AgentGrant
+    let privateSessionID: UUID?
     let state = AgentGrantState()
     var isStopped = false
     var isCurrent: () -> Bool = { false }
     var pluginID: String { record.pluginID }
 
-    init(record: AgentPluginGrant, grant: AgentGrant) {
+    init(record: AgentPluginGrant, grant: AgentGrant, privateSessionID: UUID? = nil) {
         self.record = record
         self.grant = grant
+        self.privateSessionID = privateSessionID
     }
 }
 
@@ -49,12 +51,6 @@ extension AgentService {
         let revision = UUID()
         pluginGrantChanges[record.key] = revision
         pluginGrantProblem = nil
-        if choice.needsAuthentication {
-            guard await dependencies.authenticator.authenticate(reason: pluginGrantText("Confirm this plugin’s browser access.")) else {
-                if pluginGrantChanges[record.key] == revision { pluginGrantProblem = pluginGrantText("Authentication was not completed. The plugin’s access has not changed.") }
-                return false
-            }
-        }
         guard !Task.isCancelled, pluginGrantChanges[record.key] == revision, record.resolvedScope(in: host) != nil else { return false }
         do {
             guard try await persistPluginGrant(record, revision: revision), !Task.isCancelled,
@@ -117,7 +113,7 @@ extension AgentService {
     /// Called only after the plugin manager checks the installed plugin's agent.browse permission.
     /// Legacy permission holders get the narrow default once; expired or revoked authority always needs an explicit new choice.
     public func callPluginTool(_ call: AgentToolCall, accessID: UUID, pluginID: String, name: String,
-                               personaID: UUID, searchesHistory: Bool, spaceID: UUID? = nil) async -> AgentToolResult {
+                               personaID: UUID, searchesHistory: Bool, spaceID: UUID? = nil, privateSessionID: UUID? = nil) async -> AgentToolResult {
         guard !Task.isCancelled, canChangeSettings, host.personas.contains(where: { $0.id == personaID }),
               let spaceID = spaceID ?? host.spaces(in: personaID).first?.id else { return AgentToolHost.ended.result }
         expirePluginGrants()
@@ -132,13 +128,19 @@ extension AgentService {
         }
         let access: AgentPluginAccess
         if let current = pluginAccesses[accessID], current.record.id == record.id {
-            guard current.record.key == key, isPluginAccessCurrent(current) else { return AgentToolHost.ended.result }
+            guard current.record.key == key, current.privateSessionID == privateSessionID, isPluginAccessCurrent(current) else { return AgentToolHost.ended.result }
             access = current
         } else {
             if let previous = pluginAccesses[accessID], previous.record.key != key { return AgentToolHost.ended.result }
             if record.choice.duration == .once, let owner = oncePluginAccesses[record.id], owner != accessID { return AgentToolHost.ended.result }
-            guard let grant = record.runtimeGrant(accessID: accessID, in: host) else { return AgentToolHost.ended.result }
-            access = AgentPluginAccess(record: record, grant: grant)
+            guard var grant = record.runtimeGrant(accessID: accessID, in: host) else { return AgentToolHost.ended.result }
+            if let privateSessionID {
+                grant.personaID = privateSessionID
+                grant.spaceID = privateSessionID
+                grant.scope = AgentGrantScope(personaIDs: [privateSessionID], spaceIDs: nil)
+                grant.scopes.searchHistory = false
+            }
+            access = AgentPluginAccess(record: record, grant: grant, privateSessionID: privateSessionID)
             pluginAccesses[accessID] = access
             if record.choice.duration == .once { oncePluginAccesses[record.id] = accessID }
             access.isCurrent = { [weak self, weak access] in
@@ -146,16 +148,16 @@ extension AgentService {
                 return self.isPluginAccessCurrent(access)
             }
         }
-        panel.describe(AgentPanelOwner(name: name, access: access.grant.level.localizedTitle, place: place(of: access.grant)), for: accessID)
+        panel.describe(AgentPanelOwner(name: name, access: access.grant.level.localizedTitle, place: privateSessionID == nil ? place(of: access.grant) : Self.privateWindowPlace), for: accessID)
         let outcome = await executePluginCall(call, access: access)
         if let waiting = outcome.waitingCall {
             waiting.whenFinished { [weak self, weak access] outcome in
-                guard let self, let access else { return }
-                self.recordCall(outcome, of: call, for: access.grant, client: name)
+                guard let self, let access, access.isCurrent() else { return }
+                self.recordCall(outcome, of: call, for: access.grant, client: name, privateSessionID: access.privateSessionID)
                 self.recordStep(outcome, of: call, for: access.grant)
             }
-        } else {
-            recordCall(outcome, of: call, for: access.grant, client: name)
+        } else if access.isCurrent() {
+            recordCall(outcome, of: call, for: access.grant, client: name, privateSessionID: access.privateSessionID)
             recordStep(outcome, of: call, for: access.grant)
         }
         guard isPluginAccessCurrent(access), !Task.isCancelled else { return AgentToolHost.ended.result }
@@ -178,6 +180,7 @@ extension AgentService {
         let record = pluginAccesses[accessID]?.record
         stopPluginAccess(accessID)
         pluginAccesses[accessID] = nil
+        activity.forget(grants: [accessID])
         if let record, record.choice.duration == .once {
             oncePluginAccesses[record.id] = nil
             endPluginGrant(record.key, event: .expired)

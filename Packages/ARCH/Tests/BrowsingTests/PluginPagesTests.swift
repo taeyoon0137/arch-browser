@@ -34,6 +34,33 @@ private final class TabAccessPlugin: BuiltInPlugin {
         page.pageScripts.map(\.world).filter { $0 == world }
     }
 
+    @Test(arguments: [false, true])
+    func allowedPrivatePluginsConnectToUserAndAgentPages(agentOwned: Bool) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchPrivatePluginPages-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [TabAccessPlugin.self], cefVersion: nil,
+                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let origin = session.plugins(in: Persona.defaultID)
+        origin.setAllowsPrivateWindows(true, for: TabAccessPlugin.id)
+        let owner: UUID? = agentOwned ? UUID() : nil
+        let window = session.makePrivateWindow(ownerID: owner, origin: Persona.defaultID)
+        let tab = try #require(session.openPrivateTab(url: URL(string: "https://example.org/private"), in: window, ownerID: owner))
+        let page = try #require(tab.webContents as? PageDouble)
+        let plugins = session.plugins(in: tab.personaID)
+        #expect(plugins !== origin && plugins.isPrivateWindowCopy)
+        #expect(tab.receivePageScriptMessage != nil && tab.addPluginMenuItems != nil)
+        #expect(accessWorlds(of: page).isEmpty)
+
+        await plugins.run(PluginCommandRef(plugin: TabAccessPlugin.id, command: "go"), PluginInvocation(tab: session.pluginTab(tab)))
+
+        #expect(accessWorlds(of: page) == [world])
+        #expect(origin.tabPageScripts[tab.id] == nil)
+    }
+
     @Test func aTabWithAccessTakesItsScriptsOnlyWhileItsListIsItsOwn() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchPluginPagesTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

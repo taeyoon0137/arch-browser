@@ -1,4 +1,4 @@
-// Plugin secrets in the login keychain: one generic password item per key, with the service `xyz.taeyoon.arch.plugin.<plugin id>` and the account `<persona id>/<key>`, so that each Persona keeps its own secrets for a plugin, up to 64 of at most 16 KB each. Secret settings and the secrets a plugin keeps itself share the items.
+// Plugin secrets in the login keychain: one generic password item per key, with the service `xyz.taeyoon.arch.plugin.<plugin id>` and the account `<persona id>/<key>`, so that each Persona keeps its own secrets for a plugin, with no count or size cap. Secret settings and the secrets a plugin keeps itself share the items.
 import Foundation
 import Security
 
@@ -121,23 +121,21 @@ final class PluginKeychain: PluginSecretStore {
     }
 }
 
-/// One plugin's secrets in one Persona, within limits that keep a plugin from filling the login keychain. Those of a plugin instance's context only read once the instance stops, and writes throw `PluginError.stopped`.
+/// One plugin's secrets in one Persona, without a count or size cap. Those of a plugin instance's context only read once the instance stops, and writes throw `PluginError.stopped`.
 @MainActor
 final class ScopedPluginSecrets: PluginSecrets {
-    /// The most secrets a plugin keeps in one Persona, its secret settings among them.
-    static let countLimit = 64
-    /// The most UTF-8 bytes of one secret: 16 KB.
-    static let sizeLimit = 16_384
-
     private let store: any PluginSecretStore
     private let service: String
     private let personaID: PersonaID
     private var hasEnded = false
+    /// For a private window's copy of the plugin: the secrets it wrote, which stay in memory and stand over the Keychain's.
+    private let overlay: PluginSecretOverlay?
 
-    init(store: any PluginSecretStore, pluginID: PluginID, personaID: PersonaID) {
+    init(store: any PluginSecretStore, pluginID: PluginID, personaID: PersonaID, overlay: PluginSecretOverlay? = nil) {
         self.store = store
         service = PluginKeychain.servicePrefix + pluginID.rawValue
         self.personaID = personaID
+        self.overlay = overlay
     }
 
     /// Called when the instance whose context holds the secrets stops.
@@ -149,20 +147,20 @@ final class ScopedPluginSecrets: PluginSecrets {
     private nonisolated static let keychainQueue = DispatchQueue(label: "xyz.taeyoon.arch.plugin.keychain")
 
     func secret(forKey key: String) async throws -> String? {
+        if let overlay, let written = overlay.secrets[key] { return written }
         let (store, service, account) = (store, service, account(key))
         return try await Self.onKeychainQueue { try store.secret(service: service, account: account) }
     }
 
-    /// Throws `PluginError.quotaExceeded` for a secret longer than `sizeLimit`, and for a new key once the plugin keeps `countLimit` secrets in the Persona.
+    /// Throws `PluginError.stopped` once the instance stops, and what the Keychain throws.
     func setSecret(_ secret: String?, forKey key: String) async throws {
         guard !hasEnded else { throw PluginError.stopped }
-        if let secret, secret.utf8.count > Self.sizeLimit { throw PluginError.quotaExceeded }
-        let (store, service, account, accountPrefix, countLimit) = (store, service, account(key), Self.accountPrefix(of: personaID), Self.countLimit)
+        if let overlay {
+            overlay.secrets[key] = .some(secret)
+            return
+        }
+        let (store, service, account) = (store, service, account(key))
         try await Self.onKeychainQueue {
-            if secret != nil, try !store.containsSecret(service: service, account: account),
-               try store.secretCount(service: service, accountPrefix: accountPrefix) >= countLimit {
-                throw PluginError.quotaExceeded
-            }
             try store.setSecret(secret, service: service, account: account)
         }
     }
@@ -190,6 +188,12 @@ final class ScopedPluginSecrets: PluginSecrets {
     private func account(_ key: String) -> String {
         Self.accountPrefix(of: personaID) + key
     }
+}
+
+/// The secrets a private window's copy of one plugin wrote, by key, nil for one it deleted, which last while the window's session does and never reach the Keychain.
+@MainActor
+final class PluginSecretOverlay {
+    var secrets: [String: String?] = [:]
 }
 
 /// A Keychain failure, described by the system's message for its status. It never contains the secret.

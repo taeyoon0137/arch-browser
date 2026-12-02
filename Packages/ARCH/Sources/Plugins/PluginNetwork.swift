@@ -4,37 +4,52 @@ import Darwin
 import Network
 import Security
 
-/// An exact DNS host or a wildcard for its subdomains. It never represents an IP address or a local host.
+/// An exact DNS host or IP address, or a wildcard for a host's subdomains.
 public struct PluginNetworkHost: Hashable, Codable, Sendable, CustomStringConvertible {
     public let description: String
     private let name: String
     private let includesSubdomains: Bool
 
-    /// Refuses IP literals in every notation that `inet_aton` reads, such as `127.1`, `0x7f.0.0.1`, or `017700000001`, and a name whose last label is a number, which URL parsers read as an IPv4 address.
+    /// Validates host syntax and normalizes equivalent IP addresses. The user's host grant decides whether a local or public destination is reachable.
     public init?(_ entry: String) {
         let value = entry.lowercased()
         let wildcard = value.hasPrefix("*.")
-        let host = wildcard ? String(value.dropFirst(2)) : value
+        guard let host = Self.normalized(wildcard ? String(value.dropFirst(2)) : value) else { return nil }
+        self.name = host
+        includesSubdomains = wildcard
+        description = wildcard ? "*." + host : host
+    }
+
+    private static func normalized(_ value: String) -> String? {
+        var host = value.lowercased()
+        let bracketed = host.hasPrefix("[") && host.hasSuffix("]")
+        if bracketed { host = String(host.dropFirst().dropLast()) }
+        if host.hasSuffix(".") { host.removeLast() }
+        var ipv4 = in_addr()
+        var ipv6 = in6_addr()
+        var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        if !bracketed, inet_aton(host, &ipv4) == 1 {
+            guard inet_ntop(AF_INET, &ipv4, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil else { return nil }
+            return String(cString: buffer)
+        }
+        if inet_pton(AF_INET6, host, &ipv6) == 1 {
+            guard inet_ntop(AF_INET6, &ipv6, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil else { return nil }
+            return String(cString: buffer)
+        }
+        guard !bracketed else { return nil }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count >= 2, host != "localhost", !host.hasSuffix(".localhost"),
-              let last = labels.last, !last.allSatisfy(\.isNumber),
-              !(last.hasPrefix("0x") && last.dropFirst(2).allSatisfy(\.isHexDigit)),
-              labels.allSatisfy({ label in
+        guard labels.allSatisfy({ label in
                   guard let first = label.first, let last = label.last,
                         first.isASCII && first.isLetter || first.isASCII && first.isNumber,
                         last.isASCII && last.isLetter || last.isASCII && last.isNumber,
                         label.count <= 63 else { return false }
                   return label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
               }), host.utf8.count <= 253 else { return nil }
-        var address = in_addr()
-        guard inet_aton(host, &address) == 0 else { return nil }
-        self.name = host
-        includesSubdomains = wildcard
-        description = value
+        return host
     }
 
     public func covers(_ host: String) -> Bool {
-        let host = host.lowercased()
+        guard let host = Self.normalized(host) else { return false }
         return includesSubdomains ? host.hasSuffix("." + name) : host == name
     }
 
@@ -50,70 +65,49 @@ public struct PluginNetworkHost: Hashable, Codable, Sendable, CustomStringConver
     }
 }
 
-/// Which resolved addresses a plugin's request may connect to: public unicast ones only.
-enum PluginNetworkAddress {
-    /// Whether the address, 4 bytes for IPv4 or 16 for IPv6, is public unicast. IPv4 refuses this network, private, shared (100.64/10), loopback, link-local, the IETF and documentation blocks, the 6to4 relay, benchmarking (198.18/15), multicast, reserved, and broadcast. IPv6 accepts only global unicast (2000::/3), without 6to4 (2002::/16) and NAT64 (64:ff9b::/96) addresses whose embedded IPv4 address IPv4 refuses, the IETF block with Teredo (2001::/23), and documentation (2001:db8::/32, 3fff::/20), so loopback, unspecified, IPv4-compatible, unique-local, link-local, site-local, multicast, and the local NAT64 prefix (64:ff9b:1::/48) are refused. An IPv4-mapped address (::ffff:0:0/96) is judged by its IPv4 address.
-    static func isPublic(_ bytes: [UInt8]) -> Bool {
-        switch bytes.count {
-        case 4: return isPublicIPv4(bytes)
-        case 16: return isPublicIPv6(bytes)
-        default: return false
-        }
-    }
+/// Settings ▸ Plugins' Redirects to Follow: how many redirects a plugin's network request follows, 20 by default, and 0 for no limit.
+public enum PluginRedirectSetting {
+    public static let key = "plugins.redirectsToFollow"
+    public static let defaultValue = 20
 
-    private static func isPublicIPv4(_ b: [UInt8]) -> Bool {
-        switch (b[0], b[1], b[2]) {
-        case (0, _, _), (10, _, _), (127, _, _), (224..., _, _): return false
-        case (100, 64...127, _), (169, 254, _), (172, 16...31, _), (192, 168, _), (198, 18...19, _): return false
-        case (192, 0, 0), (192, 0, 2), (192, 88, 99), (198, 51, 100), (203, 0, 113): return false
-        default: return true
-        }
-    }
-
-    private static func isPublicIPv6(_ b: [UInt8]) -> Bool {
-        let embedded = Array(b[12...])
-        if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff { return isPublicIPv4(embedded) }
-        if b[0..<12] == [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] { return isPublicIPv4(embedded) }
-        guard b[0] & 0xe0 == 0x20 else { return false }
-        if b[0] == 0x20 && b[1] == 0x02 { return isPublicIPv4(Array(b[2...5])) }
-        if b[0] == 0x20 && b[1] == 0x01 && (b[2] <= 0x01 || b[2] == 0x0d && b[3] == 0xb8) { return false }
-        if b[0] == 0x3f && b[1] == 0xff && b[2] & 0xf0 == 0 { return false }
-        return true
+    /// The setting's value as a limit: nil for 0, which sets none, and the default while the user has not changed it.
+    static var limit: Int? {
+        let value = UserDefaults.standard.object(forKey: key) as? Int ?? defaultValue
+        return value > 0 ? value : nil
     }
 }
 
-/// One bounded HTTPS request with up to five redirects, each hop to a granted host on port 443. Each hop resolves its host once, refuses it unless every address is public (`PluginNetworkAddress`), and connects to one of those addresses itself, so a second DNS answer can never pick the address; TLS sends and verifies the host's name. It uses no proxy, cookies, cache, or stored credentials, sends HTTP/1.1 with `Connection: close`, and stops reading at the body limit and at 30 seconds for the whole request.
+/// An HTTP or HTTPS request to a granted host, following the user's redirect setting. Each hop resolves once and connects to one returned address; HTTPS verifies the host's certificate. The connection uses no ambient cookies, credentials, proxy, or cache. Only the request's finite timeout ends it automatically.
 final class PluginNetworkFetch: @unchecked Sendable {
-    static let bodyLimit = 5 * 1024 * 1024
-    static let requestLimit = 1024 * 1024
-    /// The most bytes of headers a request sends or a response's head may have.
-    static let headerLimit = 64 * 1024
-    static let redirectLimit = 5
-    static let timeLimit: TimeInterval = 30
-    /// Headers a plugin may not set: those that carry the user's identity or the page's, and those that frame the message or the connection, which the fetcher writes itself.
+    /// Headers owned by this HTTP/1.1 transport's authority, framing, and response decoding.
     static let refusedHeaders: Set<String> = [
-        "cookie", "host", "origin", "referer", "content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer", "expect",
-        "accept-encoding", "proxy-authorization", "proxy-connection",
+        "host", "content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "accept-encoding",
     ]
-    static let methods: Set<String> = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 
     private let hosts: [PluginNetworkHost]
     private let lock = NSLock()
     private var isCancelled = false
     private var exchange: Exchange?
+    /// The most redirects the request follows, or nil for no limit.
+    let redirectLimit: Int?
 
-    init(hosts: [PluginNetworkHost]) { self.hosts = hosts }
+    init(hosts: [PluginNetworkHost], redirectLimit: Int? = PluginRedirectSetting.limit) {
+        self.hosts = hosts
+        self.redirectLimit = redirectLimit
+    }
 
     func run(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Self.validate(request)
-        let deadline = Date().addingTimeInterval(Self.timeLimit)
+        let deadline = Self.deadline(of: request)
         return try await withTaskCancellationHandler {
             var request = request
             var hops = 0
             while true {
-                guard let url = request.url, let host = url.host?.lowercased() else { throw PluginError.hostRefused }
+                guard let url = request.url, let host = Self.checkedHost(of: url, hosts: hosts) else { throw PluginError.hostRefused }
                 let addresses = try await Self.resolve(url, hosts: hosts)
-                let response = try await send(Self.message(for: request), to: host, at: addresses, deadline: deadline)
+                let secure = url.scheme?.lowercased() == "https"
+                let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? (secure ? 443 : 80)))!
+                let response = try await send(Self.message(for: request), to: host, at: addresses, port: port, secure: secure, expectsBody: request.httpMethod != "HEAD", deadline: deadline)
                 guard let next = try Self.redirect(of: request, by: response, hosts: hosts) else {
                     guard let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1", headerFields: response.headerFields) else {
                         throw PluginError.invalidResponse
@@ -121,7 +115,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
                     return (response.body, http)
                 }
                 hops += 1
-                guard hops <= Self.redirectLimit else { throw PluginError.redirectRefused }
+                if let redirectLimit, hops > redirectLimit { throw PluginError.redirectRefused }
                 request = next
             }
         } onCancel: {
@@ -133,11 +127,16 @@ final class PluginNetworkFetch: @unchecked Sendable {
         }
     }
 
+    /// When the whole request ends: its `timeoutInterval` from now when that is finite and above 0, and otherwise never.
+    static func deadline(of request: URLRequest, from now: Date = Date()) -> Date? {
+        request.timeoutInterval.isFinite && request.timeoutInterval > 0 ? now.addingTimeInterval(request.timeoutInterval) : nil
+    }
+
     /// Sends the message to the first of the addresses that connects.
-    private func send(_ message: Data, to host: String, at addresses: [NWEndpoint.Host], deadline: Date) async throws -> PluginHTTPResponse {
+    private func send(_ message: Data, to host: String, at addresses: [NWEndpoint.Host], port: NWEndpoint.Port, secure: Bool, expectsBody: Bool, deadline: Date?) async throws -> PluginHTTPResponse {
         var failure: any Error = PluginError.networkUnavailable
         for address in addresses {
-            let exchange = Exchange(host: host, address: address, message: message, deadline: deadline)
+            let exchange = Exchange(host: host, address: address, port: port, secure: secure, expectsBody: expectsBody, message: message, deadline: deadline)
             // Registering under the lock, after the cancellation flag's check, means a cancellation either finds this exchange or happened before it, so no exchange starts once the request is cancelled.
             let isCancelled = lock.withLock {
                 if !self.isCancelled { self.exchange = exchange }
@@ -157,24 +156,25 @@ final class PluginNetworkFetch: @unchecked Sendable {
     static func validate(_ request: URLRequest) throws {
         let method = request.httpMethod ?? "GET"
         let headers = request.allHTTPHeaderFields ?? [:]
-        guard methods.contains(method), (request.httpBody?.count ?? 0) <= requestLimit, request.httpBodyStream == nil,
-              method != "GET" || request.httpBody == nil, request.url?.user == nil, request.url?.password == nil,
-              headers.allSatisfy({ isAllowedHeader(name: $0.key, value: $0.value) }),
-              headers.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count + 4 }) <= headerLimit else { throw PluginError.invalidRequest }
+        guard isHTTPToken(method), request.httpBodyStream == nil,
+              headers.allSatisfy({ isAllowedHeader(name: $0.key, value: $0.value) }) else { throw PluginError.invalidRequest }
     }
 
     /// An RFC 9110 token as the name, outside `refusedHeaders`, with a value without control characters other than tab.
     static func isAllowedHeader(name: String, value: String) -> Bool {
-        let symbols = Set("!#$%&'*+-.^_`|~".unicodeScalars)
-        let isToken = name.unicodeScalars.allSatisfy { scalar in
-            (0x30...0x39).contains(scalar.value) || (0x41...0x5a).contains(scalar.value) || (0x61...0x7a).contains(scalar.value) || symbols.contains(scalar)
-        }
-        return !name.isEmpty && isToken
-            && !refusedHeaders.contains(name.lowercased()) && !name.lowercased().hasPrefix("proxy-")
+        isHTTPToken(name) && !refusedHeaders.contains(name.lowercased())
             && value.unicodeScalars.allSatisfy { $0 == "\t" || ($0.value >= 0x20 && $0.value != 0x7f) }
     }
 
-    /// The addresses that the URL's host resolves to, each of them public, for an HTTPS URL on port 443 whose host a granted entry covers. Throws `PluginError.hostRefused` otherwise, and for a host that does not resolve.
+    /// The syntax shared by an HTTP method and header name.
+    static func isHTTPToken(_ text: String) -> Bool {
+        let symbols = Set("!#$%&'*+-.^_`|~".unicodeScalars)
+        return !text.isEmpty && text.unicodeScalars.allSatisfy { scalar in
+            (0x30...0x39).contains(scalar.value) || (0x41...0x5a).contains(scalar.value) || (0x61...0x7a).contains(scalar.value) || symbols.contains(scalar)
+        }
+    }
+
+    /// Resolves an HTTP(S) destination covered by a granted host, including local names and IP addresses.
     static func resolve(_ url: URL, hosts: [PluginNetworkHost]) async throws -> [NWEndpoint.Host] {
         guard let host = checkedHost(of: url, hosts: hosts) else { throw PluginError.hostRefused }
         return try await withCheckedThrowingContinuation { continuation in
@@ -184,14 +184,15 @@ final class PluginNetworkFetch: @unchecked Sendable {
         }
     }
 
-    /// The URL's host when the URL is one the grant lets a request reach: HTTPS, without a user, on the default port, at a host name that a granted entry covers.
+    /// The normalized HTTP(S) host covered by the grant, with a valid TCP port when one is given.
     static func checkedHost(of url: URL, hosts: [PluginNetworkHost]) -> String? {
-        guard url.scheme?.lowercased() == "https", url.user == nil, url.port == nil || url.port == 443,
-              let host = url.host?.lowercased(), PluginNetworkHost(host) != nil, hosts.contains(where: { $0.covers(host) }) else { return nil }
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.port.map({ (1...65_535).contains($0) }) ?? true,
+              let rawHost = url.host, let host = PluginNetworkHost(rawHost)?.description, hosts.contains(where: { $0.covers(host) }) else { return nil }
         return host
     }
 
-    /// Resolves once with `getaddrinfo` and refuses the host when any of its addresses is not public, since a host that answers with a local address is not one a plugin may reach.
+    /// Resolves once with `getaddrinfo`. Address categories add no restriction to the user's host grant.
     private static func addresses(of host: String) throws -> [NWEndpoint.Host] {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
@@ -212,8 +213,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
                 bytes = withUnsafeBytes(of: raw.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee.sin6_addr }) { Array($0) }
             default: throw PluginError.hostRefused
             }
-            guard PluginNetworkAddress.isPublic(bytes) else { throw PluginError.hostRefused }
-            // A mapped address connects as the IPv4 address it was judged by.
+            // A mapped address connects as its IPv4 address.
             let isMapped = bytes.count == 16 && bytes[0..<10].allSatisfy { $0 == 0 } && bytes[10] == 0xff && bytes[11] == 0xff
             if bytes.count == 4 || isMapped, let ipv4 = IPv4Address(Data(bytes.suffix(4))) { found.append(.ipv4(ipv4)) }
             else if let ipv6 = IPv6Address(Data(bytes)) { found.append(.ipv6(ipv6)) }
@@ -233,8 +233,14 @@ final class PluginNetworkFetch: @unchecked Sendable {
         guard !target.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value >= 0x7f }) else { throw PluginError.invalidRequest }
         let headers = request.allHTTPHeaderFields ?? [:]
         let given = Set(headers.keys.map { $0.lowercased() })
-        var lines = ["\(method) \(target) HTTP/1.1", "Host: \(host)"]
+        let authorityHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        let authority = authorityHost + (url.port.map { ":\($0)" } ?? "")
+        var lines = ["\(method) \(target) HTTP/1.1", "Host: \(authority)"]
         lines += headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+        if !given.contains("authorization"), let user = components.user {
+            let credentials = Data((user + ":" + (components.password ?? "")).utf8).base64EncodedString()
+            lines.append("Authorization: Basic \(credentials)")
+        }
         if !given.contains("accept") { lines.append("Accept: */*") }
         if !given.contains("user-agent") { lines.append("User-Agent: Arch") }
         lines += ["Accept-Encoding: identity", "Connection: close"]
@@ -243,7 +249,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
         return Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8) + body
     }
 
-    /// The next hop's request for a redirect, or nil for a response that is not one. 303, and 301 or 302 after a POST, continue with GET and no body; a hop to another host drops `Authorization`. Throws `PluginError.redirectRefused` for a location that is not a granted HTTPS address on port 443.
+    /// The next redirect within the host grant. 303, and 301 or 302 after a POST, continue with GET and no body; another origin drops credentials.
     static func redirect(of request: URLRequest, by response: PluginHTTPResponse, hosts: [PluginNetworkHost]) throws -> URLRequest? {
         guard [301, 302, 303, 307, 308].contains(response.status), let location = response.header("location") else { return nil }
         guard let current = request.url, let url = URL(string: location, relativeTo: current)?.absoluteURL,
@@ -255,7 +261,10 @@ final class PluginNetworkFetch: @unchecked Sendable {
             next.httpBody = nil
             next.setValue(nil, forHTTPHeaderField: "Content-Type")
         }
-        if host != current.host?.lowercased() { next.setValue(nil, forHTTPHeaderField: "Authorization") }
+        if host != current.host.flatMap({ PluginNetworkHost($0)?.description }) || url.scheme?.lowercased() != current.scheme?.lowercased() || url.port != current.port {
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+            next.setValue(nil, forHTTPHeaderField: "Cookie")
+        }
         return next
     }
 
@@ -270,15 +279,17 @@ final class PluginNetworkFetch: @unchecked Sendable {
         private let queue = DispatchQueue(label: "xyz.taeyoon.arch.plugin-fetch")
         private let connection: NWConnection
         private let message: Data
-        private let deadline: Date
+        private let deadline: Date?
+        private let expectsBody: Bool
         private var buffer = Data()
         private var isReady = false
         private var continuation: CheckedContinuation<PluginHTTPResponse, any Error>?
         private var pendingFailure: (any Error)?
 
-        init(host: String, address: NWEndpoint.Host, message: Data, deadline: Date) {
+        init(host: String, address: NWEndpoint.Host, port: NWEndpoint.Port, secure: Bool, expectsBody: Bool, message: Data, deadline: Date?) {
             self.message = message
             self.deadline = deadline
+            self.expectsBody = expectsBody
             let tls = NWProtocolTLS.Options()
             let security = tls.securityProtocolOptions
             sec_protocol_options_set_tls_server_name(security, host)
@@ -291,10 +302,13 @@ final class PluginNetworkFetch: @unchecked Sendable {
                 complete(SecTrustEvaluateWithError(trust, nil))
             }, queue)
             let tcp = NWProtocolTCP.Options()
-            tcp.connectionTimeout = Int(PluginNetworkFetch.timeLimit)
-            let parameters = NWParameters(tls: tls, tcp: tcp)
+            if let deadline {
+                let seconds = max(1, deadline.timeIntervalSinceNow.rounded(.up))
+                tcp.connectionTimeout = seconds >= Double(Int.max) ? Int.max : Int(seconds)
+            }
+            let parameters = NWParameters(tls: secure ? tls : nil, tcp: tcp)
             parameters.preferNoProxies = true
-            connection = NWConnection(host: address, port: 443, using: parameters)
+            connection = NWConnection(host: address, port: port, using: parameters)
         }
 
         func run() async throws -> PluginHTTPResponse {
@@ -302,9 +316,11 @@ final class PluginNetworkFetch: @unchecked Sendable {
                 queue.async { [self] in
                     if let pendingFailure { return continuation.resume(throwing: pendingFailure) }
                     self.continuation = continuation
-                    let remaining = deadline.timeIntervalSinceNow
-                    guard remaining > 0 else { return finish(.failure(PluginError.timedOut)) }
-                    queue.asyncAfter(deadline: .now() + remaining) { [weak self] in self?.finish(.failure(PluginError.timedOut)) }
+                    if let deadline {
+                        let remaining = deadline.timeIntervalSinceNow
+                        guard remaining > 0 else { return finish(.failure(PluginError.timedOut)) }
+                        queue.asyncAfter(deadline: .now() + remaining) { [weak self] in self?.finish(.failure(PluginError.timedOut)) }
+                    }
                     connection.stateUpdateHandler = { [weak self] state in self?.change(to: state) }
                     connection.start(queue: queue)
                 }
@@ -338,7 +354,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
                 guard let self, continuation != nil else { return }
                 if let data { buffer.append(data) }
                 do {
-                    if let response = try PluginHTTPResponse.parse(buffer, ended: isComplete || error != nil) { return finish(.success(response)) }
+                    if let response = try PluginHTTPResponse.parse(buffer, ended: isComplete || error != nil, expectsBody: expectsBody) { return finish(.success(response)) }
                 } catch {
                     return finish(.failure(error))
                 }
@@ -381,16 +397,14 @@ struct PluginHTTPResponse: Equatable {
         return fields
     }
 
-    /// The response once `data` holds all of it, or nil while more may come. `ended` says the connection has closed, after which a response that is not whole is invalid. Interim 1xx responses are skipped. Throws `PluginError.invalidResponse` for a malformed head, framing, or a compressed body, and `responseTooLarge` past the limits.
-    static func parse(_ data: Data, ended: Bool) throws -> PluginHTTPResponse? {
+    /// The response once `data` holds all of it, or nil while more may come. `ended` says the connection has closed, after which a response that is not whole is invalid. Interim 1xx responses are skipped. Throws `PluginError.invalidResponse` for a malformed head, framing, or a compressed body. No size caps the head or the body.
+    static func parse(_ data: Data, ended: Bool, expectsBody: Bool = true) throws -> PluginHTTPResponse? {
         let separator = Data("\r\n\r\n".utf8)
         guard let end = data.range(of: separator) else {
-            if data.count > PluginNetworkFetch.headerLimit { throw PluginError.responseTooLarge }
             if ended { throw PluginError.invalidResponse }
             return nil
         }
-        guard end.lowerBound - data.startIndex <= PluginNetworkFetch.headerLimit,
-              let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .isoLatin1) else { throw PluginError.responseTooLarge }
+        guard let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .isoLatin1) else { throw PluginError.invalidResponse }
         let lines = head.components(separatedBy: "\r\n")
         let statusLine = lines[0].split(separator: " ", maxSplits: 2, omittingEmptySubsequences: false)
         guard statusLine.count >= 2, statusLine[0] == "HTTP/1.1" || statusLine[0] == "HTTP/1.0", statusLine[1].count == 3,
@@ -405,9 +419,10 @@ struct PluginHTTPResponse: Equatable {
         let rest = data[end.upperBound...]
         if (100...199).contains(status) {
             guard status != 101 else { throw PluginError.invalidResponse }
-            return try parse(Data(rest), ended: ended)
+            return try parse(Data(rest), ended: ended, expectsBody: expectsBody)
         }
         let response = PluginHTTPResponse(status: status, headers: headers, body: Data())
+        if !expectsBody { return response }
         if let encoding = response.header("content-encoding"), encoding.lowercased() != "identity" { throw PluginError.invalidResponse }
         let body: Data?
         if status == 204 || status == 304 {
@@ -420,12 +435,10 @@ struct PluginHTTPResponse: Equatable {
             guard values.count == 1, let value = values.first, !value.isEmpty, value.allSatisfy(\.isASCII), value.allSatisfy(\.isNumber), let count = Int(value) else {
                 throw PluginError.invalidResponse
             }
-            guard count <= PluginNetworkFetch.bodyLimit else { throw PluginError.responseTooLarge }
             if rest.count >= count { body = Data(rest.prefix(count)) }
             else if ended { throw PluginError.invalidResponse }
             else { body = nil }
         } else {
-            guard rest.count <= PluginNetworkFetch.bodyLimit else { throw PluginError.responseTooLarge }
             body = ended ? Data(rest) : nil
         }
         return body.map { PluginHTTPResponse(status: status, headers: headers, body: $0) }
@@ -438,14 +451,13 @@ struct PluginHTTPResponse: Equatable {
         var index = data.startIndex
         while true {
             guard let sizeEnd = data[index...].range(of: lineEnd) else {
-                if data.count - (index - data.startIndex) > 1024 { throw PluginError.invalidResponse }
                 if ended { throw PluginError.invalidResponse }
                 return nil
             }
             guard let line = String(data: data[index..<sizeEnd.lowerBound], encoding: .ascii),
                   let sizeText = line.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first?.trimmingCharacters(in: .whitespaces),
                   // Hex digits only: `Int(_:radix:)` also reads a sign, and a negative size would make an invalid range.
-                  !sizeText.isEmpty, sizeText.count <= 8, sizeText.allSatisfy(\.isHexDigit), sizeText.allSatisfy(\.isASCII),
+                  !sizeText.isEmpty, sizeText.allSatisfy(\.isHexDigit), sizeText.allSatisfy(\.isASCII),
                   let size = Int(sizeText, radix: 16) else { throw PluginError.invalidResponse }
             index = sizeEnd.upperBound
             if size == 0 {
@@ -460,8 +472,7 @@ struct PluginHTTPResponse: Equatable {
                     if isEmpty { return body }
                 }
             }
-            guard body.count + size <= PluginNetworkFetch.bodyLimit else { throw PluginError.responseTooLarge }
-            guard data.endIndex - index >= size + 2 else {
+            guard data.endIndex - index >= 2, size <= data.endIndex - index - 2 else {
                 if ended { throw PluginError.invalidResponse }
                 return nil
             }

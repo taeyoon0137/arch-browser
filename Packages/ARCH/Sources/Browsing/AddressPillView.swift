@@ -33,7 +33,7 @@ struct AddressPillView: View {
 
     /// The name of the web extension in the tab's Persona whose page is at `url` (`BrowserSession.extensionName(ofPageAt:in:)`), which the address pill, the small window, and the tab switcher show in place of the identifier that the page's address has as its host; nil for another page. The pill and the small window put the extension symbol before it in place of the globe (`symbol(for:internalPage:isExtensionPage:)`), and VoiceOver reads it as an extension's page (`accessibilityLabel(ofExtensionPage:)`), so that an extension cannot pass its page off as a website by the name it gives itself. The pill's help and the palette keep the whole address.
     static func extensionName(ofPageAt url: URL, in tab: Tab, session: BrowserSession) -> String? {
-        tab.isPrivate ? nil : session.extensionName(ofPageAt: url, in: tab.personaID)
+        session.extensionName(ofPageAt: url, in: tab.personaID)
     }
 
     /// What VoiceOver reads for the site of an extension's page.
@@ -221,7 +221,7 @@ struct SiteSettingsView: View {
                 if !tab.isPrivate {
                     SiteRulePopoverSection(session: session, tab: tab, close: close)
                 }
-                if !tab.isPrivate, let webExtensions = session.webExtensions(in: tab.personaID) {
+                if let webExtensions = session.webExtensions(in: tab.personaID) {
                     WebExtensionActionsSection(session: session, webExtensions: webExtensions, tab: tab, close: close)
                 }
                 // The card that the row opens says what goes, so this sentence is only the row's help.
