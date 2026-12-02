@@ -1106,6 +1106,12 @@ import Foundation
         session.turnDidSettle = { [weak self, weak session] in
             guard let self, let session else { return }
             self.keep(session)
+            // A task that ends while Arch is in the background says so, as a waiting card does; Stop is the user's own and says nothing.
+            switch session.state {
+            case .done: AgentAttention.notifyEnded(session.id, failed: false)
+            case .turnFailed, .failed: AgentAttention.notifyEnded(session.id, failed: true)
+            default: break
+            }
         }
         session.toolState.acting = acting
         session.toolState.actingOwnerID = session.id
