@@ -4251,6 +4251,16 @@
         }
       }
     },
+    "Relaunch to Update" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재실행해서 업데이트"
+          }
+        }
+      }
+    },
     "Reload" : {
       "localizations" : {
         "ko" : {
@@ -5747,6 +5757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "사용자 이름"
+          }
+        }
+      }
+    },
+    "Version %@ is ready. Arch installs it when it relaunches or quits." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %@이(가) 준비되었습니다. Arch를 다시 실행하거나 종료하면 설치됩니다."
           }
         }
       }

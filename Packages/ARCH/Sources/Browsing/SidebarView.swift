@@ -193,6 +193,9 @@ struct SidebarView: View {
                     if let agents = session.agents {
                         PluginFullControlIndicator(agents: agents)
                     }
+                    if let update = session.readyUpdate {
+                        SidebarUpdateButton(update: update)
+                    }
                     SidebarBottomBar(session: session)
                 }
             }

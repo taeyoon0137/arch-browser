@@ -110,6 +110,14 @@ jobs:
           ARCH_SPARKLE_KEY_FILE="$ARCH_SECRETS/sparkle.key" \
             ./scripts/release_app.sh --publish
 
+      # After the release is published, so that a failed notice never holds a release back. It saves only the build number and version in the CloudKit public database, which wakes each Arch with automatic update checks on to check with Sparkle (`docs/updates.md`, Release notice). Without the key it skips with a notice; an HTTP error fails the step.
+      - name: Post the release notice
+        env:
+          CLOUDKIT_KEY_ID: ${{ secrets.CLOUDKIT_KEY_ID }}
+          CLOUDKIT_PRIVATE_KEY: ${{ secrets.CLOUDKIT_PRIVATE_KEY }}
+          CLOUDKIT_ENVIRONMENT: production
+        run: python3 -I scripts/post_release_notice.py build/Arch.app
+
       - name: Remove the keychain and keys
         if: always()
         run: |

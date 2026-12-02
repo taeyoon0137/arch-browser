@@ -139,7 +139,7 @@ struct GeneralSection: View {
 
 /// The updater's state and actions, which the app shell connects to Sparkle so that this module does not depend on it (`docs/updates.md`).
 @MainActor public final class AppUpdateControls: ObservableObject {
-    /// Whether the updater checks on its own, once a day.
+    /// Whether the updater checks on its own, once a day, when Arch starts or becomes active, and when a release notice arrives, and downloads updates in the background.
     @Published public var automaticallyChecks: Bool
     /// False while a check or an update is in progress.
     @Published public var canCheckNow: Bool
@@ -152,6 +152,18 @@ struct GeneralSection: View {
         self.automaticallyChecks = automaticallyChecks
         self.canCheckNow = canCheckNow
         self.lastCheck = lastCheck
+    }
+}
+
+/// Limits the background checks Arch adds when it starts and becomes active to one in `interval` since the updater's last check of any kind, which the updater records when a check starts (`docs/updates.md`).
+public enum UpdateCheckThrottle {
+    public static let interval: TimeInterval = 15 * 60
+
+    public static func allowsCheck(lastCheck: Date?, now: Date) -> Bool {
+        guard let lastCheck else { return true }
+        let elapsed = now.timeIntervalSince(lastCheck)
+        // A last check in the future is bogus, as the updater also treats it.
+        return elapsed >= interval || elapsed < 0
     }
 }
 

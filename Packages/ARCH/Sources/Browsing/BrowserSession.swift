@@ -90,6 +90,8 @@ final class EngineRuntime {
     public private(set) var undoableCloseCount = 0
     /// The app sets this to open its Settings window from the library.
     public var showSettings: (() -> Void)?
+    /// An app update that the updater downloaded and prepared in the background, which the sidebar offers to install by relaunching (`docs/updates.md`). The app sets it.
+    @Published public var readyUpdate: ReadyAppUpdate?
     /// The agents' service, which the app sets once it has made it; the agent panel and the bottom bar's indicator show its sessions.
     public var agents: AgentService?
     /// The app sets this to open the built-in terminal with a Claude Code or Codex provider's sign-in typed, for the agent panel's Sign In.

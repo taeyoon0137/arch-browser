@@ -30,6 +30,9 @@ import Terminal
     private var sync: SyncController?
     /// Sparkle's updater, in an app bundle made with the update signing key (`docs/updates.md`).
     private var updates: AppUpdates?
+    /// Registered for remote notifications while sync runs or the release notice is on (`docs/updates.md`, Release notice).
+    private let remoteNotifications = RemoteNotificationRegistration(register: { NSApp.registerForRemoteNotifications() },
+                                                                     unregister: { NSApp.unregisterForRemoteNotifications() })
     /// Lists the selected tab's recent pages each time it opens.
     private var historyMenu: NSMenu?
     /// Lists the favorites and the spaces' pinned folders and tabs each time it opens (bookmark rule 7).
@@ -147,9 +150,7 @@ import Terminal
         PreferencesWindowController.syncController = sync
         session.isSyncing = sync.isEnabled
         sync.onEnabledChange = { [weak session] enabled in session?.isSyncing = enabled }
-        sync.onRunningChange = { running in
-            if running { NSApp.registerForRemoteNotifications() } else { NSApp.unregisterForRemoteNotifications() }
-        }
+        sync.onRunningChange = { [remoteNotifications] running in remoteNotifications.set(.sync, needs: running) }
         sync.settings.onApplied = { key in
             if key == AppearanceSetting.defaultsKey { NSApp.appearance = AppearanceSetting.current.appearance }
         }
@@ -163,7 +164,7 @@ import Terminal
         PreferencesWindowController.openTerminalTyping = { TerminalWindowController.shared.show(typing: $0) }
         PreferencesWindowController.session = session
         // Before the menu bar is built, so that the app menu offers Check for Updates… when there is an updater.
-        let updates = AppUpdates()
+        let updates = AppUpdates(remoteNotifications: remoteNotifications) { session.readyUpdate = ReadyAppUpdate(version: $0, install: $1) }
         self.updates = updates
         PreferencesWindowController.updates = updates?.controls
         // Before the windows open. It checks the seal of `agent.json`, keeps the session's agent-only Persona in line with it, and listens only once Allow Outside Clients is on.
@@ -363,6 +364,11 @@ import Terminal
             agents?.cancelQuestions()
             hooks?.proposalPrompt?.cancelAll()
         }
+    }
+
+    /// Sync's engine handles its own pushes; a release notice starts an update check.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        updates?.handleRemoteNotification(userInfo)
     }
 
     /// Pages an import has not written yet, visits still on the history store's queue, and the Personas' cookie records go in before the app quits. The agents' socket goes with the app.
