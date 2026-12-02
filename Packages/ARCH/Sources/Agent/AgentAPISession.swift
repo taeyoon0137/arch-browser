@@ -49,6 +49,8 @@ extension AgentSessionTools {
     private var turn = 0
     private var turnTask: Task<Void, Never>?
     private var turnUsage: AIUsage?
+    /// The model the user chose for the next request (`changeModel(to:)`).
+    private var nextModel: AIModelRef?
 
     /// `client` is the app's `AIService`. With `model` nil, the first round takes the feature's route, whose later models serve only when the earlier fail before any output, and command-line tools never serve, since the requests carry tools.
     public init(client: any AIClient, tools: any AgentSessionTools, feature: AIFeatureID = .agent, model: AIModelRef? = nil,
@@ -76,6 +78,12 @@ extension AgentSessionTools {
         guard !hasEnded, !isTurnRunning else { return }
         if conversation.isEmpty { return send(message) }
         startTurn()
+    }
+
+    /// Pins the session to another HTTP model from its next request: the next message, or a Retry. The conversation is provider-neutral, so the new model reads it as it stands; a running turn finishes on the model it started on.
+    public func changeModel(to ref: AIModelRef) {
+        guard !hasEnded else { return }
+        nextModel = ref
     }
 
     /// Ends the running turn at once and drops the queued messages. The rounds that finished stay in the conversation; a call the tool host is running sees its task cancelled (`AgentSessionTools.run(_:)`).
@@ -106,6 +114,13 @@ extension AgentSessionTools {
     private func startTurn() {
         isTurnRunning = true
         turn += 1
+        if let next = nextModel {
+            nextModel = nil
+            if next != model {
+                model = next
+                if isReady { continuation.yield(.modelChanged(next)) }
+            }
+        }
         turnUsage = nil
         let number = turn
         let request = AIRequest(feature: feature, instructions: instructions, messages: conversation, maxOutputTokens: Self.outputTokensPerRound, pinnedModel: model)

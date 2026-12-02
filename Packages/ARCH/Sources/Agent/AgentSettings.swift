@@ -4,6 +4,19 @@ import AgentControl
 import Foundation
 
 /// The agent settings and persistent grants stored in `agent.json`.
+/// Which of the user's tabs an in-app session may reach: its own Persona's, or every Persona's. Always Allow acts in each of them without asking; the other modes read them after list_tabs and act in one after the user shares it for acting with request_tab.
+public enum AgentTabRange: String, Codable, CaseIterable, Sendable {
+    case persona
+    case allPersonas
+
+    public var localizedTitle: String {
+        switch self {
+        case .persona: return localized("This Persona\u{2019}s Tabs")
+        case .allPersonas: return localized("All Personas\u{2019} Tabs")
+        }
+    }
+}
+
 public struct AgentSettings: Codable, Equatable, Sendable {
     /// Allow Outside Clients: whether `arch-cli` and `arch-mcp` may ask for grants. Off until the user turns it on.
     public var allowsOutsideClients = false
@@ -17,6 +30,8 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var agentsPersonaID: UUID?
     /// New sessions start in: the mode of an in-app session the user starts, and the ceiling of one that `arch-cli task` starts.
     public var newSessionMode = AgentAccessLevel.askBeforeActing
+    /// The tabs a new in-app session reaches; the panel changes it for one session.
+    public var newSessionTabRange = AgentTabRange.persona
     /// Let In-App Agents Search History: whether in-app sessions may call `search_history`, over the history of the session's Persona.
     public var inAppAgentsSearchHistory = false
     /// Keep Codex's Copy of Agent Conversations: deleting a session then leaves its thread in Codex's folder.
@@ -30,7 +45,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
+        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
     }
 
     /// A field that a hand-written file or an earlier build lacks takes its default.
@@ -44,6 +59,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         configuredPluginGrants.formUnion(pluginGrants.map(\.key))
         agentsPersonaID = try container.decodeIfPresent(UUID.self, forKey: .agentsPersonaID)
         newSessionMode = try container.decodeIfPresent(AgentAccessLevel.self, forKey: .newSessionMode) ?? .askBeforeActing
+        newSessionTabRange = try container.decodeIfPresent(AgentTabRange.self, forKey: .newSessionTabRange) ?? .persona
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
@@ -60,6 +76,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encode(configuredPluginGrants, forKey: .configuredPluginGrants)
         try container.encodeIfPresent(agentsPersonaID, forKey: .agentsPersonaID)
         try container.encode(newSessionMode, forKey: .newSessionMode)
+        try container.encode(newSessionTabRange, forKey: .newSessionTabRange)
         try container.encode(inAppAgentsSearchHistory, forKey: .inAppAgentsSearchHistory)
         try container.encode(keepsCodexCopy, forKey: .keepsCodexCopy)
         try container.encode(inAppAgentsUseToolServers, forKey: .inAppAgentsUseToolServers)

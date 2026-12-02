@@ -67,6 +67,9 @@ struct AgentSettingsPage: View {
             Picker(localized("New sessions start in"), selection: Binding(get: { service.newSessionMode }, set: service.setNewSessionMode)) {
                 ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
             }
+            Picker(localized("New sessions reach"), selection: Binding(get: { service.settings.newSessionTabRange }, set: service.setNewSessionTabRange)) {
+                ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            }
             Toggle(localized("Let In-App Agents Search History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
             Toggle(localized("Keep Codex\u{2019}s Copy of Agent Conversations"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
             Toggle(localized("Let In-App Agents Use Claude Code\u{2019}s Own MCP Servers"), isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers))

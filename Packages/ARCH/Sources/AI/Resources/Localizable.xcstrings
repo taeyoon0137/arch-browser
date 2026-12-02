@@ -301,6 +301,16 @@
         }
       }
     },
+    "Claude Code kept its model: %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code가 모델을 그대로 유지했습니다: %@."
+          }
+        }
+      }
+    },
     "Claude Code reports its usage limit%@: %@, until %@." : {
       "localizations" : {
         "ko" : {

@@ -1,5 +1,6 @@
 // Sidebar tools (docs/agents.md, Tools ▸ Sidebar): agents read the user's own tabs and folders in the spaces they may use and organize them as the user does by hand.
-// An outside client's first sidebar call asks once on a card; a session the user started in Arch asks nothing. Read Only lists only; the other modes also move tabs, pin and unpin them, and make, rename, move, and delete folders.
+// An outside client's first sidebar call asks once on a card. In an in-app session the mode alone decides: Read Only lists only, Ask Before Acting asks once on each change's card, and the other modes change without asking. An in-app session closes none of the user's tabs.
+// A session reaches the spaces and favorites of its tab range: its Persona's, or every Persona's.
 // Agent folders and their tabs, private tabs, favorites' tabs, and small windows' tabs stay out of these tools.
 import AgentControl
 import ARCHEngine
@@ -120,10 +121,15 @@ extension AgentToolHost {
                                                 "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
                                                 "control_media", "set_appearance"]
 
-    /// Runs a sidebar tool after the session's one card.
+    /// Runs a sidebar tool after an outside client's one card. In an in-app session the mode alone decides each change: Read Only refuses it, Ask Before Acting asks once on its card, and Act in Agent Tabs and Always Allow run it.
     func sidebarTool(_ name: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
         guard let sidebar = host as? AgentSidebarHost else { return Self.notAvailable("This build of Arch cannot reach the sidebar.") }
         let changes = name != "list_sidebar"
+        // Only the user closes their own tabs, in every mode; a session closes its own agent tabs with close_tab.
+        if name == "close_sidebar_tab", client.session != nil {
+            return Outcome(result: AgentToolResult(status: .refused, code: "userTab",
+                                                   text: "Only the user closes their own tabs, in every mode, so close_sidebar_tab closes none of them. Close your own agent tabs with close_tab."))
+        }
         if changes, client.level == .readOnly, client.pluginLevel == nil {
             return Outcome(result: AgentToolResult(status: .refused, code: "readOnly", text: "This session is in Read Only, so it lists the sidebar but does not change it."))
         }
@@ -133,6 +139,69 @@ extension AgentToolHost {
         if let refusal = await approveSidebar(client, state: state, box: box) { return refusal }
         guard !Task.isCancelled, client.isCurrent else { return Self.ended }
         let spaces = allowedSpaces(for: client)
+        var decision: AgentActivityEntry.Decision?
+        if changes, client.session != nil, client.level == .askBeforeActing,
+           let step = sidebarStep(name, arguments, spaces: spaces, sidebar: sidebar, state: state) {
+            var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
+                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: step.sentence,
+                                     connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+            card.displayAction = step.shown
+            box.approvalID = card.id
+            let answer = await request(card, for: client)
+            if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
+            guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+            decision = approvalDecision(card)
+        }
+        var outcome = await runSidebarTool(name, arguments, client, spaces: allowedSpaces(for: client), sidebar: sidebar, state: state)
+        if let decision { outcome.decision = decision }
+        return outcome
+    }
+
+    /// The step an in-app session's sidebar change asks about in Ask Before Acting, in English and as the card shows it; nil when its target does not resolve, so the call answers its error without a card.
+    private func sidebarStep(_ name: String, _ arguments: [String: AgentJSON], spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) -> (sentence: String, shown: String)? {
+        func space() -> AgentSpaceInfo? {
+            arguments["space"]?.stringValue.flatMap { state.handles.spaces.id(for: $0) }.flatMap { id in spaces.first { $0.id == id } }
+        }
+        let given = Self.folderName(arguments["name"])
+        switch name {
+        case "move_tab": return ("Move a tab in your sidebar", localized("Move a tab in your sidebar"))
+        case "create_folder": return ("Make the folder \u{201C}\(given)\u{201D}", localized("Make the folder \u{201C}\(given)\u{201D}"))
+        case "rename_folder":
+            guard let folder = folder(arguments["folder"], spaces: spaces, sidebar: sidebar, state: state) else { return nil }
+            return ("Rename the folder \u{201C}\(folder.name)\u{201D} to \u{201C}\(given)\u{201D}", localized("Rename the folder \u{201C}\(folder.name)\u{201D} to \u{201C}\(given)\u{201D}"))
+        case "move_folder":
+            guard let folder = folder(arguments["folder"], spaces: spaces, sidebar: sidebar, state: state) else { return nil }
+            return ("Move the folder \u{201C}\(folder.name)\u{201D}", localized("Move the folder \u{201C}\(folder.name)\u{201D}"))
+        case "delete_folder":
+            guard let folder = folder(arguments["folder"], spaces: spaces, sidebar: sidebar, state: state) else { return nil }
+            return ("Delete the folder \u{201C}\(folder.name)\u{201D}", localized("Delete the folder \u{201C}\(folder.name)\u{201D}"))
+        case "create_space": return ("Make the space \u{201C}\(given)\u{201D}", localized("Make the space \u{201C}\(given)\u{201D}"))
+        case "rename_space":
+            guard let target = space() else { return nil }
+            return ("Rename the space \u{201C}\(target.name)\u{201D} to \u{201C}\(given)\u{201D}", localized("Rename the space \u{201C}\(target.name)\u{201D} to \u{201C}\(given)\u{201D}"))
+        case "delete_space":
+            guard let target = space() else { return nil }
+            return ("Delete the space \u{201C}\(target.name)\u{201D}", localized("Delete the space \u{201C}\(target.name)\u{201D}"))
+        case "show_space":
+            guard let target = space() else { return nil }
+            return ("Show the space \u{201C}\(target.name)\u{201D}", localized("Show the space \u{201C}\(target.name)\u{201D}"))
+        case "end_split_view":
+            guard let target = space() else { return nil }
+            return ("End the split view of \u{201C}\(target.name)\u{201D}", localized("End the split view of \u{201C}\(target.name)\u{201D}"))
+        case "add_favorite": return ("Add a tab to your favorites", localized("Add a tab to your favorites"))
+        case "remove_favorite": return ("Remove a favorite", localized("Remove a favorite"))
+        case "move_favorite": return ("Move a favorite", localized("Move a favorite"))
+        case "show_tab": return ("Show a tab in the front window", localized("Show a tab in the front window"))
+        case "reopen_closed_tab": return ("Reopen the most recently closed tab", localized("Reopen the most recently closed tab"))
+        case "split_view": return ("Show tabs side by side in a split view", localized("Show tabs side by side in a split view"))
+        case "set_tab_engine": return ("Switch a tab's engine", localized("Switch a tab's engine"))
+        case "control_media": return ("Control a tab's media", localized("Control a tab's media"))
+        case "set_appearance": return ("Change Arch's appearance", localized("Change Arch's appearance"))
+        default: return ("Change your sidebar", localized("Change your sidebar"))
+        }
+    }
+
+    private func runSidebarTool(_ name: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, spaces: [AgentSpaceInfo], sidebar: AgentSidebarHost, state: AgentGrantState) async -> Outcome {
         switch name {
         case "list_sidebar": return listSidebar(arguments, client, spaces: spaces, sidebar: sidebar, state: state)
         case "move_tab": return moveTab(arguments, client, spaces: spaces, sidebar: sidebar, state: state)
@@ -274,10 +343,13 @@ extension AgentToolHost {
         }
         var lines: [String] = []
         var structured: [AgentJSON] = []
+        let inRange = client.session != nil ? Set(sessionUserTabs(client).map(\.id)) : []
+        let personas = allowedPersonas(for: client)
         for space in chosen {
             guard let content = sidebar.sidebar(ofSpace: space.id) else { continue }
             let spaceHandle = state.handles.spaces.handle(for: space.id)
-            lines.append("Space \(spaceHandle) \u{201C}\(space.name)\u{201D}")
+            let persona = personas.count > 1 ? personas.first { persona in host.spaces(in: persona.id).contains { $0.id == space.id } }?.name : nil
+            lines.append("Space \(spaceHandle) \u{201C}\(persona.map { "\($0) / " } ?? "")\(space.name)\u{201D}")
             var folders: [AgentJSON] = []
             var tabs: [AgentJSON] = []
             for pinned in [true, false] {
@@ -293,6 +365,8 @@ extension AgentToolHost {
                     }
                     for tab in content.tabs where tab.folderID == parent && tab.isPinned == pinned {
                         let handle = state.handles.tabs.handle(for: tab.info.id)
+                        // A session reads a listed tab of its range without sharing, as list_tabs with scope all lets it.
+                        if inRange.contains(tab.info.id) { state.handles.listedUserTabIDs.insert(tab.info.id) }
                         let shows = tab.info.url.map { AgentPolicy.showsTitle(of: $0, allowsAI: allowsAI) } ?? true
                         let title = shows ? Self.oneLine(tab.info.title) : "(a site excluded from AI)"
                         let address = shows ? (tab.info.url?.absoluteString ?? "") : (tab.info.url?.host ?? "")
@@ -306,7 +380,7 @@ extension AgentToolHost {
             structured.append(["handle": .string(spaceHandle), "name": .string(space.name), "folders": .array(folders), "tabs": .array(tabs)])
         }
         var favorites: [AgentJSON] = []
-        for persona in allowedPersonas(for: client) {
+        for persona in personas {
             let items = sidebar.favorites(inPersona: persona.id)
             guard !items.isEmpty else { continue }
             lines.append("Favorites of \(persona.name):")

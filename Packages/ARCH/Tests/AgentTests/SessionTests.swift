@@ -227,6 +227,35 @@ import UserNotifications
         #expect(otherRunner.sent.count == 1)
     }
 
+    @Test func sendNowStopsTheTurnAndSendsThatQueuedMessageNextKeepingTheRest() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let (session, runner) = try start(service, harness)
+        try session.send("First queued")
+        try session.send("Second queued")
+        try session.send("Third queued")
+        #expect(session.isTurnRunning && session.queuedMessages == ["First queued", "Second queued", "Third queued"])
+
+        // An index that no longer exists does nothing.
+        session.sendQueuedMessageNow(at: 3)
+        #expect(runner.stops == 0 && session.queuedMessages.count == 3)
+
+        session.sendQueuedMessageNow(at: 1)
+        #expect(runner.stops == 1)
+        #expect(session.queuedMessages == ["Second queued", "First queued", "Third queued"])
+        runner.emit(.turnFinished(.stopped))
+        try await waitUntil { runner.sent.count == 2 }
+        #expect(runner.sent[1] == "Second queued")
+        #expect(session.isTurnRunning && session.queuedMessages == ["First queued", "Third queued"])
+        #expect(!session.items.contains { if case .error = $0.kind { true } else { false } })
+
+        // The rest follow in their order as each turn ends.
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { runner.sent.count == 3 }
+        #expect(runner.sent[2] == "First queued" && session.queuedMessages == ["Third queued"])
+    }
+
     // MARK: Tickets
 
     @Test func cancellingOneGatedCallReleasesOnlyItsWaitAndCannotRunItAfterHandBack() async throws {
@@ -539,9 +568,14 @@ import UserNotifications
         harness.host.tabs = [tab]
         harness.host.userTabIDs = [tab.id]
         let arguments: [String: AgentJSON] = ["reason": "Review the report", "access": "read"]
-        let acting = try await client.callTool("request_tab", ["reason": "Use this tab", "access": "act"])
+        // A request to act in a tab asks the user on a card like a read request; the model cannot pick the tab itself.
+        let actingCall = Task { try await client.callTool("request_tab", ["reason": "Use this tab", "access": "act"]) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        let actingCard = try #require(service.approvals.pending.first)
+        #expect(await service.approvals.answer(actingCard.id, with: .deny))
+        let acting = try await actingCall.value
         let preselected = try await client.callTool("request_tab", ["reason": "Use this tab", "access": "read", "tab": .string(tab.id.uuidString)])
-        #expect(acting.status != .ok && preselected.status != .ok && service.approvals.pending.isEmpty)
+        #expect(acting.status == .denied && preselected.status != .ok && service.approvals.pending.isEmpty)
         #expect(session.handles.sharedTabIDs.isEmpty)
 
         #expect(service.share(tab, with: session))
@@ -567,6 +601,14 @@ import UserNotifications
         #expect(session.handles.tabs.id(for: "t1") == nil && session.handles.tabs.id(for: "t2") == tab.id)
         let oldRead = try await client.callTool("read_text", ["tab": "t1"])
         #expect(oldRead.status != .ok)
+        // The same tab, shared for reading, may be asked for again for acting; Share makes it a tab the session acts in, as its mode allows.
+        #expect(!session.handles.actingSharedTabIDs.contains(tab.id))
+        let actCall = Task { try await client.callTool("request_tab", ["reason": "Fill in the form", "access": "act"]) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        let actCard = try #require(service.approvals.pending.first)
+        #expect(await service.approvals.answer(actCard.id, with: .tab(tab.id)))
+        let shared = try await actCall.value
+        #expect(shared.status == .ok && shared.structured?["access"] == "act" && session.handles.actingSharedTabIDs.contains(tab.id))
     }
 
     enum QuestionEnd: CaseIterable { case stop, takeOver, completed, failed, processExit, delete, quit }
@@ -979,14 +1021,16 @@ import UserNotifications
         let info = try await client.callTool("session_info")
         #expect(info.status == .ok)
         #expect(info.text.hasPrefix("This session works in Default / Home (s1), in Read Only."))
-        #expect(info.text.contains("Site scope: no sites yet."))
+        // Outside Ask Before Acting, the site scope limits nothing, so the session's details do not name it.
+        #expect(info.text.contains("Sites: every site except those excluded from AI.") && !info.text.contains("Site scope"))
         // Only Ask Before Acting asks about written addresses (P13), and Arch refuses only excluded sites, internal pages, and other clients' tabs.
         #expect(info.text.contains("An address you write opens without asking."))
         #expect(info.text.contains("Interactions other than scroll and hover are refused"))
         #expect(info.text.contains("Arch refuses only sites excluded from AI, internal pages, and tabs you were not given."))
         #expect(!info.text.contains("Arch refuses typing passwords"))
         #expect(info.text.contains("\(AgentLimits.toolCallsPerTurn - 1) of \(AgentLimits.toolCallsPerTurn) tool calls left for this message"))
-        #expect(session.items.contains { $0.kind == .step(AgentStep(tool: "session_info", sentence: catalogText("Read the session\u{2019}s details"), tabHandle: nil, tabID: nil, status: .ok, sourceSentence: "Read the session\u{2019}s details")) })
+        // The step keeps the result's text for the panel to show.
+        #expect(session.items.contains { $0.kind == .step(AgentStep(tool: "session_info", sentence: catalogText("Read the session\u{2019}s details"), tabHandle: nil, tabID: nil, status: .ok, sourceSentence: "Read the session\u{2019}s details", resultText: info.text)) })
         #expect(service.activity.entries.last?.sessionID == session.id && service.activity.entries.last?.tool == "session_info")
         let guide = try await client.callTool("guide")
         #expect(guide.text == AgentHarness.sessionInstructions)

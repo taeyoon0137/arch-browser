@@ -102,6 +102,14 @@ enum ClaudeCodeAgent {
         jsonLine(["type": "control_request", "request_id": requestID, "request": ["subtype": "interrupt"]])
     }
 
+    /// Switches the running process to `model` from its next message, keeping the conversation; an empty name is the tool's default. 2.1.332 answers with a `control_response` that names the model it resolved, or an error that keeps the model, and the next message's `init` names the model.
+    static func setModel(requestID: String, model: String) -> Data {
+        jsonLine(["type": "control_request", "request_id": requestID, "request": ["subtype": "set_model", "model": model.isEmpty ? "default" : model]])
+    }
+
+    /// The prefix of the request IDs of `setModel(requestID:model:)`.
+    static let setModelRequestPrefix = "arch-model-"
+
     private static func jsonLine(_ object: [String: Any]) -> Data {
         var data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         data.append(0x0A)
@@ -273,6 +281,8 @@ struct ClaudeCodeStreamDecoder {
             return streamEvent(object["event"] as? [String: Any] ?? [:])
         case "control_request":
             return permissionRequest(object)
+        case "control_response":
+            return Self.setModelRefusal(object["response"] as? [String: Any] ?? [:]).map { [.notice($0)] } ?? []
         case "assistant":
             return Self.reportedModel((object["message"] as? [String: Any])?["model"])
         case "rate_limit_event":
@@ -287,6 +297,13 @@ struct ClaudeCodeStreamDecoder {
         default:
             return []
         }
+    }
+
+    /// A refused model switch keeps the model; the notice says so with the tool's reason, as "Model 'x' not found".
+    static func setModelRefusal(_ response: [String: Any]) -> String? {
+        guard response["subtype"] as? String == "error", (response["request_id"] as? String)?.hasPrefix(ClaudeCodeAgent.setModelRequestPrefix) == true else { return nil }
+        let reason = response["error"] as? String ?? localized("an error")
+        return localized("Claude Code kept its model: \(reason).")
     }
 
     /// A `can_use_tool` request for a tool of one of the user's servers goes to Arch's answer; any other control request is denied without asking.
@@ -357,11 +374,14 @@ struct ClaudeCodeStreamDecoder {
         if let usage { events.append(.usage(usage)) }
         if subtype == "error_max_turns" {
             events.append(.turnEnded(.turnLimit))
+        } else if reason == "aborted_streaming" {
+            // An interrupt ends the turn this way; one during a tool call also reports `error_during_execution` with `is_error`, as Claude Code 2.1.332 does.
+            events.append(.turnEnded(.stopped))
         } else if object["is_error"] as? Bool == true || subtype != "success" {
             let detail = (object["result"] as? String) ?? (object["errors"] as? [String])?.joined(separator: " ") ?? localized("Claude Code ended the turn with \(subtype ?? localized("an error")).")
             events.append(.turnFailed(error(of: object, detail: detail)))
         } else {
-            events.append(.turnEnded(reason == "aborted_streaming" ? .stopped : .completed))
+            events.append(.turnEnded(.completed))
         }
         return events
     }

@@ -98,6 +98,7 @@ public struct AgentReaderExcerpt: Equatable {
     @Published var sharesExcerpt = false
     @Published var usesAgentsPersona = false
     @Published var mode: AgentAccessLevel?
+    @Published var tabRange: AgentTabRange?
     @Published var model: AIModelRef?
     @Published var effort: String?
     @Published public var problem: String?
@@ -232,6 +233,7 @@ public struct AgentComposer: View {
                         return .handled
                     }
                 HStack(spacing: 12) {
+                    AgentAttachButton(draft: $context.text)
                     modeMenu
                     modelMenu
                     moreMenu
@@ -247,6 +249,7 @@ public struct AgentComposer: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+            .modifier(AgentDropTarget(draft: $context.text))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -366,6 +369,14 @@ public struct AgentComposer: View {
             // Checked while the chosen mode is the one every new session starts in; checking it makes it so, as Settings ▸ AI ▸ Agents does.
             Toggle(localized("Always Run in This Mode"), isOn: Binding(get: { service.newSessionMode == chosenMode }, set: { if $0 { service.setNewSessionMode(chosenMode) } }))
                 .disabled(!service.canChangeSettings)
+            Divider()
+            // The user's tabs the agent reaches: in Always Allow it acts in all of them, in the other modes it acts in one the user shares for acting.
+            Picker(localized("Tabs"), selection: Binding(get: { chosenTabRange }, set: { context.tabRange = $0 })) {
+                ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Toggle(localized("Always Use This Range"), isOn: Binding(get: { service.settings.newSessionTabRange == chosenTabRange }, set: { if $0 { service.setNewSessionTabRange(chosenTabRange) } }))
+                .disabled(!service.canChangeSettings)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "shield")
@@ -457,6 +468,11 @@ public struct AgentComposer: View {
         context.mode ?? service.newSessionMode
     }
 
+    /// The tab range the user picked, or Settings' range until the user picks one.
+    private var chosenTabRange: AgentTabRange {
+        context.tabRange ?? service.settings.newSessionTabRange
+    }
+
     /// The route's first model until the user picks another.
     private var selectedModel: AIModelRef? {
         if let model = context.model { return models.contains(model) ? model : nil }
@@ -519,6 +535,7 @@ public struct AgentComposer: View {
         var start = AgentService.SessionStart(task: task, personaID: context.personaID, spaceID: context.spaceID, attachedTabIDs: attached,
                                               mode: chosenMode, model: context.model, effort: context.effort.flatMap { effortLevels.contains($0) ? $0 : nil },
                                               usesAgentsPersona: context.usesAgentsPersona)
+        start.tabRange = chosenTabRange
         if !attached.isEmpty { start.reviewedDocument = attachableTab }
         if context.sharesExcerpt, let excerpt = context.readerExcerpt, attached.contains(excerpt.tabID) { start.readerExcerpt = excerpt }
         do {

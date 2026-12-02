@@ -215,7 +215,9 @@ extension AgentToolHost {
         if warns { structured["addressesAgents"] = true }
         var outcome = Outcome(result: AgentToolResult(status: .ok, text: text.joined(separator: "\n"), structured: .object(structured)), site: site,
                               step: "Read the outline of \(handle) on \(site ?? "a page")" + (warns ? ". This page contains text addressed to AI agents." : ""))
-        let read = site.map { localized("Read the outline of \(handle) on \($0)") } ?? localized("Read the outline of \(handle)")
+        // The panel names the tab by its title, or its site, never by the handle agents use.
+        let read = AgentCardText.tabTitle(tab).map { title in site.map { localized("Read the outline of \(title) on \($0)") } ?? localized("Read the outline of \(title)") }
+            ?? site.map { localized("Read the outline of \($0)") } ?? localized("Read the page outline")
         outcome.shownStep = warns ? read + " \u{00B7} " + localized("This page contains text addressed to AI agents.") : read
         return outcome
     }
@@ -366,7 +368,8 @@ extension AgentToolHost {
         var result = AgentToolResult(status: .ok, text: text, structured: .object(structured))
         result.content.append(.image(shot.data, mimeType: "image/jpeg"))
         var outcome = Outcome(result: result, site: site, step: "Took a screenshot of \(handle) on \(site ?? "a page")")
-        outcome.shownStep = site.map { localized("Took a screenshot of \(handle) on \($0)") } ?? localized("Took a screenshot of \(handle)")
+        outcome.shownStep = AgentCardText.tabTitle(tab).map { title in site.map { localized("Took a screenshot of \(title) on \($0)") } ?? localized("Took a screenshot of \(title)") }
+            ?? site.map { localized("Took a screenshot of \($0)") } ?? localized("Took a screenshot")
         return outcome
     }
 
@@ -452,7 +455,7 @@ extension AgentToolHost {
         let typed = state.typedForms[tab.id].flatMap { $0.page == pages ? $0.keys : nil } ?? []
         // `type` with `submit` sends what it types itself.
         let typedIntoForm = (tool == "type" && submits) || (facts?.formKey.map(typed.contains) ?? false)
-        // An in-app session's scope decides Act in Agent Tabs' free steps and P14; an outside client has none.
+        // An in-app session's scope decides only what asks in Ask Before Acting (P13); an outside client has none.
         let siteInScope = client.kind != .inApp || (tab.url.flatMap { client.inAppSession?.scope.contains($0) } ?? false)
         let step = AgentInteraction(tool: tool, tab: access, siteInScope: siteInScope, element: facts, text: text, submits: submits, typedIntoForm: typedIntoForm, pageHost: tab.url?.host)
         let allowances = AgentAllowances(page: state.pageAllowances[tab.id] == pages, site: site.map(state.siteAllowances.contains) ?? false)

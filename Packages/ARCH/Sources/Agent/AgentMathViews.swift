@@ -134,48 +134,12 @@ final class AgentMathAttachment: NSTextAttachment {
     required init?(coder: NSCoder) { nil }
 }
 
-/// A text view that copies a formula as its LaTeX between dollar signs.
+/// A text view that copies plain text: a formula as its LaTeX between dollar signs, and a character that sets what it copies as (`agentCopyText`), such as a task's box, as that.
 final class AgentMathTextView: NSTextView {
     var openLink: ((URL) -> Void)?
 
-    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
-        guard let storage = textStorage else { return super.writeSelection(to: pboard, types: types) }
-        var text = ""
-        for value in selectedRanges {
-            let range = value.rangeValue
-            guard range.length > 0 else { continue }
-            storage.enumerateAttributes(in: range) { attributes, piece, _ in
-                if let math = attributes[.attachment] as? AgentMathAttachment {
-                    text += "$\(math.latex)$"
-                } else {
-                    text += storage.attributedSubstring(from: piece).string
-                }
-            }
-        }
-        pboard.clearContents()
-        return pboard.setString(text, forType: .string)
-    }
-
-    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
-
-    override func clicked(onLink link: Any, at charIndex: Int) {
-        if let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) { openLink?(url) }
-    }
-}
-
-/// A paragraph with inline LaTeX, drawn by TextKit 2 in the font and line spacing the panel's text uses and in its colors, so that it reads as the paragraphs around it.
-struct AgentMathText: NSViewRepresentable {
-    enum Emphasis { case none, title, headline }
-
-    let text: String
-    /// The inline Markdown of a piece of text, before the panel's styling.
-    let inline: (String) -> AttributedString
-    let textStyle: NSFont.TextStyle
-    var emphasis: Emphasis = .none
-    var isSecondary = false
-    @Environment(\.openURL) private var openURL
-
-    func makeNSView(context: Context) -> AgentMathTextView {
+    /// A view for reading: selectable, not editable, with no background, inset, or padding, and as tall as its text.
+    static func makeReadOnly() -> AgentMathTextView {
         let view = AgentMathTextView(usingTextLayoutManager: true)
         view.isEditable = false
         view.isSelectable = true
@@ -191,23 +155,232 @@ struct AgentMathText: NSViewRepresentable {
         return view
     }
 
+    /// The size of the laid-out text at the proposed width, or at its own width when none is proposed, up to `widest`.
+    func fittingSize(for proposal: ProposedViewSize, widest: CGFloat = 10_000) -> CGSize? {
+        let proposed = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let width = proposed ?? widest
+        frame.size.width = width
+        textContainer?.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        guard let layout = textLayoutManager, let storage = textStorage else { return nil }
+        // A centered or trailing text is measured at its own width as leading text, whose used width is its lines' and not the container's.
+        let realigned = proposed == nil && textAlignment != .natural && textAlignment != .left && storage.length > 0
+        if realigned { Self.align(storage, .natural) }
+        layout.ensureLayout(for: layout.documentRange)
+        let used = layout.usageBoundsForTextContainer
+        if realigned {
+            Self.align(storage, textAlignment)
+            contentDidChange(refreshing: false)
+        }
+        let size = CGSize(width: proposed == nil ? ceil(used.width) : width, height: ceil(used.height))
+        frame.size = size
+        return size
+    }
+
+    /// Sets the alignment of every paragraph of a text.
+    static func align(_ storage: NSTextStorage, _ alignment: NSTextAlignment) {
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        storage.enumerateAttribute(.paragraphStyle, in: whole) { value, range, _ in
+            let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            style.alignment = alignment
+            storage.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        storage.endEditing()
+    }
+
+    /// The plain text of a range: line separators as line breaks, formulas as their LaTeX, and characters with `agentCopyText` as that text.
+    static func plainText(of storage: NSAttributedString, in range: NSRange) -> String {
+        var text = ""
+        storage.enumerateAttributes(in: range) { attributes, piece, _ in
+            if let copy = attributes[.agentCopyText] as? String {
+                text += String(repeating: copy, count: piece.length)
+            } else if let math = attributes[.attachment] as? AgentMathAttachment {
+                text += "$\(math.latex)$"
+            } else {
+                text += storage.attributedSubstring(from: piece).string.replacingOccurrences(of: "\u{2028}", with: "\n")
+            }
+        }
+        return text
+    }
+
+    override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let storage = textStorage else { return super.writeSelection(to: pboard, types: types) }
+        var text = ""
+        for value in selectedRanges {
+            let range = value.rangeValue
+            guard range.length > 0 else { continue }
+            text += Self.plainText(of: storage, in: range)
+        }
+        pboard.clearContents()
+        return pboard.setString(text, forType: .string)
+    }
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    override func clicked(onLink link: Any, at charIndex: Int) {
+        if let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) { openLink?(url) }
+    }
+
+    // MARK: The reply's selection
+
+    /// The selection across the reply this text belongs to, which a drag in it starts; nil outside a reply, where the text selects on its own.
+    weak var replySelection: AgentReplySelection?
+    var selectionKey: [Int] = []
+    var selectionSeparator = "\n\n"
+    /// The alignment the text's paragraphs have, which measuring its own width sets aside.
+    var textAlignment: NSTextAlignment = .natural
+    /// The range the reply's selection shows in this text, and whether in the focused color.
+    private var shownSelection: (range: NSRange, active: Bool)?
+
+    /// Draws the reply's selection again after the text changed, which drops what was drawn over the old text.
+    func contentDidChange(refreshing: Bool = true) {
+        guard let shown = shownSelection else { return }
+        shownSelection = nil
+        showSelection(shown.range, active: shown.active)
+        if refreshing { replySelection?.refresh() }
+    }
+
+    /// Joins the selection of the reply the environment names, at the place in reading order it gives.
+    func join(_ environment: EnvironmentValues) {
+        if replySelection !== environment.agentReplySelection { replySelection?.unregister(self) }
+        replySelection = environment.agentReplySelection
+        selectionKey = environment.agentSelectionKey
+        selectionSeparator = environment.agentSelectionSeparator
+        if window != nil { replySelection?.register(self) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { replySelection?.unregister(self) } else { replySelection?.register(self) }
+    }
+
+    /// A drag selects across the reply; a double or triple click selects a word or paragraph in this text alone, and a click on a link opens it.
+    override func mouseDown(with event: NSEvent) {
+        guard let replySelection, event.clickCount == 1, !isOnLink(event) else {
+            replySelection?.clear()
+            return super.mouseDown(with: event)
+        }
+        replySelection.track(event, from: self)
+    }
+
+    private func isOnLink(_ event: NSEvent) -> Bool {
+        guard let window, let storage = textStorage else { return false }
+        let index = characterIndex(for: window.convertPoint(toScreen: event.locationInWindow))
+        guard index != NSNotFound, index < storage.length else { return false }
+        return storage.attribute(.link, at: index, effectiveRange: nil) != nil
+    }
+
+    /// The reply's selection, filled behind the text: TextKit 2 draws the text in its layout fragments above this view's own drawing.
+    override func draw(_ dirtyRect: NSRect) {
+        if let shown = shownSelection, shown.range.length > 0, let layout = textLayoutManager, let content = layout.textContentManager,
+           let start = content.location(content.documentRange.location, offsetBy: shown.range.location),
+           let end = content.location(start, offsetBy: shown.range.length), let range = NSTextRange(location: start, end: end) {
+            (shown.active ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor).setFill()
+            let origin = textContainerOrigin
+            // A text laid out lazily has no segment frames until its layout is ensured.
+            layout.ensureLayout(for: range)
+            layout.enumerateTextSegments(in: range, type: .selection, options: []) { _, frame, _, _ in
+                frame.offsetBy(dx: origin.x, dy: origin.y).fill()
+                return true
+            }
+        }
+        super.draw(dirtyRect)
+    }
+
+    override func copy(_ sender: Any?) {
+        if let replySelection, replySelection.hasSelection { _ = replySelection.writeSelection(to: .general) } else { super.copy(sender) }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        if let replySelection { replySelection.selectAll() } else { super.selectAll(sender) }
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copy(_:)), replySelection?.hasSelection == true { return true }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        DispatchQueue.main.async { [weak self] in self?.replySelection?.refresh() }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        DispatchQueue.main.async { [weak self] in self?.replySelection?.refresh() }
+        return super.resignFirstResponder()
+    }
+}
+
+extension AgentMathTextView: AgentReplySegment {
+    var segmentView: NSView { self }
+    var selectableLength: Int { textStorage?.length ?? 0 }
+
+    func selectionOffset(at windowPoint: NSPoint) -> Int {
+        // A point beside the text, or above or below it, counts as the nearest point inside it.
+        var point = convert(windowPoint, from: nil)
+        point.x = min(max(point.x, bounds.minX), bounds.maxX)
+        point.y = min(max(point.y, bounds.minY), bounds.maxY)
+        let index = characterIndexForInsertion(at: point)
+        return index == NSNotFound ? 0 : min(max(index, 0), selectableLength)
+    }
+
+    /// The reply's selection draws behind the text in the system's selection colors, the same in every text of the reply whichever has the focus (`draw(_:)`).
+    func showSelection(_ range: NSRange?, active: Bool) {
+        let shown = range.map { (range: $0, active: active) }
+        guard shownSelection?.range != shown?.range || shownSelection?.active != shown?.active else { return }
+        shownSelection = shown
+        needsDisplay = true
+    }
+
+    func selectionText(in range: NSRange) -> String {
+        guard let storage = textStorage else { return "" }
+        let whole = NSRange(location: 0, length: storage.length)
+        return Self.plainText(of: storage, in: NSIntersectionRange(range, whole))
+    }
+}
+
+/// A paragraph with inline LaTeX, drawn by TextKit 2 in the font and line spacing the panel's text uses and in its colors, so that it reads as the paragraphs around it.
+struct AgentMathText: NSViewRepresentable {
+    /// A heading's weight, or a table header cell's semibold.
+    enum Emphasis { case none, title, headline, strong }
+
+    let text: String
+    /// The inline Markdown of a piece of text, before the panel's styling.
+    let inline: (String) -> AttributedString
+    let textStyle: NSFont.TextStyle
+    var emphasis: Emphasis = .none
+    var isSecondary = false
+    /// The alignment of its lines, as a table column's.
+    var alignment: NSTextAlignment = .natural
+    @Environment(\.openURL) private var openURL
+
+    final class Coordinator {
+        var drawn: (text: String, textStyle: NSFont.TextStyle, emphasis: Emphasis, isSecondary: Bool, alignment: NSTextAlignment)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> AgentMathTextView {
+        AgentMathTextView.makeReadOnly()
+    }
+
     func updateNSView(_ view: AgentMathTextView, context: Context) {
         view.openLink = { openURL($0) }
+        view.join(context.environment)
+        view.textAlignment = alignment
+        // A streaming reply updates often; the text is built again only when it changes.
+        if let drawn = context.coordinator.drawn, drawn.text == text, drawn.textStyle == textStyle, drawn.emphasis == emphasis, drawn.isSecondary == isSecondary, drawn.alignment == alignment { return }
+        context.coordinator.drawn = (text, textStyle, emphasis, isSecondary, alignment)
         let content = attributedText()
-        if view.textStorage?.isEqual(to: content) != true { view.textStorage?.setAttributedString(content) }
+        if view.textStorage?.isEqual(to: content) != true {
+            view.textStorage?.setAttributedString(content)
+            view.contentDidChange()
+        }
         view.setAccessibilityLabel(text)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AgentMathTextView, context: Context) -> CGSize? {
-        let width = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 10_000
-        view.frame.size.width = width
-        view.textContainer?.size = CGSize(width: width, height: .greatestFiniteMagnitude)
-        guard let layout = view.textLayoutManager else { return nil }
-        layout.ensureLayout(for: layout.documentRange)
-        let used = layout.usageBoundsForTextContainer
-        let size = CGSize(width: proposal.width == nil ? ceil(used.width) : width, height: ceil(used.height))
-        view.frame.size = size
-        return size
+        view.fittingSize(for: proposal)
     }
 
     /// The font the panel's text uses for this block: Body or Callout, or a heading's.
@@ -218,6 +391,7 @@ struct AgentMathText: NSViewRepresentable {
             let title = NSFont.preferredFont(forTextStyle: .title3)
             return NSFont.systemFont(ofSize: title.pointSize, weight: .semibold)
         case .headline: return NSFont.preferredFont(forTextStyle: .headline)
+        case .strong: return NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: textStyle).pointSize, weight: .semibold)
         }
     }
 
@@ -225,6 +399,7 @@ struct AgentMathText: NSViewRepresentable {
         let font = baseFont
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = emphasis == .title ? 2 : 4
+        paragraph.alignment = alignment
         let color: NSColor = isSecondary ? .secondaryLabelColor : .labelColor
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
         let result = NSMutableAttributedString()
@@ -287,13 +462,17 @@ struct AgentMathText: NSViewRepresentable {
 
 // MARK: Display LaTeX
 
-/// A formula on its own line, 15 percent larger than the text, scrolling sideways when it is wider than the panel. LaTeX that SwiftMath cannot read shows as written, in the code font.
+/// A formula on its own line, 15 percent larger than the text, scrolling sideways when it is wider than the panel. LaTeX that SwiftMath cannot read shows as written, in the code font. A selection across the reply covers it whole and copies it as its LaTeX between double dollar signs.
 struct AgentMathBlock: View {
     let latex: String
     let textStyle: NSFont.TextStyle
     var isSecondary = false
 
     var body: some View {
+        formula.overlay(AgentSelectionMark(text: { [latex] in "$$\(latex)$$" }).allowsHitTesting(false))
+    }
+
+    @ViewBuilder private var formula: some View {
         let size = (NSFont.preferredFont(forTextStyle: textStyle).pointSize * 1.15).rounded()
         if agentMathLabel(latex, fontSize: size, mode: .display, isSecondary: isSecondary) != nil {
             ScrollView(.horizontal) {
@@ -342,16 +521,24 @@ struct AgentHTMLOutput: View {
     let html: String
     @Environment(\.openURL) private var openURL
     @State private var height: CGFloat = 40
+    /// The page's text as it last read, which a selection across the reply copies.
+    @State private var text = AgentHTMLText()
 
     var body: some View {
-        AgentHTMLWebView(html: html, openLink: { openURL($0) }, height: $height)
+        AgentHTMLWebView(html: html, openLink: { openURL($0) }, height: $height, text: text)
             .frame(height: height)
             .frame(maxWidth: .infinity)
             // On the code block's fill, which shows through a page that sets no background of its own.
             .background(Color(nsColor: .quaternarySystemFill))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(AgentSelectionMark(text: { [text] in text.value }, cornerRadius: 10).allowsHitTesting(false))
             .accessibilityLabel(localized("HTML output"))
     }
+}
+
+/// The text an HTML output's page shows, read again each time the page reports a new height.
+final class AgentHTMLText {
+    var value = ""
 }
 
 final class AgentHTMLWKWebView: WKWebView {
@@ -364,6 +551,7 @@ struct AgentHTMLWebView: NSViewRepresentable {
     let html: String
     let openLink: (URL) -> Void
     @Binding var height: CGFloat
+    var text = AgentHTMLText()
 
     /// The page reports its height whenever it changes.
     static let heightScript = """
@@ -405,6 +593,7 @@ struct AgentHTMLWebView: NSViewRepresentable {
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
         AgentHTMLTransparency.apply(to: view)
+        context.coordinator.webView = view
         context.coordinator.loaded = html
         view.loadHTMLString(Self.document(html), baseURL: nil)
         return view
@@ -424,13 +613,27 @@ struct AgentHTMLWebView: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: AgentHTMLWebView
         var loaded = ""
+        weak var webView: WKWebView?
         lazy var handler = AgentHTMLHeightHandler { [weak self] value in
             guard let self else { return }
             let height = min(max(value, 20), 4000)
             if abs(height - self.parent.height) > 0.5 { self.parent.height = height }
+            self.readText()
         }
 
         init(_ parent: AgentHTMLWebView) { self.parent = parent }
+
+        /// Reads the text the page shows, for a selection across the reply to copy.
+        func readText() {
+            let text = parent.text
+            webView?.evaluateJavaScript("document.body ? document.body.innerText : \"\"") { result, _ in
+                if let value = result as? String { text.value = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            readText()
+        }
 
         /// The page itself and its frames load in place; a link the user follows opens in Arch.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {

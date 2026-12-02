@@ -90,7 +90,7 @@ extension AgentToolHost {
                 let line = run.ok == true ? "The script in \(handle) returned:" : "The script in \(handle) threw:"
                 return Outcome(result: AgentToolResult(status: run.ok == true ? .ok : .error, code: run.ok == true ? nil : "scriptThrew",
                                                        text: line + "\n" + AgentUntrusted.wrap(limited, url: tab.url ?? URL(string: "about:blank")!), structured: .object(structured)),
-                               site: site, step: "Run a script in \(handle)", decision: decision)
+                               site: site, step: "Run a script in \(handle)", shownStep: Self.scriptStep(tab, ran: run.ok == true), decision: decision)
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -142,7 +142,7 @@ extension AgentToolHost {
             self.host.setCookies([cookie], for: tab.id) { done.resume() }
         }
         return Outcome(result: AgentToolResult(status: .ok, text: "Stored the cookie \(name) for \(domain) in \(handle)'s Persona.", structured: ["tab": .string(handle), "name": .string(name), "domain": .string(domain)]),
-                       site: AgentActivityEntry.site(of: tab.url!), step: "Set a cookie in \(handle)", decision: decision)
+                       site: AgentActivityEntry.site(of: tab.url!), step: "Set a cookie in \(handle)", shownStep: AgentCardText.tabName(tab).map { localized("Set a cookie in \($0)") } ?? localized("Set a cookie"), decision: decision)
     }
 
     /// delete_cookies: removes the tab's site's cookies with a name, or all of them, from the tab's Persona.
@@ -159,7 +159,13 @@ extension AgentToolHost {
         }
         let what = name.map { "the cookie \($0)" } ?? "every cookie"
         return Outcome(result: AgentToolResult(status: .ok, text: "Deleted \(what) for \(host) from \(handle)'s Persona.", structured: ["tab": .string(handle), "site": .string(host)]),
-                       site: AgentActivityEntry.site(of: tab.url!), step: "Delete cookies in \(handle)", decision: decision)
+                       site: AgentActivityEntry.site(of: tab.url!), step: "Delete cookies in \(handle)", shownStep: AgentCardText.tabName(tab).map { localized("Deleted cookies in \($0)") } ?? localized("Deleted cookies"), decision: decision)
+    }
+
+    /// run_script's step as the panel shows it, naming the tab by its title or site: done when the script returned, and as the request when it threw, so that the step's reason follows.
+    static func scriptStep(_ tab: AgentTabInfo, ran: Bool) -> String {
+        guard let name = AgentCardText.tabName(tab) else { return ran ? localized("Ran a script") : localized("Run a script") }
+        return ran ? localized("Ran a script in \(name)") : localized("Run a script in \(name)")
     }
 
     /// Whether a cookie's domain is the host or one of its parent domains.

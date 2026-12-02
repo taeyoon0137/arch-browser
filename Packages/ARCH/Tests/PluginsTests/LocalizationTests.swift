@@ -16,6 +16,7 @@ final class PluginsLocalizationTests: XCTestCase {
         XCTAssertEqual(strings["The plugin has stopped."], "플러그인이 중단되었습니다.")
         XCTAssertEqual(strings["%@ and %lld more"], "%1$@ 외 %2$lld개")
         XCTAssertEqual(strings["“%@” is not a site pattern."], "“%@” 항목은 사이트 패턴이 아닙니다.")
+        XCTAssertEqual(strings["The plugin changed in its Persona while Arch copied it. Try again."], "Arch가 플러그인을 복사하는 동안 해당 Persona에서 플러그인이 변경되었습니다. 다시 시도하세요.")
     }
 }
 

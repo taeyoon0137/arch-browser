@@ -71,7 +71,7 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
             }
         }
         // Words with an underscore, such as hand_to_user or max_chars, must come from the catalog or outside programs' tools beside it.
-        let catalog = AgentToolCatalog.tools + [AgentToolCatalog.renameTab, AgentToolCatalog.watchEvents]
+        let catalog = AgentToolCatalog.tools + [AgentToolCatalog.renameTab, AgentToolCatalog.watchEvents, AgentToolCatalog.proposeHook]
         var known = Set(catalog.map(\.name))
         for tool in catalog {
             for parameter in tool.parameters {
@@ -104,15 +104,15 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
             ("wait_for", "url", []),
             ("wait_for", "ref", []),
             ("wait_for", "load", []),
-            ("list_tabs", "scope", ["shared", "all"]),
+            ("list_tabs", "scope", ["shared"]),
+            ("request_tab", "access", ["read", "act"]),
             ("request_approval", "kind", ["purchase", "send", "delete", "download", "other"]),
             ("hand_to_user", nil, []),
+            ("answer_sign_in", nil, []),
             ("run_script", nil, []),
             ("read_cookies", nil, []),
             ("set_cookie", nil, []),
             ("delete_cookies", nil, []),
-            ("list_sessions", nil, []),
-            ("read_session", nil, []),
         ]
         for use in uses {
             let tool = try #require(AgentToolCatalog.tool(named: use.tool), "\(use.tool)")
@@ -188,6 +188,52 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
         #expect(outside.instructions == AgentHarness.mcpInstructions && outside.instructions.contains("request_approval"))
         #expect(bound.instructions == AgentHarness.boundMCPInstructions && !bound.instructions.contains("request_approval"))
         #expect(AgentHarness.guideResult(arguments: ["topic": "browsing"]).text.contains("open_tab"))
+    }
+
+    /// Each text says what the code does in each mode: the session guide names the tab range and acting through request_tab, the outside guide names no tool that only sessions started in Arch have, and no text keeps a rule that holds only in some modes as if it held in all.
+    @Test func guidanceMatchesEachMode() throws {
+        let session = AgentHarness.sessionInstructions
+        for phrase in ["scope all", "tab range", "request_tab with access act", "In Always Allow you act", "list_sessions", "read_session", "list_files", "read_file", "write_file", "watch_tab",
+                       "Read Only refuses it, Ask Before Acting asks the user on a card", "the user's own tabs only the user closes"] {
+            #expect(session.contains(phrase), "\(phrase)")
+        }
+        for phrase in ["for reading only", "Touch ID", "request read access"] { #expect(!session.contains(phrase), "\(phrase)") }
+        // The outside guide names no tool that only sessions started in Arch have.
+        for tool in ["list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "unwatch", "list_sessions", "read_session", "scope all"] {
+            #expect(!AgentHarness.instructions.contains(tool), "\(tool)")
+            #expect(!AgentHarness.mcpInstructions.contains(tool), "\(tool)")
+        }
+        #expect(AgentHarness.instructions.contains("in Always Allow you act there without asking"))
+        let sessionTopics = AgentGuideTopic.allCases.map { AgentHarness.guideResult(arguments: ["topic": .string($0.rawValue)], inSession: true).text }
+        let texts = [AgentHarness.instructions, AgentHarness.mcpInstructions, session] + AgentGuideTopic.allCases.map(\.text) + sessionTopics
+        for text in texts {
+            for stale in ["asks the user first", "Every action in a tab the user shared asks", "do not work around it through other fields", "you never learn where they are saved",
+                          "agents never take", "request read access", "which are for reading only", "the user allows it with Touch ID"] {
+                #expect(!text.contains(stale), "\(stale)")
+            }
+        }
+        // Downloads: Read Only refuses, Act in Agent Tabs and Always Allow download without asking, and a session reads the files.
+        let downloads = AgentHarness.guideResult(arguments: ["topic": "downloads"], inSession: true).text
+        #expect(downloads.contains("Read Only refuses it") && downloads.contains("Act in Agent Tabs and Always Allow download without asking") && downloads.contains("read_file"))
+        #expect(AgentHarness.text(for: .downloads).contains("Act in Agent Tabs and Always Allow download without asking"))
+        // An HTTP sign-in: the agent answers it in Act in Agent Tabs and Always Allow.
+        #expect(AgentHarness.text(for: .troubleshooting).contains("you answer an HTTP sign-in with answer_sign_in"))
+        // Personal data and submissions ask only in Ask Before Acting, and a site that ignores input may take run_script.
+        let forms = AgentHarness.text(for: .forms)
+        #expect(forms.contains("In Ask Before Acting, typing personal data") && forms.contains("In Ask Before Acting, submitting asks") && forms.contains("run_script"))
+        // Every text that sends the agent to the user asks for the user's language.
+        for text in [AgentHarness.mcpInstructions, AgentHarness.boundMCPInstructions, AgentHarness.entrySkill(cliPath: "/arch-cli").body, AgentHarness.instructions, session] {
+            #expect(text.contains("language the user writes in"))
+        }
+        for text in texts where text.contains("hand_to_user with") { #expect(text.contains("hand_to_user with a message in the user's language")) }
+        func description(_ tool: String, _ parameter: String) throws -> String {
+            try #require(AgentToolCatalog.tool(named: tool)?.parameters.first { $0.name == parameter }?.description, "\(tool) \(parameter)")
+        }
+        for (tool, parameter) in [("ask_user", "question"), ("ask_user", "choices"), ("request_approval", "summary"), ("hand_to_user", "message"), ("request_tab", "reason"),
+                                  ("propose_hook", "name"), ("begin_stage", "title")] {
+            #expect(try description(tool, parameter).contains("in the user's language"), "\(tool) \(parameter)")
+        }
+        #expect(AgentToolCatalog.tool(named: "hand_to_user")?.description.contains("a step that needs something only the user has") == true)
     }
 
     @Test func sessionSkillsAreTheTopicsButCLI() throws {

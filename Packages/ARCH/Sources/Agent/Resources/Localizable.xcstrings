@@ -191,12 +191,162 @@
         }
       }
     },
+    "a click" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클릭"
+          }
+        }
+      }
+    },
+    "a command run" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 실행"
+          }
+        }
+      }
+    },
+    "A control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구매, 보내기, 삭제처럼 되돌릴 수 없는 단계로 보이는 컨트롤은 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
+    "a cookie change" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 변경"
+          }
+        }
+      }
+    },
+    "a cookie deletion" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 삭제"
+          }
+        }
+      }
+    },
+    "A download from an agent tab asks the user in Read Only and Ask Before Acting; the other modes allow it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 탭의 다운로드는 읽기 전용과 작업 전에 묻기에서 사용자에게 묻고, 다른 모드에서는 허용합니다."
+          }
+        }
+      }
+    },
+    "A download from an agent tab follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes allow it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 탭의 다운로드는 세션 모드를 따릅니다. 읽기 전용은 거부하고, 작업 전에 묻기는 사용자에게 묻고, 나머지 모드는 허용합니다."
+          }
+        }
+      }
+    },
+    "a file choice" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 선택"
+          }
+        }
+      }
+    },
+    "a file list" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 목록"
+          }
+        }
+      }
+    },
+    "a file read" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 읽기"
+          }
+        }
+      }
+    },
+    "a file write" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 쓰기"
+          }
+        }
+      }
+    },
+    "a history search" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "방문 기록 검색"
+          }
+        }
+      }
+    },
+    "a hook" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅"
+          }
+        }
+      }
+    },
+    "a hover" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "포인터 올리기"
+          }
+        }
+      }
+    },
+    "a key press" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 누르기"
+          }
+        }
+      }
+    },
     "A new space" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "새 스페이스"
+            "value" : "새 Space"
           }
         }
       }
@@ -211,12 +361,142 @@
         }
       }
     },
+    "A page's file chooser follows the session's mode: in Act in Agent Tabs and Always Allow the agent answers it with choose_files, and otherwise the user picks in Arch's panel." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지의 파일 선택기는 세션의 모드를 따릅니다. 에이전트 탭에서 작업과 항상 허용 모드에서는 에이전트가 choose_files로 응답하고, 그 밖의 모드에서는 사용자가 Arch 패널에서 고릅니다."
+          }
+        }
+      }
+    },
+    "A page's file chooser follows the session's mode: Read Only refuses it, in Ask Before Acting the user picks in Arch's panel, and in Act in Agent Tabs and Always Allow the agent answers it with choose_files." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지의 파일 선택은 세션 모드를 따릅니다. 읽기 전용은 거부하고, 작업 전에 묻기 모드에서는 사용자가 Arch 패널에서 고르며, 에이전트 탭에서 작업과 항상 허용 모드에서는 에이전트가 choose_files로 답합니다."
+          }
+        }
+      }
+    },
+    "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 탭의 권한 요청은 세션의 모드를 따릅니다. 읽기 전용은 거부하고, 작업 전에 묻기는 사용자에게 묻고, 다른 모드는 허용합니다."
+          }
+        }
+      }
+    },
+    "a plugin install" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 설치"
+          }
+        }
+      }
+    },
     "A program is asking to use Arch" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "프로그램이 Arch 사용을 요청하고 있습니다"
+          }
+        }
+      }
+    },
+    "a screenshot" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크린샷"
+          }
+        }
+      }
+    },
+    "a script run" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트 실행"
+          }
+        }
+      }
+    },
+    "a scroll" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크롤"
+          }
+        }
+      }
+    },
+    "a sign-in answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 응답"
+          }
+        }
+      }
+    },
+    "A step on a CAPTCHA or bot check follows the session's mode, as any step does." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CAPTCHA나 봇 확인에서의 단계도 다른 단계와 마찬가지로 세션의 모드를 따릅니다."
+          }
+        }
+      }
+    },
+    "a tab name" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 이름"
+          }
+        }
+      }
+    },
+    "a tab watch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 감시"
+          }
+        }
+      }
+    },
+    "a wait" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기다리기"
+          }
+        }
+      }
+    },
+    "a wait for your answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 기다리기"
           }
         }
       }
@@ -237,6 +517,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트 탭에서 작업"
+          }
+        }
+      }
+    },
+    "Add the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 추가"
+          }
+        }
+      }
+    },
+    "Add a tab to your favorites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 즐겨찾기에 추가"
           }
         }
       }
@@ -347,6 +647,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트(로그인 없음)"
+          }
+        }
+      }
+    },
+    "Agents close and act only in their own agent tabs and the tabs the user shared with them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트는 자신의 에이전트 탭과 사용자가 공유한 탭에서만 탭을 닫고 작업합니다."
+          }
+        }
+      }
+    },
+    "Agents close only their own agent tabs, and act only in them, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트는 자기 에이전트 탭만 닫습니다. 작업은 자기 탭, 사용자가 작업용으로 공유한 탭, 그리고 항상 허용 모드에서는 세션의 탭 범위 안에 있는 사용자 탭에서만 합니다."
+          }
+        }
+      }
+    },
+    "Agents never need your passwords or codes. Type them only into the page after Take Over." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게는 암호나 코드가 필요하지 않습니다. 직접 제어한 다음 페이지에만 입력하세요."
+          }
+        }
+      }
+    },
+    "All Personas’ Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 Persona의 탭"
           }
         }
       }
@@ -501,6 +841,26 @@
         }
       }
     },
+    "Always Use This Range" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 이 범위 사용"
+          }
+        }
+      }
+    },
+    "An address no page showed asks the user, since it can carry what the agent read elsewhere." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어떤 페이지에도 나오지 않은 주소는 에이전트가 다른 곳에서 읽은 내용을 담을 수 있으므로 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
     "An agent finished a task in Arch" : {
       "localizations" : {
         "ko" : {
@@ -531,12 +891,32 @@
         }
       }
     },
+    "an option choice" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "옵션 선택"
+          }
+        }
+      }
+    },
     "Another program tried to use this session’s access." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 프로그램이 이 세션의 접근 권한을 사용하려고 했습니다."
+          }
+        }
+      }
+    },
+    "another session’s conversation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 세션의 대화"
           }
         }
       }
@@ -567,6 +947,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%2$@에서 에이전트의 %1$@ 요청 승인"
+          }
+        }
+      }
+    },
+    "Arch cannot record the Agents Persona until it reads its agent settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 에이전트 설정을 읽기 전에는 에이전트 Persona를 기록할 수 없습니다."
+          }
+        }
+      }
+    },
+    "Arch dismissed the alert." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 알림을 닫았습니다."
           }
         }
       }
@@ -631,6 +1031,26 @@
         }
       }
     },
+    "Attach" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부"
+          }
+        }
+      }
+    },
+    "Attach Files or Folders" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 또는 폴더 첨부"
+          }
+        }
+      }
+    },
     "Attach Tab" : {
       "localizations" : {
         "ko" : {
@@ -651,12 +1071,42 @@
         }
       }
     },
+    "browser events" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 이벤트"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "취소"
+          }
+        }
+      }
+    },
+    "Change Arch's appearance" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch의 모양 변경"
+          }
+        }
+      }
+    },
+    "Change your sidebar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바 변경"
           }
         }
       }
@@ -747,6 +1197,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 세션에서 읽을 탭 선택"
+          }
+        }
+      }
+    },
+    "Choose a tab for this session to read and act in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션이 읽고 작업할 탭 선택"
           }
         }
       }
@@ -921,6 +1381,16 @@
         }
       }
     },
+    "Control a tab's media" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 미디어 제어"
+          }
+        }
+      }
+    },
     "Controlled a tab’s media" : {
       "localizations" : {
         "ko" : {
@@ -947,6 +1417,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "복사"
+          }
+        }
+      }
+    },
+    "Copy Reply" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 복사"
+          }
+        }
+      }
+    },
+    "Copy Result" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과 복사"
+          }
+        }
+      }
+    },
+    "Copy Steps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단계 복사"
           }
         }
       }
@@ -981,6 +1481,26 @@
         }
       }
     },
+    "Delete the folder “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 삭제: “%@”"
+          }
+        }
+      }
+    },
+    "Delete the space “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 삭제: “%@”"
+          }
+        }
+      }
+    },
     "Deleted %lld folders" : {
       "localizations" : {
         "ko" : {
@@ -996,7 +1516,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 %lld개 지움"
+            "value" : "Space %lld개 지움"
           }
         }
       }
@@ -1016,7 +1536,27 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 1개 지움"
+            "value" : "Space 1개 지움"
+          }
+        }
+      }
+    },
+    "Deleted cookies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키를 삭제함"
+          }
+        }
+      }
+    },
+    "Deleted cookies in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 쿠키를 삭제함"
           }
         }
       }
@@ -1026,7 +1566,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "삭제된 페르소나"
+            "value" : "삭제된 Persona"
           }
         }
       }
@@ -1036,7 +1576,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "삭제된 스페이스"
+            "value" : "삭제된 Space"
           }
         }
       }
@@ -1056,7 +1596,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스를 지움"
+            "value" : "Space를 지움"
           }
         }
       }
@@ -1201,12 +1741,52 @@
         }
       }
     },
+    "Edit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집"
+          }
+        }
+      }
+    },
+    "Edit and Resend" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집 후 다시 보내기"
+          }
+        }
+      }
+    },
+    "Edit in the message field" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 입력란에서 편집"
+          }
+        }
+      }
+    },
     "Effort" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "노력 수준"
+          }
+        }
+      }
+    },
+    "End the split view of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "분할 화면 끝내기: “%@”"
           }
         }
       }
@@ -1227,6 +1807,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "분할 화면을 끝냄"
+          }
+        }
+      }
+    },
+    "Enter a pattern." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패턴을 입력하세요."
+          }
+        }
+      }
+    },
+    "Every action in a tab the user shared asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자가 공유한 탭에서의 모든 작업은 사용자에게 묻습니다."
           }
         }
       }
@@ -1311,6 +1911,26 @@
         }
       }
     },
+    "Hand Back (⌥⌘T)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "돌려주기(⌥⌘T)"
+          }
+        }
+      }
+    },
+    "Hide Result" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과 숨기기"
+          }
+        }
+      }
+    },
     "Hover over %@" : {
       "localizations" : {
         "ko" : {
@@ -1331,6 +1951,76 @@
         }
       }
     },
+    "HTML output" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTML 출력"
+          }
+        }
+      }
+    },
+    "In Ask Before Acting and Act in Agent Tabs, every action in a tab the user shared asks the user; Always Allow acts there without asking." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 전에 묻기와 에이전트 탭에서 작업 모드에서는 사용자가 공유한 탭의 모든 동작을 사용자에게 묻습니다. 항상 허용은 묻지 않고 실행합니다."
+          }
+        }
+      }
+    },
+    "In Ask Before Acting, a control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 전에 묻기 모드에서는 구매, 전송, 삭제처럼 되돌릴 수 없는 단계로 보이는 컨트롤을 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
+    "In Ask Before Acting, submitting a form with password, code, payment, or personal fields asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 전에 묻기 모드에서는 비밀번호, 코드, 결제, 개인정보 필드가 있는 양식을 제출할 때 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
+    "In Ask Before Acting, submitting what the agent typed to another site asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 전에 묻기 모드에서는 에이전트가 입력한 내용을 다른 사이트로 제출할 때 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
+    "In Ask Before Acting, typing into a field for personal data asks the user, who sees the exact text." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 전에 묻기 모드에서는 개인정보 필드에 입력할 때 사용자에게 정확한 내용을 보여 주고 묻습니다."
+          }
+        }
+      }
+    },
+    "In Read Only and Ask Before Acting the dialog waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 전용과 작업 전에 묻기에서는 대화상자가 Arch에서 사용자를 기다립니다. 다른 모드에서는 Arch가 대화상자를 수락하고, 사용자가 먼저 응답하지 않으면 에이전트가 answer_sign_in으로 로그인에 응답합니다."
+          }
+        }
+      }
+    },
     "Included in your subscription" : {
       "localizations" : {
         "ko" : {
@@ -1346,7 +2036,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 페르소나의 탭이 방문하는 사이트를 방문할 때마다 확인할 수 있습니다."
+            "value" : "%@ Persona의 탭이 방문하는 사이트를 방문할 때마다 확인할 수 있습니다."
           }
         }
       }
@@ -1356,7 +2046,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 페르소나의 방문 기록을 검색할 수 있습니다."
+            "value" : "%@ Persona의 방문 기록을 검색할 수 있습니다."
           }
         }
       }
@@ -1406,7 +2096,17 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 목록을 확인함"
+            "value" : "Space 목록을 확인함"
+          }
+        }
+      }
+    },
+    "Listed the tabs in reach" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근할 수 있는 탭 목록을 확인함"
           }
         }
       }
@@ -1446,7 +2146,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 %lld개 만듦"
+            "value" : "Space %lld개 만듦"
           }
         }
       }
@@ -1466,7 +2166,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 1개 만듦"
+            "value" : "Space 1개 만듦"
           }
         }
       }
@@ -1486,7 +2186,27 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스를 만듦"
+            "value" : "Space를 만듦"
+          }
+        }
+      }
+    },
+    "Make the folder “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 만들기: “%@”"
+          }
+        }
+      }
+    },
+    "Make the space “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 만들기: “%@”"
           }
         }
       }
@@ -1521,12 +2241,52 @@
         }
       }
     },
+    "Model: %@. Another model takes over from the next message." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델: %@. 다른 모델을 고르면 다음 메시지부터 그 모델이 이어받습니다."
+          }
+        }
+      }
+    },
     "More Ways to Allow" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 허용 방법"
+          }
+        }
+      }
+    },
+    "Move a favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 이동"
+          }
+        }
+      }
+    },
+    "Move a tab in your sidebar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바의 탭 이동"
+          }
+        }
+      }
+    },
+    "Move the folder “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 이동: “%@”"
           }
         }
       }
@@ -1596,7 +2356,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 페르소나에 공유할 수 있는 탭이 없습니다."
+            "value" : "이 Persona에 공유할 수 있는 탭이 없습니다."
           }
         }
       }
@@ -1801,6 +2561,26 @@
         }
       }
     },
+    "Opening another app asks the user in Read Only and Ask Before Acting; the other modes open it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱 열기는 읽기 전용과 작업 전에 묻기에서 사용자에게 묻고, 다른 모드에서는 엽니다."
+          }
+        }
+      }
+    },
+    "Opening another app follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes open it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱 열기는 세션 모드를 따릅니다. 읽기 전용은 거부하고, 작업 전에 묻기는 사용자에게 묻고, 나머지 모드는 엽니다."
+          }
+        }
+      }
+    },
     "Options" : {
       "localizations" : {
         "ko" : {
@@ -1826,7 +2606,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나"
+            "value" : "Persona"
           }
         }
       }
@@ -1921,12 +2701,42 @@
         }
       }
     },
+    "Ran a script" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트를 실행함"
+          }
+        }
+      }
+    },
+    "Ran a script in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 스크립트를 실행함"
+          }
+        }
+      }
+    },
     "Read Only" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "읽기 전용"
+          }
+        }
+      }
+    },
+    "Read Only refuses the dialog; in Ask Before Acting it waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 전용은 대화상자를 거부합니다. 작업 전에 묻기 모드에서는 Arch에서 사용자를 기다리고, 나머지 모드에서는 Arch가 받아들이며, 로그인 요청은 사용자가 먼저 답하지 않으면 에이전트가 answer_sign_in으로 답합니다."
           }
         }
       }
@@ -2041,6 +2851,16 @@
         }
       }
     },
+    "Remove a favorite" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 제거"
+          }
+        }
+      }
+    },
     "Removed %lld favorites" : {
       "localizations" : {
         "ko" : {
@@ -2077,6 +2897,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업 이름 변경"
+          }
+        }
+      }
+    },
+    "Rename the folder “%@” to “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 이름 바꾸기: “%1$@” → “%2$@”"
+          }
+        }
+      }
+    },
+    "Rename the space “%@” to “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 이름 바꾸기: “%1$@” → “%2$@”"
           }
         }
       }
@@ -2136,7 +2976,27 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스 이름을 바꿈"
+            "value" : "Space 이름을 바꿈"
+          }
+        }
+      }
+    },
+    "Renaming a tab the user shared asks the user once for that tab." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자가 공유한 탭의 이름을 바꾸려면 그 탭에 대해 한 번 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
+    "Reopen the most recently closed tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근에 닫은 탭 다시 열기"
           }
         }
       }
@@ -2217,6 +3077,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "명령 실행: %@"
+          }
+        }
+      }
+    },
+    "Run a script" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트 실행"
+          }
+        }
+      }
+    },
+    "Run a script in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 스크립트 실행"
           }
         }
       }
@@ -2306,7 +3186,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@의 탭, 폴더, 스페이스, 즐겨찾기 보기와 정리"
+            "value" : "%@의 탭, 폴더, Space, 즐겨찾기 보기와 정리"
           }
         }
       }
@@ -2351,12 +3231,32 @@
         }
       }
     },
+    "Send Now" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 보내기"
+          }
+        }
+      }
+    },
     "Send Reply" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "답장 보내기"
+          }
+        }
+      }
+    },
+    "Send your last message again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 메시지 다시 보내기"
           }
         }
       }
@@ -2387,6 +3287,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "세션 세부 정보"
+          }
+        }
+      }
+    },
+    "Session · Take Over or Hand Back with ⌥⌘T" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 · ⌥⌘T로 직접 제어하거나 돌려주기"
+          }
+        }
+      }
+    },
+    "Set a cookie" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키를 설정함"
+          }
+        }
+      }
+    },
+    "Set a cookie in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 쿠키를 설정함"
           }
         }
       }
@@ -2491,12 +3421,52 @@
         }
       }
     },
+    "Show Result" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과 보기"
+          }
+        }
+      }
+    },
     "Show Tab" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 보기"
+          }
+        }
+      }
+    },
+    "Show a tab in the front window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맨 앞 윈도우에서 탭 보기"
+          }
+        }
+      }
+    },
+    "Show tabs side by side in a split view" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 분할 화면으로 나란히 보기"
+          }
+        }
+      }
+    },
+    "Show the space “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 보기: “%@”"
           }
         }
       }
@@ -2511,12 +3481,22 @@
         }
       }
     },
+    "Show what this step returned" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 단계가 돌려준 결과 보기"
+          }
+        }
+      }
+    },
     "Showed a space" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스로 전환함"
+            "value" : "Space로 전환함"
           }
         }
       }
@@ -2586,7 +3566,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스"
+            "value" : "Space"
           }
         }
       }
@@ -2651,6 +3631,16 @@
         }
       }
     },
+    "Stop (Esc or ⌘.)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중단(Esc 또는 ⌘.)"
+          }
+        }
+      }
+    },
     "Stop Sharing" : {
       "localizations" : {
         "ko" : {
@@ -2671,12 +3661,42 @@
         }
       }
     },
+    "Submitting a form with password, code, payment, or personal fields asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호, 코드, 결제 또는 개인 정보 입력란이 있는 양식을 제출하려면 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
+    "Submitting what the agent typed to another site asks the user." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 입력한 내용을 다른 사이트로 제출하려면 사용자에게 묻습니다."
+          }
+        }
+      }
+    },
     "Summarize this page" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지를 요약해 줘"
+          }
+        }
+      }
+    },
+    "Switch a tab's engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 엔진 전환"
           }
         }
       }
@@ -2721,6 +3741,16 @@
         }
       }
     },
+    "Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭"
+          }
+        }
+      }
+    },
     "Take Over" : {
       "localizations" : {
         "ko" : {
@@ -2761,12 +3791,72 @@
         }
       }
     },
+    "The agent asks the user to approve a step." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 사용자에게 단계 승인을 요청합니다."
+          }
+        }
+      }
+    },
+    "The agent works on any site that is not excluded from AI." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트는 AI에서 제외된 사이트를 빼고 모든 사이트에서 작업합니다."
+          }
+        }
+      }
+    },
+    "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself after Take Over." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 글에 비밀번호나 코드가 언급되어 있습니다. 에이전트에게 알려 주고 싶지 않다면 직접 제어를 누른 뒤 페이지에 직접 입력하세요."
+          }
+        }
+      }
+    },
+    "The Agents Persona has no space." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 Persona에 Space가 없습니다."
+          }
+        }
+      }
+    },
     "The conversation's Persona was deleted." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 대화의 페르소나가 삭제되었습니다."
+            "value" : "이 대화의 Persona가 삭제되었습니다."
+          }
+        }
+      }
+    },
+    "the cookies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키"
+          }
+        }
+      }
+    },
+    "the end of a watch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "감시 종료"
           }
         }
       }
@@ -2896,7 +3986,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "클라이언트가 %@ 페르소나에서 로그인된 상태로 페이지를 읽을 수 있습니다."
+            "value" : "클라이언트가 %@ Persona에서 로그인된 상태로 페이지를 읽을 수 있습니다."
           }
         }
       }
@@ -2906,7 +3996,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "클라이언트는 에이전트 페르소나에서 페이지를 읽으며, 이 페르소나에서 직접 로그인하기 전까지는 로그인 정보가 없습니다."
+            "value" : "클라이언트는 에이전트 Persona에서 페이지를 읽으며, 이 Persona에서 직접 로그인하기 전까지는 로그인 정보가 없습니다."
           }
         }
       }
@@ -2917,6 +4007,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "홈 폴더와 임시 폴더의 경로가 에이전트 소켓에 비해 너무 깁니다."
+          }
+        }
+      }
+    },
+    "the list of downloads" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 목록"
+          }
+        }
+      }
+    },
+    "the list of sessions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 목록"
+          }
+        }
+      }
+    },
+    "the list of watches" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "감시 목록"
           }
         }
       }
@@ -3031,6 +4151,36 @@
         }
       }
     },
+    "The session ticket could not be created." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 티켓을 만들 수 없습니다."
+          }
+        }
+      }
+    },
+    "The session's skills could not be written: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션의 스킬을 저장할 수 없습니다: %@"
+          }
+        }
+      }
+    },
+    "The session's space was deleted." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션의 Space가 삭제되었습니다."
+          }
+        }
+      }
+    },
     "The source page changed or is no longer shared. Turn off Share reader excerpt to continue." : {
       "localizations" : {
         "ko" : {
@@ -3057,6 +4207,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "메시지 하나에 대한 도구의 모델 요청 한도에 도달해 턴이 종료되었습니다."
+          }
+        }
+      }
+    },
+    "The user excluded this site from AI in Settings ▸ AI, so agents neither open nor read it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자가 설정 ▸ AI에서 이 사이트를 AI에서 제외했으므로 에이전트는 이 사이트를 열지도 읽지도 않습니다."
           }
         }
       }
@@ -3107,6 +4267,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에 AI 에이전트를 대상으로 한 텍스트가 있습니다."
+          }
+        }
+      }
+    },
+    "This Persona’s Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona의 탭"
+          }
+        }
+      }
+    },
+    "This regular expression is not valid." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "올바른 정규 표현식이 아닙니다."
+          }
+        }
+      }
+    },
+    "This session cannot use that model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션에서는 그 모델을 쓸 수 없습니다."
           }
         }
       }
@@ -3167,6 +4357,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "시간 초과"
+          }
+        }
+      }
+    },
+    "Took a screenshot" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크린샷을 찍음"
           }
         }
       }
@@ -3241,6 +4441,46 @@
         }
       }
     },
+    "typing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력"
+          }
+        }
+      }
+    },
+    "Typing into a field for personal data asks the user, who sees the exact text." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인 정보 입력란에 입력하려면 사용자에게 묻고, 사용자는 입력할 텍스트를 그대로 확인합니다."
+          }
+        }
+      }
+    },
+    "Typing into a password, code, or payment field follows the session's mode, as any typing does." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호, 코드 또는 결제 입력란에 입력하는 것도 다른 입력과 마찬가지로 세션의 모드를 따릅니다."
+          }
+        }
+      }
+    },
+    "Typing on a site outside the session's scope asks the user, who sees the exact text." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 범위 밖의 사이트에 입력하려면 사용자에게 묻고, 사용자는 입력할 텍스트를 그대로 확인합니다."
+          }
+        }
+      }
+    },
     "Unavailable tab" : {
       "localizations" : {
         "ko" : {
@@ -3306,7 +4546,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트 페르소나 사용"
+            "value" : "에이전트 Persona 사용"
           }
         }
       }
@@ -3357,6 +4597,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "감시 %1$@ 조건 충족: %2$@"
+          }
+        }
+      }
+    },
+    "Watch %@ on %@ ended with Stop." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중단하여 %2$@의 감시 %1$@이(가) 끝났습니다."
+          }
+        }
+      }
+    },
+    "Watch %@ on %@ ended: the tab closed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭이 닫혀 %2$@의 감시 %1$@이(가) 끝났습니다."
+          }
+        }
+      }
+    },
+    "Watch %@ on %@ ended: this session no longer reads the tab." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션이 더 이상 탭을 읽을 수 없어 %2$@의 감시 %1$@이(가) 끝났습니다."
           }
         }
       }
@@ -3491,6 +4761,16 @@
         }
       }
     },
+    "You cancelled the step in “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 단계를 취소함"
+          }
+        }
+      }
+    },
     "You declined" : {
       "localizations" : {
         "ko" : {
@@ -3507,6 +4787,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@에서 단계를 마침"
+          }
+        }
+      }
+    },
+    "You finished the step in “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 단계를 마침"
           }
         }
       }
@@ -3557,6 +4847,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "읽기와 작업용으로 %@을(를) 공유함"
+          }
+        }
+      }
+    },
+    "you took over" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 제어함"
+          }
+        }
+      }
+    },
+    "You shared “%@” for reading" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 탭을 읽기용으로 공유함"
+          }
+        }
+      }
+    },
+    "You shared “%@” for reading and acting" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 탭을 읽기와 작업용으로 공유함"
           }
         }
       }
@@ -3831,12 +5151,32 @@
         }
       }
     },
+    "your approval" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인"
+          }
+        }
+      }
+    },
+    "your help in a tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭에서의 도움"
+          }
+        }
+      }
+    },
     "your spaces" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내 스페이스"
+            "value" : "내 Space"
           }
         }
       }

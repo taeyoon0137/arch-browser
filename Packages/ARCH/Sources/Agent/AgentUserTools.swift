@@ -14,7 +14,9 @@ extension AgentToolHost {
             return Self.error("notGranted", "This plugin's grant does not allow acting in user tabs.")
         }
         let reason = arguments["reason"]?.stringValue ?? ""
-        let choices = userTabs(for: client).filter { $0.canShareWithAgent(allowsAI: allowsAI) }
+        // An in-app session picks from the tabs its tab range reaches, of its Persona or of every Persona.
+        let candidates = client.session != nil ? sessionUserTabs(client) : userTabs(for: client)
+        let choices = candidates.filter { $0.canShareWithAgent(allowsAI: allowsAI) }
         let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requestTab(choices, acting: acting),
                                  isSensitive: false, offers: [.deny], action: acting ? "Share one of your tabs for the agent to read and act in" : "Share one of your tabs for the agent to read",
                                  agentSays: reason, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -24,20 +26,21 @@ extension AgentToolHost {
             return userEnded(answer, ask: "share a tab", decision: answer == .timedOut ? .timedOut : .denied)
         }
         guard let choice = choices.first(where: { $0.id == tabID }),
-              let tab = userTabs(for: client).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent(allowsAI: allowsAI) }) else {
+              let tab = (client.session != nil ? sessionUserTabs(client) : userTabs(for: client)).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent(allowsAI: allowsAI) }) else {
             return Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The reviewed tab changed. No tab was shared."), decision: .refused)
         }
         let handle = state.handles.tabs.handle(for: tab.id)
         if !state.handles.sharedTabIDs.contains(tab.id) { state.handles.sharedTabIDs.append(tab.id) }
         if acting { state.handles.actingSharedTabIDs.insert(tab.id) } else { state.handles.actingSharedTabIDs.remove(tab.id) }
         let title = Self.pageName(tab.title, url: tab.url)
-        let text = "The user shared \(handle): \(title) on \(tab.url?.host ?? "a page"), for \(acting ? "reading and acting; every action there asks the user (P12)" : "reading only")."
+        let text = "The user shared \(handle): \(title) on \(tab.url?.host ?? "a page"), for \(acting ? "reading and acting; the session's mode decides whether each action asks the user (P12)" : "reading only; to act in it, call request_tab again with access act")."
         let structured: [String: AgentJSON] = ["tab": .string(handle), "access": .string(acting ? "act" : "read"),
                                                 "title": .string(title), "host": tab.url?.host.map(AgentJSON.string) ?? .null]
         // An outside client's Share counted only after Touch ID or the login password (`AgentApproval.needsAuthentication(for:)`).
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: .object(structured)), site: tab.url.flatMap(AgentActivityEntry.site(of:)),
                        step: "You shared \(handle) for \(acting ? "reading and acting" : "reading")",
-                       shownStep: acting ? localized("You shared \(handle) for reading and acting") : localized("You shared \(handle) for reading"),
+                       // The panel names the tab by its title; handles are for tools only.
+                       shownStep: acting ? localized("You shared \u{201C}\(title)\u{201D} for reading and acting") : localized("You shared \u{201C}\(title)\u{201D} for reading"),
                        decision: card.needsAuthentication(for: answer) ? .approvedWithTouchID : .approved)
     }
 
@@ -138,10 +141,10 @@ extension AgentToolHost {
         switch answer {
         case .done(let text):
             return Outcome(result: AgentToolResult(status: .ok, text: "The user finished in \(handle)" + (text.isEmpty ? "." : " and wrote: \(text)"), structured: ["tab": .string(handle), "done": true, "message": .string(text)]),
-                           site: site, step: "You finished the step in \(handle)", shownStep: localized("You finished the step in \(handle)"), decision: .approved)
+                           site: site, step: "You finished the step in \(handle)", shownStep: localized("You finished the step in \u{201C}\(Self.pageName(tab.title, url: tab.url))\u{201D}"), decision: .approved)
         case .cancel(let text):
             return Outcome(result: AgentToolResult(status: .denied, text: "The user cancelled the step in \(handle)" + (text.isEmpty ? "." : " and wrote: \(text)"), structured: ["tab": .string(handle), "done": false, "message": .string(text)]),
-                           site: site, step: "You cancelled the step in \(handle)", shownStep: localized("You cancelled the step in \(handle)"), decision: .denied)
+                           site: site, step: "You cancelled the step in \(handle)", shownStep: localized("You cancelled the step in \u{201C}\(Self.pageName(tab.title, url: tab.url))\u{201D}"), decision: .denied)
         default:
             var outcome = userEnded(answer, ask: "finish the step", decision: answer == .timedOut ? .timedOut : .denied)
             outcome.site = site
@@ -252,6 +255,10 @@ extension AgentToolHost {
     func askAboutDownload(_ url: URL, in tabID: UUID, of ownerID: UUID, state: AgentGrantState, client: AgentToolClient?) {
         guard let tab = host.tabs(withIDs: [tabID]).first else { return }
         let handle = state.handles.tabs.handle(for: tabID)
+        // Read Only refuses a page's download without a card (P6).
+        if let client, case .refuse(_, let sentence) = AgentPolicy.decide(.download, client: client.kind, mode: client.level) {
+            return state.record(.decided("Arch did not start the download in \(handle): \(sentence)"), tab: tabID)
+        }
         guard client?.deniesApprovals != true else {
             return state.record(.decided("Arch did not start the download in \(handle): this task was started with approvals denied."), tab: tabID)
         }
@@ -294,6 +301,10 @@ extension AgentToolHost {
         if let client, AgentPolicy.decide(.externalApp, client: client.kind, mode: client.level) == .allow {
             host.openExternally(url)
             return state.record(.decided("Arch opened the link from \(handle) in \(app), as the session's mode allows."), tab: tabID)
+        }
+        // Read Only refuses a page's link to another app without a card (P11).
+        if let client, case .refuse(_, let sentence) = AgentPolicy.decide(.externalApp, client: client.kind, mode: client.level) {
+            return state.record(.decided("Arch did not open the link from \(handle) in \(app): \(sentence)"), tab: tabID)
         }
         guard client?.deniesApprovals != true else {
             return state.record(.decided("Arch did not open the link from \(handle) in \(app): this task was started with approvals denied."), tab: tabID)

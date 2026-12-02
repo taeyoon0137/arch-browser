@@ -1,5 +1,6 @@
 // An in-app session's calls on the tool host's grant path (docs/agents.md, Site scope and navigation; Approval interface), through a fake host and the session's `AgentSessionTools`: the mode's tools; rule P13 at `open_tab`, `navigate`, and the redirect hops of a written address, at most three a call, only in Ask Before Acting (the other modes open such addresses without a card), with a sensitive card that shows the full address with its unseen parts marked and whose Allow adds the address to the scope and is the activity entry's decision; hops checked per navigation, not per call: a popup is none, a hop once no call waits is refused with an event, and a commit ends the checks; the cards of one call ending at its deadline; agent tabs in the session's own folder and their limit after a card; a call held while the user has taken the session over until Hand Back, and no card from a call running then; Take Over on a card pausing the session; the 150 calls of a message; each call a step and an activity entry; a call waiting on a card withdrawn as denied, with nothing run, when its task is cancelled, at Stop All Agents, and at Deny and Stop; a dragged-out tab refused under P17; and the verified client's name, Touch ID, and `--deny-approvals` for a session an outside client started.
 import AgentControl
+import ARCHEngine
 import AI
 import Foundation
 import Testing
@@ -78,6 +79,63 @@ import Testing
         #expect(await call(tools, "run_command", ["command": "true"]).status != .ok)
     }
 
+    /// Whether a process with this ID still runs; a zombie of this test's process would count, but the command's processes are not its children.
+    private func isRunning(_ processID: pid_t) -> Bool {
+        kill(processID, 0) == 0 || errno == EPERM
+    }
+
+    /// The process ID a command wrote to `file`, once it is there.
+    private func writtenProcessID(_ file: URL) async throws -> pid_t {
+        try await waitUntil { ((try? String(contentsOf: file, encoding: .utf8)) ?? "").hasSuffix("\n") }
+        return try #require(pid_t(String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
+    /// A cancelled run, as at Stop, ends within moments with every process the command started, and so does a run past its timeout.
+    @Test func aStoppedCommandEndsWithTheProcessesItStarted() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-command-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let profile = AgentToolHost.commandSandboxProfile(protecting: [])
+        // `wait` keeps zsh running beside its child, so the group holds two processes.
+        let command = "sleep 30 & echo $! > child.pid; wait"
+        let started = ContinuousClock.now
+        let run = Task { await AgentCommandRun.run(command, in: folder, profile: profile, seconds: 600) }
+        let child = try await writtenProcessID(folder.appendingPathComponent("child.pid"))
+        #expect(isRunning(child))
+        run.cancel()
+        let result = await run.value
+        #expect(result.wasCancelled && result.exitStatus == nil && !result.timedOut)
+        #expect(ContinuousClock.now - started < .seconds(5))
+        try await waitUntil { !isRunning(child) }
+        // The timeout ends the group the same way.
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("child.pid"))
+        let timed = Task { await AgentCommandRun.run(command, in: folder, profile: profile, seconds: 1) }
+        let timedChild = try await writtenProcessID(folder.appendingPathComponent("child.pid"))
+        let ended = await timed.value
+        #expect(ended.timedOut && !ended.wasCancelled && ended.exitStatus == nil)
+        try await waitUntil { !isRunning(timedChild) }
+    }
+
+    /// Stop while run_command runs ends the command and the processes it started at once, and the call answers that its turn ended.
+    @Test func runCommandStopsWithItsCall() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-command-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (session, _, tools) = try await start(service, harness, mode: .actInAgentTabs)
+        let started = ContinuousClock.now
+        let running = Task { await call(tools, "run_command", ["command": "sleep 30 & echo $! > child.pid; wait", "folder": .string(folder.path), "timeout_seconds": 600]) }
+        let child = try await writtenProcessID(folder.appendingPathComponent("child.pid"))
+        // Stop cancels the turn's calls, which ends the command's process group.
+        session.stop()
+        let result = await running.value
+        #expect(result.status == .refused && result.code == "stopped")
+        #expect(ContinuousClock.now - started < .seconds(5))
+        try await waitUntil { !isRunning(child) }
+    }
+
     /// Instructions: a glob reads the host, the host and path, or the whole address by its form, and a regular expression the whole address; the text for every task joins the session's instructions, and a page's text reaches the agent once, after the first call on a page it matches.
     @Test func instructionsReachTheAgent() async throws {
         let docs = URL(string: "https://docs.example.com/guide/intro?x=1")!
@@ -138,6 +196,72 @@ import Testing
         #expect(await call(tools, "install_plugin", ["path": .string(harness.folder.path)]).code == "protectedFile")
         session.setMode(.readOnly)
         #expect(await call(tools, "install_plugin", ["path": .string(folder.path)]).status != .ok)
+    }
+
+    /// Tab range: Always Allow acts in a user tab its range reaches without the user sharing it or a list first; This Persona's Tabs leaves another Persona's tab out and All Personas' Tabs reaches it. Another mode reads a listed tab, is told how to ask for acting, and acts after the user shares it for acting. The site scope shows only in Ask Before Acting.
+    @Test func tabRangeDecidesWhichUserTabsTheSessionReaches() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let workSpace = try #require(harness.host.spaces(in: FakeHost.workPersona.id).first)
+        let office = AgentTabInfo(id: UUID(), spaceID: workSpace.id, title: "Office", url: URL(string: "https://office.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs.append(office)
+        harness.host.userTabIDs.insert(office.id)
+        harness.host.userTabPersonas[office.id] = FakeHost.workPersona.id
+        let (session, _, tools) = try await start(service, harness, mode: .alwaysAllow)
+        #expect(session.tabRange == .persona)
+        #expect(!(await call(tools, "list_tabs", ["scope": "all"])).text.contains("Office"))
+        session.setTabRange(.allPersonas)
+        let listed = await call(tools, "list_tabs", ["scope": "all"])
+        #expect(listed.text.contains("Office"))
+        let handle = try #require(listed.text.split(separator: "\n").first { $0.contains("Office") }.flatMap { $0.split(separator: " ").first }.map(String.init))
+        // Always Allow acts in it at once, with no card and no refusal.
+        let scrolled = await call(tools, "scroll", ["tab": .string(handle), "direction": "down"])
+        // The fake tab has no document to scroll, so the step goes past every rule and fails only there.
+        #expect(scrolled.status != .refused && scrolled.code == "unreadable")
+        #expect(service.approvals.pending.isEmpty)
+        let info = await call(tools, "session_info")
+        #expect(info.text.contains("every tab of every Persona") && !info.text.contains("Site scope"))
+        // Act in Agent Tabs reads the listed tab but is told how to act in it.
+        session.setMode(.actInAgentTabs)
+        let refused = await call(tools, "scroll", ["tab": .string(handle), "direction": "down"])
+        #expect(refused.status == .refused && refused.text.contains("request_tab with access act"))
+        session.setMode(.askBeforeActing)
+        #expect((await call(tools, "session_info")).text.contains("Site scope:"))
+        // Always Allow navigates the user's tab in range, but never closes it.
+        session.setMode(.alwaysAllow)
+        let navigated = await call(tools, "navigate", ["tab": .string(handle), "action": "reload"])
+        #expect(navigated.status != .refused)
+        let closed = await call(tools, "close_tab", ["tab": .string(handle)])
+        #expect(closed.status == .refused && closed.text.contains("only the user does") && harness.host.closedTabIDs.isEmpty)
+    }
+
+    /// Tab range for spaces and history: This Persona's Tabs lists the Persona's spaces and searches its history; All Personas' Tabs lists every Persona's spaces as "Persona / Space" and searches every Persona's history, its own first. open_tab opens agent tabs only in the session's own space, where its agent folder is, and says so for another space.
+    @Test func tabRangeDecidesWhichSpacesAndHistoryTheSessionReaches() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.setInAppAgentsSearchHistory(true)
+        let (session, _, tools) = try await start(service, harness, mode: .alwaysAllow)
+        let mine = await call(tools, "list_spaces")
+        #expect(mine.text.contains("Home") && mine.text.contains("Reading") && !mine.text.contains("Office"))
+        _ = await call(tools, "search_history", ["query": "example"])
+        #expect(harness.host.historySearchPersonas == [FakeHost.defaultPersona.id])
+
+        session.setTabRange(.allPersonas)
+        let every = await call(tools, "list_spaces")
+        #expect(every.text.contains("Work / Office") && every.text.contains("Default / Home"))
+        harness.host.historySearchPersonas = []
+        _ = await call(tools, "search_history", ["query": "example"])
+        #expect(harness.host.historySearchPersonas == [FakeHost.defaultPersona.id, FakeHost.workPersona.id])
+
+        let office = try #require(harness.host.spaces(in: FakeHost.workPersona.id).first)
+        let reading = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).last)
+        for space in [office, reading] {
+            let opened = await call(tools, "open_tab", ["url": "https://docs.example/", "space": .string(session.handles.spaces.handle(for: space.id))])
+            #expect(opened.code == "noSpace" && opened.text.contains("its own space"))
+        }
+        #expect(harness.host.agentTabs(of: session.id).isEmpty)
     }
 
     /// Earlier conversations: each turn's end keeps the conversation, which the Persona's list shows, search finds, and Rename names; Archive moves it to the archived list, asking the agent's own archive and ending the session with its thread kept when the agent archived it; a new launch lists it and reopens it with the conversation so far in its first message; Delete removes it.
@@ -214,7 +338,8 @@ import Testing
         try await waitUntil { runner.sent.count > sent }
         #expect(runner.sent.last?.contains("Arch, not the user: watch w2 on \(handle) fired: the text \u{201C}passed\u{201D} is gone.") == true)
         #expect(session.isTurnRunning)
-        #expect(session.items.contains { $0.kind == .notice("Watch w2 fired on \(handle)") })
+        // The notice names the tab by its title, not by the agent's handle.
+        #expect(session.items.contains { $0.kind == .notice("Watch w2 fired on Build") })
         #expect(!session.items.contains { if case .user(let text) = $0.kind { return text.contains("watch w2") } else { return false } })
         // A repeating watch on changes stays until unwatch.
         let repeating = await call(tools, "watch_tab", ["tab": .string(handle), "changes": true, "repeat": true])
@@ -223,6 +348,57 @@ import Testing
         #expect(await call(tools, "unwatch", ["watch": "w3"]).status == .ok)
         #expect(await call(tools, "unwatch", ["watch": "w3"]).code == "watchNotFound")
         #expect(service.tabWatches[session.id]?.isEmpty == true)
+    }
+
+    /// A watch the user ends, by closing its tab or with Stop, ends with a notice and starts no turn; a check that fails for a moment is tried again.
+    @Test func aWatchEndsQuietlyWhenTheUserEndsIt() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let page = URL(string: "https://status.example/build")!
+        harness.host.pages[page] = ("Build", "Build running")
+        let (session, runner, tools) = try await start(service, harness, mode: .readOnly)
+        let opened = await call(tools, "open_tab", ["url": .string(page.absoluteString)])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        let tabID = try #require(harness.host.tabs.first { $0.url == page }?.id)
+        // The step the user sees names the tab by its title.
+        #expect(await call(tools, "watch_tab", ["tab": .string(handle), "text": "passed"]).status == .ok)
+        let step = session.items.lazy.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, step.tool == "watch_tab" { return step } else { return nil } }.last
+        #expect(step?.sentence == "Watch Build" && step?.sourceSentence == "Watch \(handle)")
+        // A page that does not answer for a while keeps the watch, which fires once the page answers.
+        harness.host.silentTabIDs.insert(tabID)
+        try await waitUntil { harness.host.pendingReads[tabID] != nil }
+        harness.host.silentTabIDs.remove(tabID)
+        harness.host.pendingReads.removeValue(forKey: tabID)?(.failure(EngineReadableContentError.unreadable))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(service.tabWatches[session.id]?.map(\.id) == ["w1"])
+        harness.host.pages[page] = ("Build", "Build passed")
+        try await waitUntil { service.tabWatches[session.id]?.isEmpty == true }
+        #expect(await call(tools, "list_tabs").text.contains("Watch w1 on \(handle) fired"))
+        // Closing the tab ends the watch with a notice that names the tab, and Arch starts no turn.
+        _ = await call(tools, "watch_tab", ["tab": .string(handle), "text": "deployed"])
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { !session.isTurnRunning }
+        let sent = runner.sent.count
+        harness.host.tabs.removeAll { $0.id == tabID }
+        try await waitUntil { service.tabWatches[session.id]?.isEmpty == true }
+        #expect(session.items.contains { $0.kind == .notice("Watch w2 on Build ended: the tab closed.") })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(runner.sent.count == sent && !session.isTurnRunning)
+        // Stop ends the session's watches too, with a notice, so that no turn starts after it.
+        let second = URL(string: "https://status.example/deploy")!
+        harness.host.pages[second] = ("Deploy", "Deploy running")
+        try session.send("Watch the deploy")
+        let reopened = await call(tools, "open_tab", ["url": .string(second.absoluteString)])
+        let deploy = try #require(reopened.structured?["tab"]?.stringValue)
+        #expect(await call(tools, "watch_tab", ["tab": .string(deploy), "text": "done"]).status == .ok)
+        session.stop()
+        #expect(service.tabWatches[session.id]?.isEmpty == true)
+        #expect(session.items.contains { $0.kind == .notice("Watch w3 on Deploy ended with Stop.") })
+        harness.host.pages[second] = ("Deploy", "Deploy done")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!runner.sent.contains { $0.contains("watch w3") })
     }
 
     /// The file tools: reading in every mode, writing as the mode decides, and Arch's data folder out of reach.

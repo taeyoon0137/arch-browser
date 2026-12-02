@@ -46,7 +46,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "선택한 페르소나 또는 모든 페르소나에서 이 기간에 마지막으로 방문한 페이지가 방문 기록과 주소 제안에서 제거됩니다."
+            "value" : "선택한 Persona 또는 모든 Persona에서 이 기간에 마지막으로 방문한 페이지가 방문 기록과 주소 제안에서 제거됩니다."
           }
         }
       }
@@ -106,7 +106,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모든 페르소나에서"
+            "value" : "모든 Persona에서"
           }
         }
       }
@@ -116,7 +116,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” 페르소나에서"
+            "value" : "“%@” Persona에서"
           }
         }
       }
@@ -166,7 +166,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나"
+            "value" : "Persona"
           }
         }
       }

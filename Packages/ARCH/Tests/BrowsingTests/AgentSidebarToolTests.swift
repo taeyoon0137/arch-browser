@@ -1,4 +1,4 @@
-// The sidebar tools on a real session (docs/agents.md, Tools ▸ Sidebar): an in-app session lists the user's tabs and folders without a card, then makes, fills, renames, and deletes folders, pins and moves tabs, and closes one; Read Only lists only.
+// The sidebar tools on a real session (docs/agents.md, Tools ▸ Sidebar): an in-app session lists the user's tabs and folders without a card and can then read them, makes, fills, renames, and deletes folders, pins and moves tabs, and closes none of the user's tabs in any mode; Ask Before Acting asks once on each change's card; Read Only lists only.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -46,13 +46,13 @@ import Testing
         }
     }
 
-    @Test func aSessionOrganizesTheUsersTabsAfterOneCard() async throws {
+    @Test func aSessionOrganizesTheUsersTabsWithoutACard() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let docs = fixture.session.openTab(url: URL(string: "https://docs.example/a")!, in: fixture.space.id, select: false)
         let mail = fixture.session.openTab(url: URL(string: "https://mail.example/")!, in: fixture.space.id, select: false)
         let news = fixture.session.openTab(url: URL(string: "https://news.example/")!, in: fixture.space.id, select: false)
-        let agent = fixture.agentSession(.askBeforeActing)
+        let agent = fixture.agentSession(.actInAgentTabs)
 
         let listed = await fixture.run("list_sidebar", in: agent)
         // A session the user started in Arch shows no card.
@@ -60,8 +60,11 @@ import Testing
         #expect(listed.status == .ok)
         let docsHandle = agent.handles.tabs.handle(for: docs.id), mailHandle = agent.handles.tabs.handle(for: mail.id), newsHandle = agent.handles.tabs.handle(for: news.id)
         #expect(listed.text.contains(docsHandle) && listed.text.contains("https://mail.example/"))
+        // The listed tabs read as list_tabs with scope all lets them, never refused as another client's.
+        #expect(agent.toolState.handles.listedUserTabIDs.isSuperset(of: [docs.id, mail.id, news.id]))
+        #expect(await fixture.run("read_text", ["tab": .string(docsHandle)], in: agent).code != "P17")
 
-        // Later calls of the session ask nothing.
+        // Act in Agent Tabs changes the sidebar without asking.
         let spaceHandle = agent.handles.spaces.handle(for: fixture.space.id)
         let made = await fixture.run("create_folder", ["name": "Work", "space": .string(spaceHandle), "pinned": .bool(false)], in: agent)
         #expect(made.status == .ok)
@@ -87,12 +90,39 @@ import Testing
         #expect(!fixture.session.folders.contains { $0.id == folder.id })
         #expect(fixture.session.tabs.contains { $0.id == docs.id } && docs.folderID == nil)
 
-        // A pinned tab keeps its place when closed, so it leaves the sidebar once unpinned.
-        #expect(await fixture.run("close_sidebar_tab", ["tab": .string(newsHandle)], in: agent).status == .ok)
+        // Only the user closes their own tabs, in every mode.
+        for mode in [AgentAccessLevel.readOnly, .askBeforeActing, .actInAgentTabs, .alwaysAllow] {
+            agent.setMode(mode)
+            let closed = await fixture.run("close_sidebar_tab", ["tab": .string(newsHandle)], in: agent)
+            #expect(closed.status == .refused && closed.code == "userTab" && closed.text.contains("Only the user closes their own tabs"))
+            #expect(fixture.tools.approvals.pending.isEmpty)
+        }
         #expect(fixture.session.tabs.contains { $0.id == news.id })
-        #expect(await fixture.run("move_tab", ["tab": .string(newsHandle), "pinned": .bool(false)], in: agent).status == .ok)
-        #expect(await fixture.run("close_sidebar_tab", ["tab": .string(newsHandle)], in: agent).status == .ok)
-        #expect(!fixture.session.tabs.contains { $0.id == news.id })
+    }
+
+    /// Ask Before Acting asks once on each change's card, which names the step; Allow runs it, Deny changes nothing, and listing asks nothing.
+    @Test func askBeforeActingAsksOnEachChange() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let docs = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
+        let agent = fixture.agentSession(.askBeforeActing)
+        #expect(await fixture.run("list_sidebar", in: agent).status == .ok)
+        #expect(fixture.tools.approvals.pending.isEmpty)
+        let spaceHandle = agent.handles.spaces.handle(for: fixture.space.id)
+        let tools = fixture.tools
+        let allowed = Task { await fixture.run("create_folder", ["name": "Work", "space": .string(spaceHandle)], in: agent) }
+        try await AgentSidebarToolTests.poll { !tools.approvals.pending.isEmpty }
+        let card = try #require(tools.approvals.pending.first)
+        #expect(card.kind == .step && card.action == "Make the folder \u{201C}Work\u{201D}" && card.offers.contains(.allowOnce))
+        #expect(await tools.approvals.answer(card.id, with: .allowOnce))
+        #expect(await allowed.value.status == .ok)
+        #expect(fixture.session.folders.contains { $0.name == "Work" })
+        // The next change asks again; a denial leaves the tab unpinned.
+        let denied = Task { await fixture.run("move_tab", ["tab": .string(agent.handles.tabs.handle(for: docs.id)), "pinned": .bool(true)], in: agent) }
+        try await AgentSidebarToolTests.poll { !tools.approvals.pending.isEmpty }
+        #expect(await tools.approvals.answer(try #require(tools.approvals.pending.first).id, with: .deny))
+        #expect(await denied.value.status == .denied)
+        #expect(!docs.isPinned)
     }
 
     @Test func aSessionManagesSpacesFavoritesAndTabs() async throws {
@@ -100,7 +130,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let docs = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
         let mail = fixture.session.openTab(url: URL(string: "https://mail.example/")!, in: fixture.space.id, select: false)
-        let agent = fixture.agentSession(.askBeforeActing)
+        let agent = fixture.agentSession(.alwaysAllow)
         #expect(await fixture.run("list_sidebar", in: agent).status == .ok)
         let docsHandle = agent.handles.tabs.handle(for: docs.id), mailHandle = agent.handles.tabs.handle(for: mail.id)
 
@@ -128,7 +158,8 @@ import Testing
         #expect(await fixture.run("remove_favorite", ["favorite": .string(agent.handles.favorites.handle(for: favorite.id))], in: agent).status == .ok)
         #expect(!fixture.session.favorites.contains { $0.id == favorite.id })
 
-        #expect(await fixture.run("close_sidebar_tab", ["tab": .string(docsHandle)], in: agent).status == .ok)
+        // The user closes the tab; the session reopens it.
+        #expect(fixture.session.closeTab(docs))
         let reopened = await fixture.run("reopen_closed_tab", in: agent)
         #expect(reopened.status == .ok)
         #expect(fixture.session.tabs.contains { $0.url?.host == "docs.example" })

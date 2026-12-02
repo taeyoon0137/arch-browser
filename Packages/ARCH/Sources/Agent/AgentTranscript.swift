@@ -15,6 +15,8 @@ public struct AgentStep: Equatable, Sendable {
     public var status: AgentResultStatus
     /// The sentence in English, for the task events that outside clients read; nil when it is `sentence`.
     public var sourceSentence: String? = nil
+    /// The first `AgentStepText.resultLimit` bytes of the result's text, which the panel shows when the user opens the step. It stays in memory for display only: no task event, kept conversation, or model gets it.
+    public var resultText: String? = nil
 }
 
 /// A successful read's local document identity. These values never enter a model message.
@@ -176,7 +178,66 @@ enum AgentStepText {
     /// `hostStep` is the tool host's sentence for a step that acts or navigates, such as "Clicked “Next” on example.org", whose page names stand in quotes.
     static func step(for call: AgentToolCall, result: AgentToolResult, tabHandle: String?, tabID: UUID?, hostStep: String? = nil, shownStep: String? = nil) -> AgentStep {
         AgentStep(tool: call.name, sentence: sentence(for: call, result: result, hostStep: shownStep ?? hostStep), tabHandle: tabHandle, tabID: tabID, status: result.status,
-                  sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false))
+                  sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false), resultText: shownResult(result.text))
+    }
+
+    /// The most of a result's text that a step keeps for the panel, in UTF-8 bytes.
+    static let resultLimit = 20_000
+
+    /// The result's text, cut at a character within `resultLimit` bytes with a final ellipsis, or nil when it has none.
+    static func shownResult(_ text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        guard text.utf8.count > resultLimit else { return text }
+        var bytes = 0
+        var kept = ""
+        for character in text {
+            bytes += character.utf8.count
+            if bytes > resultLimit { break }
+            kept.append(character)
+        }
+        return kept + "\u{2026}"
+    }
+
+    /// The step a tool names when the host gives no sentence of its own, as "Requested a command run": a readable name for each tool, never its identifier.
+    private static func requested(_ tool: String, _ text: (String.LocalizationValue) -> String) -> String {
+        let name: String
+        switch tool {
+        case "screenshot": name = text("a screenshot")
+        case "click": name = text("a click")
+        case "type": name = text("typing")
+        case "press": name = text("a key press")
+        case "select_option": name = text("an option choice")
+        case "scroll": name = text("a scroll")
+        case "hover": name = text("a hover")
+        case "run_script": name = text("a script run")
+        case "read_cookies": name = text("the cookies")
+        case "set_cookie": name = text("a cookie change")
+        case "delete_cookies": name = text("a cookie deletion")
+        case "choose_files": name = text("a file choice")
+        case "answer_sign_in": name = text("a sign-in answer")
+        case "list_files": name = text("a file list")
+        case "read_file": name = text("a file read")
+        case "write_file": name = text("a file write")
+        case "run_command": name = text("a command run")
+        case "install_plugin": name = text("a plugin install")
+        case "watch_tab": name = text("a tab watch")
+        case "list_watches": name = text("the list of watches")
+        case "unwatch": name = text("the end of a watch")
+        case "watch_events": name = text("browser events")
+        case "list_sessions": name = text("the list of sessions")
+        case "read_session": name = text("another session\u{2019}s conversation")
+        case "wait_for": name = text("a wait")
+        case "list_downloads": name = text("the list of downloads")
+        case "search_history": name = text("a history search")
+        case "request_approval": name = text("your approval")
+        case "hand_to_user": name = text("your help in a tab")
+        case "approval_wait": name = text("a wait for your answer")
+        case "rename_tab": name = text("a tab name")
+        case "propose_hook": name = text("a hook")
+        // A tool this list does not name yet reads as its words.
+        default: name = tool.replacingOccurrences(of: "_", with: " ")
+        }
+        return text("Requested \(name)")
     }
 
     /// Names the tool step and translates known result states into a short panel sentence, in the language Arch runs in, or in English with `localizes` false for the task events that outside clients read.
@@ -192,7 +253,12 @@ enum AgentStepText {
         case "snapshot": done = text("Read the page outline")
         case "session_info": done = text("Read the session\u{2019}s details")
         case "list_spaces": done = text("Listed the spaces")
-        case "list_tabs": done = call.arguments["scope"]?.stringValue == "shared" ? text("Listed the tabs you shared") : text("Listed the agent tabs")
+        case "list_tabs":
+            switch call.arguments["scope"]?.stringValue {
+            case "shared": done = text("Listed the tabs you shared")
+            case "all": done = text("Listed the tabs in reach")
+            default: done = text("Listed the agent tabs")
+            }
         case "guide":
             // The model wrote the topic, so only a topic the guide has appears in the sentence.
             done = call.arguments["topic"]?.stringValue.flatMap(AgentGuideTopic.init(rawValue:)).map { text("Read the guide\u{2019}s \($0.rawValue) topic") } ?? text("Read the guide")
@@ -224,10 +290,12 @@ enum AgentStepText {
         case "set_appearance": done = text("Changed the appearance")
         default:
             guard let tool = AgentToolCatalog.tool(named: call.name) else { return text("Unrecognized tool") }
-            done = hostStep ?? text("Requested \(tool.name.replacingOccurrences(of: "_", with: " "))")
+            done = hostStep ?? requested(tool.name, text)
         }
+        // A step that the user's Take Over cut off, or that the user chose to do on its card, says so rather than naming the turn or a rule.
+        let tookOver = result.code == "takenOver" || result.text.hasPrefix("The user took over") || result.text.hasPrefix("The user chose to do this step")
         // The sentence names a known code in words and never quotes the result's text; the activity log keeps the code.
-        let reason: String? = switch result.code {
+        let coded: String? = switch result.code {
         case "stopped", "ended": text("stopped with the turn")
         case "limitReached": text("reached the call limit")
         case "tabNotFound": text("the tab is gone")
@@ -236,9 +304,10 @@ enum AgentStepText {
         case let code? where code.first == "P" && Int(code.dropFirst()) != nil: text("refused by an Arch rule")
         default: nil
         }
+        let reason = tookOver ? text("you took over") : coded
         switch result.status {
         case .ok, .approvalPending: return done
-        case .denied where result.code == nil: return text("\(done): you said no")
+        case .denied where result.code == nil && !tookOver: return text("\(done): you said no")
         case .refused, .denied: return text("\(done): \(reason ?? text("refused"))")
         case .timeout: return text("\(done): timed out")
         case .stale: return text("\(done): the page changed")

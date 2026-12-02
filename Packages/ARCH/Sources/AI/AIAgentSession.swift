@@ -194,6 +194,11 @@ public final class AIAgentSession {
     private let service: AIService
     /// The models that may still start the session; from `ready` on, only the one that holds it.
     private var candidates: [AIRouteModel]
+    /// The model the user chose for the next message (`changeModel(to:)`).
+    private var pendingCandidate: AIRouteModel?
+    /// The model name the running Claude Code process serves, from its `--model` or the last `set_model`.
+    private var processModel: String?
+    private var modelRequestCount = 0
     private var signedInChecked: Set<AIModelRef> = []
     /// The user's messages and the agent's replies, for a new Claude Code process after the previous one stopped.
     private var transcript: [(role: AIMessage.Role, text: String)] = []
@@ -217,6 +222,10 @@ public final class AIAgentSession {
     private var turnTask: Task<Void, Never>?
     /// Codex's running total for the thread from its last `turn.completed`.
     private var threadUsage: AIUsage?
+    /// Whether `exec resume` can find the thread: Codex writes its rollout file at the thread's first `turn.started`, so a process that Stop ended before then leaves a thread that no resume finds (`docs/agents.md`, Codex).
+    private var threadIsResumable = false
+    /// The running resume's start, which a new thread takes over when Codex finds no rollout for the thread.
+    private var runningResume: (message: String, candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], probe: AIAgentProbeResult)?
     private var activeToolCalls = 0
     private var idleTimer: Task<Void, Never>?
     private var stopTimer: Task<Void, Never>?
@@ -293,7 +302,18 @@ public final class AIAgentSession {
         }
     }
 
-    /// Stops the running turn and drops queued messages. Claude Code gets the interrupt and keeps its process unless the turn has not ended 3 seconds later; Codex's process group ends.
+    /// Switches the session to another model of the same tool from its next message, which keeps the conversation: Claude Code's running process gets a `set_model` control request before that message, a new process starts with `--model`, and Codex's next `exec resume` takes `-m`. Throws for a model the session cannot take: one of another tool, whose runner could not carry the conversation, or one not usable for agents. The model the session reports changes when the next message starts.
+    public func changeModel(to ref: AIModelRef) throws {
+        guard !hasEnded, !request.ephemeral else { throw AIError.invalidRequest("This session has ended.") }
+        let next = try service.agentSessionCandidates(named: ref, for: feature, commandLineOnly: true)[0]
+        let provider = model?.provider ?? (pendingCandidate ?? candidates.first)?.provider.id
+        guard model != nil || candidates.count == 1, next.provider.id == provider else {
+            throw AIError.invalidRequest("A session keeps its tool; choose another model of the same tool.")
+        }
+        pendingCandidate = next
+    }
+
+    /// Stops the running turn and drops queued messages. Claude Code gets the interrupt and keeps its process unless the turn has not ended 3 seconds later; Codex's process group ends, and the next message resumes the thread, or starts a new one from Arch's transcript when the process ended before Codex wrote the thread's rollout.
     public func stop() {
         queuedMessages.removeAll()
         guard let turn else {
@@ -360,6 +380,7 @@ public final class AIAgentSession {
         guard let threadID, case .commandLine(let tool) = candidate.provider.kind, tool.agent == .codex else { return }
         self.threadID = nil
         threadUsage = nil
+        threadIsResumable = false
         let environment = await tool.runEnvironment()
         _ = try? await AIAgentCommand.run(tool.executable, CodexAgent.deleteArguments(thread: threadID), environment: environment)
     }
@@ -436,6 +457,11 @@ public final class AIAgentSession {
             return
         }
         if !isRetry { transcript.append((.user, message)) }
+        if let next = pendingCandidate {
+            pendingCandidate = nil
+            candidates = [next]
+            if model != nil { updateReportedModel(next.ref) }
+        }
         var outcome: TurnOutcome = .failed(.notConfigured(.noUsableModel))
         var reply = ""
         let budget = feature.trigger == .automatic ? service.reachedBudget(for: feature) : nil
@@ -558,7 +584,14 @@ public final class AIAgentSession {
                 if request.maxTurns != nil && !probe.supportsRunOption {
                     return .failed(.providerUnavailable(provider, detail: localized("Claude Code could not confirm its turn limit. Update Claude Code in the terminal.")))
                 }
-                if process == nil || processKind != .claudeCode { try startClaudeCode(on: candidate, tool: tool, environment: environment) }
+                if process == nil || processKind != .claudeCode {
+                    try startClaudeCode(on: candidate, tool: tool, environment: environment)
+                } else if processModel != candidate.model.name {
+                    // The user chose another model; the process keeps the conversation and serves the message on it.
+                    modelRequestCount += 1
+                    process?.write(ClaudeCodeAgent.setModel(requestID: "\(ClaudeCodeAgent.setModelRequestPrefix)\(modelRequestCount)", model: candidate.model.name))
+                    processModel = candidate.model.name
+                }
                 process?.write(ClaudeCodeAgent.userMessage(messageWithEarlierConversation(message)))
             case .codex:
                 if request.ephemeral && !probe.supportsRunOption {
@@ -637,6 +670,7 @@ public final class AIAgentSession {
         let arguments = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: configuration, instructions: request.instructions,
                                                          model: candidate.model.name, effort: request.effort, skills: request.skills, maxTurns: request.maxTurns,
                                                          usesToolServers: request.usesToolServers)
+        processModel = candidate.model.name
         try startProcess(kind: .claudeCode, executable: tool.executable, arguments: arguments,
                          environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills, usesToolServers: request.usesToolServers),
                          input: Data(), keepsInputOpen: true)
@@ -646,17 +680,27 @@ public final class AIAgentSession {
     private func startCodexTurn(_ message: String, on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], probe: AIAgentProbeResult) throws {
         let server = request.toolServer
         let arguments: [String]
-        if let threadID {
+        var prompt = message
+        if let threadID, threadIsResumable {
             arguments = CodexAgent.resumeArguments(thread: threadID, server: server, instructions: request.instructions, disabled: probe.disabledFeatures,
                                                    model: candidate.model.name, effort: request.effort, levels: probe.effortLevels)
+            runningResume = (message, candidate, tool, environment, probe)
         } else {
+            if threadID != nil {
+                // The thread has no rollout, as after a Stop before its turn started, so a new thread starts from Arch's transcript.
+                threadID = nil
+                threadUsage = nil
+                needsEarlierConversation = transcript.count > 1
+                prompt = messageWithEarlierConversation(message)
+            }
             arguments = CodexAgent.firstTurnArguments(server: server, instructions: request.instructions, disabled: probe.disabledFeatures,
                                                       model: candidate.model.name, effort: request.effort, levels: probe.effortLevels, folder: folder, ephemeral: request.ephemeral)
+            runningResume = nil
         }
         claude = nil
         codex = CodexStreamDecoder(isSession: true, provider: candidate.provider.id)
         try startProcess(kind: .codex, executable: tool.executable, arguments: arguments,
-                         environment: environment.merging(server.environment) { _, ticket in ticket }, input: Data(message.utf8), keepsInputOpen: false)
+                         environment: environment.merging(server.environment) { _, ticket in ticket }, input: Data(prompt.utf8), keepsInputOpen: false)
     }
 
     /// Starts a CLI process and watches its output and termination for this run only.
@@ -726,6 +770,7 @@ public final class AIAgentSession {
                 events = []
             }
             events.forEach(handle)
+            if codex?.hasStartedTurn == true, threadID != nil { threadIsResumable = true }
         } catch {
             // A start check or the watcher refused the tool: its process group ends at once.
             endProcess()
@@ -758,7 +803,10 @@ public final class AIAgentSession {
         switch event {
         case .started(let thread):
             guard let thread, !request.ephemeral else { return }
-            if thread != threadID { threadUsage = nil }
+            if thread != threadID {
+                threadUsage = nil
+                threadIsResumable = false
+            }
             threadID = thread
         case .output:
             turn.hasOutput = true
@@ -806,7 +854,8 @@ public final class AIAgentSession {
                 complete(.finished(turn.isStopping && end == .completed ? .stopped : end))
             }
         case .turnFailed(let error):
-            complete(.failed(error))
+            // A turn the user stopped ends as stopped, whatever the tool reports for the interrupted step.
+            complete(turn.isStopping ? .finished(.stopped) : .failed(error))
         case .permission:
             break
         }
@@ -827,6 +876,18 @@ public final class AIAgentSession {
         guard let turn, turn.outcome == nil else { return }
         if let end = turn.pendingEnd { return complete(.finished(end)) }
         if turn.isStopping { return complete(.finished(.stopped)) }
+        if processKind == .codex, let resume = runningResume, !processHasOutput, termination != .exited(0), errorLine?.contains(CodexAgent.missingRolloutText) == true {
+            // Codex lost the thread, as when a process ended before it wrote the rollout: the message starts a new thread instead of failing.
+            runningResume = nil
+            threadIsResumable = false
+            do {
+                try startCodexTurn(resume.message, on: resume.candidate, tool: resume.tool, environment: resume.environment, probe: resume.probe)
+                armIdleTimer(firstOutputTimeout)
+                return
+            } catch {
+                return complete(.failed(AIError(error)))
+            }
+        }
         let name = executable.lastPathComponent
         let detail: String
         switch termination {

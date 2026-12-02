@@ -4,6 +4,33 @@ import ARCHEngine
 import Foundation
 
 @MainActor enum AgentCardText {
+    /// The longest tab title a sentence quotes before it is cut with an ellipsis.
+    static let titleLimit = 60
+
+    /// A tab's title in quotes, cut at `titleLimit` characters, or nil when it has none. Sentences the user reads name a tab by it, never by the handle agents use.
+    static func tabTitle(_ tab: AgentTabInfo?) -> String? {
+        guard let title = tab?.title.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+        let cut = title.count > titleLimit ? String(title.prefix(titleLimit - 1)) + "\u{2026}" : title
+        return "\u{201C}\(AgentToolHost.quoted(cut))\u{201D}"
+    }
+
+    /// A tab as a sentence names it: its title in quotes, or its host when it has no title; nil when it has neither.
+    static func tabName(_ tab: AgentTabInfo?) -> String? {
+        tabTitle(tab) ?? tab?.url?.host?.lowercased()
+    }
+
+    /// A card's sentence with each mention of the tab's handle, such as `t3`, replaced by the tab's name; unchanged when the tab has no name. A mention is the handle on its own: a Korean particle may follow it, but not a letter or digit of a longer word or a file name's extension, and quoted page text such as a file name keeps it.
+    static func naming(_ text: String, handle: String?, tab: AgentTabInfo?) -> String {
+        guard let handle, !handle.isEmpty, let name = tabName(tab),
+              let pattern = try? NSRegularExpression(pattern: "(?<![A-Za-z0-9_.\u{201C}])" + NSRegularExpression.escapedPattern(for: handle) + "(?![A-Za-z0-9_\u{201D}]|\\.[A-Za-z0-9])") else { return text }
+        return pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: NSRegularExpression.escapedTemplate(for: name))
+    }
+
+    /// A sentence of the policy's, which agents read in English, in the language Arch runs in; the English sentence while the catalog has no translation of its current wording.
+    static func policy(_ sentence: String) -> String {
+        localized(String.LocalizationValue(sentence))
+    }
+
     /// A call of a tool on one of the user's own MCP servers.
     static func toolServerCall(name: String, server: String) -> String {
         localized("Use \(name) on \(server)")

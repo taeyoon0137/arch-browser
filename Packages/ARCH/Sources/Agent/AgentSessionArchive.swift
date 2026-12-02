@@ -11,6 +11,8 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
     public var personaID: UUID
     public var spaceID: UUID
     public var mode: AgentAccessLevel
+    /// The tabs the session reached; nil in a conversation an earlier build kept, which reopens with Settings' range.
+    public var tabRange: AgentTabRange? = nil
     public var model: AIModelRef?
     public var createdAt: Date
     public var updatedAt: Date

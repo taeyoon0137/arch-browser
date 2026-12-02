@@ -1,6 +1,7 @@
 // run_command (docs/agents.md, Terminal tool): an in-app session runs a shell command on this Mac, as the session's mode allows: without asking in Act in Agent Tabs and Always Allow, after a card that shows the command in Ask Before Acting, and never in Read Only, which does not offer it.
-// The command runs in `zsh -lc`, so it has the user's login PATH, with empty standard input, inside `sandbox-exec` with a profile that denies reading and writing Arch's data folder and the keychains, the folders the file tools keep out of reach too.
+// The command runs in `zsh -lc`, so it has the user's login PATH, with empty standard input, inside `sandbox-exec` with a profile that denies reading and writing Arch's data folder and the keychains, the folders the file tools keep out of reach too. It runs in a process group of its own, which its timeout or the call's cancellation, as by Stop, ends with every process the command started.
 import AgentControl
+import Darwin
 import Foundation
 
 extension AgentToolHost {
@@ -55,6 +56,7 @@ extension AgentToolHost {
         }
         let profile = Self.commandSandboxProfile(protecting: protectedFolders)
         let run = await AgentCommandRun.run(command, in: folder, profile: profile, seconds: seconds)
+        if run.wasCancelled || Task.isCancelled { return Self.ended }
         let output = Self.limited(run.output)
         var structured: [String: AgentJSON] = ["folder": .string(folder.path), "output": .string(output), "timedOut": .bool(run.timedOut)]
         structured["exitStatus"] = run.exitStatus.map { .number(Double($0)) } ?? .null
@@ -72,77 +74,172 @@ extension AgentToolHost {
     }
 }
 
-/// One command's run: its process inside the sandbox, its output up to `AgentLimits.commandOutputBytes`, and its end.
+/// One command's run: its process group inside the sandbox, its output up to `AgentLimits.commandOutputBytes`, and its end.
 enum AgentCommandRun {
     struct Result: Equatable {
         /// Nil when the process did not start or was stopped.
         var exitStatus: Int32?
         var output: String
         var timedOut: Bool
+        /// The call was cancelled, as by Stop, and the command's process group ended.
+        var wasCancelled = false
     }
 
-    static func run(_ command: String, in folder: URL, profile: String, seconds: Int) async -> Result {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-        process.arguments = ["-p", profile, "/bin/zsh", "-lc", command]
-        process.currentDirectoryURL = folder
-        process.standardInput = FileHandle.nullDevice
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        let buffer = OutputBuffer()
-        pipe.fileHandleForReading.readabilityHandler = { handle in buffer.append(handle.availableData) }
-        let result: Result? = await withCheckedContinuation { continuation in
-            let finished = AgentOnce<Result>()
-            guard finished.begin(continuation) else { return }
-            process.terminationHandler = { process in
-                // A child the command left running can keep the pipe open, so the run does not read it to its end; the last output arrives within a moment.
-                let stopped = process.terminationReason == .uncaughtSignal && buffer.wasStopped
-                let status = process.terminationStatus
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
-                    pipe.fileHandleForReading.readabilityHandler = nil
-                    finished.resume(with: Result(exitStatus: stopped ? nil : status, output: buffer.text, timedOut: stopped))
+    /// Seconds between SIGTERM and SIGKILL to the command's process group.
+    static let stopGrace: TimeInterval = 2
+
+    /// Runs the command in a process group of its own. Its timeout or the task's cancellation ends the group, so every process the command started ends too: SIGTERM, then SIGKILL `stopGrace` later.
+    static func run(_ command: String, in folder: URL, profile: String, seconds: Int, environment: [String: String] = ProcessInfo.processInfo.environment) async -> Result {
+        let group = Group()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                group.start(["/usr/bin/sandbox-exec", "-p", profile, "/bin/zsh", "-lc", command], in: folder, environment: environment, seconds: seconds) {
+                    continuation.resume(returning: $0)
                 }
             }
-            do {
-                try process.run()
-            } catch {
-                pipe.fileHandleForReading.readabilityHandler = nil
-                finished.resume(with: Result(exitStatus: nil, output: error.localizedDescription, timedOut: false))
-                return
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
-                guard process.isRunning else { return }
-                buffer.wasStopped = true
-                process.terminate()
-                DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-                    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-                }
-            }
+        } onCancel: {
+            group.stop(.cancelled)
         }
-        return result ?? Result(exitStatus: nil, output: "The command did not run.", timedOut: false)
     }
 
-    /// The output so far, kept up to its limit from any thread.
-    private final class OutputBuffer: @unchecked Sendable {
+    /// One command's process group: its start, its output, the wait for its end, and its stop.
+    private final class Group: @unchecked Sendable {
+        enum Stop { case timedOut, cancelled }
+
         private let lock = NSLock()
+        private let queue = DispatchQueue(label: "xyz.taeyoon.arch.agent-command", qos: .userInitiated)
+        // Read and written under `lock`.
+        private var processID: pid_t = 0
+        private var stopped: Stop?
+        private var hasExited = false
+        private var cancelledBeforeStart = false
         private var data = Data()
-        private var stopped = false
 
-        var wasStopped: Bool {
-            get { lock.withLock { stopped } }
-            set { lock.withLock { stopped = newValue } }
-        }
+        func start(_ arguments: [String], in folder: URL, environment: [String: String], seconds: Int, finished: @escaping (Result) -> Void) {
+            var descriptors: [Int32] = [0, 0]
+            guard pipe(&descriptors) == 0 else {
+                return finished(Result(exitStatus: nil, output: String(cString: strerror(errno)), timedOut: false))
+            }
+            descriptors.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
+            let reading = descriptors[0], writing = descriptors[1]
+            var actions: posix_spawn_file_actions_t?
+            posix_spawn_file_actions_init(&actions)
+            defer { posix_spawn_file_actions_destroy(&actions) }
+            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+            posix_spawn_file_actions_adddup2(&actions, writing, STDOUT_FILENO)
+            posix_spawn_file_actions_adddup2(&actions, writing, STDERR_FILENO)
+            posix_spawn_file_actions_addchdir_np(&actions, folder.path)
+            var attributes: posix_spawnattr_t?
+            posix_spawnattr_init(&attributes)
+            defer { posix_spawnattr_destroy(&attributes) }
+            // A process group of its own, which `sandbox-exec` and zsh keep as they exec and every process they start inherits; default signal handling; and no other descriptor of this app.
+            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT))
+            posix_spawnattr_setpgroup(&attributes, 0)
+            var signals = sigset_t()
+            sigfillset(&signals)
+            posix_spawnattr_setsigdefault(&attributes, &signals)
+            sigemptyset(&signals)
+            posix_spawnattr_setsigmask(&attributes, &signals)
 
-        func append(_ more: Data) {
-            lock.withLock {
-                let room = AgentLimits.commandOutputBytes - data.count
-                if room > 0 { data.append(more.prefix(room)) }
+            // The spawn runs under the lock, so a cancellation either comes before it and keeps it from running, or after it and stops the group.
+            lock.lock()
+            var spawned: pid_t = 0
+            let status: Int32
+            if cancelledBeforeStart {
+                status = ECANCELED
+            } else {
+                status = Self.withCStrings(arguments) { argv in
+                    Self.withCStrings(environment.map { "\($0.key)=\($0.value)" }) { envp in
+                        posix_spawn(&spawned, arguments[0], &actions, &attributes, argv, envp)
+                    }
+                }
+                if status == 0 { processID = spawned }
+            }
+            lock.unlock()
+            close(writing)
+            guard status == 0 else {
+                close(reading)
+                return finished(Result(exitStatus: nil, output: status == ECANCELED ? "" : String(cString: strerror(status)), timedOut: false, wasCancelled: status == ECANCELED))
+            }
+
+            _ = fcntl(reading, F_SETFL, fcntl(reading, F_GETFL) | O_NONBLOCK)
+            let source = DispatchSource.makeReadSource(fileDescriptor: reading, queue: queue)
+            // Whether the source was cancelled, after which its descriptor closes and its number may belong to another file. Read and written only on `queue`.
+            var isReading = true
+            func endReading() {
+                guard isReading else { return }
+                isReading = false
+                source.cancel()
+            }
+            source.setEventHandler { [self] in
+                if isReading, !drain(reading) { endReading() }
+            }
+            source.setCancelHandler { close(reading) }
+            source.resume()
+            queue.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in self?.stop(.timedOut) }
+            let processID = spawned
+            // `waitpid` blocks until the process ends, so it gets a thread of its own.
+            Thread.detachNewThread { [self] in
+                var waitStatus: Int32 = 0
+                while waitpid(processID, &waitStatus, 0) == -1, errno == EINTR {}
+                let status = waitStatus
+                let stop: Stop? = lock.withLock {
+                    hasExited = true
+                    return stopped
+                }
+                // A process the command left running can keep the pipe open, so reading ends a moment after the command does.
+                queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                    if isReading {
+                        _ = drain(reading)
+                        endReading()
+                    }
+                    let output = lock.withLock { String(decoding: data, as: UTF8.self) }
+                    let signal = status & 0x7F
+                    let exitStatus = signal == 0 ? (status >> 8) & 0xFF : signal
+                    finished(Result(exitStatus: stop == nil ? exitStatus : nil, output: output, timedOut: stop == .timedOut, wasCancelled: stop == .cancelled))
+                }
             }
         }
 
-        var text: String {
-            lock.withLock { String(decoding: data, as: UTF8.self) }
+        /// Ends the process group: SIGTERM now, and SIGKILL `stopGrace` later to whatever of it still runs. Does nothing once the command has exited or after the first stop.
+        func stop(_ reason: Stop) {
+            lock.lock()
+            var group: pid_t?
+            if processID == 0 {
+                if reason == .cancelled { cancelledBeforeStart = true }
+            } else if !hasExited, stopped == nil {
+                stopped = reason
+                group = -processID
+            }
+            lock.unlock()
+            guard let group else { return }
+            kill(group, SIGTERM)
+            DispatchQueue.global().asyncAfter(deadline: .now() + AgentCommandRun.stopGrace) { kill(group, SIGKILL) }
+        }
+
+        /// Reads what the pipe holds now, keeping output up to its limit. False at the end of the output.
+        private func drain(_ descriptor: Int32) -> Bool {
+            var buffer = [UInt8](repeating: 0, count: 16_384)
+            while true {
+                let count = read(descriptor, &buffer, buffer.count)
+                if count > 0 {
+                    lock.withLock {
+                        let room = AgentLimits.commandOutputBytes - data.count
+                        if room > 0 { data.append(contentsOf: buffer[..<min(count, room)]) }
+                    }
+                } else if count == -1, errno == EINTR {
+                    continue
+                } else {
+                    return count == -1 && errno == EAGAIN
+                }
+            }
+        }
+
+        /// A NULL-terminated array of C strings for `posix_spawn`, valid during `body`.
+        private static func withCStrings<Value>(_ strings: [String], _ body: ([UnsafeMutablePointer<CChar>?]) -> Value) -> Value {
+            let pointers = strings.map { strdup($0) }
+            defer { pointers.forEach { free($0) } }
+            return body(pointers + [nil])
         }
     }
 }

@@ -305,7 +305,8 @@ private let notRunning = AgentClientError.notRunning.message
         let definition = try #require(try tools(rendered).first)
         let input = try #require(definition["inputSchema"])
         let values = input["properties"]?["access"]?["enum"]
-        #expect(values == (isSession ? ["read"] : ["read", "act"]))
+        // Both an in-app session and an outside client may ask to read a tab or to act in it.
+        #expect(values == ["read", "act"])
         #expect(input["additionalProperties"] == false)
     }
 
