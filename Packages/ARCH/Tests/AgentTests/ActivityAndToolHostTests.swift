@@ -28,6 +28,27 @@ import Testing
         #expect(service.activity.entries.filter { $0.event == .toolCall }.map(\.toolClass) == ["R", "R"])
     }
 
+    /// A tab without its page, as after relaunch or unloading, loads it before a tool reads it, and a loaded tab does not load again.
+    @Test func aTabWithoutItsPageLoadsBeforeAToolReadsIt() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        _ = try await harness.makeOpenService()
+        harness.prompt.answers = [AgentGrantChoice()]
+        let page = URL(string: "https://unloaded.example/")!
+        harness.host.pages[page] = ("Unloaded page", "Unloaded text")
+        let client = try TestClient(harness.location)
+        _ = try await client.hello()
+        let opened = try await client.callTool("open_tab", ["url": .string(page.absoluteString)])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        let index = try #require(harness.host.tabs.firstIndex { $0.url == page })
+        harness.host.tabs[index].isLoaded = false
+        let read = try await client.callTool("read_text", ["tab": .string(handle)])
+        #expect(read.status == .ok)
+        #expect(harness.host.loadedPageTabIDs == [harness.host.tabs[index].id])
+        _ = try await client.callTool("read_text", ["tab": .string(handle)])
+        #expect(harness.host.loadedPageTabIDs.count == 1)
+    }
+
     @Test func privateToolCallsPersistNoBrowsingSitesEvenAfterClosing() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }

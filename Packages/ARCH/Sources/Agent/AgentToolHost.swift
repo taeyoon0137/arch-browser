@@ -10,7 +10,7 @@ import Foundation
 /// Checks and runs the tool calls of every client against the browser host.
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
-    static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
+    nonisolated static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
                               "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
                               "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
@@ -205,6 +205,12 @@ import Foundation
             if let refusal = await approvePluginMutation(call.name, arguments: call.arguments, tab: tab, client: client, box: box) { return refusal }
         }
         let arguments = call.arguments
+        // A tab of the client's without its page, as a user's tab after relaunch or unloading, gets its page first, so that the tool reads or acts on the page and not on a stand-in that has none. A tab whose site agents may not read stays as it is.
+        if tool.name != "close_tab", let id = arguments["tab"]?.stringValue.flatMap({ state.handles.tabs.id(for: $0) }),
+           let tab = host.tabs(withIDs: [id]).first, !tab.isLoaded, mayStillRead(tab, client, state: state),
+           case .allowed = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
+            await host.loadPage(of: id)
+        }
         let shared = arguments["scope"]?.stringValue == "shared"
         switch tool.name {
         case "session_info": return Outcome(result: client.session != nil ? sessionInfo(ofSession: client, handles: &state.handles) : sessionInfo(client, state: state))
@@ -1498,7 +1504,7 @@ struct AgentToolClient {
 /// An in-app session's calls (docs/agents.md, In-app sessions; Site scope and navigation): every tool runs on the grant's path (`run(_:for:state:)`) with the session's own tool state (`AgentSession.toolState`), the session as the agent folder's owner, its site scope for written addresses and redirect hops (P13), and its cards in its panel. The session's details, lists, and guide are its own, a question waits only during a turn, and Take Over shows the tab a read is using.
 extension AgentToolHost {
     /// The tools an in-app session runs: every served tool but `approval_wait`, since a session's call waits on its card instead of answering `approvalPending`.
-    static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_sessions", "read_session"]
+    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_sessions", "read_session"]
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {
