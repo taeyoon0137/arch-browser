@@ -25,6 +25,8 @@ import Foundation
     var loadWait = TimeInterval(AgentLimits.toolWaitSeconds)
     /// How long the page may take to answer a read or a script before the call says it does not respond.
     var scriptWait: TimeInterval = 10
+    /// Folders the file tools refuse in every mode: Arch's data folder and the keychains.
+    var protectedFolders: [URL] = []
     /// The cards that wait for the user, which the service shows in the agent panel.
     var approvals = AgentApprovals()
     /// How long an outside client's call waits for the user before it answers `approvalPending`, and how long a card stays open (docs/agents.md, Tools ▸ Limits). An in-app session's call waits on its card until the card ends, which the service gives the in-app approval wait.
@@ -212,6 +214,10 @@ import Foundation
             await host.loadPage(of: id)
         }
         let shared = arguments["scope"]?.stringValue == "shared"
+        // An outside client has file tools of its own; Arch's are for in-app sessions, whose CLI's own tools are off.
+        if ["list_files", "read_file", "write_file"].contains(tool.name), client.session == nil {
+            return Self.notAvailable("\(tool.name) is for sessions started in Arch.")
+        }
         switch tool.name {
         case "session_info": return Outcome(result: client.session != nil ? sessionInfo(ofSession: client, handles: &state.handles) : sessionInfo(client, state: state))
         case "list_spaces": return Outcome(result: client.session != nil ? listSpaces(ofSession: client, handles: &state.handles) : listSpaces(client, state: state))
@@ -228,6 +234,9 @@ import Foundation
         case "read_cookies": return await readCookies(arguments, client, state: state)
         case "choose_files": return chooseFiles(arguments, client, state: state)
         case "answer_sign_in": return answerSignIn(arguments, client, state: state)
+        case "list_files": return listFiles(arguments)
+        case "read_file": return readFile(arguments)
+        case "write_file": return await writeFile(arguments, client, box: box)
         case "set_cookie": return await setCookie(arguments, client, state: state, box: box)
         case "delete_cookies": return await deleteCookies(arguments, client, state: state, box: box)
         case "list_downloads": return listDownloads(client)
@@ -1520,7 +1529,7 @@ struct AgentToolClient {
 /// An in-app session's calls (docs/agents.md, In-app sessions; Site scope and navigation): every tool runs on the grant's path (`run(_:for:state:)`) with the session's own tool state (`AgentSession.toolState`), the session as the agent folder's owner, its site scope for written addresses and redirect hops (P13), and its cards in its panel. The session's details, lists, and guide are its own, a question waits only during a turn, and Take Over shows the tab a read is using.
 extension AgentToolHost {
     /// The tools an in-app session runs: every served tool but `approval_wait`, since a session's call waits on its card instead of answering `approvalPending`.
-    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_sessions", "read_session"]
+    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_files", "read_file", "write_file", "list_sessions", "read_session"]
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {
@@ -1614,7 +1623,7 @@ extension AgentToolHost {
             : "An address you write opens without asking."
         return [
             "Reading runs without asking, and so does following a link by its ref. \(addresses) \(interactions)",
-            "Arch refuses only sites excluded from AI, internal pages, and tabs you were not given. Downloads and links to other apps ask the user in Read Only and Ask Before Acting and go ahead in the other modes. list_tabs with scope all lets you read every tab of your Persona; to act in one of the user's tabs, call request_tab. When a step needs something only the user has, call hand_to_user.",
+            "Arch refuses only sites excluded from AI, internal pages, and tabs you were not given. Downloads and links to other apps ask the user in Read Only and Ask Before Acting and go ahead in the other modes. list_tabs with scope all lets you read every tab of your Persona; to act in one of the user's tabs, call request_tab. list_files and read_file read files on this Mac in every mode; write_file writes without asking in Act in Agent Tabs and Always Allow and asks in Ask Before Acting. When a step needs something only the user has, call hand_to_user.",
         ]
     }
 

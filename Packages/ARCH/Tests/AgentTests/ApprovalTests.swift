@@ -587,14 +587,14 @@ import Testing
         #expect(ending.received == [nil] && ending.windows.isEmpty)
 
         // No result names a file or a path.
-        // No tool takes one; set_cookie's path is a cookie's address path, not a file's.
+        // No tool but the file tools of in-app sessions takes one, and a chooser's result never feeds them; set_cookie's path is a cookie's address path, not a file's.
         for result in [first, second2, third] {
             let json = String(describing: result.structured)
             for name in ["scan-2026", "photo.png", "/Users/someone", "Private", "elsewhere.example", "report"] {
                 #expect(!result.text.contains(name) && !json.contains(name), "\(name)")
             }
         }
-        for tool in AgentToolCatalog.tools {
+        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file"].contains(tool.name) {
             let fileNames: Set = tool.name == "set_cookie" ? ["file", "files", "filename"] : ["path", "file", "files", "filename"]
             #expect(!tool.parameters.contains { fileNames.contains($0.name) }, "\(tool.name)")
         }
@@ -615,6 +615,14 @@ import Testing
             #expect(events.text.contains("Arch opened the link from \(handle) in Mail, as the session's mode allows."), "\(level)")
             #expect(!events.text.contains("dana@example.org"))
         }
+    }
+
+    /// An outside client's grant does not reach Arch's file tools, in any mode; it has file tools of its own.
+    @Test func anOutsideClientGetsNoFileTools() async throws {
+        let fixture = Fixture(level: .alwaysAllow)
+        #expect(await fixture.call("list_files", ["path": "/tmp"]).code == "notAvailable")
+        #expect(await fixture.call("read_file", ["path": "/tmp/x"]).code == "notAvailable")
+        #expect(await fixture.call("write_file", ["path": "/tmp/x", "text": "x"]).code == "notAvailable")
     }
 
     /// wait_for with file_chooser ends when the user picks in Arch's panel, and times out while the chooser still waits.

@@ -289,6 +289,18 @@ public enum AgentToolCatalog {
             tab(),
             AgentToolParameter("name", .string, "Delete only cookies with this name."),
         ]),
+        AgentTool("list_files", .reads, [], "Lists a folder on this Mac: each item's name, whether it is a folder, its size, and when it changed. A relative path starts at the home folder. Arch's own data folder and the keychains are out of reach.", [
+            AgentToolParameter("path", .string, required: true, "A folder's path; ~ stands for the home folder."),
+        ]),
+        AgentTool("read_file", .reads, [], "Returns a text file's contents from offset, \(number(AgentLimits.readTextCharactersPerCall)) characters at a time, as UTF-8. A file that is not text returns its size only.", [
+            AgentToolParameter("path", .string, required: true, "A file's path; ~ stands for the home folder."),
+            AgentToolParameter("offset", .integer, "The character to start from; 0 by default.", minimum: 0),
+        ]),
+        AgentTool("write_file", .interacts, [], "Writes text to a file on this Mac, replacing it or, with append, adding to its end, and creates the folders on its path. Act in Agent Tabs and Always Allow write without asking, Ask Before Acting asks the user, and Read Only does not offer it.", [
+            AgentToolParameter("path", .string, required: true, "A file's path; ~ stands for the home folder."),
+            AgentToolParameter("text", .string, required: true, "The text to write, as UTF-8."),
+            AgentToolParameter("append", .boolean, "Add the text to the end of the file instead of replacing it."),
+        ]),
         AgentTool("list_sessions", .reads, [], "Lists Arch's other agent sessions: id, title, state, mode, and Persona, newest first.", []),
         AgentTool("read_session", .reads, [], "Returns another agent session's transcript as text: the user's messages, the replies, and the steps, from offset.", [
             AgentToolParameter("session", .string, required: true, "A session id from list_sessions."),

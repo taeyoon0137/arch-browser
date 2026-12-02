@@ -195,6 +195,7 @@ import Foundation
     }
 
     init(directory: URL, host: any AgentBrowserHost, version: String, dependencies: Dependencies) {
+        dataDirectory = directory
         self.host = host
         self.version = version
         self.dependencies = dependencies
@@ -840,9 +841,13 @@ import Foundation
         return tools.space(of: grant).map { "\(persona) / \($0.name)" } ?? persona
     }
 
+    /// Arch's data folder, which holds `agent.json`, `ai.json`, and the browsing data, and which the file tools keep out of reach.
+    let dataDirectory: URL
+
     /// The tool host for a call on a connection, or for what agent tabs report, with the service's cards and waits.
     func toolHost(connectionID: UUID? = nil, callID: Int? = nil) -> AgentToolHost {
         var tools = AgentToolHost(host: host, allowsAI: dependencies.allowsAI, now: dependencies.now)
+        tools.protectedFolders = [dataDirectory, FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Keychains", isDirectory: true)]
         tools.acting = acting
         tools.approvals = approvals
         tools.answerWait = dependencies.answerWait

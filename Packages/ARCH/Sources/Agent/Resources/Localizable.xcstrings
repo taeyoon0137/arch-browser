@@ -241,6 +241,16 @@
         }
       }
     },
+    "Add to the file %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일에 덧붙이기: %@"
+          }
+        }
+      }
+    },
     "Added %lld favorites" : {
       "localizations" : {
         "ko" : {
@@ -3227,6 +3237,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "줄바꿈"
+          }
+        }
+      }
+    },
+    "Write the file %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 쓰기: %@"
           }
         }
       }

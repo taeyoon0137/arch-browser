@@ -8,9 +8,9 @@ import Testing
 @MainActor @Suite(.serialized) struct SessionToolTests {
     nonisolated static let model = AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")
     nonisolated static let readOnlyTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                            "scroll", "hover", "read_cookies", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
+                                            "scroll", "hover", "read_cookies", "list_files", "read_file", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
     nonisolated static let askingTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {
@@ -44,6 +44,43 @@ import Testing
     private func waitingCard(_ service: AgentService, of session: AgentSession) async throws -> AgentApproval {
         try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id } }
         return try #require(service.approvals.pending.first { $0.ownerID == session.id })
+    }
+
+    /// The file tools: reading in every mode, writing as the mode decides, and Arch's data folder out of reach.
+    @Test func fileToolsFollowTheSessionsMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-file-tools-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("notes/report.txt")
+        let (session, _, tools) = try await start(service, harness, mode: .actInAgentTabs)
+        // Act in Agent Tabs writes without a card, creating the folders on the path, and appends.
+        #expect(await call(tools, "write_file", ["path": .string(file.path), "text": "first line\n"]).status == .ok)
+        #expect(await call(tools, "write_file", ["path": .string(file.path), "text": "second line", "append": true]).status == .ok)
+        #expect(service.approvals.pending.isEmpty)
+        let read = await call(tools, "read_file", ["path": .string(file.path)])
+        #expect(read.status == .ok && read.structured?["text"] == "first line\nsecond line")
+        let listed = await call(tools, "list_files", ["path": .string(folder.appendingPathComponent("notes").path)])
+        #expect(listed.status == .ok && listed.text.contains("report.txt"))
+        #expect(await call(tools, "read_file", ["path": .string(folder.appendingPathComponent("none.txt").path)]).code == "fileNotFound")
+        // Arch's own data folder is out of reach in every mode.
+        #expect(await call(tools, "list_files", ["path": .string(harness.folder.path)]).code == "protectedFile")
+        #expect(await call(tools, "write_file", ["path": .string(harness.folder.appendingPathComponent("agent.json").path), "text": "{}"]).code == "protectedFile")
+        // Ask Before Acting asks before a write, and the file changes only after Allow.
+        session.setMode(.askBeforeActing)
+        let writing = Task { await call(tools, "write_file", ["path": .string(file.path), "text": "replaced"]) }
+        let card = try await waitingCard(service, of: session)
+        #expect(card.kind == .step && card.exactText == "replaced" && card.action == "Write the file \(file.path)")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "first line\nsecond line")
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(await writing.value.status == .ok)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "replaced")
+        // Read Only reads and does not write.
+        session.setMode(.readOnly)
+        #expect(await call(tools, "read_file", ["path": .string(file.path)]).status == .ok)
+        #expect(await call(tools, "write_file", ["path": .string(file.path), "text": "x"]).status != .ok)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "replaced")
     }
 
     @Test func theSessionListsTheToolsOfItsMode() async throws {
