@@ -1,5 +1,5 @@
 // Tests the policy as a table (docs/agents.md, Modes; Site scope and navigation; Rules).
-// Tests every rule P1 to P18 in every mode for in-app sessions and outside clients: only the session's mode decides, and sensitive cards ask only in Ask Before Acting (P12 also in Act in Agent Tabs).
+// Tests every rule P1 to P18 in every mode for in-app sessions and outside clients: only the session's mode decides, and sensitive cards ask only in Ask Before Acting.
 // Tests P7's file choosers and file inputs.
 // Allowances cover the mode's cards, never sensitive cards.
 // P1 and P18 refuse nothing: typing into a secret field and a step on a CAPTCHA follow the mode as any step does.
@@ -72,10 +72,10 @@ import Testing
         (.p9, .dialog, [.readOnly, .leftToUser(.p9), .allow], [.readOnly, .leftToUser(.p9), .allow]),
         (.p10, .alert, [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)], [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)]),
         (.p11, .externalApp, [.readOnly, .asksSensitive([.p11]), .allow], [.readOnly, .asksSensitive([.p11]), .allow]),
-        (.p12, click(button("Next"), tab: .shared(acting: true)), [.readOnly, .asksSensitive([.p12]), .asksSensitive([.p12])],
-         [.readOnly, .asksSensitive([.p12]), .asksSensitive([.p12])]),
+        (.p12, click(button("Next"), tab: .shared(acting: true)), [.readOnly, .asksSensitive([.p12]), .allow],
+         [.readOnly, .asksSensitive([.p12]), .allow]),
         (.p13, .navigation(AgentNavigationFacts(isWritten: true)), [.allow, .asksSensitive([.p13]), .allow], [.allow, .allow, .allow]),
-        (.p15, .approvalRequest, [.readOnly, .asksSensitive([.p15]), .asksSensitive([.p15])], [.readOnly, .asksSensitive([.p15]), .asksSensitive([.p15])]),
+        (.p15, .approvalRequest, [.readOnly, .asksSensitive([.p15]), .allow], [.readOnly, .asksSensitive([.p15]), .allow]),
         (.p17, click(button("Next"), tab: .notTheClients), [.refused(.p17), .refused(.p17), .refused(.p17)], [.refused(.p17), .refused(.p17), .refused(.p17)]),
         (.p18, click(AgentElementFacts(tag: "input", role: "checkbox", name: "I'm not a robot")), [.readOnly, .asks([]), .allow],
          [.readOnly, .asks([]), .allow]),
@@ -89,11 +89,15 @@ import Testing
             }
         }
         // P16 refuses addresses and reads before any step is classified, whoever asks.
-        for address in ["https://excluded.example/", "file:///etc/hosts", "arch://settings", "chrome://version", "javascript:alert(1)", "mailto:a@b.example"] {
+        for address in ["https://excluded.example/", "arch://settings", "chrome://version", "javascript:alert(1)", "mailto:a@b.example"] {
             let url = URL(string: address)!
             #expect(AgentPolicy.mayOpen(url, allowsAI: { $0.host != "excluded.example" }) != .allowed, "\(address)")
             #expect(AgentPolicy.mayRead(url, allowsAI: { $0.host != "excluded.example" }) != .allowed, "\(address)")
         }
+        // A local file opens and reads unless the user excluded files from AI, which the exclusions decide as for a site.
+        let file = URL(string: "file:///Users/someone/notes.html")!
+        #expect(AgentPolicy.mayOpen(file, allowsAI: { _ in true }) == .allowed && AgentPolicy.mayRead(file, allowsAI: { _ in true }) == .allowed)
+        #expect(AgentPolicy.mayOpen(file, allowsAI: { $0.scheme != "file" }) == .refused(.p16, AgentPolicy.excludedSentence))
         #expect(AgentPolicy.mayLoad(URL(string: "about:blank")!, allowsAI: { _ in true }) == .allowed)
         #expect(AgentPolicy.mayRead(URL(string: "about:blank")!, allowsAI: { _ in true }) != .allowed)
         // Every rule has a row here or above.
@@ -106,7 +110,7 @@ import Testing
     /// P7's rows: a page's file chooser asks on a card that is not sensitive.
     /// This holds in every mode and for both client kinds, whatever started it.
     /// A click, Enter, or Space on a file input in an agent tab follows the mode's click policy because its chooser asks.
-    /// In Ask Before Acting, a tab the user shared refuses such a click, since the user picks files there; Act in Agent Tabs asks under P12, and Always Allow clicks it.
+    /// In a tab the user shared for acting, Ask Before Acting asks about such a click under P12, as for any action there, and Act in Agent Tabs and Always Allow click it.
     /// Every mode refuses `type`, which would name a file.
     @Test func fileChoosersAskAndFileInputsClickAsTheModeDecides() {
         let typing = AgentPolicyStep.interaction(AgentInteraction(tool: "type", element: Self.fileInput, text: "/etc/hosts", pageHost: "shop.example"))
@@ -126,13 +130,13 @@ import Testing
             #expect(Expected(AgentPolicy.decide(click, client: client, mode: .askBeforeActing)) == .asks([]))
             #expect(Expected(AgentPolicy.decide(click, client: client, mode: .actInAgentTabs)) == .allow)
             let shared = AgentTabAccess.shared(acting: true)
-            // In a tab the user shared for acting, Ask Before Acting refuses the click, Act in Agent Tabs asks under P12 as for any action there, and Always Allow clicks it.
-            #expect(Expected(AgentPolicy.decide(Self.click(Self.fileInput, tab: shared), client: client, mode: .askBeforeActing)) == .refused(.p7))
-            #expect(Expected(AgentPolicy.decide(Self.click(Self.fileInput, tab: shared), client: client, mode: .actInAgentTabs)) == .asksSensitive([.p12]))
+            // In a tab the user shared for acting, Ask Before Acting asks under P12 as for any action there, and Act in Agent Tabs and Always Allow click it.
+            #expect(Expected(AgentPolicy.decide(Self.click(Self.fileInput, tab: shared), client: client, mode: .askBeforeActing)) == .asksSensitive([.p12]))
+            #expect(AgentPolicy.decide(Self.click(Self.fileInput, tab: shared), client: client, mode: .actInAgentTabs) == .allow)
             #expect(AgentPolicy.decide(Self.click(Self.fileInput, tab: shared), client: client, mode: .alwaysAllow) == .allow)
             #expect(Expected(AgentPolicy.decide(Self.click(Self.fileInput, tab: shared), client: client, mode: .readOnly)) == .readOnly)
             let press = AgentInteraction(tool: "press", tab: shared, element: Self.fileInput, text: "Space", pageHost: "shop.example")
-            #expect(Expected(AgentPolicy.decide(.interaction(press), client: client, mode: .askBeforeActing)) == .refused(.p7))
+            #expect(Expected(AgentPolicy.decide(.interaction(press), client: client, mode: .askBeforeActing)) == .asksSensitive([.p12]))
             let hover = AgentInteraction(tool: "hover", tab: shared, element: Self.fileInput, pageHost: "shop.example")
             #expect(Expected(AgentPolicy.decide(.interaction(hover), client: client, mode: .askBeforeActing)) == .asksSensitive([.p12]))
         }
@@ -147,7 +151,7 @@ import Testing
         #expect(AgentPolicy.entry(.p9).sentence == "Read Only refuses the dialog; in Ask Before Acting it waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first.")
         // The sentences of the rules that ask only in some modes name those modes.
         for rule in [AgentRule.p2, .p3, .p4, .p5] { #expect(AgentPolicy.entry(rule).sentence.hasPrefix("In Ask Before Acting, "), "\(rule)") }
-        #expect(AgentPolicy.entry(.p12).sentence == "In Ask Before Acting and Act in Agent Tabs, every action in a tab the user shared asks the user; Always Allow acts there without asking.")
+        #expect(AgentPolicy.entry(.p12).sentence == "In Ask Before Acting, every action in a tab the user shared asks the user; Act in Agent Tabs and Always Allow act there without asking.")
         for rule in [AgentRule.p6, .p7, .p11] { #expect(AgentPolicy.entry(rule).sentence.contains("Read Only refuses it"), "\(rule)") }
         #expect(AgentPolicy.entry(.p18).sentence == "A step on a CAPTCHA or bot check follows the session's mode, as any step does.")
         // P1 and P18 add nothing of their own, and P8 and P9 deny, ask, or allow by the mode, so the table says that the mode decides.
@@ -158,24 +162,30 @@ import Testing
     /// Rule P19 lets sessions and outside clients rename their own agent tabs freely (`docs/hooks.md`, Tools).
     /// They rename a shared tab after asking once.
     /// They rename no other tab.
-    /// A run never asks, so every card becomes `wouldAsk`.
+    /// Runs use the same selected mode and approval decisions.
     /// Refusals stand.
-    @Test func renamingFollowsP19AndARunNeverAsks() {
+    @Test func renamingFollowsP19AndTheRunsMode() {
         for client in [AgentClientKind.inApp, .outside, .run] {
             #expect(AgentPolicy.renameDecision(client: client, tab: .agentTab, allowedOnce: false) == .allow)
             #expect(AgentPolicy.renameDecision(client: client, tab: .shared(acting: false), allowedOnce: true) == .allow)
             #expect(AgentPolicy.renameDecision(client: client, tab: .notTheClients, allowedOnce: true) == .refuse(.p17, AgentPolicy.entry(.p17).sentence))
         }
         #expect(AgentPolicy.renameDecision(client: .outside, tab: .shared(acting: false), allowedOnce: false) == .ask(AgentAsk(rules: [.p19], isSensitive: false)))
-        #expect(AgentPolicy.renameDecision(client: .run, tab: .shared(acting: true), allowedOnce: false) == .refuse(nil, AgentPolicy.wouldAskSentence))
+        for mode in [AgentAccessLevel.actInAgentTabs, .alwaysAllow] {
+            #expect(AgentPolicy.renameDecision(client: .outside, tab: .shared(acting: true), allowedOnce: false, mode: mode) == .allow)
+            #expect(AgentPolicy.renameDecision(client: .run, tab: .shared(acting: true), allowedOnce: false, mode: mode) == .allow)
+        }
+        #expect(AgentPolicy.renameDecision(client: .outside, tab: .agentTab, allowedOnce: true, mode: .readOnly) == .refuse(nil, AgentPolicy.readOnlySentence))
+
+        #expect(AgentPolicy.renameDecision(client: .run, tab: .shared(acting: true), allowedOnce: false) == .ask(AgentAsk(rules: [.p19], isSensitive: false)))
         // P19's card is not sensitive.
         // Its Allow therefore needs no Touch ID, even for an outside client.
         #expect(AgentPolicy.entry(.p19).effect == .asks(sensitive: false) && !AgentPolicy.sensitiveRules.contains(.p19))
-        #expect(AgentPolicy.entry(.p19).sentence == "Renaming a tab the user shared asks the user once for that tab.")
+        #expect(AgentPolicy.entry(.p19).sentence == "Renaming a shared tab asks once in Ask Before Acting and follows the selected mode otherwise.")
         let next = Self.click(Self.button("Next"))
-        #expect(AgentPolicy.decide(next, client: .run, mode: .askBeforeActing) == .refuse(nil, AgentPolicy.wouldAskSentence))
+        #expect(AgentPolicy.decide(next, client: .run, mode: .askBeforeActing) == AgentPolicy.decide(next, client: .outside, mode: .askBeforeActing))
         #expect(AgentPolicy.decide(next, client: .run, mode: .actInAgentTabs) == .allow)
-        #expect(AgentPolicy.decide(.approvalRequest, client: .run, mode: .actInAgentTabs) == .refuse(nil, AgentPolicy.wouldAskSentence))
+        #expect(AgentPolicy.decide(.approvalRequest, client: .run, mode: .actInAgentTabs) == .allow)
         #expect(AgentPolicy.decide(.interaction(AgentInteraction(tool: "click", tab: .notTheClients, element: Self.button("Next"))), client: .run, mode: .actInAgentTabs) == .refuse(.p17, AgentPolicy.entry(.p17).sentence))
     }
 

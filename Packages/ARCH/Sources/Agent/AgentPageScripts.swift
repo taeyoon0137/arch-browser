@@ -1,9 +1,9 @@
-// The agents' page script (docs/agents.md, Page snapshots and refs): one JavaScript function written for Arch, which the host runs with an operation object through `executeJavaScript(_:inWorld:completion:)` in the world `arch.agent` and which answers with JSON text. WebKit runs it in a content world of its own; Chromium runs it in an isolated world of its own where Arch's engine makes them (VI.6), and otherwise in the page's main world, where a page can replace the built-ins it calls (Risks 2). It keeps nothing in the page between calls (agent decision 13): a ref is an element's index in the script's walk, and the host keeps each ref's fingerprint with the document's address, so that an action walks again and fails as stale when the element at that index differs. Only the target check of trusted input (`targetCheck`) holds state, one action's check from `prepare` until the action's events have come. The walk follows open shadow roots and same-origin frames, lists other sites' frames without reading them, and leaves out extension frames, hidden elements, `aria-hidden` and `inert` subtrees, and scripts; the boxes that screenshots paint over come from every subtree that shows on the screen. A field whose value is secret (P1's class) or personal never gives its value, nor any field of a tab the user shared, where screenshots paint every field over.
+// The agents' page script (docs/agents.md, Page snapshots and refs): one JavaScript function written for Arch, which the host runs with an operation object through `executeJavaScript(_:inWorld:completion:)` in the world `arch.agent` and which answers with JSON text. WebKit runs it in a content world of its own; Chromium runs it in an isolated world of its own where Arch's engine makes them (VI.6), and otherwise in the page's main world, where a page can replace the built-ins it calls (Risks 2). It keeps nothing in the page between calls (agent decision 13): a ref is an element's index in the script's walk, and the host keeps each ref's fingerprint with the document's address, so that an action walks again and fails as stale when the element at that index differs. Only the target check of trusted input (`targetCheck`) holds state, one action's check from `prepare` until the action's events have come. The walk follows open shadow roots and same-origin frames, lists other sites' frames without reading them, and leaves out extension frames, hidden elements, `aria-hidden` and `inert` subtrees, and scripts; the boxes that screenshots paint over come from every subtree that shows on the screen. Field values and screenshot masking follow the caller's mode and grant.
 import AgentControl
 import ARCHEngine
 import Foundation
 
-/// The class of a field's value: a hidden value never leaves the page; a personal one shows as `<personal>`.
+/// The class of a field's value, masked unless the caller's mode reveals it.
 public enum AgentValueClass: String, Codable, Sendable {
     case hidden
     case personal
@@ -100,14 +100,14 @@ public struct AgentRefTarget: Codable, Equatable, Sendable {
 
 /// What the host asks the script.
 enum AgentPageOperation: Encodable {
-    /// The outline: `interactive` or `full`, optionally only the subtree of `ref`, without any field's value in a shared tab.
-    case snapshot(full: Bool, ref: AgentRefTarget?, shared: Bool)
+    /// The outline: `interactive` or `full`, optionally only the subtree of `ref`. With `reveal`, as the caller's mode or grant decides, fields include their values.
+    case snapshot(full: Bool, ref: AgentRefTarget?, shared: Bool, reveal: Bool = false)
     /// The facts of an element, or of the focused element without a ref, and whether an action can reach it. With `scroll`, it scrolls into view first and must be on top at its center; without, the page stays where it is and only a detached, hidden, or disabled element is named.
     case element(AgentRefTarget?, scroll: Bool)
     /// The control at a point of the viewport, or the element there when it is in none, for `click` and `hover` with `x` and `y`.
     case elementAt(AgentPoint)
     /// The boxes a screenshot paints over, file inputs that hold files among them, and the viewport and page sizes; in a tab the user shared, every field's box too.
-    case boxes(shared: Bool)
+    case boxes(shared: Bool, reveal: Bool = false)
     case act(AgentPageAction)
     /// Before trusted input (VII.21): the element as `act` checks it, a field focused with its selection placed for `type`, the point to act at with the visual viewport, and the target check armed for the input's events, with the token that its reads take.
     case prepare(AgentInputPreparation)
@@ -117,18 +117,19 @@ enum AgentPageOperation: Encodable {
     case releaseInput
 
     /// The keys of the operation's JSON for the page script.
-    private enum Keys: String, CodingKey { case op, full, ref, shared, scroll, action, words, token, need, cancelRest, disarm, point }
+    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point }
 
     /// Encodes the operation and the policy word lists for the page script.
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: Keys.self)
         try container.encode(AgentPageScripts.words, forKey: .words)
         switch self {
-        case .snapshot(let full, let ref, let shared):
+        case .snapshot(let full, let ref, let shared, let reveal):
             try container.encode("snapshot", forKey: .op)
             try container.encode(full, forKey: .full)
             try container.encodeIfPresent(ref, forKey: .ref)
             try container.encode(shared, forKey: .shared)
+            try container.encode(reveal, forKey: .reveal)
         case .element(let ref, let scroll):
             try container.encode("element", forKey: .op)
             try container.encodeIfPresent(ref, forKey: .ref)
@@ -136,9 +137,10 @@ enum AgentPageOperation: Encodable {
         case .elementAt(let point):
             try container.encode("elementAt", forKey: .op)
             try container.encode(point, forKey: .point)
-        case .boxes(let shared):
+        case .boxes(let shared, let reveal):
             try container.encode("boxes", forKey: .op)
             try container.encode(shared, forKey: .shared)
+            try container.encode(reveal, forKey: .reveal)
         case .act(let action):
             try container.encode("act", forKey: .op)
             try container.encode(action, forKey: .action)
@@ -267,7 +269,7 @@ struct AgentOutlineNode: Decodable, Equatable {
     var name: String?
     var ref: String?
     var fingerprint: String?
-    /// A field's value, never for the hidden and personal classes or in a shared tab.
+    /// A field's value when the operation permits it for this mode.
     var value: String?
     var valueClass: AgentValueClass?
     var level: Int?
@@ -325,6 +327,8 @@ struct AgentBoxesReply: Decodable, Equatable {
         var h: Double
         /// `hidden`, `personal`, `frame` (another site's), `extension`, `shared` (any other field of a tab the user shared), or `file` (a file input that holds files, whose control shows their names).
         var kind: String
+        /// A frame's address, by which the host paints over only frames of sites the user excluded from AI when the mode reveals the page.
+        var url: String?
     }
 
     var url: String
@@ -366,7 +370,7 @@ public enum AgentPageScripts {
         return "{ roles: \(list(controlRoles)), tags: \(list(controlTags)) }"
     }
 
-    /// The target check of trusted input (docs/agents.md, Actions), which `Browsing` gives agent tabs' main frames at document start in the world `arch.agent`, so that its capture-phase listeners on the window come before any of the page's. While `prepare` has it armed, it cancels with `preventDefault()` and `stopImmediatePropagation()` each trusted event of the action's kinds whose target is not the element, or inside it, or a label of it, or for any event other than a hover reaches the element through another control, such as a button inside a grid cell or a label, and every later one of the action, and counts what came. A `keyup` it only counts and cancels after an earlier cancel, since the key's own default action, such as Tab's, moves focus before it; a `wheel` event it only counts, through a passive listener. Arming returns a token, and a read or an end of the check applies only to the check of its token; `release` ends whatever the check holds once the user acts in the tab. It holds the built-ins it calls from document start. On WebKit the page cannot see its world; on Chromium it shares the page's main world, where the page can find and change the check (Risks 19).
+    /// The target check of trusted input (docs/agents.md, Actions), which `Browsing` gives every tab's main frame at document start in the world `arch.agent`, so that its capture-phase listeners on the window come before any of the page's. While `prepare` has it armed, it cancels with `preventDefault()` and `stopImmediatePropagation()` each trusted event of the action's kinds whose target is not the element, or inside it, or a label of it, or for any event other than a hover reaches the element through another control, such as a button inside a grid cell or a label, and every later one of the action, and counts what came. A `keyup` it only counts and cancels after an earlier cancel, since the key's own default action, such as Tab's, moves focus before it; a `wheel` event it only counts, through a passive listener. Arming returns a token, and a read or an end of the check applies only to the check of its token; `release` ends whatever the check holds once the user acts in the tab. It holds the built-ins it calls from document start. On WebKit the page cannot see its world; on Chromium it shares the page's main world, where the page can find and change the check (Risks 19).
     public static let targetCheck = EnginePageScript(world: world, source: targetCheckSource, injectionTime: .documentStart, mainFrameOnly: true)
 
     static let targetCheckSource = #"""
@@ -783,7 +787,7 @@ public enum AgentPageScripts {
     }
 
     function valueOf(el, valueClass) {
-      if (op.shared || valueClass) return null;
+      if (!op.reveal && (op.shared || valueClass)) return null;
       const tag = tagOf(el), type = typeOf(el);
       if (tag === "select") return cut(Array.from(el.selectedOptions).map((o) => o.label || o.text).join(", "), MAX_VALUE);
       if (tag === "textarea" || (tag === "input" && TEXT_TYPES.has(type)) || type === "range") return cut(el.value, MAX_VALUE);
@@ -944,19 +948,20 @@ public enum AgentPageScripts {
 
     function boxes() {
       const list = [];
-      const add = (el, offset, kind) => {
-        for (const rect of el.getClientRects()) if (rect.width > 0 && rect.height > 0) list.push({ x: rect.left + offset.x, y: rect.top + offset.y, w: rect.width, h: rect.height, kind });
+      const add = (el, offset, kind, url) => {
+        for (const rect of el.getClientRects()) if (rect.width > 0 && rect.height > 0) list.push({ x: rect.left + offset.x, y: rect.top + offset.y, w: rect.width, h: rect.height, kind, url: url || null });
       };
       // Every subtree that shows on the screen, `aria-hidden` and `inert` ones too, as when a dialog's library hides the page behind it from assistive apps.
       walk({
         field(el, frame, offset) {
           const cls = valueClassOf(el, nameOf(el, roleOf(el)));
-          if (cls) add(el, offset, cls);
-          else if (op.shared && (isEditable(el) || tagOf(el) === "select")) add(el, offset, "shared");
-          // The engine's control draws the names of the files the user picked (P7).
-          else if (typeOf(el) === "file" && el.files && el.files.length) add(el, offset, "file");
+          // With reveal, as the mode decides, all field classes show.
+          if (cls) { if (!op.reveal) add(el, offset, cls); }
+          else if (!op.reveal && op.shared && (isEditable(el) || tagOf(el) === "select")) add(el, offset, "shared");
+          // The engine's control draws the names of the files picked (P7), which show with reveal.
+          else if (!op.reveal && typeOf(el) === "file" && el.files && el.files.length) add(el, offset, "file");
         },
-        otherFrame(el, depth, frame, offset) { add(el, offset, "frame"); },
+        otherFrame(el, depth, frame, offset) { add(el, offset, "frame", el.src); },
         extensionFrame(el, frame, offset) { add(el, offset, "extension"); },
       }, true);
       const root = document.documentElement;

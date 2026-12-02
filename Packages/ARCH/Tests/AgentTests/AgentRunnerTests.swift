@@ -24,7 +24,7 @@ private final class RunnerBox {
         host.userTabIDs = [tab]
         return AgentRunRequest(options: AgentRunOptions(prompt: "Name it", model: .tier(.fast), tools: ["rename_tab"], limits: AgentRunLimits(rounds: 1), dryRun: true),
                                tabs: [tab], allowedTabs: [tab], documents: [tab: page], documentIDs: [tab: host.tabs[0].documentID], knownProviders: [provider.id: provider.hookDestination],
-                               origin: .hook(hook, run: UUID()), promptSource: .user, feature: .agentHook(hook), grant: AgentRunGrant(tools: ["rename_tab"]))
+                               origin: .hook(hook, run: UUID()), promptSource: .user, feature: .agentHook(hook), grant: AgentRunGrant(tools: ["rename_tab"], runsPerDay: 200))
     }
 
     private func runner(_ client: ScriptedClient, activity: AgentActivityLog? = nil, reserve: @escaping () -> Bool = { true }) -> AgentRunner {
@@ -32,6 +32,16 @@ private final class RunnerBox {
             #expect(feature == .agentHook(hook) && route == .tier(.fast))
             return [AIModelRef(provider: provider.id, model: "selected")]
         }, provider: { $0 == provider.id ? provider : nil }, allowsAI: { $0.host != "private.example" }, reserve: { _, _ in reserve() })
+    }
+
+    @Test func anUnknownRunToolFailsExplicitlyBeforeStartingTheModel() async {
+        var req = request()
+        req.options.tools = ["summon_tab"]
+        req.grant.tools = ["summon_tab"]
+        let client = ScriptedClient { _ in [] }
+        let result = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in true }
+        #expect(result.code == "unknownTool" && result.message?.contains("summon_tab") == true)
+        #expect(client.requests.isEmpty)
     }
 
     @Test func aDryRunUsesTheSelectedModelAndReducedTitleOnceAndKeepsNothing() async throws {
@@ -106,7 +116,141 @@ private final class RunnerBox {
         guard case .toolResult(let answer)? = client.requests.last?.messages.last?.parts.first else { Issue.record("The model received no outline result."); return }
         let text = answer.parts.compactMap { part -> String? in if case .page(let page) = part { return page.text }; return nil }.joined()
         #expect(answer.isError == reload && text.contains("Place order") == !reload)
-        #expect(!text.contains("Alex Kim") && !text.contains("session=secret"))
+        #expect(text.contains("Alex Kim") == !reload && !text.contains("session=secret"))
+    }
+
+    @Test(arguments: [false, true])
+    func aHookSnapshotHonorsExplicitFieldVisibility(reveal: Bool) async throws {
+        let page = try await FixturePage("form")
+        let req = outlineRequest(page)
+        let arguments = try JSONEncoder().encode(AgentJSON.object(["tab": "t1", "reveal": .bool(reveal)]))
+        let client = ScriptedClient { index in
+            index == 0 ? [.event(.toolCall(AIToolCall(id: "outline", name: "snapshot", arguments: arguments))), .event(.finished(.toolUse))]
+                : [.event(.finished(.completed))]
+        }
+        _ = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        let answer = try #require(client.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.first)
+        let text = answer.parts.compactMap { part -> String? in if case .page(let page) = part { return page.text }; return nil }.joined()
+        #expect(!answer.isError && text.contains("hunter2") == reveal && text.contains("4111111111111111") == reveal)
+    }
+
+    @Test func aReadOnlyRunRefusesAnExplicitFieldReveal() async throws {
+        let page = try await FixturePage("form")
+        var req = outlineRequest(page)
+        req.browserGrant = AgentGrant(client: AgentClientIdentity(key: .unsigned(path: "/bin/agent", codeHash: "00"), name: "agent", executablePath: "/bin/agent", host: nil, isInterpreter: false),
+                                      personaID: FakeHost.defaultPersona.id, spaceID: UUID(), level: .readOnly, scopes: AgentGrantScopes(), expiry: .whenArchQuits, grantedAt: Date())
+        let client = ScriptedClient { index in
+            index == 0 ? [.event(.toolCall(AIToolCall(id: "outline", name: "snapshot", arguments: Data(#"{"tab":"t1","reveal":true}"#.utf8)))), .event(.finished(.toolUse))]
+                : [.event(.finished(.completed))]
+        }
+        _ = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        let answer = try #require(client.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.first)
+        let text = answer.parts.compactMap { part -> String? in if case .text(let text) = part { return text }; return nil }.joined()
+        #expect(answer.isError && text.contains("Read Only") && !text.contains("hunter2"))
+    }
+
+    @Test(arguments: [false, true])
+    func aHookRunDispatchesItsGrantedScriptAndDryRunDoesNotMutateThePage(dryRun: Bool) async throws {
+        let page = try await FixturePage("form")
+        var req = outlineRequest(page)
+        req.options.tools = ["run_script"]
+        req.grant.tools = ["run_script"]
+        req.options.dryRun = dryRun
+        let client = ScriptedClient { index in
+            index == 0 ? [.event(.toolCall(AIToolCall(id: "script", name: "run_script", arguments: Data(#"{"tab":"t1","script":"document.body.dataset.hookRun = 'changed'; return 7"}"#.utf8)))), .event(.finished(.toolUse))]
+                : [.event(.finished(.completed))]
+        }
+        let result = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        #expect(result.status == .completed)
+        #expect((try await page.evaluate("document.body.dataset.hookRun") as? String) == (dryRun ? nil : "changed"))
+        let answer = try #require(client.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.last)
+        #expect(!answer.isError)
+    }
+
+    @Test(arguments: [false, true])
+    func aRunToolCannotReachAnUnlistedTab(isPrivate: Bool) async throws {
+        let page = try await FixturePage("form")
+        var req = outlineRequest(page)
+        req.options.tools = ["run_script"]
+        req.grant.tools = ["run_script"]
+        req.options.dryRun = false
+        let otherPage = try await FixturePage("form")
+        let other = AgentTabInfo(id: UUID(), spaceID: nil, title: "Outside the run", url: otherPage.url, isLoading: false, engine: .webKit, isPrivate: isPrivate)
+        host.tabs.append(other)
+        host.userTabIDs.insert(other.id)
+        host.webContents[other.id] = otherPage.contents
+        let client = ScriptedClient { index in
+            index == 0 ? [.event(.toolCall(AIToolCall(id: "outside", name: "run_script", arguments: Data(#"{"tab":"t2","script":"document.body.dataset.outside = 'changed'"}"#.utf8)))), .event(.finished(.toolUse))]
+                : [.event(.finished(.completed))]
+        }
+        _ = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        let answer = try #require(client.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.last)
+        #expect(answer.isError)
+        #expect(try await otherPage.evaluate("document.body.dataset.outside") as? String == nil)
+    }
+
+    @Test func aRunStopsActingWhenASelectedTabChangesOwner() async throws {
+        let page = try await FixturePage("form")
+        var req = outlineRequest(page)
+        req.options.tools = ["run_script"]
+        req.grant.tools = ["run_script"]
+        req.options.dryRun = false
+        let client = ScriptedClient { index in
+            if index == 0 {
+                return [.perform { await MainActor.run { host.tabs[0].agentOwnerID = UUID() } },
+                        .event(.toolCall(AIToolCall(id: "moved", name: "run_script", arguments: Data(#"{"tab":"t1","script":"document.body.dataset.moved = 'changed'"}"#.utf8)))), .event(.finished(.toolUse))]
+            }
+            return [.event(.finished(.completed))]
+        }
+        _ = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        let answer = try #require(client.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.last)
+        #expect(answer.isError)
+        #expect(try await page.evaluate("document.body.dataset.moved") as? String == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aHookRunReadsItsNewTabAfterLoadButNotAfterAnotherDocumentChange(changedBeforeRead: Bool) async throws {
+        var req = request()
+        req.options.tools = ["open_tab", "read_text"]
+        req.grant.tools = ["open_tab", "read_text"]
+        req.options.tabAccess = .page
+        req.grant.tabAccess = .page
+        req.options.limits.rounds = 3
+        req.options.dryRun = false
+        host.pages[URL(string: "https://docs.example/")!] = ("Docs", "New document text")
+        let client = ScriptedClient { index in
+            if index == 0 {
+                return [.event(.toolCall(AIToolCall(id: "open", name: "open_tab", arguments: Data(#"{"url":"https://docs.example/"}"#.utf8)))), .event(.finished(.toolUse))]
+            }
+            if index == 1 {
+                let change: [ClientStep] = changedBeforeRead ? [.perform { await MainActor.run { host.tabs[1].documentID = UUID() } }] : []
+                return change + [.event(.toolCall(AIToolCall(id: "read", name: "read_text", arguments: Data(#"{"tab":"t2"}"#.utf8)))), .event(.finished(.toolUse))]
+            }
+            return [.event(.finished(.completed))]
+        }
+        let runner = runner(client)
+        host.agentTabDidReport = { owner, tab, report in
+            runner.toolAccess(of: owner, tabID: tab)?.state.record(.report(report), tab: tab)
+        }
+        let result = await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        #expect(result.status == .completed && host.openedOwners.count == 1)
+        #expect(host.tabs.contains { $0.url?.host == "docs.example" })
+        let answer = try #require(client.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.first)
+        let text = answer.parts.compactMap { part -> String? in if case .page(let page) = part { return page.text }; return nil }.joined()
+        #expect(answer.isError == changedBeforeRead)
+        #expect(text.contains("New document text") == !changedBeforeRead)
     }
 
     /// A full outline holds the page's text.
@@ -126,7 +270,7 @@ private final class RunnerBox {
         }
         try #require(answers.count == 2)
         let texts = answers.map { $0.parts.compactMap { part -> String? in if case .page(let page) = part { return page.text }; if case .text(let text) = part { return text }; return nil }.joined() }
-        #expect(answers[0].isError && texts[0].contains("may not read"))
+        #expect(answers[0].isError && texts[0].contains("interactive snapshot"))
         #expect(!answers[1].isError && texts[1].contains("Place order") && !texts[1].contains("asks the user"))
     }
 
@@ -189,7 +333,7 @@ private final class RunnerBox {
         #expect(cli.request.toolServer.tools == ["snapshot"])
         cli.emit(.ready(model))
         let answer = try await peer.call(AgentControlMethod.toolsCall, params: ["name": "snapshot", "arguments": ["tab": "t1"]]).decode(as: AgentToolResult.self)
-        #expect(answer.status == .ok && answer.text.contains("Place order") && !answer.text.contains("Alex Kim"))
+        #expect(answer.status == .ok && answer.text.contains("Place order") && answer.text.contains("Alex Kim"))
         cli.emit(.turnFinished(.completed))
         #expect(await task.value.status == .completed && client.requests.isEmpty && service.sessions.isEmpty)
     }
@@ -217,9 +361,6 @@ private final class RunnerBox {
         req = request()
         req.knownProviders = [:]
         #expect(await attempt(req) == "unknownProvider")
-        req = request()
-        req.promptSource = .program(name: "Program")
-        #expect(await attempt(req) == "notGranted")
         req = request()
         let excluded = URL(string: "https://private.example/account")!
         host.tabs[0].url = excluded
@@ -297,15 +438,23 @@ private final class RunnerBox {
         #expect(result.code == "toolCallLimit" && result.actions.count == 1 && client.requests.count == 1)
     }
 
-    @Test func keepSessionStaysInMemoryAndReplyNeedsItsOwnGrant() async throws {
+    @Test(arguments: [false, true])
+    func keepSessionStaysInMemoryAndReplyNeedsItsOwnGrant(isPrivate: Bool) async throws {
         var req = request()
         req.options.record = .session
         req.grant.returnsReply = false
+        if isPrivate {
+            let privateID = UUID()
+            req.privateSessionID = privateID
+            host.privateSessions.insert(privateID)
+            host.userTabPersonas[tab] = privateID
+            host.tabs[0].isPrivate = true
+        }
         let client = ScriptedClient { _ in [.event(.text("private reply")), .event(.finished(.completed))] }
         let runner = runner(client)
         let result = await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
         let id = try #require(result.keptRun)
-        #expect(result.reply == nil && runner.keptRuns.first?.id == id && client.requests.first?.recordsContent == true)
+        #expect(result.reply == nil && runner.keptRuns.first?.id == id && client.requests.first?.recordsContent == !isPrivate)
         // A kept run names the hook run whose script started it for that run's Show Session.
         // This includes test runs.
         guard case .hook(_, let hookRun) = req.origin else { Issue.record("Expected a hook run"); return }
@@ -505,7 +654,7 @@ private final class RunnerBox {
         try await waitUntil { !harness.runners.isEmpty }
         let cli = try #require(harness.runners.first)
         #expect(cli.request.ephemeral && cli.request.maxTurns == 1 && cli.request.route == .models([model]))
-        #expect(cli.request.toolServer.tools == ["rename_tab"] && cli.request.skills == nil)
+        #expect(cli.request.toolServer.tools == ["rename_tab"] && cli.request.skills?.plugin == "arch")
         #expect(cli.sent.first?.contains("?private") == false && cli.sent.first?.contains("<untrusted") == true)
         let ticket = try #require(cli.request.toolServer.environment[AgentMCPServer.ticketVariable])
         let pid: pid_t = 4_242
@@ -538,27 +687,35 @@ private final class RunnerBox {
         #expect(!FileManager.default.fileExists(atPath: harness.location.path))
     }
 
-    /// Hooks that fire together wait for one of the two slots instead of failing.
-    /// Stop All Agents ends the waiting runs too.
-    @Test func aThirdRunWaitsForASlotAndStopAllCancelsEveryRun() async throws {
+    /// Hooks that fire together all run at once; none waits for another.
+    /// Stop All Agents ends every run.
+    @Test func everyRunStartsAtOnceAndStopAllCancelsEveryRun() async throws {
         let req = request()
         let client = ScriptedClient { _ in [.hold] }
         let runner = runner(client)
-        let first = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        let second = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        try await waitUntil { client.requests.count == 2 }
-        let third = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        let fourth = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(client.requests.count == 2)
-        first.cancel()
-        #expect(await first.value.status == .cancelled)
-        try await waitUntil { client.requests.count == 3 }
+        let runs = (0..<4).map { _ in Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } } }
+        try await waitUntil { client.requests.count == 4 }
+        runs[0].cancel()
+        #expect(await runs[0].value.status == .cancelled)
         runner.cancelAll()
-        for run in [second, third, fourth] {
+        for run in runs.dropFirst() {
             #expect(await run.value.status == .cancelled)
         }
-        #expect(client.requests.count == 3)
+        #expect(client.requests.count == 4)
+    }
+
+    /// A route that mixes API providers and CLI presets runs on the first model's kind instead of being refused.
+    @Test func aMixedRouteRunsOnItsFirstModelsKind() async throws {
+        let cli = AIProviderConfiguration(name: "CLI", kind: .commandLine(AICommandLineConfiguration(executable: URL(fileURLWithPath: "/bin/echo"))))
+        let client = ScriptedClient { _ in [.event(.finished(.completed))] }
+        let runner = AgentRunner(host: host, client: client, resolve: { _, _ in
+            [AIModelRef(provider: provider.id, model: "selected"), AIModelRef(provider: cli.id, model: "cli")]
+        }, provider: { id in [provider, cli].first { $0.id == id } }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        var req = request()
+        req.knownProviders = [provider.id: provider.hookDestination, cli.id: cli.hookDestination]
+        let result = await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
+        #expect(result.status == .completed && result.code == nil)
+        #expect(client.requests.first?.route == .models([AIModelRef(provider: provider.id, model: "selected")]))
     }
 
     @Test(arguments: [false, true])
@@ -585,21 +742,18 @@ private final class RunnerBox {
         #expect(revoked == (revoke ? [hook] : []))
     }
 
-    @Test func aTabStopCancelsQueuedRunsWithoutStartingTheirModels() async throws {
+    @Test func aTabStopCancelsEveryRunOnTheTab() async throws {
         let req = request()
         let client = ScriptedClient { _ in [.hold] }
         let runner = runner(client)
         let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
         runner.acting = acting
-        let first = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        let second = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        try await waitUntil { client.requests.count == 2 }
-        let queued = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
-        try await Task.sleep(for: .milliseconds(50))
+        let runs = (0..<3).map { _ in Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } } }
+        try await waitUntil { client.requests.count == 3 }
         let actor = try #require(acting.actors(on: tab).first)
         runner.cancel(ownerID: actor.id, tabID: tab)
-        for task in [first, second, queued] { #expect(await task.value.status == .cancelled) }
-        #expect(client.requests.count == 2 && acting.tabIDs.isEmpty)
+        for task in runs { #expect(await task.value.status == .cancelled) }
+        #expect(client.requests.count == 3 && acting.tabIDs.isEmpty)
     }
 }
 

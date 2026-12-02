@@ -84,7 +84,7 @@ The destination is `/Applications`, or `ARCH_INSTALL_DIR` for checks. With `ARCH
 ### 1Password (IV.23)
 
 1. Run `./scripts/bundle_app.sh` and `./scripts/install_app.sh`, then open `/Applications/Arch.app`.
-2. Install 1Password from the Web Store in each Persona that needs it, with Install and Enable, and confirm with Touch ID.
+2. Install 1Password from the Web Store in each Persona that needs it, with Install and Enable. Arch asks for Touch ID or the login password only while Settings ▸ Plugins ▸ Ask for Touch ID When Granting Broad Access is on.
 3. When 1Password asks whether to trust Arch, allow it. If it does not ask, open 1Password's settings for browsers and add `/Applications/Arch.app`.
 4. Unlock 1Password and fill a login on a WebKit tab and on a Chromium tab.
 

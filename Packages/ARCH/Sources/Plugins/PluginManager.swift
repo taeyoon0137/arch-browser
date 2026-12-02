@@ -2,13 +2,14 @@
 // It keeps enabled state and installs in `plugins.json`, publishes enabled contributions, stores plugin data in the Persona's folder, and keeps secrets in the Keychain.
 // A plugin's code starts only when a command runs, a panel opens, a page script sends a value, a listed browser event arrives, or a listed setting changes.
 // The manager stages user files and AI-written scripts, then installs, updates, or removes them. It tracks engine coverage and pairs two versions of one web extension, one per engine.
-// It tells runtimes what is enabled and switches off a script plugin after three background failures in five minutes.
+// It tells runtimes what is enabled and keeps a script plugin's last background failure for Settings; a failure never switches the plugin off.
 // It registers an AI feature for each enabled plugin with `ai`. Bus event listeners run as steps in the shared hook scheduler.
 import AI
 import AppKit
 import ARCHEngine
 import Combine
 import Events
+import os
 import UniformTypeIdentifiers
 
 /// A plugin the manager knows, with its grant and whether it is enabled.
@@ -28,7 +29,7 @@ public struct InstalledPlugin: Identifiable, Hashable, Sendable {
     public var isEnabled: Bool
     /// When the user installed the plugin; nil for a built-in plugin.
     public var installedAt: Date?
-    /// Why the manager switched the plugin off in this run: after repeated failures of its background script, because it failed to start on every engine it ran on, or because every engine of its kind's runtime refuses its package. Settings shows it until the plugin is switched on again.
+    /// Why the manager switched the plugin off in this run: because it failed to start on every engine it ran on, or because every engine of its kind's runtime refuses its package. Settings shows it until the plugin is switched on again.
     public var failure: String?
     /// Why the plugin's runtime cannot run it on this Mac, which Settings shows; its contributions stay out meanwhile.
     public var unavailability: String?
@@ -130,12 +131,22 @@ public protocol PluginNativeAppGate: AnyObject {
 public final class PluginManager: ObservableObject {
     /// The start of the identifiers of Arch's own plugins: those built into it and, under `PluginComposer.identifierPrefix`, those that AI writes.
     nonisolated static let archIdentifierPrefix = "xyz.taeyoon.arch."
-    /// A script plugin whose background script fails this often within `failureWindow` is switched off.
-    private static let failureLimit = 3
-    private static let failureWindow: TimeInterval = 5 * 60
+    private static let log = Logger(subsystem: "xyz.taeyoon.arch", category: "Plugins")
 
     /// The Persona whose plugins the manager keeps.
     public let persona: PersonaID
+    /// Whose tabs, downloads, and events the plugins reach: the Persona, or for a private window's copy (`init(privateWindow:of:runtimes:events:browserHost:)`) the private window's session.
+    public let tabScope: PersonaID
+    /// The private window's session that this copy runs the Persona's plugins in, or nil for the Persona's own manager.
+    public let privateSessionID: UUID?
+    /// Whether the manager is a private window's copy, which writes nothing: it keeps no list, storage, or secret on disk.
+    public var isPrivateWindowCopy: Bool { privateSessionID != nil }
+    /// The plugins the user allows in private windows (Settings ▸ Plugins ▸ Allow in Private Windows), off by default, which `plugins.json` keeps with their choices.
+    @Published public private(set) var privateWindowPlugins: Set<PluginID> = []
+    /// A private window's copy follows the Persona's manager through it.
+    private var originSubscription: AnyCancellable?
+    /// A private window's copy keeps the secrets its plugins write here, by plugin.
+    private var secretOverlays: [PluginID: PluginSecretOverlay] = [:]
     /// `Plugins/<persona id>/` in the app's Application Support folder, with `plugins.json`, a folder for each plugin named by its identifier, `Staging/` for packages under review, and each runtime's own file.
     private let directory: URL
     /// The built-in plugins in the order the app listed them, then the installed plugins in the order the user installed them, where the remaining version of a pair takes the place of the pair. Each version of a pair has its counterpart and its engine.
@@ -160,7 +171,6 @@ public final class PluginManager: ObservableObject {
     @Published private var badges: [PluginID: [String: String]] = [:]
     @Published public private(set) var panelRequest: (plugin: PluginID, item: String, nonce: UUID)?
     private var disabledCommands: [PluginID: Set<String>] = [:]
-    private var lastNotification: [PluginID: Date] = [:]
     private let builtIns: [PluginID: any BuiltInPlugin.Type]
     /// The runtimes of the installed kinds that the manager does not run itself, which read their packages and run their plugins, by kind.
     private let runtimes: [PluginKind: any PluginRuntime]
@@ -189,8 +199,8 @@ public final class PluginManager: ObservableObject {
     private var running: [PluginID: RunningPlugin] = [:]
     /// The storage of each plugin, made when the plugin starts or its settings are first read. It outlives a failed activation, so the plugin's next start finds the changes that have not reached the file.
     private var storages: [PluginID: PluginStorageFile] = [:]
-    /// When each script plugin's background script failed in the last `failureWindow`.
-    private var failures: [PluginID: [Date]] = [:]
+    /// The last failure of each script plugin's background script in this run, which Settings shows while the plugin stays on: a failure ends only the instance, and the next use starts a new one. Switching the plugin on or off, an update, and a removal clear it.
+    @Published public private(set) var scriptFailures: [PluginID: String] = [:]
     /// Whether the session closed the manager as it deleted the Persona, after which it stages, installs, and stores nothing, and callers that fetch a package for it stop before they ask for or download one.
     public private(set) var isClosed = false
     /// Set by the app: the proof gate on native apps, which staging asks to look for native apps before it checks a web extension that asks for `nativeMessaging`, the review shows in a package's Chromium line, and joins follow. Nil gates nothing.
@@ -199,14 +209,6 @@ public final class PluginManager: ObservableObject {
     private let browserHost: (any PluginBrowserHost)?
     /// The Persona's events on the session's bus, which reach the plugins whose manifests list their kinds.
     private var events: BrowserEventSubscription?
-    /// The events each plugin received in the last minute, which loop protection's rate caps (`docs/hooks.md`, Plugins).
-    private var eventLimiter = BrowserEventRateLimiter()
-    /// When each plugin opened the tabs it opened in the last minute, which `tabOpenLimit` caps.
-    private var tabOpenings: [PluginID: [Date]] = [:]
-    /// When each plugin started the network requests it started in the last minute, which `networkRequestLimit` caps.
-    private var networkOpenings: [PluginID: [Date]] = [:]
-    /// The most network requests a plugin starts within a minute.
-    static let networkRequestLimit = 60
     /// Sends a plugin's checked request to the granted hosts: `PluginNetworkFetch`, or a test's own transport.
     var networkTransport: (URLRequest, [PluginNetworkHost]) async throws -> (Data, HTTPURLResponse) = { request, hosts in
         try await PluginNetworkFetch(hosts: hosts).run(request)
@@ -273,6 +275,8 @@ public final class PluginManager: ObservableObject {
          scriptLimits: ScriptPluginLimits = .standard, publisherKeyDigest: Data = CRXArchive.webStorePublisherKeyDigest,
          events: BrowserEventBus? = nil, browserHost: (any PluginBrowserHost)? = nil, ai: AIService? = nil) {
         self.persona = persona
+        tabScope = persona
+        privateSessionID = nil
         self.browserHost = browserHost
         self.ai = ai
         self.directory = Self.folder(ofPersona: persona, in: directory)
@@ -310,6 +314,7 @@ public final class PluginManager: ObservableObject {
         self.builtIns = types
         self.packages = packages
         self.choices = choices
+        privateWindowPlugins = Set(choices.filter { $0.allowsPrivateWindows == true }.compactMap { PluginID(rawValue: $0.id) })
         self.installs = installs
         self.pairRecords = pairRecords
         self.syncedItems = syncedItems
@@ -328,7 +333,81 @@ public final class PluginManager: ObservableObject {
         Self.liveManagers.add(self)
         registerAIFeatures()
         // The filter's empty tab kinds leave agent tabs out.
-        self.events = events?.subscribe(BrowserEventFilter(scope: .places([.persona(persona)]))) { [weak self] event in self?.deliver(event) }
+        self.events = events?.subscribe(BrowserEventFilter(scope: .places([.persona(persona)]), tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in self?.deliver(event) }
+    }
+
+    /// A private window's copy of the Persona's manager `origin`, which runs in the window's session `sessionID` the plugins the user allows in private windows, on or off as in the Persona: its built-in and script plugins itself, and its web extensions in `runtimes`, the private session's runtime. Its plugins reach only the session's tabs through `browserHost` and its events on `events`, the private windows' bus. They start from the Persona's storage and settings, and what they store and the secrets they write stay in memory until the window closes (`close()`); the copy writes nothing, neither `plugins.json` nor a runtime's file. It follows each change of the Persona's list and of the plugins allowed in private windows, and stops a plugin whose install, grant, or switch changed, or that left.
+    public init(privateWindow sessionID: UUID, of origin: PluginManager, runtimes: [any PluginRuntime], events: BrowserEventBus?, browserHost: (any PluginBrowserHost)?) {
+        persona = origin.persona
+        tabScope = sessionID
+        privateSessionID = sessionID
+        self.browserHost = browserHost
+        ai = origin.ai
+        directory = origin.directory
+        self.runtimes = Dictionary(runtimes.map { ($0.kind, $0) }) { first, _ in first }
+        secretStore = origin.secretStore
+        scriptLimits = origin.scriptLimits
+        publisherKeyDigest = origin.publisherKeyDigest
+        builtIns = origin.builtIns
+        packages = origin.packages
+        choices = origin.choices
+        installs = origin.installs
+        pairRecords = origin.pairRecords
+        privateWindowPlugins = origin.privateWindowPlugins
+        let plugins = Self.privateWindowList(origin.plugins, allowed: origin.privateWindowPlugins, runtimes: self.runtimes)
+        self.plugins = plugins
+        engineVersions = origin.engineVersions
+        contributions = PluginContributionIndex(plugins, disabledCommands: [:])
+        for runtime in self.runtimes.values {
+            runtime.onCheck = { [weak self] id, checks in self?.record(checks, for: id) }
+            runtime.onEngineFailure = { [weak self] id, engine, reason in self?.recordEngineFailure(reason, of: id, on: engine) }
+            runtime.onEnginesChange = { [weak self, kind = runtime.kind] in self?.readEngineChecks(of: kind) }
+        }
+        runEnabledPlugins()
+        Self.liveManagers.add(self)
+        registerAIFeatures()
+        self.events = events?.subscribe(BrowserEventFilter(scope: .places([.persona(sessionID)]), tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in self?.deliver(event) }
+        // The Persona's manager publishes before it holds the change, and an install sets its packages first, so the copy reads it on the next turn.
+        originSubscription = origin.$plugins.combineLatest(origin.$privateWindowPlugins)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak origin] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let origin else { return }
+                    self.follow(origin)
+                }
+            }
+    }
+
+    /// The plugins of the Persona's list that the user allows in private windows and that the copy can run: built-in and script plugins, and those of a kind whose runtime the copy has.
+    private static func privateWindowList(_ plugins: [InstalledPlugin], allowed: Set<PluginID>, runtimes: [PluginKind: any PluginRuntime]) -> [InstalledPlugin] {
+        plugins.filter { allowed.contains($0.id) && ($0.kind == .builtIn || $0.kind == .script || runtimes[$0.kind] != nil) }
+    }
+
+    /// Takes the Persona's list again, stopping each running plugin that left or whose install, grant, or switch changed, as the Persona's manager stops its own.
+    private func follow(_ origin: PluginManager) {
+        guard !isClosed else { return }
+        guard !origin.isClosed else { return close() }
+        let next = Self.privateWindowList(origin.plugins, allowed: origin.privateWindowPlugins, runtimes: runtimes)
+        for id in Array(running.keys) {
+            guard let now = next.first(where: { $0.id == id }), let before = plugins.first(where: { $0.id == id }),
+                  now.isEnabled, now.grant == before.grant, now.manifest == before.manifest, now.installedAt == before.installedAt, now.packageURL == before.packageURL else {
+                badges[id] = nil
+                stop(id)
+                continue
+            }
+        }
+        for id in Set(storages.keys).subtracting(next.map(\.id)) {
+            storages[id] = nil
+            secretOverlays[id] = nil
+        }
+        packages = origin.packages
+        choices = origin.choices
+        installs = origin.installs
+        pairRecords = origin.pairRecords
+        privateWindowPlugins = origin.privateWindowPlugins
+        if engineVersions != origin.engineVersions { engineVersions = origin.engineVersions }
+        if next != plugins { plugins = next }
     }
 
     /// The installed package as the list shows it under its entry's identifier, with the entry's proof, with the part of the entry's grant that its manifest asks for, with why its runtime cannot run it, if it cannot, with the current answers of the engines that checked it, and with the engines whose note asking for a version the user dismissed.
@@ -492,9 +571,10 @@ public final class PluginManager: ObservableObject {
         saveList()
         plugins = next
         for id in changed {
-            failures[id] = nil
+            scriptFailures[id] = nil
             if !isEnabled {
-                if next.first(where: { $0.id == id })?.grant.permissions.contains(.agentBrowse) == true {
+                // A private window's copy switches its own instance off only; the Persona's grant stays.
+                if !isPrivateWindowCopy, next.first(where: { $0.id == id })?.grant.permissions.contains(.agentBrowse) == true {
                     browserHost?.revokeAgentGrant(pluginID: id, in: persona)
                 }
                 badges[id] = nil
@@ -503,14 +583,32 @@ public final class PluginManager: ObservableObject {
         }
     }
 
-    /// A new choice for a plugin replaces its old one.
+    /// A new choice for a plugin replaces its old one, keeping whether the user allows it in private windows.
     private func recordChoice(_ isEnabled: Bool, for id: PluginID) {
         choices.removeAll { $0.id == id.rawValue }
-        choices.append(PluginListFile.Choice(id: id.rawValue, isEnabled: isEnabled))
+        choices.append(PluginListFile.Choice(id: id.rawValue, isEnabled: isEnabled, allowsPrivateWindows: privateWindowPlugins.contains(id) ? true : nil))
+    }
+
+    /// Settings ▸ Plugins ▸ Allow in Private Windows: whether the plugin, or a web extension, runs in the private windows opened from the Persona, in their isolated sessions (`init(privateWindow:of:runtimes:events:browserHost:)`). Off by default; `plugins.json` keeps it with the plugin's choice. Either version of a pair changes both. Turning it off stops the plugin in every private window at once.
+    public func setAllowsPrivateWindows(_ isAllowed: Bool, for id: PluginID) {
+        guard !isClosed, !isPrivateWindowCopy, let installed = plugins.first(where: { $0.id == id }) else { return }
+        let members = [id] + [installed.counterpart].compactMap { $0 }
+        var next = privateWindowPlugins
+        for member in members {
+            if isAllowed { next.insert(member) } else { next.remove(member) }
+        }
+        guard next != privateWindowPlugins else { return }
+        privateWindowPlugins = next
+        for member in members {
+            recordChoice(plugins.first { $0.id == member }?.isEnabled ?? false, for: member)
+        }
+        saveList()
     }
 
     /// Choices, pairs, dismissals, removals, and the engines' answers are few and rare, so each writes the file at once. A write that fails, as on a full disk, keeps the change for the run and says why in `listWriteFailure`, since Settings and the runtimes make these changes without waiting for an answer.
     private func saveList() {
+        // A private window's copy keeps its changes, such as the engines' answers in its session, in memory.
+        guard !isPrivateWindowCopy else { return }
         do {
             try writeList()
         } catch {
@@ -520,6 +618,7 @@ public final class PluginManager: ObservableObject {
 
     /// Writes `plugins.json` from the lists, with the changes of earlier writes that failed, and clears `listWriteFailure`. Throws the encoder's or the file system's error, and the file then stays as it was.
     private func writeList() throws {
+        guard !isPrivateWindowCopy else { return }
         let data = try JSONEncoder().encode(PluginListFile(choices: choices, installed: installs, engineVersions: pairRecords.isEmpty ? nil : pairRecords,
                                                         syncItems: syncedItems.isEmpty ? nil : syncedItems,
                                                         unfinishedSyncInstalls: unfinishedSyncInstalls.isEmpty ? nil : unfinishedSyncInstalls.sorted()))
@@ -995,7 +1094,7 @@ public final class PluginManager: ObservableObject {
         }
         move.finish()
         packages[id] = installed
-        failures[id] = nil
+        scriptFailures[id] = nil
         setPlugins(next)
         return id
     }
@@ -1284,6 +1383,7 @@ public final class PluginManager: ObservableObject {
         if packages[id] == nil { try writeList(); objectWillChange.send(); return }
         guard packages[id] != nil, let installed = plugins.first(where: { $0.id == id }) else { return }
         if installed.grant.permissions.contains(.agentBrowse) { browserHost?.revokeAgentGrant(pluginID: id, in: persona) }
+        privateWindowPlugins.remove(id)
         badges[id] = nil
         stop(id)
         // A copy that another Persona reads from here from now on may read a package that this removal deletes.
@@ -1310,7 +1410,7 @@ public final class PluginManager: ObservableObject {
             }
         }
         saveList()
-        failures[id] = nil
+        scriptFailures[id] = nil
         setPlugins(next)
     }
 
@@ -1321,6 +1421,8 @@ public final class PluginManager: ObservableObject {
         isClosed = true
         events?.cancel()
         events = nil
+        originSubscription = nil
+        secretOverlays = [:]
         for id in Array(running.keys) { stop(id) }
         siteAccess = [:]
         tabPageScripts = [:]
@@ -1616,7 +1718,7 @@ public final class PluginManager: ObservableObject {
 
     // MARK: Events
 
-    /// Hands a browser event of the Persona to each enabled plugin whose manifest lists its kind, starting the plugin first if it has not started, in the view its grant allows: addresses with `tabs` or on the pages its granted sites cover, and a download's identifiers only. A plugin receives the tab events of its own calls, as a web extension hears of the tabs its own calls create, update, select, move, and remove: the opening, selection, first address, and first load of a tab it opens, and the events of its closes, selections, and moves. Only the title change of its own rename stays away (`isOwnRename(_:of:)`). A plugin receives at most 10 events for one subject and 60 in all within a minute, so a listener that reacts to its own, another plugin's, or a hook's changes cannot keep them going without end. What a plugin's listener throws goes nowhere; a background script that hangs counts as a failure, as for commands.
+    /// Hands a browser event of the Persona to each enabled plugin whose manifest lists its kind, starting the plugin first if it has not started, in the view its grant allows: addresses with `tabs` or on the pages its granted sites cover, and a download's identifiers only. A plugin receives the tab events of its own calls, as a web extension hears of the tabs its own calls create, update, select, move, and remove: the opening, selection, first address, and first load of a tab it opens, and the events of its closes, selections, and moves. Only the title change of its own rename stays away (`isOwnRename(_:of:)`). No rate caps the events a plugin receives: automated work never stops for a count. What a plugin's listener throws goes nowhere; a background script that hangs counts as a failure, as for commands.
     /// A plugin with `ai` receives its events through the shared hook scheduler instead (`hookStep(for:view:)`): one step for each, which joins the event's chain at `hookOrder`.
     private func deliver(_ event: BrowserEvent) {
         guard !isClosed else { return }
@@ -1627,8 +1729,7 @@ public final class PluginManager: ObservableObject {
             let grant = installed.grant
             // Only a plugin that reaches its sites `whenInvoked` needs the tab, whose access its addresses need.
             let tab = grant.siteAccess == .whenInvoked ? eventTab(event) : nil
-            guard let view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) })),
-                  eventLimiter.admit(installed.id.rawValue, subject: event.subject, at: Date()) == .allowed else { continue }
+            guard let view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) })) else { continue }
             if installed.runsHooks, ai != nil {
                 steps.append(hookStep(for: installed.id, view: view, tab: event.tab?.id, document: Self.document(of: event)))
             } else {
@@ -1645,7 +1746,7 @@ public final class PluginManager: ObservableObject {
         event.kind == .titleChanged && event.cause?.origin == .plugin(id: id.rawValue)
     }
 
-    /// The step that runs the plugin's listeners for one event under the plugin's feature, so that the scheduler applies the feature's checks: it is on and automatic, has a model of its own, the event's addresses are not excluded from AI, and the daily limit for automatic requests and the monthly spending limit leave room. It runs while the plugin is still enabled with `ai`, after the plugin's earlier steps, within the scheduler's 30-second timeout; what the listener throws goes nowhere. `tab` and `document` are the event's tab and, for a page, address, or title event, its address, to which the step's renames of that tab apply.
+    /// The step that runs the plugin's listeners for one event under the plugin's feature, so that the scheduler applies the feature's checks: it is on and automatic, has a model of its own, the event's addresses are not excluded from AI, and the daily limit for automatic requests and the monthly spending limit leave room. It runs while the plugin is still enabled with `ai`, after the plugin's earlier steps, without an app-imposed timeout; what the listener throws goes nowhere. `tab` and `document` are the event's tab and, for a page, address, or title event, its address, to which the step's renames of that tab apply.
     private func hookStep(for id: PluginID, view: BrowserEventScriptView, tab: UUID?, document: URL?) -> AIHookStep {
         let feature = AIFeatureID.plugin(id.rawValue)
         return AIHookStep(owner: feature.rawValue, order: Self.hookOrder, feature: feature, routes: [feature.rawValue],
@@ -1653,7 +1754,7 @@ public final class PluginManager: ObservableObject {
                           run: { [weak self] requestDidEnd in try await self?.runHook(of: id, view, tab: tab, document: document, requestDidEnd: requestDidEnd) })
     }
 
-    /// Starts the plugin if needed and hands it the event once its earlier steps have ended, unless the scheduler stopped the step meanwhile. The AI requests the plugin asks for while its listener runs belong to the step, whichever of its listeners asks, since its calls do not say: their errors count toward the scheduler's pause, and when the scheduler stops the step, as at the tab's next document or close, or a change to the plugin's route, they end with `cancelled`, later ones end at once, and the step renames nothing more. The listener holds the plugin's later steps until it returns.
+    /// Starts the plugin if needed and hands it the event once its earlier steps have ended, unless the scheduler stopped the step meanwhile. The AI requests the plugin asks for while its listener runs belong to the step, whichever of its listeners asks, since its calls do not say: their errors remain visible, and when the scheduler stops the step, as at the tab's next document or close, or a change to the plugin's route, they end with `cancelled`, later ones end at once, and the step renames nothing more. The listener holds the plugin's later steps until it returns.
     private func runHook(of id: PluginID, _ view: BrowserEventScriptView, tab: UUID?, document: URL?,
                          requestDidEnd: @escaping @MainActor @Sendable ((any Error)?) -> Void) async throws {
         let queue = hookQueues[id] ?? PluginHookQueue()
@@ -1811,7 +1912,7 @@ public final class PluginManager: ObservableObject {
         return started.plugin
     }
 
-    /// A new instance of the plugin: of its built-in type, of the script plugin in its package, or from its kind's runtime. A script plugin's instance that stops on its own leaves, so that the next use starts a new one, and its failures count towards switching the plugin off.
+    /// A new instance of the plugin: of its built-in type, of the script plugin in its package, or from its kind's runtime. A script plugin's instance that stops on its own leaves, so that the next use starts a new one, and its failure is kept for Settings.
     private func makePlugin(_ installed: InstalledPlugin) -> (any Plugin)? {
         let id = installed.id
         if let type = builtIns[id] { return type.init() }
@@ -1826,29 +1927,26 @@ public final class PluginManager: ObservableObject {
         return plugin
     }
 
-    /// Switches the plugin off at its third failure within `failureWindow`, with the last one's reason for Settings.
+    /// Keeps the failure's reason for Settings and the log. The plugin stays on, so automated work that uses it goes on with a new instance at its next use.
     private func recordFailure(_ reason: String, of id: PluginID) {
-        let now = Date()
-        let recent = (failures[id] ?? []).filter { now.timeIntervalSince($0) < Self.failureWindow } + [now]
-        failures[id] = recent
-        guard recent.count >= Self.failureLimit else { return }
-        setEnabled(false, for: [id], failure: localized("Arch switched the plugin off after it failed three times within five minutes. \(reason)"))
+        scriptFailures[id] = localized("The plugin\u{2019}s background script failed and restarts at its next use. \(reason)")
+        Self.log.error("Plugin \(id.rawValue, privacy: .public) failed: \(reason, privacy: .public)")
     }
 
     /// Creates a context scoped to the installed plugin and its Persona.
     func makeContext(for installed: InstalledPlugin) -> ScopedPluginContext {
         ScopedPluginContext(manager: self, pluginID: installed.id, personaID: persona, grant: installed.grant,
                             storage: ScopedPluginStorage(file: storage(for: installed.id)), secrets: secrets(for: installed.id),
-                            ai: installed.grant.permissions.contains(.ai) ? ai.map { PluginAIRequests(service: $0, feature: .plugin(installed.id.rawValue), dataKinds: installed.aiDataKinds) } : nil)
+                            ai: installed.grant.permissions.contains(.ai) ? ai.map { PluginAIRequests(service: $0, feature: .plugin(installed.id.rawValue), dataKinds: installed.aiDataKinds, recordsContent: !isPrivateWindowCopy) } : nil)
     }
 
     /// The Persona's tabs before the grant applies.
     fileprivate func personaTabs() -> [PluginTab] {
-        browserHost?.tabs(in: persona) ?? []
+        browserHost?.tabs(in: tabScope) ?? []
     }
 
     fileprivate func personaDownloads() -> [PluginDownload] {
-        browserHost?.downloads(in: persona) ?? []
+        browserHost?.downloads(in: tabScope) ?? []
     }
 
     fileprivate func callAgentTool(_ name: String, arguments: [String: PluginValue], accessID: UUID, pluginID: PluginID, grant: PluginGrant) async throws -> PluginValue {
@@ -1856,7 +1954,7 @@ public final class PluginManager: ObservableObject {
         guard grant.permissions.contains(.agentBrowse) else { throw PluginError.permissionDenied(.agentBrowse) }
         guard let browserHost else { throw PluginError.closed }
         return try await browserHost.callAgentTool(name, arguments: arguments, accessID: accessID, pluginID: pluginID,
-                                                   pluginName: installed.manifest.name, in: persona, searchesHistory: grant.permissions.contains(.history))
+                                                   pluginName: installed.manifest.name, in: tabScope, searchesHistory: grant.permissions.contains(.history))
     }
 
     fileprivate func endAgentAccess(_ accessID: UUID) {
@@ -1864,37 +1962,30 @@ public final class PluginManager: ObservableObject {
     }
 
     fileprivate func renameDownload(_ id: UUID, to name: String) -> Bool {
-        browserHost?.renameDownload(id, to: name, in: persona) ?? false
+        browserHost?.renameDownload(id, to: name, in: tabScope) ?? false
     }
 
-    /// A plugin's history search gives at most this many entries.
-    static let historyLimit = 100
+    /// How many entries a plugin's history search gives when it names no limit. A search that names one gets up to that many, without a cap.
+    static let historyDefaultLimit = 100
 
     /// The Persona's history pages that match the text, at most `limit`, for a plugin with the grant: for a plugin with `ai`, none on a site excluded from AI, which its code could send to a model as text, as the sites excluded when the search starts give them. Without the host, none.
     fileprivate func history(matching text: String, limit: Int, for grant: PluginGrant) async -> [PluginHistoryEntry] {
         guard let browserHost else { return [] }
         let excluded = grant.permissions.contains(.ai) ? ai?.settings.excludedSites : nil
-        return await browserHost.history(matching: text, limit: limit, in: persona) { url in excluded.map { AISitePattern.allowsAI(on: url, excluding: $0) } ?? true }
+        return await browserHost.history(matching: text, limit: limit, in: tabScope) { url in excluded.map { AISitePattern.allowsAI(on: url, excluding: $0) } ?? true }
     }
 
-    /// Posts a notification for an enabled plugin, at most once every ten seconds, with at most 100 characters of title and 500 of body.
+    /// Posts a notification for an enabled plugin; macOS controls how much its banner displays.
     fileprivate func notify(_ plugin: PluginID, title: String, body: String) {
-        let now = Date()
-        guard lastNotification[plugin].map({ now.timeIntervalSince($0) >= 10 }) ?? true,
-              let name = plugins.first(where: { $0.id == plugin && $0.isEnabled })?.manifest.name else { return }
-        lastNotification[plugin] = now
-        browserHost?.postNotification(pluginName: name, title: String(title.prefix(100)), body: String(body.prefix(500)))
+        guard let name = plugins.first(where: { $0.id == plugin && $0.isEnabled })?.manifest.name else { return }
+        browserHost?.postNotification(pluginName: name, title: title, body: body)
     }
 
-    /// Checks a network request at the moment it starts: the plugin is still installed and enabled with the very grant its context holds, so a revoke or an update stops it at once, the grant has `network`, the address is HTTPS on port 443 at a granted host, and the plugin has started fewer than `networkRequestLimit` requests within the last minute. Throws `PluginError.permissionDenied(.network)`, `hostRefused`, or `rateLimited`.
+    /// Checks the installed plugin's current network grant and the request's HTTP(S) host. Revoking the grant or changing it ends access through the old context; no fixed rate or address category adds another restriction.
     fileprivate func allowNetwork(_ plugin: PluginID, request: URLRequest, grant: PluginGrant) throws {
         guard !isClosed, let installed = plugins.first(where: { $0.id == plugin && $0.isEnabled }),
               installed.grant == grant, grant.permissions.contains(.network) else { throw PluginError.permissionDenied(.network) }
         guard let url = request.url, PluginNetworkFetch.checkedHost(of: url, hosts: grant.network) != nil else { throw PluginError.hostRefused }
-        let now = Date()
-        let recent = (networkOpenings[plugin] ?? []).filter { now.timeIntervalSince($0) < 60 }
-        guard recent.count < Self.networkRequestLimit else { throw PluginError.rateLimited }
-        networkOpenings[plugin] = recent + [now]
     }
 
     /// The tab of the Persona that a page call of the plugin with the grant names, before the grant applies, with its page. Throws `PluginError.notGranted` for a tab outside the Persona or an agent tab, `noPage` for a tab whose engine committed no document or that has no page, and `siteNotGranted`, which names no address, for a document the plugin does not reach (`reaches(_:in:of:grant:)`), as one outside the granted sites or, for `whenInvoked`, in a tab without the plugin's access, or for a plugin with `ai` a document or shown address on a site excluded from AI, which its code could send to a model as text.
@@ -1906,10 +1997,13 @@ public final class PluginManager: ObservableObject {
         return (tab, contents)
     }
 
-    /// How long a page call's run waits for the page's reply: the hang limit, 10 seconds by default, as long as Chromium's engine waits for one.
-    fileprivate var pageRunLimit: Duration {
-        .seconds(scriptLimits.hang)
+    /// How long a page call's run waits for the page's reply: the hang limit where one is set, and otherwise as long as the engine waits. WebKit waits as long as the page runs; Chromium's engine gives up after `engineReplyWait`, a limit of the engine's bridge.
+    fileprivate var pageRunLimit: Duration? {
+        scriptLimits.hang.map { AIClock.duration(seconds: $0) }
     }
+
+    /// How long Chromium's engine waits for a page script's reply before it fails the run, so that an engine failure that late counts as a timeout rather than a missing page.
+    nonisolated static let engineReplyWait: Duration = .seconds(10)
 
     /// Where the script that the plugin runs in a page comes from: script text from a built-in plugin, or a file of a script plugin's package, which `PluginPageRun.function(running:sites:)` reads off the main actor. Throws `PluginError.invalidPageScript` for anything else.
     fileprivate func source(of script: PluginScript, for id: PluginID) throws -> PluginPageRun.Source {
@@ -1932,23 +2026,14 @@ public final class PluginManager: ObservableObject {
 
     /// The selected tab of the window that last became main, before the grant applies, while it is one of the Persona's tabs that `personaTabs()` lists.
     fileprivate func selectedTab() -> PluginTab? {
-        guard let id = browserHost?.selectedTab(in: persona) else { return nil }
+        guard let id = browserHost?.selectedTab(in: tabScope) else { return nil }
         return personaTabs().first { $0.id == id }
     }
 
-    /// A plugin opens at most this many tabs within a minute. Each new tab is an event subject of its own, so the event rate's cap for one subject never stops plugins that open a tab for each other's `tabOpened`, and each tab costs a web content process.
-    static let tabOpenLimit = 10
-
-    /// Opens a tab of the Persona with the plugin as the cause of its events, unless the plugin has opened `tabOpenLimit` tabs within the last minute, which throws `PluginError.tooManyTabs`. Throws as the host does, and `PluginError.closed` without the host.
+    /// Opens a tab of the Persona with the plugin as the cause of its events. No rate caps the tabs a plugin opens. Throws as the host does, and `PluginError.closed` without the host.
     fileprivate func openTab(_ url: URL, _ options: PluginOpenTabOptions, by plugin: PluginID) throws -> UUID {
         guard let browserHost else { throw PluginError.closed }
-        let date = Date()
-        let recent = (tabOpenings[plugin] ?? []).filter { date.timeIntervalSince($0) < BrowserEventRateLimiter.window }
-        tabOpenings[plugin] = recent.isEmpty ? nil : recent
-        guard recent.count < Self.tabOpenLimit else { throw PluginError.tooManyTabs }
-        let id = try browserHost.openTab(url, options, in: persona, cause: Self.cause(plugin))
-        tabOpenings[plugin] = recent + [date]
-        return id
+        return try browserHost.openTab(url, options, in: tabScope, cause: Self.cause(plugin))
     }
 
     /// Closes or selects one of the Persona's tabs that `personaTabs()` lists, with the plugin as the cause of its events. Throws `PluginError.notGranted` for any other tab.
@@ -1984,13 +2069,16 @@ public final class PluginManager: ObservableObject {
     /// `<plugin id>/storage.json` in the Persona's folder.
     private func storage(for id: PluginID) -> PluginStorageFile {
         if let storage = storages[id] { return storage }
-        let storage = PluginStorageFile(fileURL: Self.folder(of: id, in: directory).appendingPathComponent("storage.json"))
+        let storage = PluginStorageFile(fileURL: Self.folder(of: id, in: directory).appendingPathComponent("storage.json"), keepsChangesInMemory: isPrivateWindowCopy)
         storages[id] = storage
         return storage
     }
 
     private func secrets(for id: PluginID) -> ScopedPluginSecrets {
-        ScopedPluginSecrets(store: secretStore, pluginID: id, personaID: persona)
+        guard isPrivateWindowCopy else { return ScopedPluginSecrets(store: secretStore, pluginID: id, personaID: persona) }
+        let overlay = secretOverlays[id] ?? PluginSecretOverlay()
+        secretOverlays[id] = overlay
+        return ScopedPluginSecrets(store: secretStore, pluginID: id, personaID: persona, overlay: overlay)
     }
 }
 
@@ -2055,6 +2143,8 @@ struct PluginListFile: Codable {
         /// The plugin's identifier as `PluginID` writes it.
         var id: String
         var isEnabled: Bool
+        /// Whether the user allows the plugin in private windows; absent for no, and in files of builds before the setting.
+        var allowsPrivateWindows: Bool? = nil
     }
 
     /// An installed plugin, whose manifest its package in `<id>/package/` holds. The file names its origin with `source`, the folder or archive the user installed it from, with `generated`, how AI wrote it, or, for a package whose `.crx` signatures proved its identifier, with `proof` and either `signedSource`, the file, or `webStore`, the store's identifier. Builds before package proofs read only `source` and `generated`, so they keep a proven entry as one they cannot read instead of writing it again without its proof (`docs/web-store.md`, Package proof).
@@ -2299,12 +2389,12 @@ final class ScopedPluginContext: PluginPanelContext {
         return manager.renameDownload(id, to: name)
     }
 
-    /// A limit past `PluginManager.historyLimit` gives that many, and one below 1 none.
+    /// A limit below 1 gives none; any other limit gives up to that many.
     func history(matching text: String, limit: Int) async throws -> [PluginHistoryEntry] {
         guard !hasEnded else { throw PluginError.stopped }
         try require(.history)
         guard let manager else { return [] }
-        let entries = await manager.history(matching: text, limit: min(max(limit, 0), PluginManager.historyLimit), for: grant)
+        let entries = await manager.history(matching: text, limit: max(limit, 0), for: grant)
         guard !hasEnded else { throw PluginError.stopped }
         return entries
     }
@@ -2455,8 +2545,8 @@ final class ScopedPluginContext: PluginPanelContext {
         }
     }
 
-    /// Runs the function in the page's main frame without the user's gesture, or throws `PluginError.pageRunUnavailable` where the engine would give it one, and waits for its reply at most for `limit`: WebKit waits as long as the page runs, also while a script loops in it. A run still unanswered then, or one that the engine fails that late, as Chromium's does once it has waited as long, throws `PluginError.timedOut`; one that the engine fails sooner, as when the tab's page has no document to run in, as a tab that no window has shown yet, throws `noPage`. The wait ends with `stopped` as the context ends.
-    private func run(_ function: String, in contents: any EngineWebContents, waitingAtMost limit: Duration) async throws -> String? {
+    /// Runs the function in the page's main frame without the user's gesture, or throws `PluginError.pageRunUnavailable` where the engine would give it one, and waits for its reply at most for `limit` where one is set, and otherwise until the engine answers: WebKit waits as long as the page runs, also while a script loops in it. A run still unanswered at `limit`, or one that the engine fails that late or, without a limit, after `PluginManager.engineReplyWait`, as Chromium's does once it has waited as long, throws `PluginError.timedOut`; one that the engine fails sooner, as when the tab's page has no document to run in, as a tab that no window has shown yet, throws `noPage`. The wait ends with `stopped` as the context ends.
+    private func run(_ function: String, in contents: any EngineWebContents, waitingAtMost limit: Duration?) async throws -> String? {
         let number = nextPageRun
         nextPageRun += 1
         let started = ContinuousClock.now
@@ -2465,12 +2555,13 @@ final class ScopedPluginContext: PluginPanelContext {
             contents.executeJavaScriptWithoutUserGesture(function, inWorld: pluginID.pageScriptWorld) { [weak self] result in
                 let settled = result.mapError { error -> PluginError in
                     if error is EngineUserGestureError { return .pageRunUnavailable }
-                    return ContinuousClock.now - started < limit ? .noPage : .timedOut
+                    return ContinuousClock.now - started < (limit ?? PluginManager.engineReplyWait) ? .noPage : .timedOut
                 }
                 Task { @MainActor [weak self] in self?.pageRuns.removeValue(forKey: number)?.resume(with: settled) }
             }
+            guard let limit else { return }
             Task { [weak self] in
-                try? await Task.sleep(until: started + limit, clock: .continuous)
+                try? await AIClock.sleep(until: started + limit)
                 self?.pageRuns.removeValue(forKey: number)?.resume(throwing: PluginError.timedOut)
             }
         }

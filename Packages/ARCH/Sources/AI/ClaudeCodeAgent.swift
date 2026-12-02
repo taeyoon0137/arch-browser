@@ -12,15 +12,107 @@ enum ClaudeCodeAgent {
     static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
     /// The MCP server name, which makes the tools `mcp__arch__<name>`.
     static let serverName = "arch"
-    static let maxTurns = 150
-    /// With a session skill folder: turns off `plugin-authoring`, the skill of a reviewed built-in plugin that the model could call and that writes files of its own. A `Skill(<name>)` rule in `--allowedTools` does not narrow the skill tool: 2.1.323 ran a skill that such a rule left out.
+    /// With a session skill folder: turns off `plugin-authoring`, the skill of a reviewed built-in plugin. With it on, a session that called it connected the plugin's own MCP server, whose tools `init` never listed, so the start check could not see them (2.1.332). A `Skill(<name>)` rule in `--allowedTools` does not narrow the skill tool: 2.1.323 ran a skill that such a rule left out.
     static let skillSettings = #"{"skillOverrides":{"plugin-authoring":"off"}}"#
+
+    // MARK: The user's skills
+
+    /// The plugin whose skills are the user's own, listed as `user:<name>`.
+    static let userSkillsPlugin = "user"
+    static let userSkillsFolderName = "user-skills"
+
+    static let userPluginsFolderName = "user-plugins"
+    /// Names already used by the session's own plugins; another plugin with one receives a local alias.
+    static let reservedPluginNames: Set<String> = ["arch", userSkillsPlugin]
+
+    /// The user's own skills in a session with a skill folder: a plugin in the session's folder whose `skills` links to the user's skill folder and whose `commands`, when the user has that folder, links to the user's commands, and one plugin for each plugin the user installed and enabled for every project, whose `skills` and `commands` link to the installed plugin's. `--restricted` keeps the user's settings out, and with them the folders and plugins Claude Code reads the user's skills from, so the links bring in the skills and commands alone, not a plugin's hooks or servers, which a `--plugin-dir` plugin would run under `--restricted` too.
+    struct UserSkills: Equatable, Sendable {
+        /// The plugin folder for the user's own skills that `--plugin-dir` names.
+        var plugin: URL
+        /// `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills`, where an agent installs a skill.
+        var skillsFolder: URL
+        /// Every plugin folder written for the session, the user's skills' (`user`) among them, by plugin name.
+        var plugins: [String: URL] = [:]
+    }
+
+    /// The folder Claude Code reads the user's skills from under `environment`: `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`, or nil when the value it needs is not an absolute path.
+    static func configurationFolder(environment: [String: String]) -> URL? {
+        if let folder = environment["CLAUDE_CONFIG_DIR"], !folder.isEmpty {
+            return folder.hasPrefix("/") ? URL(fileURLWithPath: folder, isDirectory: true) : nil
+        }
+        guard let home = environment["HOME"], home.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(".claude", isDirectory: true)
+    }
+
+    /// Writes the user-skills plugin into `sessionFolder`, replacing one an earlier process of the session wrote. Creates the user's skill folder when it is missing, since Claude Code 2.1.332 watches a plugin's skill folder only when it exists at start: a skill written there during the session joins from the next message on.
+    static func writeUserSkills(inSessionFolder sessionFolder: URL, environment: [String: String]) throws -> UserSkills? {
+        guard let configuration = configurationFolder(environment: environment) else { return nil }
+        let skills = configuration.appendingPathComponent("skills", isDirectory: true)
+        let commands = configuration.appendingPathComponent("commands", isDirectory: true)
+        try FileManager.default.createDirectory(at: skills, withIntermediateDirectories: true)
+        let plugin = sessionFolder.appendingPathComponent(userSkillsFolderName, isDirectory: true)
+        let pluginsFolder = sessionFolder.appendingPathComponent(userPluginsFolderName, isDirectory: true)
+        // Removing the folders removes their links, not the user's folders they name.
+        for folder in [plugin, pluginsFolder] where FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
+        try writeLinkedPlugin(at: plugin, name: userSkillsPlugin, description: "The user's own skills and commands, linked by Arch for this agent session.",
+                              skills: skills, commands: commands)
+        var plugins = [userSkillsPlugin: plugin]
+        for (name, installed) in enabledUserPlugins(configuration: configuration) {
+            let folder = pluginsFolder.appendingPathComponent(name, isDirectory: true)
+            try writeLinkedPlugin(at: folder, name: name, description: "The skills and commands of the user's plugin \(name), linked by Arch for this agent session.",
+                                  skills: installed.appendingPathComponent("skills", isDirectory: true), commands: installed.appendingPathComponent("commands", isDirectory: true))
+            plugins[name] = folder
+        }
+        return UserSkills(plugin: plugin, skillsFolder: skills, plugins: plugins)
+    }
+
+    /// A plugin folder with a manifest of Arch's and links to `skills` and `commands`, each only when its target is a folder.
+    private static func writeLinkedPlugin(at plugin: URL, name: String, description: String, skills: URL, commands: URL) throws {
+        let manifestFolder = plugin.appendingPathComponent(".claude-plugin", isDirectory: true)
+        try FileManager.default.createDirectory(at: manifestFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let manifest = ["name": name, "description": description, "version": "1"]
+        try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]).write(to: manifestFolder.appendingPathComponent("plugin.json"), options: .atomic)
+        for (link, target) in [("skills", skills), ("commands", commands)] {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isFolder), isFolder.boolValue else { continue }
+            try FileManager.default.createSymbolicLink(at: plugin.appendingPathComponent(link), withDestinationURL: target)
+        }
+    }
+
+    /// The plugins the user installed for every project (`scope` `user` in `plugins/installed_plugins.json`) and turned on in `settings.json`'s `enabledPlugins`, by session plugin name with the folder each was installed in, as Claude Code 2.1.332 writes them. Colliding names receive aliases; project plugins belong to their project's working directory.
+    static func enabledUserPlugins(configuration: URL) -> [String: URL] {
+        func object(_ path: String) -> [String: Any]? {
+            (try? Data(contentsOf: configuration.appendingPathComponent(path))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
+        guard let enabled = object("settings.json")?["enabledPlugins"] as? [String: Any],
+              let installed = object("plugins/installed_plugins.json")?["plugins"] as? [String: Any] else { return [:] }
+        var plugins: [String: URL] = [:]
+        for key in enabled.keys.sorted() where enabled[key] as? Bool == true {
+            guard let at = key.lastIndex(of: "@") else { continue }
+            let name = String(key[..<at])
+            guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"),
+                  let entries = installed[key] as? [[String: Any]],
+                  let path = entries.first(where: { $0["scope"] as? String == "user" })?["installPath"] as? String, path.hasPrefix("/") else { continue }
+            var alias = name
+            while reservedPluginNames.contains(alias) || plugins[alias] != nil { alias = "user-" + alias }
+            plugins[alias] = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return plugins
+    }
+
+    /// What the model reads about the user's skills, after the static harness. It names the folder, which comes from the tool's own configuration rather than from the session.
+    static func userSkillsInstructions(_ skills: UserSkills) -> String {
+        """
+        Skills: the skill tool lists Arch's skills as arch:<name>, the user's own skills and commands as \(userSkillsPlugin):<name>, and the skills of the user's plugins as <plugin>:<name>. Call one with the skill tool when it fits the task. To install a skill for the user, write its SKILL.md with write_file to \(skills.skillsFolder.path)/<name>/SKILL.md: front matter with name and description, then the instructions, with any files it names beside it. The skill tool calls it as \(userSkillsPlugin):<name> from the user's next message on; until then, read the file with read_file and follow it. Shell lines in a skill (!`…`) do not run in Arch's sessions, and a skill that has them does not start; run what it needs with run_command, as the mode allows.
+        """
+    }
 
     // MARK: Arguments
 
-    /// One long-lived session process (agent decision 11). With `skills`, the skill tool, the session's skill folder, and `skillSettings` replace `--disable-slash-commands` (agent decision 16). With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
-    static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, maxTurns: Int? = nil,
-                                 usesToolServers: Bool = false) -> [String] {
+    /// One long-lived session process (agent decision 11). With `skills`, the skill tool, the session's skill folder, and `skillSettings` replace `--disable-slash-commands` (agent decision 16); `userSkills` adds the user's own skills and the instructions to use and install them. With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
+    static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, userSkills: UserSkills? = nil,
+                                 maxTurns: Int? = nil, usesToolServers: Bool = false) -> [String] {
+        let userSkills = skills == nil ? nil : userSkills
         var arguments = ["-p", "--verbose",
                          "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
                          "--no-session-persistence", "--session-id", sessionID.uuidString.lowercased(),
@@ -30,11 +122,18 @@ enum ClaudeCodeAgent {
         arguments += usesToolServers ? ["--permission-mode", "default", "--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
                                      : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]
         if let skills {
-            arguments += ["--plugin-dir", skills.folder.path, "--settings", skillSettings]
+            arguments += ["--plugin-dir", skills.folder.path]
+            if let userSkills {
+                arguments += ["--plugin-dir", userSkills.plugin.path]
+                for name in userSkills.plugins.keys.sorted() where name != userSkillsPlugin { arguments += ["--plugin-dir", userSkills.plugins[name]!.path] }
+            }
+            arguments += ["--settings", skillSettings]
         } else {
             arguments.append("--disable-slash-commands")
         }
-        arguments += ["--append-system-prompt", instructions, "--max-turns", String(maxTurns ?? Self.maxTurns)]
+        let prompt = userSkills.map { instructions + "\n\n" + userSkillsInstructions($0) } ?? instructions
+        arguments += ["--append-system-prompt", prompt]
+        if let maxTurns { arguments += ["--max-turns", String(maxTurns)] }
         if !model.isEmpty { arguments += ["--model", model] }
         if let effort, effortLevels.contains(effort) { arguments += ["--effort", effort] }
         return arguments
@@ -58,18 +157,16 @@ enum ClaudeCodeAgent {
         base.merging(quietEnvironment) { _, fixed in fixed }
     }
 
-    /// The MCP timeouts bound the server's start and sit above the approval wait. With skills, the bundled and policy skills, `doctor`, the extra usage commands, and fast mode stay out, so only the session's skills and the reviewed built-in commands remain.
+    /// Startup follows the user's setting. Claude Code 2.1.332 clamps MCP calls to 2,147,483,647 ms; use that ceiling and disable its separate idle timeout so Arch adds no shorter deadline. With skills, fast mode stays off; the bundled and policy skills stay on, since a skill runs only with the session's tools.
     /// With `usesToolServers`, `MCP_CONNECTION_NONBLOCKING=false` makes the tool connect the user's servers before `init`, which otherwise lists none of them.
-    static func sessionEnvironment(_ base: [String: String], skills: AIAgentSkills?, usesToolServers: Bool = false) -> [String: String] {
+    static func sessionEnvironment(_ base: [String: String], skills: AIAgentSkills?, usesToolServers: Bool = false, server: AIAgentToolServer? = nil) -> [String: String] {
         var environment = ordinaryEnvironment(base)
-        environment["MCP_TIMEOUT"] = "20000"
-        environment["MCP_TOOL_TIMEOUT"] = "900000"
+        let milliseconds = (server?.startupTimeoutSeconds ?? 20).multipliedReportingOverflow(by: 1000)
+        environment["MCP_TIMEOUT"] = String(milliseconds.overflow ? Int.max : milliseconds.partialValue)
+        environment["MCP_TOOL_TIMEOUT"] = "2147483647"
+        environment["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] = "0"
         if usesToolServers { environment["MCP_CONNECTION_NONBLOCKING"] = "false" }
         if skills != nil {
-            environment["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] = "1"
-            environment["CLAUDE_CODE_DISABLE_POLICY_SKILLS"] = "1"
-            environment["DISABLE_DOCTOR_COMMAND"] = "1"
-            environment["DISABLE_EXTRA_USAGE_COMMAND"] = "1"
             environment["CLAUDE_CODE_DISABLE_FAST_MODE"] = "1"
         }
         return environment
@@ -81,9 +178,10 @@ enum ClaudeCodeAgent {
         return try JSONSerialization.data(withJSONObject: ["mcpServers": [serverName: entry]], options: [.sortedKeys, .withoutEscapingSlashes])
     }
 
-    /// One user message on standard input.
+    /// One user message on standard input. A leading slash stays model input instead of executing a CLI command before Arch's mode can apply.
     static func userMessage(_ text: String) -> Data {
-        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") ? "The user's request (use the named skill when applicable):\n\n" + text : text
+        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": prompt]]]]
         return jsonLine(message)
     }
 
@@ -141,15 +239,10 @@ enum ClaudeCodeAgent {
 
 // MARK: - Start check
 
-/// What every `init` event must show (`docs/agents.md`, Claude Code ▸ Start check). The reviewed lists hold the built-in plugins, agent types, and commands of 2.1.323 under Arch's arguments and environment; a name joins only after review, so a version that adds one is refused until the presets are updated. With a session skill folder, `skills` may list only the folder's skills.
+/// What every `init` event must show (`docs/agents.md`, Claude Code ▸ Start check). The reviewed lists hold the built-in plugins and agent types of 2.1.323 under Arch's arguments and environment; a name joins only after review, so a version that adds one is refused until the presets are updated. With a session skill folder, `skills` and `slash_commands` may list anything: a skill runs through the skill tool with the tools `tools` holds, and leading-slash requests reach the model as ordinary text.
 struct ClaudeCodeStartCheck {
     static let reviewedPlugins: Set<String> = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]
     static let reviewedAgentTypes: Set<String> = ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
-    /// With a session skill folder and its environment and settings: the built-in commands that `init` still lists (`claude-skills` in the fixtures). A message that starts with `/` runs one, which `AIAgentSession.send(_:)` refuses; the model cannot call them.
-    static let reviewedCommands: Set<String> = ["agents", "auto-mode-setup", "autocompact", "clear", "color", "compact", "config", "output-style", "context",
-                                                "effort", "fast", "focus", "heapdump", "init", "mcp", "model", "__remote-workflow", "workflow-launch-exec",
-                                                "reload-plugins", "reload-skills", "rename", "security-review", "usage", "insights", "recap", "goal",
-                                                "list-agents", "team-onboarding"]
 
     /// nil for an ordinary request, which may list no tool and no server.
     var session: Session?
@@ -159,6 +252,8 @@ struct ClaudeCodeStartCheck {
         /// The server's `tools/list` answers on the session's connection, the first one first, by MCP name.
         var offeredTools: [[String]]
         var skills: AIAgentSkills?
+        /// The plugin folders that link the user's own skills and the skills of the user's plugins, by plugin name (`ClaudeCodeAgent.UserSkills.plugins`).
+        var userPlugins: [String: URL] = [:]
         /// The user's own MCP servers may load: their tools, their prompts as `mcp__<server>__<prompt>` commands, and the permission mode `default`, whose prompts come to Arch.
         var usesToolServers = false
     }
@@ -199,20 +294,21 @@ struct ClaudeCodeStartCheck {
         }
 
         // Skills, commands, plugins, and agent types.
+        // Without a skill folder, `--disable-slash-commands` must have left both lists empty. With one, the skill tool can run any listed skill, but only with the tools above.
         let skills = session?.skills
-        let allowedSkills = skills.map { skills in Set(skills.names.map { "\(skills.plugin):\($0)" }) } ?? []
-        let listedSkills = event["skills"] as? [String] ?? []
-        extra += listedSkills.filter { !allowedSkills.contains($0) }.map { localized("the skill \($0)") }
-        let allowedCommands = skills == nil ? Set<String>() : Set(listedSkills).union(Self.reviewedCommands)
         let usesToolServers = session?.usesToolServers == true
-        extra += (event["slash_commands"] as? [String] ?? []).filter { !allowedCommands.contains($0) && !(usesToolServers && Self.isToolServerName($0)) }
-            .map { localized("the command /\($0)") }
+        if skills == nil {
+            extra += (event["skills"] as? [String] ?? []).map { localized("the skill \($0)") }
+            extra += (event["slash_commands"] as? [String] ?? []).filter { !(usesToolServers && Self.isToolServerName($0)) }.map { localized("the command /\($0)") }
+        }
+        // A plugin can bring hooks, which run outside the tools, so only reviewed built-in plugins and the session's own folders pass.
         for plugin in event["plugins"] as? [[String: Any]] ?? [] {
             let name = plugin["name"] as? String ?? "?"
             let path = plugin["path"] as? String
             let isReviewed = path == "builtin" && plugin["source"] as? String == "\(name)@builtin" && Self.reviewedPlugins.contains(name)
             let isSessionSkills = skills.map { name == $0.plugin && path.map(Self.resolved) == Self.resolved($0.folder.path) } ?? false
-            if !isReviewed && !isSessionSkills { extra.append(localized("the plugin \(name)")) }
+            let isUserSkills = skills != nil && session?.userPlugins[name].map { path.map(Self.resolved) == Self.resolved($0.path) } == true
+            if !isReviewed && !isSessionSkills && !isUserSkills { extra.append(localized("the plugin \(name)")) }
         }
         extra += (event["agents"] as? [String] ?? []).filter { !Self.reviewedAgentTypes.contains($0) }.map { localized("the agent type \($0)") }
 
@@ -282,7 +378,7 @@ struct ClaudeCodeStreamDecoder {
         case "control_request":
             return permissionRequest(object)
         case "control_response":
-            return Self.setModelRefusal(object["response"] as? [String: Any] ?? [:]).map { [.notice($0)] } ?? []
+            return Self.setModelRefusal(object["response"] as? [String: Any] ?? [:]).map { [.modelSwitchRefused($0)] } ?? []
         case "assistant":
             return Self.reportedModel((object["message"] as? [String: Any])?["model"])
         case "rate_limit_event":

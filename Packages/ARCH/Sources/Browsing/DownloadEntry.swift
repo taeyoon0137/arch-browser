@@ -9,6 +9,8 @@ public final class DownloadEntry: ObservableObject, Identifiable {
     public let id = UUID()
     let item: any EngineDownloadItem
     private weak var session: BrowserSession?
+    /// The originating tab, captured before a download-only tab closes; kept in memory only.
+    let sourceTabID: UUID?
     /// The destination accepted before the engine reports a path or creates its file.
     private(set) var chosenDestination: URL?
     /// The Persona whose profile in the engine keeps the download.
@@ -20,8 +22,9 @@ public final class DownloadEntry: ObservableObject, Identifiable {
     /// Where a rename moved the finished file; nil while the file keeps the name the engine gave it.
     @Published public private(set) var renamedPath: URL?
 
-    init(item: any EngineDownloadItem, personaID: Persona.ID, session: BrowserSession? = nil) {
+    init(item: any EngineDownloadItem, personaID: Persona.ID, session: BrowserSession? = nil, sourceTabID: UUID? = nil) {
         self.session = session
+        self.sourceTabID = sourceTabID
         self.item = item
         self.personaID = personaID
         state = item.state

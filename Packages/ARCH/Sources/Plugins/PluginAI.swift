@@ -65,6 +65,7 @@ final class PluginHookStep {
 final class PluginAIRequests {
     private let service: AIService
     private let feature: AIFeatureID
+    private let recordsContent: Bool
     /// The data kinds beyond text that the plugin's requests may carry. Plugins with one identifier in several Personas share the feature, whose scope holds the kinds of each, so each instance holds its requests to its own.
     private let dataKinds: Set<AIDataKind>
     /// The hook step whose listener runs now.
@@ -73,10 +74,11 @@ final class PluginAIRequests {
     /// The requests that have not ended, each with the step it belongs to.
     private var requests: [UUID: (continuation: AsyncThrowingStream<AIEvent, any Error>.Continuation, step: PluginHookStep?)] = [:]
 
-    init(service: AIService, feature: AIFeatureID, dataKinds: Set<AIDataKind> = []) {
+    init(service: AIService, feature: AIFeatureID, dataKinds: Set<AIDataKind> = [], recordsContent: Bool = true) {
         self.service = service
         self.feature = feature
         self.dataKinds = dataKinds
+        self.recordsContent = recordsContent
     }
 
     /// A client whose requests belong to the step that runs now, if any, or with `inStep` false to no step.
@@ -95,6 +97,7 @@ final class PluginAIRequests {
         request.feature = feature
         request.route = nil
         request.pinnedModel = nil
+        request.recordsContent = request.recordsContent && recordsContent
         let id = UUID()
         requests[id] = (continuation, step)
         defer { requests[id] = nil }

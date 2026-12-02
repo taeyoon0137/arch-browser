@@ -1,4 +1,4 @@
-// The shared hook scheduler (`docs/hooks.md`, The shared scheduler; hook decision 15): the AI hook center, plugin hooks, and the hook registry post their steps for an event here, and the steps of one event run one at a time, in ascending order, in one chain per kind and subject. A newer event of the same kind and subject replaces the chain and starts once the old chain has stopped, never later than its running step's timeout. For steps with an AI feature, the scheduler applies the feature's checks and pauses an owner after consecutive authentication or provider errors. Each owner keeps its other rules.
+// The shared hook scheduler (`docs/hooks.md`, The shared scheduler; hook decision 15): the AI hook center, plugin hooks, and the hook registry post their steps for an event here, and the steps of one event run one at a time, in ascending order, in one chain per kind and subject. A newer event of the same kind and subject replaces the chain and starts once the old chain has stopped, with a deadline only when its running step supplies one. For steps with an AI feature, the scheduler applies the feature's checks; authentication and provider errors pause no owner. Each owner keeps its other rules.
 import Combine
 import Foundation
 
@@ -16,7 +16,8 @@ public struct AIHookStep: Sendable {
     public var route: AIRouteChoice?
     /// Measured from the event's first post.
     public var delay: Duration
-    public var timeout: Duration
+    /// The caller's deadline for this step; nil leaves its duration unrestricted.
+    public var timeout: Duration?
     /// The owner's own checks, run after the delay and before the scheduler's.
     public var mayRun: @MainActor @Sendable () -> Bool
     /// The step's work. It reports each AI request's end, nil for a reply, for the failure count.
@@ -24,7 +25,7 @@ public struct AIHookStep: Sendable {
     /// Gets the step's one end, before the chain's next step starts.
     public var didEnd: @MainActor @Sendable (AIHookStepOutcome) -> Void
 
-    public init(owner: String, order: Int, feature: AIFeatureID?, routes: Set<String> = [], route: AIRouteChoice? = nil, delay: Duration = .zero, timeout: Duration = .seconds(30),
+    public init(owner: String, order: Int, feature: AIFeatureID?, routes: Set<String> = [], route: AIRouteChoice? = nil, delay: Duration = .zero, timeout: Duration? = nil,
                 mayRun: @escaping @MainActor @Sendable () -> Bool = { true },
                 run: @escaping @Sendable (_ requestDidEnd: @escaping @MainActor @Sendable ((any Error)?) -> Void) async throws -> Void,
                 didEnd: @escaping @MainActor @Sendable (AIHookStepOutcome) -> Void = { _ in }) {
@@ -73,15 +74,14 @@ public enum AIHookSkipReason: Sendable {
 /// Runs hook steps in ordered chains and applies AI availability and failure checks.
 @MainActor
 public final class AIHookScheduler: ObservableObject {
-    /// The consecutive authentication or provider errors that pause an owner.
+    /// The consecutive authentication or provider errors that an earlier Arch paused an owner after. Errors no longer pause an owner; the constant names the pauses an older `hooks.json` still records.
     public static let failuresBeforePause = 3
 
-    /// Owners paused after consecutive authentication or provider errors, until resumed or one of their routes changes. Their steps with a feature skip.
+    /// Owners paused until resumed or one of their routes changes; errors no longer add one. Their steps with a feature skip.
     @Published public private(set) var pausedOwners: Set<String> = []
 
     private unowned let service: AIService
     private var chains: [ChainKey: Chain] = [:]
-    private var failureCounts: [String: Int] = [:]
     /// The routes of each owner's latest steps with a feature, to resume it when one of them changes.
     private var ownerRoutes: [String: Set<String>] = [:]
     /// The routes as last seen, to notice which ones the user changed.
@@ -168,7 +168,6 @@ public final class AIHookScheduler: ObservableObject {
     /// Runs the owner's paused steps again from the next event.
     public func resume(owner: String) {
         pausedOwners.remove(owner)
-        failureCounts[owner] = nil
     }
 
     // MARK: Chains
@@ -270,7 +269,7 @@ public final class AIHookScheduler: ObservableObject {
     private func run(_ chain: Chain) async {
         while let first = chain.waiting.first {
             do {
-                try await Task.sleep(until: chain.postedAt + first.delay, clock: .continuous)
+                try await AIClock.sleep(until: chain.postedAt + first.delay)
             } catch {
                 return
             }
@@ -281,8 +280,8 @@ public final class AIHookScheduler: ObservableObject {
                 step.didEnd(.skipped(reason))
                 continue
             }
-            let owner = step.owner
-            let requestDidEnd: @MainActor @Sendable ((any Error)?) -> Void = { [weak self] error in self?.recordRequest(endingWith: error, of: owner) }
+            // A request's end pauses no owner: errors, consecutive ones included, leave the owner's later steps to run, and the owner's row shows the error.
+            let requestDidEnd: @MainActor @Sendable ((any Error)?) -> Void = { _ in }
             let task = Task { try await step.run(requestDidEnd) }
             let running = RunningStep(step: step, task: task)
             chain.running = running
@@ -304,19 +303,21 @@ public final class AIHookScheduler: ObservableObject {
         return nil
     }
 
-    /// Waits for the step until it returns or its timeout passes, canceling it at the timeout or when the chain is canceled. A canceled chain still waits for its step to stop, so the next event's chain starts after it, but never past the timeout: a step that does not stop when canceled, such as one waiting for a page that does not answer, holds its chain no longer than that. A canceled step's end counts as stopped, even when its work returned, and so does an end that comes after the timeout.
-    private func outcome(of task: Task<Void, any Error>, timeout: Duration) async -> AIHookStepOutcome {
+    /// Waits for the step to return, with a watchdog only when its caller supplies a timeout. Canceling the chain cancels its step and waits for that step to stop; a configured timeout also bounds that wait.
+    private func outcome(of task: Task<Void, any Error>, timeout: Duration?) async -> AIHookStepOutcome {
         let wait = StepWait()
         // Neither task inherits the chain's cancellation, so both keep watching the step after it.
-        let watchdog = Task {
-            try await Task.sleep(for: timeout)
-            let wasStopped = task.isCancelled
-            task.cancel()
-            wait.end(wasStopped ? .stopped : .timedOut)
+        let watchdog = timeout.map { duration in
+            Task {
+                try await AIClock.sleep(for: duration)
+                let wasStopped = task.isCancelled
+                task.cancel()
+                wait.end(wasStopped ? .stopped : .timedOut)
+            }
         }
         Task {
             let result = await task.result
-            watchdog.cancel()
+            watchdog?.cancel()
             if task.isCancelled {
                 wait.end(.stopped)
                 return
@@ -360,19 +361,7 @@ public final class AIHookScheduler: ObservableObject {
 
     // MARK: Failures and routes
 
-    /// Consecutive authentication and provider errors pause the owner, since every further request would fail the same way; any other end of a request starts the count again.
-    private func recordRequest(endingWith error: (any Error)?, of owner: String) {
-        switch error as? AIError {
-        case .authentication?, .providerUnavailable?:
-            let count = (failureCounts[owner] ?? 0) + 1
-            failureCounts[owner] = count
-            if count >= Self.failuresBeforePause { pausedOwners.insert(owner) }
-        default:
-            failureCounts[owner] = nil
-        }
-    }
-
-    /// A changed route stops the running steps that use it and resumes the owners whose steps use it.
+    /// A changed route, which the user set, stops the running steps that use it and resumes the owners whose steps use it.
     private func routesWillChange(to newRoutes: [String: AIRoute]) {
         let changed = Set(routes.keys).union(newRoutes.keys).filter { routes[$0] != newRoutes[$0] }
         routes = newRoutes

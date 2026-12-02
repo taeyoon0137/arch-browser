@@ -4,7 +4,7 @@
 // A selection goes to the window of the tab's Persona that shows it.
 // Otherwise, it goes to the front main window on its space, or the front main window of its Persona if no window shows the space.
 // It never goes to another Persona's window.
-// A tab that a plugin opens downloads no file at its address. Its pages ask to download until the user acts in it.
+// A tab that a plugin opens follows the same download settings as a tab the user opens.
 // A plugin's close posts the `plugin` reason with its cause. It keeps ⌘Z to the user's own closes.
 // A plugin's move keeps a tab pinned or open and in its Persona.
 // Moving to another space takes it out of its split view. A window that selects the tab follows it with the plugin's cause.
@@ -129,17 +129,15 @@ import Testing
         }
     }
 
-    /// A plugin's tab downloads nothing if its address turns out to be a file, just as a restored tab does not fetch its file again.
-    /// The user's own tab downloads the file.
-    /// Pages in the plugin's tab ask before their first download.
-    @Test func aTabThatAPluginOpensDownloadsNothingWithoutTheUser() throws {
+    /// A plugin's tab downloads a file at its address as a normal tab does.
+    @Test func aTabThatAPluginOpensUsesTheNormalDownloadSettings() throws {
         try withSession { session, host in
             let space = try #require(session.spaces.first)
             let file = try #require(URL(string: "https://example.org/a.bin"))
             let id = try host.openTab(file, PluginOpenTabOptions(select: false), in: space.resolvedPersonaID, cause: cause)
             let opened = try #require(session.tabs.first { $0.id == id })
-            #expect(opened.pageDownloads.isHeldUntilUserActs)
-            #expect(!opened.webContents(opened.webContents, shouldDownload: file, hasPage: false))
+            #expect(!opened.pageDownloads.isHeldUntilUserActs)
+            #expect(opened.webContents(opened.webContents, shouldDownload: file, hasPage: false))
             let own = session.openTab(url: file, in: space.id, select: false, engine: .webKit)
             #expect(!own.pageDownloads.isHeldUntilUserActs)
             #expect(own.webContents(own.webContents, shouldDownload: file, hasPage: false))

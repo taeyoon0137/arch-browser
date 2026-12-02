@@ -615,7 +615,8 @@ extension PluginValue {
         #expect(HookScriptRunner.problem(in: Data(#"arch.events.on("pageLoaded", () => {});"#.utf8)) == nil)
         let unfinished = try #require(HookScriptRunner.problem(in: Data("arch.events.on(".utf8)))
         #expect(unfinished.hasPrefix("The script does not parse: SyntaxError"))
-        #expect(HookScriptRunner.problem(in: Data(repeating: 0x20, count: HookScriptRunner.maximumScriptSize + 1)) == "The script is larger than 256 KB.")
+        // A script of any size runs, as long as it parses.
+        #expect(HookScriptRunner.problem(in: Data(repeating: 0x20, count: 256 * 1024 + 1)) == nil)
         #expect(HookScriptRunner.problem(in: Data([0xFF, 0xFE])) == catalogText("The script is not UTF-8 text."))
 
         let hook = instantHook("Check", pageLoads)

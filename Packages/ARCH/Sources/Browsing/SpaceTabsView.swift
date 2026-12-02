@@ -12,7 +12,7 @@ struct FavoriteBarFramesKey: PreferenceKey {
 }
 
 /// A plugin's page in place of the tab list, with the sidebar's return button. Escape closes it only while focus is in the panel's page, so Escape anywhere else in the window still reaches the page, the address field, the palette, or the find bar. The panel's page ends when the panel leaves the window, so the panel closes then too.
-private struct SidebarPluginPanelContent: View {
+struct SidebarPluginPanelContent: View {
     let panel: BrowserWindowModel.SidebarPluginPanel
     let windowModel: BrowserWindowModel
     @State private var escapeMonitor: Any?

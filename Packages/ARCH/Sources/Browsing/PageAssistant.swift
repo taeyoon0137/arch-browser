@@ -37,7 +37,7 @@ public final class PageAssistant: ObservableObject {
     public var showAISettings: (() -> Void)?
 
     private weak var session: BrowserSession?
-    private let pages = TabPageSource()
+    private let pages = TabPageSource(allowsPrivateTabs: true)
     /// Each tab's reader conversation, made when the reader first shows the tab. Views make them while they draw, so only dropping one publishes a change.
     private var readerConversations: [UUID: PageConversation] = [:]
     /// Each tab's address after its last change, to tell a move within a site from a move to another site.
@@ -82,7 +82,7 @@ public final class PageAssistant: ObservableObject {
 
     /// Summarizes the tab's page as a window's reader opens beside it, unless its conversation has begun or AI is off for its site.
     func readerDidShow(_ tab: Tab) {
-        guard !tab.isPrivate, let url = tab.url, AIService.shared.settings.allowsAI(on: url), readerConversation(for: tab).exchanges.isEmpty else { return }
+        guard let url = tab.url, AIService.shared.settings.allowsAI(on: url), readerConversation(for: tab).exchanges.isEmpty else { return }
         summarize(tab)
     }
 
@@ -99,20 +99,18 @@ public final class PageAssistant: ObservableObject {
     /// Returns the tab's existing reader conversation or creates one for that tab.
     func readerConversation(for tab: Tab) -> PageConversation {
         if let conversation = readerConversations[tab.id] { return conversation }
-        let conversation = PageConversation(feature: .pageReader, tabID: tab.id, instructions: Self.readerInstructions, pages: pages, client: AIService.shared, documentID: { [weak tab] in tab?.documentID })
+        let conversation = PageConversation(feature: .pageReader, tabID: tab.id, instructions: Self.readerInstructions, pages: pages, client: AIService.shared, documentID: { [weak tab] in tab?.documentID }, isPrivate: tab.isPrivate)
         readerConversations[tab.id] = conversation
         return conversation
     }
 
     /// Requests a summary in the tab's reader conversation.
     func summarize(_ tab: Tab) {
-        guard !tab.isPrivate else { return }
         readerConversation(for: tab).ask(Self.summaryPrompt, title: localized("Summary"))
     }
 
     /// A follow-up question carries the text selected in the page when it goes out.
     func askInReader(_ question: String, about tab: Tab) {
-        guard !tab.isPrivate else { return }
         readerConversation(for: tab).ask(question, about: .current)
     }
 
@@ -120,16 +118,18 @@ public final class PageAssistant: ObservableObject {
 
     /// The conversation of one question about the tab's page, for a window's popover.
     func makeQuestionConversation(for tab: Tab) -> PageConversation {
-        PageConversation(feature: .pageQuestion, tabID: tab.id, instructions: Self.questionInstructions, pages: pages, client: AIService.shared, documentID: { [weak tab] in tab?.documentID })
+        PageConversation(feature: .pageQuestion, tabID: tab.id, instructions: Self.questionInstructions, pages: pages, client: AIService.shared, documentID: { [weak tab] in tab?.documentID }, isPrivate: tab.isPrivate)
     }
 
     // MARK: Links in replies
 
-    /// Opens a web link from a reply about `tab`'s page as a page that the tab's page opened: in a new tab of the tab's Persona, in the default engine, selected in the window that shows the tab, or in a small window of its own beside a small window (`BrowserWindowModel.openReplyLink`), or in the Persona's preferred space while no window shows the tab. Other links open nothing, so a reply cannot hand an address to another app.
+    /// Opens a web link from a reply about `tab`'s page as a page that the tab's page opened: in a new tab of the tab's Persona, in the default engine, selected in the window that shows the tab, or in a small window of its own beside a small window (`BrowserWindowModel.openReplyLink`), or in the Persona's preferred space while no window shows the tab. A private tab's link stays in its private session, in the window that shows the tab, and opens nothing once none does. Other links open nothing, so a reply cannot hand an address to another app.
     func openLink(_ url: URL, from tab: Tab) -> OpenURLAction.Result {
-        guard !tab.isPrivate, let session, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .discarded }
+        guard let session, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .discarded }
         if let window = session.window(showing: tab) {
             window.openReplyLink(url, in: tab.personaID)
+        } else if tab.isPrivate {
+            return .discarded
         } else {
             session.openTab(url: url, in: session.preferredSpace(in: tab.personaID).id)
         }
@@ -138,9 +138,8 @@ public final class PageAssistant: ObservableObject {
 
     // MARK: Tabs
 
-    /// Observes open tabs, discarding closed conversations and checking page changes.
+    /// Observes open tabs, private ones included, discarding closed conversations and checking page changes. A private tab's conversations stay in memory, as every tab's do, and go with the tab.
     private func follow(_ tabs: [Tab]) {
-        let tabs = tabs.filter { !$0.isPrivate }
         let ids = Set(tabs.map(\.id))
         for id in tabObservers.keys where !ids.contains(id) {
             tabObservers[id] = nil
@@ -227,8 +226,12 @@ public final class PageAssistant: ObservableObject {
 @MainActor
 final class TabPageSource: AIPageSource {
     weak var session: BrowserSession?
+    /// Whether the source reads the tabs of private windows: only the page reader's and question popover's, which the user opens on the tab itself. The AI hook center's, whose built-in hooks never get a private window's events, reads none.
+    private let allowsPrivateTabs: Bool
 
-    nonisolated init() {}
+    nonisolated init(allowsPrivateTabs: Bool = false) {
+        self.allowsPrivateTabs = allowsPrivateTabs
+    }
 
     /// Reads a tab's page through its engine and converts it to AI page content.
     func content(ofTab id: UUID, limit: Int) async throws -> AIPageContent {
@@ -244,7 +247,8 @@ final class TabPageSource: AIPageSource {
 
     /// Cancellation ends the read at once, since a page that does not answer, such as one whose script never yields, would keep it waiting after its request or hook has stopped. The engine's late answer is dropped.
     private func readableContent(ofTab id: UUID, limit: Int) async throws -> EngineReadableContent {
-        guard let webContents = session?.allTabs.first(where: { $0.id == id && !$0.isPrivate })?.webContents else { throw EngineReadableContentError.unreadable }
+        guard let tab = session?.allTabs.first(where: { $0.id == id }), allowsPrivateTabs || !tab.isPrivate else { throw EngineReadableContentError.unreadable }
+        let webContents = tab.webContents
         let read = PageRead()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in

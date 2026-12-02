@@ -1,4 +1,4 @@
-// The question the grant sheet asks and the user's answer (docs/agents.md, Outside clients: identity, grants, revocation), apart from the sheet, so that the service's rules run against a fake prompt in tests: which Persona, space, access, scopes, and duration, and which grants ask for Touch ID or the login password.
+// The question the grant sheet asks and the user's answer (docs/agents.md, Outside clients: identity, grants, revocation), apart from the sheet, so that the service's rules run against a fake prompt in tests: which Persona, space, access, scopes, and duration, and which grants ask for Touch ID or the login password when the user turned that on.
 import AgentControl
 import Foundation
 import LocalAuthentication
@@ -13,6 +13,10 @@ public struct AgentGrantRequest: Sendable {
     public var agentsPersona: AgentPersonaInfo?
     public var personaOrder: [UUID]
     public var spacesByPersona: [UUID: [AgentSpaceInfo]]
+    /// Whether Allow asks for Touch ID or the login password for a choice that needs it: Settings' Ask for Touch ID When Allowing Programs.
+    public var asksForTouchID = false
+    /// How long the sheet stays open before it closes as Don't Allow: Settings' outside approval window.
+    public var window = TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60)
 
     public init(client: AgentClientIdentity, personas: [AgentPersonaInfo], agentsSpaces: [AgentSpaceInfo], spacesByPersona: [UUID: [AgentSpaceInfo]], agentsPersona: AgentPersonaInfo? = nil, personaOrder: [UUID] = []) {
         self.client = client
@@ -104,7 +108,7 @@ public struct AgentGrantChoice: Equatable, Sendable {
         self.duration = duration
     }
 
-    /// Every grant asks for Touch ID or the login password except Read Only in the Agents Persona with no extra scope until Arch quits; a grant in one of the user's own Personas reads with their sign-ins, so it always asks.
+    /// With Ask for Touch ID When Allowing Programs on, every grant asks for Touch ID or the login password except Read Only in the Agents Persona with no extra scope until Arch quits; a grant in one of the user's own Personas reads with their sign-ins, so it always asks then.
     public var needsAuthentication: Bool {
         !(persona == .agents && level == .readOnly && scopes.isEmpty && (duration == .untilQuit || duration == .once))
     }

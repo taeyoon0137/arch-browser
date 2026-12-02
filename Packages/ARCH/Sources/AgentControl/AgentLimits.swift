@@ -1,4 +1,4 @@
-// The limits every client of the tool host meets (docs/agents.md, Tools ▸ Limits). The tool catalog's schemas carry the per-call ones, so that a client sees them before it calls; the tool host enforces all of them.
+// The sizes and waits every client of the tool host meets (docs/agents.md, Tools ▸ Limits): how much one result carries, with an offset or a narrower call for the rest, and how long one call waits. None of them stops an agent's work: no count of tabs, calls, actions, or watches does. The tool catalog's schemas carry the per-call ones, so that a client sees them before it calls.
 import Foundation
 
 /// Limits shared by agent tools, sessions, approvals, and event streams.
@@ -8,12 +8,9 @@ public enum AgentLimits {
     public static let snapshotMaximumCharacters = 40_000
     /// `read_text`'s characters per call, from a read of the page's text of at most `readTextMaximumCharacters`.
     public static let readTextCharactersPerCall = 20_000
-    /// An in-app session's watches on tabs (`watch_tab`): how many at once, and how often each checks its tab, in seconds.
-    public static let watchesPerSession = 10
-    public static let watchIntervalSeconds = 5...3_600
+    /// How often an in-app session's watch on a tab (`watch_tab`) checks its tab, in seconds.
     public static let watchDefaultIntervalSeconds = 15
-    /// How long `run_command` lets a command run, in seconds, and the most output it returns.
-    public static let commandSeconds = 1...600
+    /// The default command timeout, which a call may replace with any positive whole number of seconds, and the output retained per command.
     public static let commandDefaultSeconds = 60
     public static let commandOutputBytes = 1 << 20
     public static let readTextMaximumCharacters = 400_000
@@ -28,32 +25,22 @@ public enum AgentLimits {
     public static let screenshotBytes = 1024 * 1024
     public static let screenshotFullPageCSSHeight = 8_000
 
-    /// Agent tabs open at once per session or outside client.
-    public static let agentTabs = 50
-    /// Tool calls per user turn and per session in the app, per grant per day, and actions per second.
-    public static let toolCallsPerTurn = 5_000
-    public static let toolCallsPerSession = 20_000
-    public static let toolCallsPerGrantPerDay = 100_000
-    public static let actionsPerSecond = 10
-    /// How long `wait_for`, and any other tool except those that wait for the user, may take.
+    /// The default wait for page loads and tools with an optional caller-selected timeout.
     public static let toolWaitSeconds = 30
     /// `search_history`'s results per call.
     public static let historyResults = 20
 
-    /// How long an in-app session's approval stays open, the outside clients' choices and default (Settings ▸ AI ▸ Agents), and how soon any call that waits for the user answers, with `approvalPending` if the user has not.
+    /// How long an in-app session's approval stays open, how long the outside clients' cards and the grant and hook sheets stay open, and how soon an outside call that waits for the user answers, with `approvalPending` if the user has not: each the user's choice in Settings ▸ AI ▸ Agents among these, with its default.
+    public static let inAppApprovalMinuteChoices = [5, 10, 30, 60]
     public static let inAppApprovalMinutes = 10
-    public static let outsideApprovalMinuteChoices = [2, 5, 10]
+    public static let outsideApprovalMinuteChoices = [2, 5, 10, 30, 60]
     public static let outsideApprovalDefaultMinutes = 5
+    public static let callAnswerSecondChoices = [15, 30, 45, 60, 120]
     public static let callAnswerSeconds = 45
+    /// How long an in-app session's CLI waits for Arch's tool server to start, the user's choice among these with its default.
+    public static let toolServerStartSecondChoices = [20, 60, 120]
+    public static let toolServerStartSeconds = 20
 
-    /// Hours without a user message after which a session's CLI process ends; the next message continues as after Stop.
-    public static let sessionIdleHours = 2
-    /// Calls one connection runs at a time; more are refused with `busy`.
-    public static let callsPerConnection = 4
-
-    /// Outside programs' events (`docs/hooks.md`, arch-cli events; arch-mcp): the events Arch keeps per grant, the subscriptions a connection holds, the events a connection's queue holds before it drops the oldest, and the events one `watch_events` call returns.
-    public static let eventBuffer = 500
-    public static let subscriptionsPerConnection = 4
-    public static let eventQueue = 1_000
+    /// The events one `watch_events` call returns. Grant replay buffers, connection queues, and subscriptions have no count limit.
     public static let watchEventsPerCall = 100
 }

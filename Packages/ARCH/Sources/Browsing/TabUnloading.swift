@@ -142,9 +142,9 @@ public enum TabUnloading {
     }
     """, injectionTime: .documentStart, mainFrameOnly: false)
 
-    /// A tab's page scripts: `inputScript`, in an agent tab the target check of the agents' trusted input (`AgentPageScripts.targetCheck`), then its Persona's plugins' `scripts`.
+    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too.
     static func pageScripts(withPluginScripts scripts: [EnginePageScript], inAgentTab: Bool = false) -> [EnginePageScript] {
-        [inputScript] + (inAgentTab ? [AgentPageScripts.targetCheck] : []) + scripts
+        [inputScript, AgentPageScripts.targetCheck] + scripts
     }
 
     /// What `inputScript` reports.

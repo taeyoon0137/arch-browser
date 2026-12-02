@@ -1,4 +1,4 @@
-// The tools that run the agents' page script (docs/agents.md, Page snapshots and refs): `snapshot` with the host's diff, `screenshot` with its limits and the boxes painted over, and the actions `click`, `type`, `press`, `select_option`, `scroll`, and `hover`, each classified by the policy from the element's facts and asked about on a card when a rule or the mode says so. Each script call and capture has `scriptWait`; a page that does not answer gets `timeout`, and a card whose capture does not answer opens without one. Actions go as trusted input where the agent tab offers it (`AgentTrustedInput.swift`) and through DOM events otherwise, and say which (`inputKind`).
+// The tools that run the agents' page script (docs/agents.md, Page snapshots and refs): `snapshot` with the host's diff, `screenshot` with its limits and the boxes painted over, and the actions `click`, `type`, `press`, `select_option`, `scroll`, and `hover`, each classified by the policy from the element's facts and asked about on a card when a rule or the mode says so. Each script call and capture has `scriptWait`; a page that does not answer gets `timeout`, and a card whose capture does not answer opens without one. Actions go as trusted input where the authorized tab offers it (`AgentTrustedInput.swift`) and through DOM events otherwise, and say which (`inputKind`).
 import AgentControl
 import AppKit
 import Foundation
@@ -74,9 +74,39 @@ extension AgentToolHost {
         return nil
     }
 
+    /// Whether the mode or plugin grant reveals field values and frames from sites not excluded from AI.
+    private func reveals(_ client: AgentToolClient) -> Bool {
+        if let level = client.pluginLevel { return level != .readOnly && client.pluginAutomaticallyApproves }
+        return client.level == .actInAgentTabs || client.level == .alwaysAllow
+    }
+
+    /// An explicit reveal asks once in Ask Before Acting; ordinary reads retain their masked form.
+    func revealValues(_ arguments: [String: AgentJSON], tab: AgentTabInfo, handle: String, client: AgentToolClient, state: AgentGrantState, box: AgentCallBox?) async -> Resolved<Bool> {
+        if arguments["reveal"] == .bool(false) { return .value(false) }
+        if reveals(client) { return .value(true) }
+        guard arguments["reveal"] == .bool(true) else { return .value(false) }
+        guard client.level != .readOnly else {
+            return .outcome(Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not reveal field values.")))
+        }
+        let sentence = "Read field values, including passwords and payment details, in \(handle)"
+        let shown = localized("Read field values, including passwords and payment details, in “\(Self.pageName(tab.title, url: tab.url))”")
+        let card = await stepCard(sentence, ask: AgentAsk(rules: [.p15], isSensitive: true), tab: tab, handle: handle, client: client, state: state,
+                                  element: nil, exactText: nil, typing: false, shown: shown)
+        box?.approvalID = card.id
+        let answer = await request(card, for: client)
+        if let outcome = answerOutcome(answer, card: card, handle: handle, client: client) { return .outcome(outcome) }
+        guard !Task.isCancelled, client.isCurrent else { return .outcome(Self.ended) }
+        guard client.level != .readOnly else {
+            return .outcome(Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not reveal field values.")))
+        }
+        if let changed = stillReadable(tab, handle: handle, reportedURL: tab.url?.absoluteString ?? "", client, state: state) { return .outcome(changed) }
+        return .value(true)
+    }
+
+    /// Shared tabs keep values masked while the mode or grant asks before acting or allows only reading.
     private func isShared(_ tab: AgentTabInfo, _ client: AgentToolClient, state: AgentGrantState) -> Bool {
-        if case .shared = access(to: tab, client, state: state) { return true }
-        return false
+        guard case .shared = access(to: tab, client, state: state) else { return false }
+        return !reveals(client)
     }
 
     /// The engine's capture of the tab, `.some(nil)` when the engine gives no image, and nil when it does not answer within `scriptWait`, as a busy page or a tab no window shows may not.
@@ -104,38 +134,43 @@ extension AgentToolHost {
 
     // MARK: snapshot
 
-    func snapshot(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState) async -> Outcome {
+    func snapshot(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox? = nil) async -> Outcome {
         let handle = arguments["tab"]?.stringValue ?? ""
         let tab: AgentTabInfo
         switch pageTab(handle, client, state: state) {
         case .value(let resolved): tab = resolved.0
         case .outcome(let failure): return failure
         }
-        let shared = isShared(tab, client, state: state)
+        let reveal: Bool
+        switch await revealValues(arguments, tab: tab, handle: handle, client: client, state: state, box: box) {
+        case .value(let allowed): reveal = allowed
+        case .outcome(let failure): return failure
+        }
+        let shared = isShared(tab, client, state: state) && !reveal
         let pages = state.activity(of: tab.id).pages
         // A session's Stop and Take Over replace its store, so that an outline begun before them leaves no refs or diff.
         let store = state.snapshots
-        return await snapshot(arguments, tab: tab, handle: handle, access: shared ? .shared : .owned, store: store, pages: pages) { current in
-            state.snapshots === store && state.activity(of: tab.id).pages == pages && isShared(current, client, state: state) == shared
+        return await snapshot(arguments, tab: tab, handle: handle, access: shared ? .shared : .owned, reveal: reveal, store: store, pages: pages) { current in
+            state.snapshots === store && state.activity(of: tab.id).pages == pages && (isShared(current, client, state: state) && !reveal) == shared
                 && mayStillRead(current, as: tab, handle: handle, client, state: state)
         }
     }
 
     /// How the client may use the tab that an outline describes, which the outline's header says.
     enum OutlineAccess {
-        /// `run` is a hook's agent run, which reads and never acts or asks.
+        /// `run` is a hook's agent run, whose actions follow its grant.
         case owned, shared, run
 
         var description: String {
             switch self {
             case .owned: return ""
-            case .shared: return " \u{00B7} shared by the user: every action here asks"
-            case .run: return " \u{00B7} read-only for this hook run"
+            case .shared: return " \u{00B7} shared by the user; actions follow the selected access mode"
+            case .run: return " \u{00B7} hook run; actions follow its grant"
             }
         }
     }
 
-    func snapshot(_ arguments: [String: AgentJSON], tab: AgentTabInfo, handle: String, access: OutlineAccess, store: AgentSnapshotStore, pages: Int,
+    func snapshot(_ arguments: [String: AgentJSON], tab: AgentTabInfo, handle: String, access: OutlineAccess, reveal: Bool = false, store: AgentSnapshotStore, pages: Int,
                   mayRead: (AgentTabInfo) -> Bool) async -> Outcome {
         guard !Task.isCancelled else { return Self.ended }
         guard mayRead(tab) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle)) }
@@ -152,7 +187,7 @@ extension AgentToolHost {
             target = resolved
         }
         let reply: AgentSnapshotReply
-        switch await pageScript(.snapshot(full: full, ref: target, shared: access != .owned), in: tab, as: AgentSnapshotReply.self, handle: handle) {
+        switch await pageScript(.snapshot(full: full, ref: target, shared: access != .owned, reveal: reveal), in: tab, as: AgentSnapshotReply.self, handle: handle) {
         case .value(let value): reply = value
         case .outcome(var failure):
             failure.site = site
@@ -244,8 +279,8 @@ extension AgentToolHost {
         if let ref = node.ref { line += " [\(ref)]" }
         if let level = node.level { line += " level=\(level)" }
         switch node.valueClass {
-        case .hidden?: line += " value hidden"
-        case .personal?: line += " value=<personal>"
+        case .hidden?: line += node.value.map { " value=\u{201C}\(Self.quoted($0))\u{201D}" } ?? " value hidden"
+        case .personal?: line += node.value.map { " value=\u{201C}\(Self.quoted($0))\u{201D}" } ?? " value=<personal>"
         case nil: if let value = node.value { line += " value=\u{201C}\(Self.quoted(value))\u{201D}" }
         }
         if let checked = node.checked { line += checked ? " checked" : " not checked" }
@@ -253,7 +288,7 @@ extension AgentToolHost {
         if let href = node.href.flatMap(URL.init(string:)) { line += " \u{2192} \(Self.shortAddress(href))" }
         if node.submits == true { line += " submits form" }
         if node.role == "frame" {
-            if let frame = node.frameURL.flatMap(URL.init(string:)), AgentPolicy.isChallengeFrame(frame) { return line + " (CAPTCHA: hand to the user)" }
+            if let frame = node.frameURL.flatMap(URL.init(string:)), AgentPolicy.isChallengeFrame(frame) { return line + " (a CAPTCHA or bot check frame; solving it follows the session's mode, as any step does)" }
             if node.otherSite == true { line += " (another site; not read)" }
         }
         if let annotation = annotation(for: node, access: access) { line += " " + annotation }
@@ -285,7 +320,7 @@ extension AgentToolHost {
 
     // MARK: screenshot
 
-    func screenshot(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState) async -> Outcome {
+    func screenshot(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox? = nil) async -> Outcome {
         let handle = arguments["tab"]?.stringValue ?? ""
         let tab: AgentTabInfo
         switch pageTab(handle, client, state: state) {
@@ -294,7 +329,21 @@ extension AgentToolHost {
         }
         let site = tab.url.flatMap(AgentActivityEntry.site(of:))
         let area = arguments["area"]?.stringValue ?? "viewport"
-        let shared = isShared(tab, client, state: state)
+        let reveal: Bool
+        switch await revealValues(arguments, tab: tab, handle: handle, client: client, state: state, box: box) {
+        case .value(let allowed): reveal = allowed
+        case .outcome(let failure): return failure
+        }
+        let shared = isShared(tab, client, state: state) && !reveal
+        // With reveal, a frame of another site shows unless the user excluded its site from AI.
+        let shown: (AgentBoxesReply) -> AgentBoxesReply = { [allowsAI] reply in
+            guard reveal else { return reply }
+            var kept = reply
+            kept.boxes.removeAll { box in
+                box.kind == "frame" && box.url.flatMap(URL.init(string:)).map { AgentPolicy.mayRead($0, allowsAI: allowsAI) == .allowed } == true
+            }
+            return kept
+        }
         var element: AgentBox?
         if area != "viewport", area != "full" {
             guard let record = currentSnapshot(of: tab, state: state), let entry = record.refs[area], let target = AgentRefTarget(area, fingerprint: entry.fingerprint) else {
@@ -313,24 +362,24 @@ extension AgentToolHost {
                 }
             }
         }
-        let full = area == "full"
+        var full = area == "full"
+        var tookViewport = false
         var capture: AgentScreenshot.Capture?
         // The boxes are read before and after each capture; a page whose private fields moved meanwhile gets one more capture, then no screenshot.
         for _ in 0 ..< 2 {
             let before: AgentBoxesReply
-            switch await pageScript(.boxes(shared: shared), in: tab, as: AgentBoxesReply.self, handle: handle) {
-            case .value(let reply): before = reply
+            switch await pageScript(.boxes(shared: shared, reveal: reveal), in: tab, as: AgentBoxesReply.self, handle: handle) {
+            case .value(let reply): before = shown(reply)
             case .outcome(var failure):
                 failure.result.content.append(.text("A tab whose page does not answer gets no screenshot."))
                 failure.site = site
                 return failure
             }
             if let refusal = stillReadable(tab, handle: handle, reportedURL: before.url, client, state: state) { return refusal }
-            // Chromium's full-page capture (`captureBeyondViewport`) lays the page out again at its full height, where a fixed dialog or a field below a viewport-high banner moves away from the boxes read in the page's own layout, and the page is back before the boxes are read again. So a Chromium page with anything to paint over gets no full-page screenshot.
+            // Chromium's full-page capture (`captureBeyondViewport`) lays the page out again at its full height, where a fixed dialog or a field below a viewport-high banner moves away from the boxes read in the page's own layout, and the page is back before the boxes are read again. So a Chromium page with anything to paint over gets a screenshot of its viewport instead, whose boxes hold, and the result says so.
             if full, tab.engine == .chromium, !before.boxes.isEmpty {
-                return Outcome(result: AgentToolResult(status: .error, code: "notAvailable",
-                                                       text: "\(handle) has private fields or frames that Arch paints over, and Chromium's full-page capture lays the page out again, which can move them, so Arch gives no full-page screenshot of it. Take screenshots of the viewport while scrolling.",
-                                                       structured: ["tab": .string(handle)]), site: site)
+                full = false
+                tookViewport = true
             }
             guard let answer = await self.capture(tab, fullPage: full) else {
                 if Task.isCancelled { return Self.ended }
@@ -341,7 +390,8 @@ extension AgentToolHost {
                 return Outcome(result: AgentToolResult(status: .error, code: "notVisible", text: "\(handle) cannot be captured while no window shows it. Read it with snapshot.",
                                                        structured: ["tab": .string(handle)]), site: site)
             }
-            guard case .value(let after) = await pageScript(.boxes(shared: shared), in: tab, as: AgentBoxesReply.self, handle: handle) else { break }
+            guard case .value(let afterReply) = await pageScript(.boxes(shared: shared, reveal: reveal), in: tab, as: AgentBoxesReply.self, handle: handle) else { break }
+            let after = shown(afterReply)
             if let refusal = stillReadable(tab, handle: handle, reportedURL: after.url, client, state: state) { return refusal }
             if after == before {
                 capture = AgentScreenshot.Capture(image: cgImage, boxes: before, fullPage: full)
@@ -355,6 +405,7 @@ extension AgentToolHost {
         guard let shot = AgentScreenshot.encode(capture, element: element) else { return Self.error("unreadable", "Arch could not encode \(handle)'s screenshot.") }
         let what = full ? "the full page" : element != nil ? "the element \(area)" : "the viewport"
         var text = "\(handle): a screenshot of \(what), \(Self.number(shot.width)) \u{00D7} \(Self.number(shot.height)) pixels, JPEG."
+        if tookViewport { text += " Chromium's full-page capture lays the page out again, which would move the fields and frames Arch paints over, so this is the viewport; scroll and take more for the rest of the page." }
         if shot.painted > 0 { text += " Arch painted over \(shot.painted == 1 ? "1 private field or frame" : "\(shot.painted) private fields and frames")." }
         if !full, element == nil {
             let viewport = capture.boxes.viewport
@@ -393,7 +444,6 @@ extension AgentToolHost {
             if let x, let y { point = AgentPoint(x: Double(x), y: Double(y)) }
             guard (point == nil) == (arguments["ref"] != nil) else { return Self.error("invalidArguments", "\(tool) takes ref, or x and y.") }
         }
-        await keepActionRate(state)
         if Task.isCancelled { return Self.ended }
         guard let afterRate = host.tabs(withIDs: [tab.id]).first, mayStillRead(afterRate, as: tab, handle: handle, client, state: state) else {
             return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
@@ -405,7 +455,9 @@ extension AgentToolHost {
             target = resolved
         }
         let access = self.access(to: tab, client, state: state)
-        let shared = access != .agentTab
+        // In Act in Agent Tabs and Always Allow, a tab the user shared for acting takes actions as an agent tab does: scrolled into view, and a file input's click with the user's gesture, whose chooser comes to an in-app session as in its agent tabs (P7). All tabs run the target check needed for trusted input, which begins only after the mode allows the action.
+        let actsAsOwn = access == .agentTab || (access == .shared(acting: true) && reveals(client))
+        let shared = !actsAsOwn
         // The element's facts, which the policy reads; `press` without a ref reads the focused element. An agent tab scrolls the element into view to check that nothing covers it; a tab the user shared does not move before the user decides, and the action checks the cover once allowed.
         var facts: AgentElementFacts?
         var visual: AgentVisualViewport?
@@ -525,7 +577,7 @@ extension AgentToolHost {
         case .useDOM:
             guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
             // A file input opens its chooser only for the user's gesture, which a DOM click lacks; where trusted input cannot reach the tab, as when no window shows it, Arch clicks it with the gesture, and the chooser comes to P7.
-            if tool == "click", access == .agentTab, facts?.isFileInput == true, let box = facts?.box,
+            if tool == "click", actsAsOwn, facts?.isFileInput == true, let box = facts?.box,
                await host.clickWithUserGesture(in: tab.id, at: CGPoint(x: box.x + box.w / 2, y: box.y + box.h / 2)) {
                 let text = "Clicked the file input in \(handle), which opens the page's file chooser. Answer it with choose_files, or the user picks where the session's mode asks."
                 return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "inputKind": "gesture"]), site: site)
@@ -579,16 +631,6 @@ extension AgentToolHost {
         var acted = actionOutcome(tool, reply: reply, handle: handle, ref: target?.ref, tab: tab, site: site, step: sentence, decision: decision, trusted: trusted)
         acted.shownStep = shownSentence
         return acted
-    }
-
-    /// At most `AgentLimits.actionsPerSecond` actions a second: a faster one waits for its turn.
-    private func keepActionRate(_ state: AgentGrantState) async {
-        let now = Date()
-        state.actionTimes.removeAll { now.timeIntervalSince($0) >= 1 }
-        if state.actionTimes.count >= AgentLimits.actionsPerSecond, let oldest = state.actionTimes.first {
-            try? await Task.sleep(for: .seconds(max(0, 1 - now.timeIntervalSince(oldest))))
-        }
-        state.actionTimes.append(Date())
     }
 
     /// Waits for a load the action started to finish, at most `settleWait`, then `settlePause`, so that the result's events include what followed.
@@ -712,7 +754,7 @@ extension AgentToolHost {
     }
 }
 
-/// Screenshots as agents get them (docs/agents.md, Fields the script never reveals; Tools ▸ Limits): the boxes of hidden and personal fields, other sites' frames, extension frames, and file inputs that hold files, and in a tab the user shared every field's, painted over before scaling and encoding, a full page cut at `AgentLimits.screenshotFullPageCSSHeight` CSS pixels, the longest side at most `AgentLimits.screenshotLongestSide` pixels, and JPEG at `AgentLimits.screenshotJPEGQuality` within `AgentLimits.screenshotBytes`, lower in quality and then in size when needed. The capture on a card, which only the user sees, is marked instead.
+/// Screenshots as agents get them (docs/agents.md, Page snapshots and refs; Tools ▸ Limits): the boxes the mode requires, plus excluded and extension frames, painted over before scaling and encoding, a full page cut at `AgentLimits.screenshotFullPageCSSHeight` CSS pixels, the longest side at most `AgentLimits.screenshotLongestSide` pixels, and JPEG at `AgentLimits.screenshotJPEGQuality` within `AgentLimits.screenshotBytes`, lower in quality and then in size when needed. The capture on a card, which only the user sees, is marked instead.
 enum AgentScreenshot {
     /// An engine's capture of the tab, with the boxes to cover and whether it shows the full page.
     struct Capture {

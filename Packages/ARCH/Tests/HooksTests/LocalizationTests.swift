@@ -12,10 +12,10 @@ final class HooksLocalizationTests: XCTestCase {
 
     func testHooksHasKoreanForKeyStrings() throws {
         let strings = try koreanStrings(of: "Hooks")
-        XCTAssertEqual(strings["Allow…"], "허용…")
+        XCTAssertEqual(strings["Allow"], "허용")
         XCTAssertEqual(strings["When a new tab opens"], "새 탭이 열릴 때")
-        XCTAssertEqual(strings["Limits: %lld seconds, %@, %@, %lld runs a day"], "제한: %1$lld초, %2$@, %3$@, 하루 %4$lld회 실행")
-        XCTAssertEqual(strings["The script is larger than %lld KB."], "스크립트가 %lldKB보다 큽니다.")
+        XCTAssertEqual(strings["Limits: %lld seconds, %@, %@"], "제한: %1$lld초, %2$@, %3$@")
+        XCTAssertEqual(strings["The hook pauses when this program's access ends."], "이 프로그램의 접근 권한이 끝나면 훅이 일시 정지됩니다.")
     }
 }
 

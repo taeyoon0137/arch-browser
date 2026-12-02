@@ -1,9 +1,16 @@
 import AgentControl
+import AI
 import ARCHEngine
 import Events
 import Foundation
 import Testing
 @testable import Agent
+
+private struct PluginScopeRunClient: AIClient {
+    func stream(_ request: AIRequest) -> AsyncThrowingStream<AIEvent, any Error> {
+        AsyncThrowingStream { $0.finish(throwing: AIError.cancelled) }
+    }
+}
 
 @MainActor @Suite struct PluginAgentToolScopeTests {
     private let pluginID = "org.example.browser"
@@ -127,6 +134,22 @@ import Testing
         #expect(await service.approvals.answer(outsideCard.id, with: .deny))
     }
 
+    /// An automatic grant never leaves the plugin waiting for the user: a question ends at once as not answered, logged as the grant's, and opens no card.
+    @Test func automaticApprovalsEndQuestionsAtOnceWithoutACard() async throws {
+        let fixture = try PluginGrantFixture()
+        defer { fixture.cleanUp() }
+        var choice = AgentPluginGrantChoice()
+        choice.level = .actInAgentTabs
+        choice.approvals = .automatic
+        let service = try await grant(fixture, choice)
+        let result = await call("ask_user", ["question": "Which size?"], service: service, fixture: fixture, accessID: UUID())
+        #expect(result.status == .timeout && result.code == "notAnswered")
+        #expect(service.approvals.pending.isEmpty)
+        #expect(service.activity.entries.contains {
+            $0.tool == "plugin_approval" && $0.decision == .timedOut && $0.outcome == "notAnsweredByPluginGrant"
+        })
+    }
+
     @Test func askingForApprovalStillWaitsWithoutAutomaticApproval() async throws {
         let fixture = try PluginGrantFixture()
         defer { fixture.cleanUp() }
@@ -208,7 +231,7 @@ import Testing
         #expect(!moved.text.contains("Page text"))
     }
 
-    @Test func taskTargetsMustRemainInsideTheGrantAndWithinOnePersona() async throws {
+    @Test func taskTargetsFollowTheGrantAcrossPersonas() async throws {
         let fixture = try PluginGrantFixture()
         defer { fixture.cleanUp() }
         var choice = AgentPluginGrantChoice()
@@ -229,9 +252,15 @@ import Testing
         choice.persona = .all
         choice.spaces = .all
         #expect(await service.setPluginGrant(choice, pluginID: pluginID, name: "Plugin Browser", personaID: fixture.personaID, spaceID: fixture.spaceID))
+        var requestedModel = false
+        service.runService = AgentRunner(host: fixture.host, client: PluginScopeRunClient(), resolve: { _, _ in
+            requestedModel = true
+            return []
+        }, provider: { _ in nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
         let mixed = await call("agent_run", ["prompt": "Read both pages", "tools": ["read_text"], "tabAccess": "page"],
                                service: service, fixture: fixture, accessID: UUID())
-        #expect(mixed.status == .refused && mixed.code == "mixedPersonas")
+        // Both tabs pass the grant checks and reach model selection; the fixture supplies no model.
+        #expect(requestedModel && mixed.status == .refused && mixed.code == "noModel")
     }
 
     @Test func eventScopeWorksWithoutOutsideClientsAndFiltersOtherPlaces() async throws {

@@ -144,8 +144,9 @@ import Testing
         #expect(!result.text.contains("session=secret"))
     }
 
-    @Test func fieldsTheScriptNeverReveals() async throws {
-        let fixture = try await PageFixture()
+    @Test func fieldValuesFollowTheSelectedMode() async throws {
+        // Ask Before Acting hides classified values; Act in Agent Tabs and Always Allow show the values already present in the page.
+        let fixture = try await PageFixture(level: .askBeforeActing)
         let result = await fixture.call("snapshot", ["tab": "t1", "mode": "full"])
         let lines = await fixture.outline(["mode": "full"])
         // Password, payment, and one-time-code fields, labels that name a secret in English and Korean, a same-origin frame's PIN, and hidden inputs give no value.
@@ -159,15 +160,55 @@ import Testing
         for personal in ["me@example.org", "010-1234-5678"] { #expect(!result.text.contains(personal), "\(personal)") }
         #expect(lines.contains("  - textbox \u{201C}Email\u{201D} [e4] value=<personal>"))
         #expect(lines.contains("  - textbox \u{201C}Phone\u{201D} [e5] value=<personal>"))
+        let acting = try await PageFixture()
+        let actingLines = await acting.outline(["mode": "full"])
+        #expect(actingLines.contains("  - textbox \u{201C}Email\u{201D} [e4] value=\u{201C}me@example.org\u{201D}"))
+        #expect(actingLines.contains("  - textbox \u{201C}Password\u{201D} [e7] value=\u{201C}hunter2\u{201D}"))
+        for secret in ["hunter2", "4111111111111111", "123456"] { #expect(actingLines.joined().contains(secret), "\(secret)") }
+        let always = try await PageFixture(level: .alwaysAllow, shared: true)
+        let alwaysLines = await always.outline(["mode": "full"])
+        for value in ["hunter2", "4111111111111111", "123456", "Alex Kim"] { #expect(alwaysLines.joined().contains(value), "\(value)") }
+        let tab = try #require(always.host.tabs.first)
+        guard case .value(let boxes) = await always.toolHost.pageScript(.boxes(shared: true, reveal: true), in: tab, as: AgentBoxesReply.self) else { Issue.record("The boxes did not read."); return }
+        #expect(!boxes.boxes.contains { ["hidden", "personal", "shared", "file"].contains($0.kind) })
         // Full mode adds the page's visible text, but never a label's again.
         #expect(lines.contains("  - text \u{201C}Questions?\u{201D}"))
         #expect(lines.contains("    - text \u{201C}We use cookies.\u{201D}"))
         #expect(!lines.contains("  - text \u{201C}Email\u{201D}"))
     }
 
+    @Test(arguments: ["snapshot", "screenshot"])
+    func revealingValuesAsksForThisReadAndReadOnlyRefuses(_ tool: String) async throws {
+        let fixture = try await PageFixture(level: .askBeforeActing, shared: true)
+        let arguments: [String: AgentJSON] = ["tab": "t1", "reveal": true, "area": "viewport"]
+        let valid = arguments.filter { tool == "screenshot" || $0.key != "area" }
+        let reading = Task { await fixture.call(tool, valid) }
+        let card = try await fixture.answerNextCard(.allowOnce)
+        #expect(card.isSensitive && card.rules == [.p15])
+        let result = await reading.value
+        #expect(result.status == .ok)
+        if tool == "snapshot" { #expect(result.text.contains("hunter2") && result.text.contains("4111111111111111")) }
+        let another = Task { await fixture.call(tool, valid) }
+        _ = try await fixture.answerNextCard(.deny)
+        #expect(await another.value.status == .denied)
+        let readOnly = try await PageFixture(level: .readOnly)
+        #expect(await readOnly.call(tool, valid).code == AgentPolicy.readOnlyCode)
+        #expect(readOnly.toolHost.approvals.pending.isEmpty)
+    }
+
+    @Test func aRevealApprovalDoesNotFollowTheTabToAnotherDocument() async throws {
+        let fixture = try await PageFixture(level: .askBeforeActing)
+        let reading = Task { await fixture.call("snapshot", ["tab": "t1", "reveal": true]) }
+        try await waitUntil { !fixture.toolHost.approvals.pending.isEmpty }
+        fixture.host.tabs[0].documentID = UUID()
+        _ = try await fixture.answerNextCard(.allowOnce)
+        let result = await reading.value
+        #expect(result.status != .ok && !result.text.contains("hunter2"))
+    }
+
     @Test func hiddenElementsShadowRootsAndFrames() async throws {
         let fixture = try await PageFixture()
-        let lines = await fixture.outline()
+        let lines = await fixture.outline(["reveal": false])
         let text = lines.joined(separator: "\n")
         // Hidden elements and aria-hidden subtrees are left out, as are extension frames, such as a password manager's menu.
         #expect(!text.contains("Hidden by ARIA") && !text.contains("Hidden by style") && !text.contains("Saved logins"))
@@ -187,7 +228,8 @@ import Testing
     }
 
     @Test func sharingATakenOverDocumentCannotDiffTheEarlierUnredactedOutline() async throws {
-        let fixture = try await PageFixture()
+        // In Ask Before Acting a tab the user shared reads without values; Act in Agent Tabs and Always Allow read it as an agent tab.
+        let fixture = try await PageFixture(level: .askBeforeActing)
         let owned = await fixture.call("snapshot", ["tab": "t1"])
         #expect(owned.text.contains("Alex Kim"))
         fixture.host.tabs[0].agentOwnerID = nil
@@ -200,9 +242,9 @@ import Testing
     }
 
     @Test func aTabTheUserSharedShowsNoValues() async throws {
-        let fixture = try await PageFixture(shared: true)
+        let fixture = try await PageFixture(level: .askBeforeActing, shared: true)
         let result = await fixture.call("snapshot", ["tab": "t1"])
-        #expect(result.text.contains("shared by the user: every action here asks"))
+        #expect(result.text.contains("shared by the user; actions follow the selected access mode"))
         for value in ["Alex Kim", "Leave at the door", "SAVE10", "Standard"] { #expect(!result.text.contains(value), "\(value)") }
         let lines = await fixture.outline()
         #expect(lines.contains("  - textbox \u{201C}Name\u{201D} [e6]"))
@@ -262,7 +304,7 @@ import Testing
     }
 
     @Test func theBoxesAndAScreenshotWithTheFilledPasswordFieldPaintedOver() async throws {
-        let fixture = try await PageFixture()
+        let fixture = try await PageFixture(level: .askBeforeActing)
         // The user typed a password into the page, which a capture shows as dots unless it is painted over.
         _ = try await fixture.page.evaluate("const f = document.querySelector('[name=password]'); f.value = 'typed-by-the-user'; f.style.background = 'rgb(255, 0, 0)'; f.style.color = 'rgb(255, 0, 0)'; 0")
         let tab = try #require(fixture.host.tabs.first)
@@ -306,15 +348,15 @@ import Testing
         fixture.host.captures[blank] = NSImage(size: NSSize(width: 10, height: 10))
         let notVisible = await fixture.call("screenshot", ["tab": .string(handle), "area": "viewport"])
         #expect(notVisible.status == .error && notVisible.code == "notVisible" && notVisible.text == "\(handle) cannot be captured while no window shows it. Read it with snapshot.")
-        // Chromium's full-page capture lays the page out again, which can move what the boxes cover, so a Chromium page with boxes gets none.
+        // Chromium's full-page capture lays the page out again, which can move what the boxes cover, so a Chromium page with boxes gets its viewport instead, never a refusal.
         fixture.host.captures[blank] = nil
         let chromiumFull = await fixture.call("screenshot", ["tab": .string(handle), "area": "full"])
-        #expect(chromiumFull.status == .error && chromiumFull.code == "notAvailable" && chromiumFull.content.compactMap(\.imageData).isEmpty)
-        #expect(chromiumFull.text.hasPrefix("\(handle) has private fields or frames that Arch paints over"))
+        #expect(chromiumFull.status == .ok && !chromiumFull.content.compactMap(\.imageData).isEmpty)
+        #expect(chromiumFull.text.contains("a screenshot of the viewport") && chromiumFull.text.contains("so this is the viewport"))
     }
 
     @Test func aPageThatReplacedBuiltInsCannotReachWebKitsOwnWorld() async throws {
-        let fixture = try await PageFixture("tampered")
+        let fixture = try await PageFixture("tampered", level: .askBeforeActing)
         let result = await fixture.call("snapshot", ["tab": "t1"])
         #expect(result.status == .ok)
         let lines = await fixture.outline()
@@ -434,19 +476,24 @@ import Testing
         #expect(await first.status == .ok)
         #expect(await asking.call("click", ["tab": "t1", "ref": "e12"]).status == .ok)
         #expect(asking.toolHost.approvals.pending.isEmpty)
-        // A shared tab asks every time (P12), even in Act in Agent Tabs.
-        let shared = try await PageFixture(shared: true)
+        // In Ask Before Acting, a shared tab asks every time (P12).
+        let shared = try await PageFixture(level: .askBeforeActing, shared: true)
         shared.toolHost.approvals.authenticator = FakeAuthenticator()
         _ = await shared.outline()
         async let inShared = shared.call("click", ["tab": "t1", "ref": "e12"])
         let sharedCard = try await shared.answerNextCard(.takeOver)
         #expect(sharedCard.rules == [.p12])
         #expect(await inShared.status == .denied && shared.host.shownTabIDs == [shared.tabID])
+        // Act in Agent Tabs acts in a tab the user shared for acting without asking, as the mode runs every step.
+        let acting = try await PageFixture(shared: true)
+        _ = await acting.outline()
+        #expect(await acting.call("click", ["tab": "t1", "ref": "e12"]).status == .ok)
+        #expect(acting.toolHost.approvals.pending.isEmpty)
     }
 
     /// A shared tab that reloads at the same address while its card waits has another document, in which the approved step does not run.
     @Test func aStepAllowedForASharedTabsDocumentDoesNotRunInTheNext() async throws {
-        let shared = try await PageFixture(shared: true)
+        let shared = try await PageFixture(level: .askBeforeActing, shared: true)
         shared.toolHost.approvals.authenticator = FakeAuthenticator()
         _ = await shared.outline()
         async let click = shared.call("click", ["tab": "t1", "ref": "e12"])
@@ -480,8 +527,8 @@ import Testing
     }
 
     @Test func screenshotsPaintFieldsAndFramesInsideAriaHiddenAndInertSubtrees() async throws {
-        // A dialog's library marks the page's root aria-hidden: snapshots leave its fields out, but the screen still shows them.
-        let fixture = try await PageFixture("hidden")
+        // A dialog's library marks the page's root aria-hidden: snapshots leave its fields out, but the screen still shows them. In Ask Before Acting personal fields and other sites' frames are painted over too.
+        let fixture = try await PageFixture("hidden", level: .askBeforeActing)
         let lines = await fixture.outline()
         #expect(lines == ["- dialog \u{201C}Confirm your order\u{201D}", "  - button \u{201C}Confirm order\u{201D} [e1]"], "\(lines)")
         let tab = try #require(fixture.host.tabs.first)

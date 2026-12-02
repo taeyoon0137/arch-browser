@@ -311,16 +311,6 @@
         }
       }
     },
-    "Arch switched the plugin off after it failed three times within five minutes. %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "플러그인이 5분 안에 세 번 실패하여 Arch가 플러그인을 껐습니다. %@"
-          }
-        }
-      }
-    },
     "Both versions of “%@” have one identifier, which each engine loads only once, so they stay one plugin. Remove a version instead." : {
       "localizations" : {
         "ko" : {
@@ -731,16 +721,6 @@
         }
       }
     },
-    "The network response is too large." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "네트워크 응답이 너무 큽니다."
-          }
-        }
-      }
-    },
     "The package is not signed by the Web Store." : {
       "localizations" : {
         "ko" : {
@@ -767,16 +747,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "플러그인이 제때 응답하지 않았습니다."
-          }
-        }
-      }
-    },
-    "The plugin has made as many requests within a minute as it may." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "플러그인이 1분 동안 보낼 수 있는 요청 수에 도달했습니다."
           }
         }
       }
@@ -841,16 +811,6 @@
         }
       }
     },
-    "The plugin opened as many tabs within a minute as it may." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "플러그인이 1분 동안 열 수 있는 탭 수에 도달했습니다."
-          }
-        }
-      }
-    },
     "The plugin's network request could not reach its host." : {
       "localizations" : {
         "ko" : {
@@ -867,6 +827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "플러그인의 Persona가 삭제되었습니다."
+          }
+        }
+      }
+    },
+    "The plugin’s background script failed and restarts at its next use. %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 백그라운드 스크립트가 실패했으며 다음에 사용할 때 다시 시작합니다. %@"
           }
         }
       }

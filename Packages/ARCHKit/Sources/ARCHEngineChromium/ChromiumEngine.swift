@@ -145,6 +145,7 @@ public final class ChromiumApplication: EngineApplication {
         _ = context.extensions
         completion(.success(context))
     }
+    /// Never with extensions, also for `createEphemeralBrowserContext(runsExtensions:completion:)`, whose default lands here: CEF makes a request context with an empty cache path as an off-the-record profile of the primary user profile, not of a Persona's (`ChromeBrowserContext::ProfileCreated`), Chromium's extension registry of such a profile is the original profile's (`ExtensionRegistryFactory`, redirected in incognito), an extension runs there only with the original profile's incognito pref (`extensions::util::IsIncognitoEnabled`), and `CefExtensionRuntime` (`cef_extension_runtime.h`) has no call that sets that pref, while its `LoadUnpacked` keeps the extension loading in the original profile at later launches (`docs/plugins.md`, Private windows).
     public func createEphemeralBrowserContext(completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
         guard let requestContext = ARCHCEFRequestContext.makeEphemeral() else {
             return completion(.failure(EngineBrowserContextError.ephemeralStorageUnavailable))

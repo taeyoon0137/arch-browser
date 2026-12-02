@@ -553,7 +553,9 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         #expect(remembered["runs"] == .number(2))
     }
 
-    @Test func switchesOffAPluginWhoseBackgroundHangsThreeTimes() async throws {
+    /// Installed plugins run with no hang or idle limit. A caller's hang limit fails the instance at an unanswered call, but no count of failures switches the plugin off: Settings shows the last one until the plugin is switched off or on.
+    @Test func keepsAPluginOnHoweverOftenItsBackgroundHangs() async throws {
+        #expect(ScriptPluginLimits.standard.hang == nil && ScriptPluginLimits.standard.idle == nil)
         let manager = manager(ScriptPluginLimits(hang: 2, idle: 30))
         try await installSample(in: manager)
         await run("wait", in: manager)
@@ -563,12 +565,12 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         let remembered = try #require(try stored("remembered", in: manager)?.fields)
         #expect(remembered["runs"] == .number(1))
         await run("wait", in: manager)
-        #expect(manager.plugins[0].isEnabled && manager.plugins[0].failure == nil)
         await run("wait", in: manager)
-        #expect(!manager.plugins[0].isEnabled)
-        #expect(manager.plugins[0].failure == "Arch switched the plugin off after it failed three times within five minutes. The background script left a call unanswered for 2 seconds.")
-        manager.setEnabled(true, for: sampleID)
-        #expect(manager.plugins[0].failure == nil)
+        await run("wait", in: manager)
+        #expect(manager.plugins[0].isEnabled && manager.plugins[0].failure == nil)
+        #expect(manager.scriptFailures[sampleID] == "The plugin\u{2019}s background script failed and restarts at its next use. The background script left a call unanswered for 2 seconds.")
+        manager.setEnabled(false, for: sampleID)
+        #expect(manager.scriptFailures[sampleID] == nil)
     }
 
     @Test func updatesThePackageAndKeepsTheStorage() async throws {

@@ -10,11 +10,16 @@ import UniformTypeIdentifiers
 @MainActor protocol BrowserEventWindow: AnyObject {
     var id: UUID { get }
     var isPrivate: Bool { get }
+    /// The private window's session, for a private window.
+    var privateSessionID: UUID? { get }
     var selectedTabIDs: AnyPublisher<UUID?, Never> { get }
     var currentSpaceIDs: AnyPublisher<UUID, Never> { get }
 }
 
-extension BrowserEventWindow { var isPrivate: Bool { false } }
+extension BrowserEventWindow {
+    var isPrivate: Bool { false }
+    var privateSessionID: UUID? { nil }
+}
 
 extension BrowserWindowModel: BrowserEventWindow {
     var selectedTabIDs: AnyPublisher<UUID?, Never> { $selectedTabID.eraseToAnyPublisher() }
@@ -89,14 +94,32 @@ final class BrowserEventSource {
     private var isRestoringWindows = false
     private var cancellables: Set<AnyCancellable> = []
 
+    /// Whether the source follows the private windows that the user opened instead of everything else: the session keeps a second source for them, on a bus of their own (`BrowserSession.privateEvents`), so that their events reach only what the user allowed in private windows.
+    let followsPrivateWindows: Bool
+    /// Whether a private window's session is one the user opened, whose events the private source posts. An agent's private window posts none. Attaching to the session sets it.
+    var isUserPrivateSession: (UUID) -> Bool = { _ in false }
+
     /// Made with the session, which attaches it once it exists.
-    nonisolated init(bus: BrowserEventBus) {
+    nonisolated init(bus: BrowserEventBus, followsPrivateWindows: Bool = false) {
         self.bus = bus
+        self.followsPrivateWindows = followsPrivateWindows
+    }
+
+    /// Whether the source follows the tab: a tab outside private windows, or for the private source a tab of a private window that the user opened.
+    private func follows(_ tab: Tab) -> Bool {
+        guard followsPrivateWindows else { return !tab.isPrivate }
+        return tab.privateSessionID.map(isUserPrivateSession) ?? false
+    }
+
+    private func follows(_ window: any BrowserEventWindow) -> Bool {
+        guard followsPrivateWindows else { return !window.isPrivate }
+        return window.privateSessionID.map(isUserPrivateSession) ?? false
     }
 
     /// Follows the session. The tabs open now are the restored ones, so none of them counts as a new tab.
     func attach(to session: BrowserSession) {
         personaOfSpace = { [weak session] id in session?.spaces.first { $0.id == id }?.resolvedPersonaID }
+        isUserPrivateSession = { [weak session] id in session?.hasPrivateSession(id) ?? false }
         follow(tabs: session.allTabs, postingNewTabs: false)
         session.$tabs.combineLatest(session.$favoriteTabs).dropFirst()
             .sink { [weak self] tabs, favoriteTabs in MainActor.assumeIsolated { self?.follow(tabs: tabs + favoriteTabs.values, postingNewTabs: true) } }
@@ -104,7 +127,7 @@ final class BrowserEventSource {
         session.$windows
             .sink { [weak self] windows in MainActor.assumeIsolated { self?.follow(windows: windows) } }
             .store(in: &cancellables)
-        session.$downloads
+        (followsPrivateWindows ? session.$privateDownloads : session.$downloads)
             .sink { [weak self] downloads in MainActor.assumeIsolated { self?.follow(downloads: downloads) } }
             .store(in: &cancellables)
     }
@@ -113,7 +136,7 @@ final class BrowserEventSource {
 
     /// Follows each tab's loads, address, and shown name, and posts `tabOpened` for a tab that joins, other than one restored from the saved session or a pinned tab that browser import or sidebar sync adds. A tab opened inside `withCause` keeps the cause for its first load. A tab that leaves is no longer followed.
     func follow(tabs current: [Tab], postingNewTabs: Bool) {
-        let current = current.filter { !$0.isPrivate }
+        let current = current.filter(follows)
         let ids = Set(current.map(\.id))
         for id in tabs.keys where !ids.contains(id) {
             tabs[id] = nil
@@ -131,7 +154,7 @@ final class BrowserEventSource {
 
     /// Posts `tabClosed` while the session still lists the tab, so the event's consumers can read its last name and address.
     func tabWillClose(_ tab: Tab, reason: BrowserTabCloseReason) {
-        guard !tab.isPrivate else { return }
+        guard follows(tab) else { return }
         bus.post(.tabClosed(tab: ref(tab), reason: reason))
     }
 
@@ -252,7 +275,7 @@ final class BrowserEventSource {
 
     /// Follows each window's selected tab and current space. A window's space when the source first sees it is no switch.
     func follow(windows current: [any BrowserEventWindow]) {
-        let current = current.filter { !$0.isPrivate }
+        let current = current.filter(follows)
         let ids = Set(current.map(\.id))
         for id in windows.keys where !ids.contains(id) {
             windows[id] = nil
@@ -297,7 +320,7 @@ final class BrowserEventSource {
         for id in downloads.keys where !ids.contains(id) {
             downloads[id] = nil
         }
-        for entry in current where downloads[entry.id] == nil {
+        for entry in current where downloads[entry.id] == nil && (!followsPrivateWindows || isUserPrivateSession(entry.personaID)) {
             // A download joins the list as it starts, when Settings decides whether a save panel asks the user for its name.
             let isNamedByUser = UserDefaults.standard.bool(forKey: BrowserSession.asksWhereToSaveDownloadsKey)
             // The tab may leave its agent folder or close before the download finishes.

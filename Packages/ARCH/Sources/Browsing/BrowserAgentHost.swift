@@ -24,8 +24,8 @@ import Foundation
     public var agentTabDecides: ((_ ownerID: UUID, _ tabID: UUID, _ step: AgentPolicyStep) -> AgentDecision)?
     public var agentTabChoosesFiles: ((_ ownerID: UUID, _ tabID: UUID, _ chooser: AgentFileChooser) -> Void)?
     public var agentPanel: AgentPanelModel?
-    /// The addresses of the downloads each owner's tabs started once the user allowed them, which `list_downloads` follows in the session's downloads.
-    private var downloadsByOwner: [UUID: [URL]] = [:]
+    /// The source tabs whose downloads each owner was allowed to start, which `list_downloads` follows in the session's downloads.
+    private var downloadTabsByOwner: [UUID: Set<UUID>] = [:]
     private var cancellables: Set<AnyCancellable> = []
     /// The agent tabs this host follows, each with its owner, until it closes or the user takes it over.
     private var followed: [UUID: (owner: UUID, observer: AnyCancellable)] = [:]
@@ -68,9 +68,9 @@ import Foundation
         agentVisibleTabs.filter { $0.agentOwnerID == ownerID }.map(Self.info(of:))
     }
 
-    /// User-created private tabs never enter the agent host. The tool service checks the opener of every private agent tab before each access.
+    /// The tabs of the Personas in sidebar order, then the tabs of the private windows. The tool service lets a session reach a private window's tab only as its own agent tab or, for a session started in that private window, as one of that window's tabs (`userTabs(in:)`).
     private var agentVisibleTabs: [Tab] {
-        session.tabsInSidebarOrder.filter { !$0.isPrivate } + session.allTabs.filter { $0.isPrivate && $0.agentOwnerID != nil }
+        session.tabsInSidebarOrder.filter { !$0.isPrivate } + session.allTabs.filter(\.isPrivate)
     }
 
     /// A tab as the agents' service sees it.
@@ -101,9 +101,14 @@ import Foundation
 
     /// Opens and follows an agent-owned tab, returning its current browser facts.
     public func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo? {
-        let opened = owner.isPrivate
-            ? session.openPrivateAgentTab(url: url, engine: engine, owner: owner)
-            : session.openAgentTab(url: url, engine: engine, owner: owner.id, folderName: owner.folderName, in: owner.spaceID, hidden: owner.isHidden)
+        let opened: Tab?
+        if owner.isPrivate {
+            opened = session.openPrivateAgentTab(url: url, engine: engine, owner: owner)
+        } else if let privateID = owner.privateSessionID {
+            opened = session.openAgentTab(url: url, engine: engine, owner: owner.id, inPrivateSession: privateID)
+        } else {
+            opened = session.openAgentTab(url: url, engine: engine, owner: owner.id, folderName: owner.folderName, in: owner.spaceID, hidden: owner.isHidden)
+        }
         guard let tab = opened else { return nil }
         follow(tab, owner: owner.id)
         return Self.info(of: tab)
@@ -161,8 +166,9 @@ import Foundation
         runtime.browser.allCookies(completion: completion)
     }
 
+    /// In an agent tab, or a user's tab the tool host lets the agent act in as in its own (`AgentToolHost.act`).
     public func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool {
-        guard let tab = agentTab(tabID) else { return false }
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return false }
         giveViewport(to: tab)
         return await withCheckedContinuation { continuation in
             tab.webContents.clickWithUserGesture(atCSSPoint: point) { continuation.resume(returning: $0) }
@@ -170,7 +176,8 @@ import Foundation
     }
 
     public func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool {
-        guard let tab = agentTab(tabID), tab.answerAgentSignIn(user: user, password: password) else { return false }
+        // An agent tab, or a user's tab an in-app session may act in, whose sign-in waits for the agent only where its mode accepts dialogs (`Tab.dialogOwnerID`).
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), tab.answerAgentSignIn(user: user, password: password) else { return false }
         session.prompts.dismiss(tabID: tabID) { $0 == .signIn }
         return true
     }
@@ -192,9 +199,9 @@ import Foundation
         if fullPage { tab.webContents.captureFullPage(completion: completion) } else { tab.webContents.captureViewport(completion: completion) }
     }
 
-    /// Only agent tabs, whose pages run the target check (`AgentPageScripts.targetCheck`), act through trusted input.
+    /// The tool host checks access before using a tab's input; every tab runs the target check from document start.
     public func trustedInput(of tabID: UUID) -> AgentTabInput? {
-        guard let tab = agentTab(tabID), let input = tab.webContents.input else { return nil }
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let input = tab.webContents.input else { return nil }
         return AgentTabInput(input: input, zoomFactor: tab.webContents.zoomFactor)
     }
 
@@ -229,15 +236,31 @@ import Foundation
         view.setFrameSize(NSSize(width: max(size.width, 800), height: max(size.height, 600)))
     }
 
+    /// A private window's session ID stands in for a Persona there, as `BrowserWindowModel.personaID` does: its user's tabs are that private window's, and no Persona's include a private tab. Only a private window the user opened counts; an agent's private window has no user's tabs.
     public func userTabs(in personaID: UUID) -> [AgentTabInfo] {
-        session.tabsInSidebarOrder.filter { !$0.isPrivate && $0.agentOwnerID == nil && $0.personaID == personaID }.map(Self.info(of:))
+        if session.isUserPrivateSession(personaID) {
+            return session.tabs.filter { $0.privateSessionID == personaID && $0.agentOwnerID == nil }.map(Self.info(of:))
+        }
+        return session.tabsInSidebarOrder.filter { !$0.isPrivate && $0.agentOwnerID == nil && $0.personaID == personaID }.map(Self.info(of:))
+    }
+
+    public func hasPrivatePluginSession(_ id: UUID) -> Bool { session.hasPrivateSession(id) }
+
+    public func privateTabs(in sessionID: UUID) -> [AgentTabInfo] {
+        guard session.hasPrivateSession(sessionID) else { return [] }
+        return session.tabs.filter { $0.privateSessionID == sessionID }.map(Self.info(of:))
+    }
+
+    /// Whether the private window that the user opened with this session is open; an agent's private window is no place for a session of its own.
+    public func hasPrivateSession(_ id: UUID) -> Bool {
+        session.isUserPrivateSession(id)
     }
 
     /// Shows a tab by the rule a step's tab button follows (`BrowserWindowModel.showAgentTab(_:)`): a small window's tab brings its small window forward, since the main window selecting it would close that window and leave the tab out of every list; any other tab is selected in the front main window, which comes forward. A tab that has closed shows nothing.
     public func showTab(_ tabID: UUID) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return }
         if tab.isPrivate {
-            let window = session.windows.first { $0.privateSessionID == tab.privateSessionID }
+            let window = session.windows.first { $0.privateSessionID == tab.privateSessionID && $0.privateTabs.contains { $0.id == tab.id } }
             window?.selectTab(tabID)
             window?.nsWindow?.makeKeyAndOrderFront(nil)
             return
@@ -247,11 +270,22 @@ import Foundation
         if !tab.isInSmallWindow { window.nsWindow?.makeKeyAndOrderFront(nil) }
     }
 
-    /// Lists downloads whose source address was allowed for this owner.
+    /// A finished hook leaves its tabs for the user, preserving each private tab's isolated context.
+    public func releaseAgentTabs(of ownerID: UUID) {
+        for folder in session.folders where folder.agentSessionID == ownerID { session.keepTabs(ofFolder: folder.id) }
+        for tab in session.tabs where tab.privateAgentOwnerID == ownerID {
+            tab.objectWillChange.send()
+            tab.privateAgentOwnerID = nil
+            followed[tab.id] = nil
+        }
+        for window in session.windows where window.privateOwnerID == ownerID { window.privateOwnerID = nil }
+    }
+
+    /// Lists downloads started by this owner's allowed source tabs, including its private sessions, without matching unrelated downloads of the same address.
     public func agentDownloads(of ownerID: UUID) -> [AgentDownloadInfo] {
-        let addresses = downloadsByOwner[ownerID] ?? []
-        return session.downloads.filter { addresses.contains($0.item.sourceURL) }
-            .map { AgentDownloadInfo(name: $0.filename, completedBytes: $0.completedBytes, totalBytes: $0.totalBytes, state: $0.state) }
+        let tabs = downloadTabsByOwner[ownerID] ?? []
+        return (session.downloads + session.privateDownloads).filter { $0.sourceTabID.map(tabs.contains) ?? false }
+            .map { AgentDownloadInfo(name: $0.filename, completedBytes: $0.completedBytes, totalBytes: $0.totalBytes, state: $0.state, sourceTabID: $0.sourceTabID) }
     }
 
     public func appName(forOpening url: URL) -> String? {
@@ -304,13 +338,12 @@ import Foundation
 }
 
 extension BrowserAgentHost: AgentTabMonitor {
+    /// Also for a private window's tab, which a session started in that window may have been given.
     func userDocumentDidEnd(in tabID: UUID, document: UUID) {
-        guard session.allTabs.first(where: { $0.id == tabID })?.isPrivate != true else { return }
         userDocumentDidEnd?(tabID, document)
     }
 
     func userTabAddressDidChange(_ tabID: UUID) {
-        guard session.allTabs.first(where: { $0.id == tabID })?.isPrivate != true else { return }
         userTabAddressDidChange?(tabID)
     }
 
@@ -321,7 +354,7 @@ extension BrowserAgentHost: AgentTabMonitor {
     /// Records an approved agent-tab download so the owner can list it later.
     func agentTab(_ tab: Tab, owner: UUID, mayDownload url: URL) -> Bool {
         guard agentTabMayDownload?(owner, tab.id, url) == true else { return false }
-        downloadsByOwner[owner, default: []].append(url)
+        downloadTabsByOwner[owner, default: []].insert(tab.id)
         return true
     }
 

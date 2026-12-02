@@ -102,7 +102,7 @@ private final class NoHistoryPlugin: HistoryPlugin {
         #expect(PluginGrant(requestedBy: package.manifest).summaries == ["Write text to the clipboard", "Search your browsing history in this Persona"])
     }
 
-    /// The search goes to the host for the manager's Persona with the limit kept from 0 to 100, needs `history`, and stops with the instance.
+    /// The search goes to the host for the manager's Persona with the limit it names, none below 0 and no cap above, needs `history`, and stops with the instance.
     @Test func aPluginSearchesItsPersonasHistoryUnderItsGrant() async throws {
         let manager = manager()
         defer { manager.close() }
@@ -114,7 +114,7 @@ private final class NoHistoryPlugin: HistoryPlugin {
         #expect(try await searching.history(matching: "docs", limit: 10) == [docs])
         #expect(try await searching.history(matching: "", limit: 1_000).count == 2)
         #expect(try await searching.history(matching: "", limit: -1).isEmpty)
-        #expect(host.searches == [HistoryHost.Search(text: "docs", limit: 10, persona: persona), HistoryHost.Search(text: "", limit: PluginManager.historyLimit, persona: persona),
+        #expect(host.searches == [HistoryHost.Search(text: "docs", limit: 10, persona: persona), HistoryHost.Search(text: "", limit: 1_000, persona: persona),
                                   HistoryHost.Search(text: "", limit: 0, persona: persona)])
 
         let refused = try context(NoHistoryPlugin.self, in: manager)
@@ -137,7 +137,7 @@ private final class NoHistoryPlugin: HistoryPlugin {
         #expect(try await context(HistoryPlugin.self, in: manager).history(matching: "", limit: 2).map(\.url) == [pages[0].url, pages[1].url])
     }
 
-    /// `arch.history.search(text, limit)` resolves with `{url, title, lastVisit, visitCount}` for each page, takes no limit or null as the most, and refuses a call it cannot read.
+    /// `arch.history.search(text, limit)` resolves with `{url, title, lastVisit, visitCount}` for each page, takes no limit or null as the default, `PluginManager.historyDefaultLimit`, and refuses a call it cannot read.
     @Test func aScriptPluginSearchesHistoryThroughArchHistory() async throws {
         let manager = manager()
         defer { manager.close() }
@@ -176,6 +176,6 @@ private final class NoHistoryPlugin: HistoryPlugin {
             "all": .number(3), "nullLimit": .number(1),
             "noText": .string("invalidCall"), "notText": .string("invalidCall"), "zero": .string("invalidCall"), "fraction": .string("invalidCall"), "textLimit": .string("invalidCall"),
         ]))
-        #expect(host.searches.map(\.limit) == [2, PluginManager.historyLimit, PluginManager.historyLimit])
+        #expect(host.searches.map(\.limit) == [2, PluginManager.historyDefaultLimit, PluginManager.historyDefaultLimit])
     }
 }

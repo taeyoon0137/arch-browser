@@ -109,10 +109,11 @@ final class HookScriptContext: PluginAgentContext {
                   invocation.closedTab != nil else { return try refused("The closed tab must belong to this close event.") }
         }
         options.dryRun = options.dryRun || !invocation.appliesActions
-        let request = AgentRunRequest(options: options, tabs: tabs, allowedTabs: invocation.tabs, documents: invocation.documents, documentIDs: invocation.documentIDs,
+        var request = AgentRunRequest(options: options, tabs: tabs, allowedTabs: invocation.tabs, documents: invocation.documents, documentIDs: invocation.documentIDs,
                                       closedTab: options.closedTab == nil ? nil : invocation.closedTab, knownProviders: invocation.knownProviders,
                                       origin: invocation.isTest ? .test(hook: invocation.hook.id, run: invocation.run) : .hook(invocation.hook.id, run: invocation.run),
                                       promptSource: Self.promptSource(of: invocation.hook), feature: .agentHook(invocation.hook.id), grant: grant)
+        request.programCapsApply = invocation.programCapsApply
         let id = UUID()
         let task = Task { await callAgent(request, invocation) }
         pending[id] = task
@@ -140,7 +141,7 @@ final class HookScriptContext: PluginAgentContext {
 
     func tabs() throws -> [PluginTab] {
         let run = try currentRun()
-        return host.tabs(in: personaID).filter { run.tabs.contains($0.id) && run.documentIDs[$0.id] == $0.documentID }.map { shown($0, document: run.documents[$0.id]) }
+        return run.tabPersonaIDs.flatMap { host.tabs(in: $0) }.filter { run.tabs.contains($0.id) && run.documentIDs[$0.id] == $0.documentID }.map { shown($0, document: run.documents[$0.id]) }
     }
 
     func tab(_ id: PluginTab.ID) throws -> PluginTab? {
@@ -153,7 +154,7 @@ final class HookScriptContext: PluginAgentContext {
         guard grant.permissions.contains(.renameTabs) else { throw PluginError.permissionDenied(.renameTabs) }
         guard run.tabs.contains(id) else { throw PluginError.notGranted(id) }
         guard let document = run.documents[id],
-              let live = host.tabs(in: personaID).first(where: { $0.id == id }), run.documentIDs[id] == live.documentID else { return false }
+              let live = host.tabs(in: run.tabPersonas[id] ?? personaID).first(where: { $0.id == id }), run.documentIDs[id] == live.documentID else { return false }
         let took = host.renameTab(id, to: name, showing: document, cause: run.cause, applying: run.appliesActions)
         if took, let shown = name.flatMap(PluginTab.name(from:)) { actions.append(.renamedTab(tab: id, name: shown)) }
         return took

@@ -194,7 +194,7 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
     @Test func guidanceMatchesEachMode() throws {
         let session = AgentHarness.sessionInstructions
         for phrase in ["scope all", "tab range", "request_tab with access act", "In Always Allow you act", "list_sessions", "read_session", "list_files", "read_file", "write_file", "watch_tab",
-                       "Read Only refuses it, Ask Before Acting asks the user on a card", "the user's own tabs only the user closes"] {
+                       "Read Only refuses it, Ask Before Acting asks the user on a card", "as the session's mode allows"] {
             #expect(session.contains(phrase), "\(phrase)")
         }
         for phrase in ["for reading only", "Touch ID", "request read access"] { #expect(!session.contains(phrase), "\(phrase)") }
@@ -203,7 +203,7 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
             #expect(!AgentHarness.instructions.contains(tool), "\(tool)")
             #expect(!AgentHarness.mcpInstructions.contains(tool), "\(tool)")
         }
-        #expect(AgentHarness.instructions.contains("in Always Allow you act there without asking"))
+        #expect(AgentHarness.instructions.contains("in Act in Agent Tabs and Always Allow you act there without asking"))
         let sessionTopics = AgentGuideTopic.allCases.map { AgentHarness.guideResult(arguments: ["topic": .string($0.rawValue)], inSession: true).text }
         let texts = [AgentHarness.instructions, AgentHarness.mcpInstructions, session] + AgentGuideTopic.allCases.map(\.text) + sessionTopics
         for text in texts {

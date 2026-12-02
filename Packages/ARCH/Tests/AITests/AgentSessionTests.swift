@@ -147,7 +147,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
                          "--no-session-persistence", "--session-id", sessionID, "--restricted", "--tools", "", "--strict-mcp-config",
                          "--mcp-config", fixture.folder.appendingPathComponent("mcp.json").path, "--allowedTools", "mcp__arch__*",
                          "--permission-mode", "dontAsk", "--permission-prompts", "none", "--disable-slash-commands",
-                         "--append-system-prompt", harness, "--max-turns", "150", "--model", "haiku", "--effort", "low"])
+                         "--append-system-prompt", harness, "--model", "haiku", "--effort", "low"])
         #expect(!call.contains("--fallback-model"))
 
         let environment = cli.environment()
@@ -159,7 +159,8 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(environment["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1")
         #expect(environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1")
         #expect(environment["MCP_TIMEOUT"] == "20000")
-        #expect(environment["MCP_TOOL_TIMEOUT"] == "900000")
+        #expect(environment["MCP_TOOL_TIMEOUT"] == "2147483647")
+        #expect(environment["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] == "0")
         #expect(environment["CLAUDE_CONFIG_DIR"] == "/custom")
         #expect(environment["TERM"] == "dumb")
         #expect(environment["ANTHROPIC_API_KEY"] == nil)
@@ -202,14 +203,90 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(!arguments.contains("--model"))
         // Arch leaves out an effort the tool does not accept.
         #expect(!arguments.contains("--effort"))
+        // The bundled and policy skills stay on; fast mode stays off.
         let environment = ClaudeCodeAgent.sessionEnvironment(["HOME": "/h"], skills: skills)
-        #expect(environment["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == "1")
-        #expect(environment["CLAUDE_CODE_DISABLE_POLICY_SKILLS"] == "1")
-        #expect(environment["DISABLE_DOCTOR_COMMAND"] == "1")
-        #expect(environment["DISABLE_EXTRA_USAGE_COMMAND"] == "1")
+        #expect(environment["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == nil)
+        #expect(environment["CLAUDE_CODE_DISABLE_POLICY_SKILLS"] == nil)
         #expect(environment["CLAUDE_CODE_DISABLE_FAST_MODE"] == "1")
         let plain = ClaudeCodeAgent.sessionEnvironment(["HOME": "/h"], skills: nil)
-        #expect(plain["DISABLE_DOCTOR_COMMAND"] == nil && plain["CLAUDE_CODE_DISABLE_FAST_MODE"] == nil)
+        #expect(plain["CLAUDE_CODE_DISABLE_FAST_MODE"] == nil)
+        // Without user skills the prompt is the harness alone.
+        #expect(arguments[arguments.firstIndex(of: "--append-system-prompt")! + 1] == harness)
+    }
+
+    @Test func claudeCodeLoadsTheUsersSkillsBesideArchsAndSaysWhereToInstallOne() throws {
+        let directory = temporaryDirectory()
+        let configuration = directory.appendingPathComponent("claude", isDirectory: true)
+        let commands = configuration.appendingPathComponent("commands", isDirectory: true)
+        try FileManager.default.createDirectory(at: commands, withIntermediateDirectories: true)
+        let session = directory.appendingPathComponent("session", isDirectory: true)
+        try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
+        // Installed plugins as Claude Code writes them: one for every project and on, one off, one of a project, and one that takes a session plugin's name.
+        let helper = directory.appendingPathComponent("cache/market/helper/1.0.0", isDirectory: true)
+        try FileManager.default.createDirectory(at: helper.appendingPathComponent("skills/helper-skill"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: helper.appendingPathComponent("hooks"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: configuration.appendingPathComponent("plugins"), withIntermediateDirectories: true)
+        let entry: (String, String) -> [[String: Any]] = { scope, path in [["scope": scope, "installPath": path, "version": "1.0.0"]] }
+        let installed: [String: Any] = ["version": 2, "plugins": ["helper@market": entry("user", helper.path), "off@market": entry("user", helper.path),
+                                                                  "project@market": entry("project", helper.path), "arch@market": entry("user", helper.path)]]
+        try JSONSerialization.data(withJSONObject: installed).write(to: configuration.appendingPathComponent("plugins/installed_plugins.json"))
+        let settings: [String: Any] = ["enabledPlugins": ["helper@market": true, "off@market": false, "project@market": true, "arch@market": true]]
+        try JSONSerialization.data(withJSONObject: settings).write(to: configuration.appendingPathComponent("settings.json"))
+        // The user's skill folder is created when missing, so that a skill written during the session joins.
+        let user = try #require(try ClaudeCodeAgent.writeUserSkills(inSessionFolder: session, environment: ["HOME": "/h", "CLAUDE_CONFIG_DIR": configuration.path]))
+        #expect(user.skillsFolder.path == configuration.appendingPathComponent("skills").path)
+        #expect(FileManager.default.fileExists(atPath: user.skillsFolder.path))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: user.plugin.appendingPathComponent("skills").path) == user.skillsFolder.path)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: user.plugin.appendingPathComponent("commands").path) == commands.path)
+        let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: user.plugin.appendingPathComponent(".claude-plugin/plugin.json"))) as? [String: String]
+        #expect(manifest?["name"] == "user")
+        // Enabled plugins for every project join, including a colliding name under its session alias.
+        #expect(Set(user.plugins.keys) == ["user", "helper", "user-arch"])
+        let linked = try #require(user.plugins["helper"])
+        let renamed = try #require(user.plugins["user-arch"])
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: linked.appendingPathComponent("skills").path) == helper.appendingPathComponent("skills").path)
+        #expect(!FileManager.default.fileExists(atPath: linked.appendingPathComponent("hooks").path))
+        #expect(!FileManager.default.fileExists(atPath: linked.appendingPathComponent("commands").path))
+        // A second process of the session replaces the plugin, and removing it leaves the user's folders.
+        try FileManager.default.createDirectory(at: user.skillsFolder.appendingPathComponent("kept"), withIntermediateDirectories: true)
+        #expect(try ClaudeCodeAgent.writeUserSkills(inSessionFolder: session, environment: ["CLAUDE_CONFIG_DIR": configuration.path]) == user)
+        try FileManager.default.removeItem(at: session)
+        #expect(FileManager.default.fileExists(atPath: user.skillsFolder.appendingPathComponent("kept").path))
+        // The folder comes from `CLAUDE_CONFIG_DIR`, else `HOME`, and only as an absolute path.
+        #expect(ClaudeCodeAgent.configurationFolder(environment: ["HOME": "/h"])?.path == "/h/.claude")
+        #expect(ClaudeCodeAgent.configurationFolder(environment: ["HOME": "/h", "CLAUDE_CONFIG_DIR": "~/c"]) == nil)
+        #expect(ClaudeCodeAgent.configurationFolder(environment: ["HOME": "h"]) == nil)
+
+        let skills = AIAgentSkills(folder: URL(fileURLWithPath: "/private/tmp/arch-skills"), plugin: "arch", names: ["arch-browser"])
+        let arguments = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: URL(fileURLWithPath: "/private/tmp/session/mcp.json"),
+                                                         instructions: harness, model: "", effort: nil, skills: skills, userSkills: user)
+        #expect(arguments.indices.filter { arguments[$0] == "--plugin-dir" }.map { arguments[$0 + 1] } == ["/private/tmp/arch-skills", user.plugin.path, linked.path, renamed.path])
+        #expect(arguments.contains("--restricted"))
+        let prompt = arguments[arguments.firstIndex(of: "--append-system-prompt")! + 1]
+        #expect(prompt.hasPrefix(harness) && prompt.contains(user.skillsFolder.path + "/<name>/SKILL.md"))
+        // Without Arch's skill folder there is no skill tool, so the user's skills stay out too.
+        let without = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: URL(fileURLWithPath: "/private/tmp/session/mcp.json"),
+                                                       instructions: harness, model: "", effort: nil, skills: nil, userSkills: user)
+        #expect(!without.contains("--plugin-dir") && without[without.firstIndex(of: "--append-system-prompt")! + 1] == harness)
+    }
+
+    @Test func codexListsTheUsersSkillsOnlyInASessionWithSkills() {
+        let server = AIAgentToolServer(executable: URL(fileURLWithPath: "/arch-mcp"), arguments: ["--session"], environment: ["ARCH_AGENT_TICKET": "t"], tools: [])
+        let folder = CodexAgent.userSkillsFolder(environment: ["HOME": "/h"])
+        #expect(folder?.folder.path == "/h/.agents/skills")
+        #expect(folder?.pluginCache?.path == "/h/.codex/plugins/cache")
+        #expect(CodexAgent.userSkillsFolder(environment: ["HOME": "/h", "CODEX_HOME": "/c"])?.pluginCache?.path == "/c/plugins/cache")
+        #expect(CodexAgent.userSkillsFolder(environment: ["HOME": "/h", "CODEX_HOME": "c"])?.pluginCache == nil)
+        #expect(CodexAgent.userSkillsFolder(environment: [:]) == nil)
+        let with = CodexAgent.firstTurnArguments(server: server, instructions: "Arch", userSkills: folder, disabled: [], model: "", effort: nil, levels: [:], folder: URL(fileURLWithPath: "/s"))
+        #expect(with.contains("skills.include_instructions=true") && !with.contains("skills.include_instructions=false"))
+        #expect(with.contains { $0.hasPrefix("developer_instructions=") && $0.contains("/h/.agents/skills/<name>/SKILL.md") && $0.contains("/h/.codex/plugins/cache/<marketplace>") })
+        let resumed = CodexAgent.resumeArguments(thread: "t-1", server: server, instructions: "Arch", userSkills: folder, disabled: [], model: "", effort: nil, levels: [:])
+        #expect(resumed.contains("skills.include_instructions=true"))
+        let without = CodexAgent.firstTurnArguments(server: server, instructions: "Arch", disabled: [], model: "", effort: nil, levels: [:], folder: URL(fileURLWithPath: "/s"))
+        #expect(without.contains("skills.include_instructions=false") && without.contains("developer_instructions=\"Arch\""))
+        #expect(CodexAgent.ordinaryArguments(disabled: [], model: "").contains("skills.include_instructions=false"))
+        #expect(CodexAgent.probeSettings.contains("skills.include_instructions=true"))
     }
 
     @Test func thePresetsTakeTheToolsFolderFromTheLoginShellAndNoKey() async {
@@ -248,7 +325,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
                         "check_for_update_on_startup=false",
                         "mcp_servers.arch.command=\"/Applications/Arch.app/Contents/Helpers/arch-mcp\"", "mcp_servers.arch.args=[\"--session\"]",
                         "mcp_servers.arch.env_vars=[\"ARCH_AGENT_TICKET\"]", "mcp_servers.arch.required=true", "mcp_servers.arch.startup_timeout_sec=20",
-                        "mcp_servers.arch.tool_timeout_sec=900", "mcp_servers.arch.default_tools_approval_mode=\"approve\"",
+                        "mcp_servers.arch.tool_timeout_sec=\(CodexAgent.toolTimeoutSeconds)", "mcp_servers.arch.default_tools_approval_mode=\"approve\"",
                         "developer_instructions=\"You are a browser agent in Arch.\\nUse only Arch's tools; say \\\"done\\\" when finished.\""]
         let options = ["--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"] + settings.flatMap { ["-c", $0] } + disabled.flatMap { ["--disable", $0] }
         let model = ["-m", "gpt-6-luna", "-c", "model_reasoning_effort=\"low\""]
@@ -369,20 +446,28 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(session([Self.tools + ["type"]]).failure(of: event, isFirst: true) == catalogText("Arch's tools did not connect."))
     }
 
-    @Test func theRecordedSkillFolderInitPassesOnlyWithItsSkills() throws {
+    @Test func theRecordedSkillFolderInitPassesWithAnySkillButOnlyTheSessionsPlugins() throws {
         let event = try recordedInit("claude-skills")
         #expect(session(skills: recordedSkills).failure(of: event, isFirst: true) == nil)
-        // Every built-in command it lists is on the reviewed list.
-        // The reviewed list holds nothing else.
-        #expect(Set(event["slash_commands"] as? [String] ?? []) == ClaudeCodeStartCheck.reviewedCommands.union(["arch:arch-browser"]))
+        // Without a skill folder, the skill tool, skills, commands, and the folder's plugin are refused.
         let refused = try #require(session().failure(of: event, isFirst: true))
         #expect(refused.contains("Skill") && refused.contains("the skill arch:arch-browser") && refused.contains("the command /model") && refused.contains("the plugin arch"))
-        // The skill that `skillOverrides` turns off, a skill of the user's own, and the folder at another path.
-        for skill in ["plugin-authoring", "doctor", "deep-research"] {
-            var other = event
-            other["skills"] = ["arch:arch-browser", skill]
-            #expect(session(skills: recordedSkills).failure(of: other, isFirst: true)?.contains("the skill \(skill)") == true)
-        }
+        // With one, the user's skills and commands pass, since they run only through the skill tool with the listed tools.
+        var other = event
+        other["skills"] = ["arch:arch-browser", "user:deep-research", "plugin-authoring"]
+        other["slash_commands"] = ["arch:arch-browser", "user:deep-research", "user:review", "model"]
+        #expect(session(skills: recordedSkills).failure(of: other, isFirst: true) == nil)
+        // The user-skills plugin passes only at the session's path.
+        let userPlugin = URL(fileURLWithPath: "/private/tmp/session/user-skills")
+        other["plugins"] = (event["plugins"] as? [[String: Any]] ?? []) + [["name": "user", "path": userPlugin.path, "source": "user@inline"]]
+        let withUser = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [Self.tools], skills: recordedSkills, userPlugins: ["user": userPlugin]))
+        #expect(withUser.failure(of: other, isFirst: true) == nil)
+        #expect(session(skills: recordedSkills).failure(of: other, isFirst: true)?.contains("the plugin user") == true)
+        let elsewhere = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [Self.tools], skills: recordedSkills, userPlugins: ["user": URL(fileURLWithPath: "/private/tmp/other")]))
+        #expect(elsewhere.failure(of: other, isFirst: true)?.contains("the plugin user") == true)
+        // A plugin of the user's own is still refused, since it can bring hooks.
+        other["plugins"] = (event["plugins"] as? [[String: Any]] ?? []) + [["name": "helper", "path": "/opt/plugins/helper", "source": "helper@market"]]
+        #expect(session(skills: recordedSkills).failure(of: other, isFirst: true)?.contains("the plugin helper") == true)
         let otherFolder = AIAgentSkills(folder: URL(fileURLWithPath: "/private/tmp/other"), plugin: "arch", names: ["arch-browser"])
         #expect(session(skills: otherFolder).failure(of: event, isFirst: true)?.contains("the plugin arch") == true)
     }
@@ -532,7 +617,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(probe.filter { $0 == "--disable" }.count == 132)
     }
 
-    @Test(arguments: [("mcp_servers.arch.tool_timeout_sec=900", "mcp_servers.arch"), ("web_search=\"disabled\"", "web_search")])
+    @Test(arguments: [("mcp_servers.arch.tool_timeout_sec=\(CodexAgent.toolTimeoutSeconds)", "mcp_servers.arch"), ("web_search=\"disabled\"", "web_search")])
     func aFailedConfigurationProbeNamesItsGroup(refused: String, group: String) async throws {
         let cli = try FakeCLI.codex(refusedSetting: refused)
         do {
@@ -818,7 +903,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         await session.end()
     }
 
-    @Test func theIdleTimerPausesDuringHostCalls() async throws {
+    @Test func silenceDoesNotEndATurnWhileItsProcessRuns() async throws {
         let cli = try FakeCLI.claude(turns: [longTurnStart])
         let fixture = try AgentFixture(cli: cli)
         let session = try fixture.start()
@@ -830,8 +915,9 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         try await Task.sleep(for: .milliseconds(900))
         #expect(!log.events.contains { $0.hasPrefix("failed:") })
         session.toolCallDidEnd()
-        try await log.wait { $0.contains("failed:The provider is unavailable: The provider stopped responding.") }
-        #expect(!session.hasEnded)
+        try await Task.sleep(for: .milliseconds(1_200))
+        #expect(!log.events.contains { $0.hasPrefix("failed:") })
+        #expect(session.isTurnRunning)
         await session.end()
     }
 
@@ -914,14 +1000,15 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(!cli.calls().contains { $0.contains("delete") })
     }
 
-    @Test func aOneTimeClaudeRunClosesAtItsRequestedTurnLimit() async throws {
+    @Test(arguments: [2, 151, 1_000])
+    func aOneTimeClaudeRunClosesAtItsRequestedTurnLimit(_ limit: Int) async throws {
         let turn = try #require(claudeTurns("claude-session").first)
         let limited = turn.replacingOccurrences(of: #""subtype":"success""#, with: #""subtype":"error_max_turns""#)
         let cli = try FakeCLI.claude(turns: [limited])
         let fixture = try AgentFixture(cli: cli)
         #expect(throws: AIError.self) { try fixture.start(maxTurns: 0, ephemeral: true) }
         #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
-        let session = try fixture.start(maxTurns: 2, ephemeral: true)
+        let session = try fixture.start(maxTurns: limit, ephemeral: true)
         let log = AgentEventLog(session)
         try session.send("Read the attached tab.")
         try await log.waitForEnd()
@@ -929,7 +1016,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(log.events.contains("finished:turnLimit"))
         let args = try #require(cli.calls().first { $0.contains("--input-format") })
         let i = try #require(args.firstIndex(of: "--max-turns"))
-        #expect(args[i + 1] == "2")
+        #expect(args[i + 1] == String(limit))
         #expect(args.contains("--no-session-persistence"))
         #expect(session.processID == nil)
         #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
@@ -1036,26 +1123,25 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         await later.end()
     }
 
-    @Test func aMessageThatStartsWithASlashIsRefusedWhileClaudeCodeLoadsSkills() async throws {
+    @Test func aLeadingSlashRequestReachesTheModelBeforeSkillsHaveBeenListed() async throws {
         let cli = try FakeCLI.claude(turns: try claudeTurns("claude-skills"))
         let fixture = try AgentFixture(cli: cli, model: "haiku")
         let session = try fixture.start(skills: recordedSkills)
         let log = AgentEventLog(session)
-        for message in ["/model opus", "  /fast", "\n/usage"] {
-            do {
-                try session.send(message)
-                Issue.record("Expected a refusal of \(message)")
-            } catch AIError.blockedByPolicy(.agentMessageIsCommand) {
-            }
-        }
-        #expect(session.queuedMessages.isEmpty)
-        try session.send("Use the arch-browser skill, then reply with only the code word it gives.")
+        for message in ["/user:new-skill", "/model opus", "  /fast", "\n/usage"] { try session.checkMessage(message) }
+        let request = "/arch:arch-browser Reply with only the code word."
+        try session.send(request)
         try await log.wait { $0.contains("finished:completed") }
         // The recorded skill folder session passes the start check with its folder.
         // Its process received only the one message.
         #expect(log.events.first == "ready:claude-haiku-5-5")
         #expect(log.text(ofTurn: 0) == "MARTEN")
         #expect(cli.text("stdin.log").split(separator: "\n").count == 1)
+        let sent = try #require(try JSONSerialization.jsonObject(with: Data(cli.text("stdin.log").utf8)) as? [String: Any])
+        let content = try #require((sent["message"] as? [String: Any])?["content"] as? [[String: Any]])
+        let text = try #require(content.first?["text"] as? String)
+        #expect(!text.hasPrefix("/") && text.hasSuffix(request))
+        try session.checkMessage("/model opus")
         await session.end()
         // Without skills, and on Codex, such a message is the user's text.
         let plain = try AgentFixture(cli: try FakeCLI.claude(turns: [])).start()
@@ -1243,11 +1329,33 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         let refused = try #require(try recordedLines("claude-set-model.stdout.jsonl").first { $0.contains(#""subtype":"error""#) })
         var decoder = ClaudeCodeStreamDecoder(check: ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [])), provider: AIProviderID())
         let object = try #require(try JSONSerialization.jsonObject(with: Data(refused.utf8)) as? [String: Any])
-        guard case .notice(let text) = try #require(try decoder.decode(object).first) else { Issue.record("no notice"); return }
+        guard case .modelSwitchRefused(let text) = try #require(try decoder.decode(object).first) else { Issue.record("no notice"); return }
         #expect(text.contains("Model 'no-such-model-xyz' not found"))
         // The interrupt's answer says nothing.
         let interrupt = try #require(try JSONSerialization.jsonObject(with: Data(interruptAnswer.split(separator: "\n")[0].utf8)) as? [String: Any])
         #expect(try decoder.decode(interrupt).isEmpty)
+    }
+
+    @Test func aRefusedModelSwitchIsRetriedOnTheNextMessage() async throws {
+        let turns = try claudeTurns("claude-session")
+        let cli = try FakeCLI.claude(turns: [turns[0], turns[1], turns[1]])
+        let refused = try #require(try recordedLines("claude-set-model.stdout.jsonl").first { $0.contains(#""subtype":"error""#) })
+        try cli.write("set-model.jsonl", refused)
+        let fixture = try AgentFixture(cli: cli, model: "haiku")
+        addModels(["sonnet"], to: fixture)
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("First")
+        try await log.wait { $0.contains("finished:completed") }
+        try session.changeModel(to: AIModelRef(provider: fixture.provider.id, model: "sonnet"))
+        try session.send("Second")
+        try await log.wait { $0.filter { $0 == "finished:completed" }.count == 2 }
+        try session.send("Third")
+        try await log.wait { $0.filter { $0 == "finished:completed" }.count == 3 }
+        let switches = cli.text("stdin.log").split(separator: "\n").filter { $0.contains("set_model") }
+        #expect(switches.count == 2)
+        #expect(session.model?.model == "claude-haiku-5-5")
+        await session.end()
     }
 
     @Test func aNewClaudeCodeProcessStartsOnTheChosenModel() async throws {
@@ -1288,7 +1396,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         await session.end(keepingThread: true)
     }
 
-    @Test func aSessionKeepsItsTool() async throws {
+    @Test func aRunnerSwitchesInPlaceOnlyAmongItsToolsModels() async throws {
         let first = try FakeCLI.claude(turns: try claudeTurns("claude-session"))
         let other = try FakeCLI.claude(turns: [])
         let fixture = try AgentFixture(clis: [first, other], model: "haiku")
@@ -1640,16 +1748,18 @@ private struct AgentFixture {
     }
 
     init(clis: [FakeCLI], kind: AIAgentKind? = nil, model: String = "", environment: [String: String] = [:], feature: AIFeature = agentFeature) throws {
+        let directory = temporaryDirectory()
+        // Claude Code's folder in the test's own directory, so that a session with skills links and creates no skill folder of the user's.
+        let fixed = ["PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": directory.appendingPathComponent("claude-config", isDirectory: true).path]
         providers = clis.map { cli in
             var configuration = (kind ?? cli.kind).preset(executable: cli.executable)
             configuration.models = [AIModelConfiguration(name: model)]
             if case .commandLine(var tool) = configuration.kind {
-                tool.environment = environment.merging(["PATH": "/usr/bin:/bin"]) { configured, _ in configured }
+                tool.environment = environment.merging(fixed) { configured, _ in configured }
                 configuration.kind = .commandLine(tool)
             }
             return configuration
         }
-        let directory = temporaryDirectory()
         let keys = InMemoryKeys()
         let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: keys)
         settings.providers = providers

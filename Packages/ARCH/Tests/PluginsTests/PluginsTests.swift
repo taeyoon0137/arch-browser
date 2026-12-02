@@ -348,17 +348,15 @@ import WebKit
         #expect(PluginStorageFile(fileURL: fileURL).value(forKey: "count") != nil)
     }
 
-    @Test func refusesWritesPastTheQuota() throws {
+    /// No size caps the storage: past the 5 MB an earlier build allowed, writes still land and reach the file.
+    @Test func takesWritesWithoutASizeCap() throws {
         let storage = PluginStorageFile(fileURL: fileURL)
-        // The key's byte and the value's quotes and characters fill the quota exactly.
-        let full = PluginValue.string(String(repeating: "x", count: PluginStorageFile.quota - 3))
-        try storage.setValue(full, forKey: "k")
-        #expect(throws: PluginError.quotaExceeded) { try storage.setValue(.null, forKey: "j") }
-        #expect(throws: PluginError.quotaExceeded) { try storage.setValue(.string(String(repeating: "x", count: PluginStorageFile.quota)), forKey: "k") }
-        #expect(storage.value(forKey: "k") == full && storage.allKeys() == ["k"])
-        try storage.setValue(.string("short"), forKey: "k")
+        let large = PluginValue.string(String(repeating: "x", count: 6_000_000))
+        try storage.setValue(large, forKey: "k")
         try storage.setValue(.null, forKey: "j")
-        #expect(storage.allKeys() == ["j", "k"])
+        #expect(storage.value(forKey: "k") == large && storage.allKeys() == ["j", "k"])
+        storage.saveChanges()
+        #expect(PluginStorageFile(fileURL: fileURL).value(forKey: "k") == large)
     }
 
     @Test func refusesNumbersJSONCannotHold() {
@@ -723,24 +721,19 @@ import WebKit
         #expect(try JSONDecoder().decode([String: PluginValue].self, from: Data(contentsOf: file)) == ["text": .number(1), "arch.setting:text": .string("b")])
     }
 
-    @Test func limitsTheSecretsOfAPlugin() async throws {
+    /// No count or size caps a plugin's secrets: past the 64 secrets and 16 KB an earlier build allowed, each write lands.
+    @Test func keepsSecretsWithoutACountOrSizeCap() async throws {
         let persona = UUID()
         let manager = manager(persona: persona, [SettingsPlugin.self])
         let secrets = try context(for: SettingsPlugin.self, in: manager).secrets
-        for index in 0..<ScopedPluginSecrets.countLimit {
+        for index in 0..<80 {
             try await secrets.setSecret("token", forKey: "key\(index)")
         }
-        await #expect(throws: PluginError.quotaExceeded) { try await secrets.setSecret("token", forKey: "one more") }
-        // Another Persona's secret does not count.
-        // A key the plugin keeps takes a new value.
-        // Deleting a key makes room.
-        try await self.manager([SettingsPlugin.self]).setSecret("token", of: try #require(SettingsPlugin.manifest.contributions.settings.first { $0.kind == .secret }), for: SettingsPlugin.manifest.id)
-        try await secrets.setSecret("new", forKey: "key0")
+        let large = String(repeating: "x", count: 40_000)
+        try await secrets.setSecret(large, forKey: "key0")
+        #expect(try await secrets.secret(forKey: "key0") == large)
         try await secrets.setSecret(nil, forKey: "key1")
-        try await secrets.setSecret("token", forKey: "one more")
-        await #expect(throws: PluginError.quotaExceeded) { try await secrets.setSecret(String(repeating: "x", count: ScopedPluginSecrets.sizeLimit + 1), forKey: "key0") }
-        try await secrets.setSecret(String(repeating: "x", count: ScopedPluginSecrets.sizeLimit), forKey: "key0")
-        #expect(self.secrets.items.count == ScopedPluginSecrets.countLimit + 1)
+        #expect(self.secrets.items.count == 79)
     }
 
     /// A read or write can wait while macOS asks for the keychain password, so it runs off the main thread.

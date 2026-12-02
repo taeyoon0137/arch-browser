@@ -1,4 +1,4 @@
-// The shared hook scheduler: steps of one event from several owners in one chain in order, another event replacing the chain once its running step stops, an event of the running step's own effect joining its chain after its waiting steps instead, a close keeping its own chain, a new document ending only other documents' chains, canceling an owner, the per-owner pause after three authentication or provider errors with its resume when one of the step's routes changes, the feature checks for steps with a feature and none for steps without, and a `perRequest` feature's model found only through the step's route. Every step ends exactly once.
+// The shared hook scheduler: steps of one event from several owners in one chain in order, another event replacing the chain once its running step stops, an event of the running step's own effect joining its chain after its waiting steps instead, a close keeping its own chain, a new document ending only other documents' chains, canceling an owner, authentication or provider errors that pause no owner, the feature checks for steps with a feature and none for steps without, and a `perRequest` feature's model found only through the step's route. Every step ends exactly once.
 import Foundation
 import Testing
 @testable import AI
@@ -13,6 +13,27 @@ import Testing
     init() {
         service = scriptedService(providers: [provider("First", models: [AIModelConfiguration(name: "model-a")])], script: [:])
         enable(automaticFeature, on: service)
+    }
+
+    @Test func aStepWithoutATimeoutStillStopsWhenItsOwnerIsCanceled() async {
+        let log = log
+        let work = untilCanceled("unlimited")
+        let unlimited = AIHookStep(owner: "plugin.unlimited", order: 200, feature: nil,
+                                   run: { report in log.record("start unlimited"); try await work(report) },
+                                   didEnd: { log.record("unlimited \(Self.describe($0))") })
+        #expect(unlimited.timeout == nil)
+        scheduler.post([unlimited], kind: "pageLoaded", subject: tab, event: UUID(), document: page("/a"))
+        #expect(await eventually { log.entries == ["start unlimited"] })
+        scheduler.cancel(owner: "plugin.unlimited")
+        #expect(await eventually { log.entries.contains("unlimited stopped") })
+        #expect(!log.entries.contains("unlimited timedOut"))
+    }
+
+    @Test func aCallerSuppliedTimeoutStillEndsItsStep() async {
+        var limited = step("limited", work: untilCanceled("limited"))
+        limited.timeout = .milliseconds(20)
+        scheduler.post([limited], kind: "pageLoaded", subject: tab, event: UUID(), document: page("/a"))
+        #expect(await eventually { log.entries.contains("limited timedOut") && log.entries.contains("stop limited") })
     }
 
     @Test func stepsOfOneEventFromEveryOwnerRunInOneChainInOrder() async {
@@ -126,46 +147,20 @@ import Testing
         }
     }
 
-    @Test func threeAuthenticationOrProviderErrorsPauseTheOwnerUntilARouteOfItsStepsChanges() async {
-        let owner = "hook.paused"
-        let failing: Work = { requestDidEnd in await requestDidEnd(AIError.authentication(AIProviderID())) }
-        for index in 1...AIHookScheduler.failuresBeforePause {
+    @Test func authenticationOrProviderErrorsInARowPauseNoOwner() async {
+        let owner = "hook.failing"
+        for index in 1...5 {
             let error: AIError = index == 2 ? .providerUnavailable(AIProviderID(), detail: "down") : .authentication(AIProviderID())
             scheduler.post([step("run \(index)", owner: owner, feature: automaticFeature.id, routes: ["tier.fast"]) { requestDidEnd in await requestDidEnd(error) }],
                            kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
             #expect(await eventually { log.entries.contains("run \(index) finished") })
         }
-        #expect(scheduler.pausedOwners == [owner])
+        #expect(scheduler.pausedOwners.isEmpty)
         // The center's paused features read the scheduler's owners.
-        #expect(service.hooks.pausedFeatures == [AIFeatureID(rawValue: owner)])
-        scheduler.post([step("paused", owner: owner, feature: automaticFeature.id, routes: ["tier.fast"], work: failing)], kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
-        #expect(await eventually { log.entries.contains("paused skipped paused") })
-        // A step without a feature does not wait for the pause.
-        scheduler.post([step("script", owner: owner)], kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
-        #expect(await eventually { log.entries.contains("script finished") })
-
-        service.settings.setRoute(AIRoute(isEnabled: true, models: [AIModelRef(provider: service.settings.providers[0].id, model: "model-a")]), for: AIFeatureID(rawValue: "tier.fast"))
-        #expect(scheduler.pausedOwners.isEmpty)
-        scheduler.post([step("resumed", owner: owner, feature: automaticFeature.id, routes: ["tier.fast"])], kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
-        #expect(await eventually { log.entries.contains("resumed finished") })
-    }
-
-    @Test func aReplyBetweenErrorsStartsTheCountAgainAndResumeClearsAPause() async {
-        let owner = "hook.counted"
-        let outcomes: [AIError?] = [.authentication(AIProviderID()), .authentication(AIProviderID()), nil, .authentication(AIProviderID()), .authentication(AIProviderID())]
-        for (index, outcome) in outcomes.enumerated() {
-            scheduler.post([step("run \(index)", owner: owner, feature: automaticFeature.id) { requestDidEnd in await requestDidEnd(outcome) }],
-                           kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
-            #expect(await eventually { log.entries.contains("run \(index) finished") })
-        }
-        #expect(scheduler.pausedOwners.isEmpty)
-        scheduler.post([step("third", owner: owner, feature: automaticFeature.id) { requestDidEnd in await requestDidEnd(AIError.authentication(AIProviderID())) }],
-                       kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
-        #expect(await eventually { scheduler.pausedOwners == [owner] })
-        scheduler.resume(owner: owner)
-        #expect(scheduler.pausedOwners.isEmpty)
-        scheduler.post([step("after resume", owner: owner, feature: automaticFeature.id)], kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
-        #expect(await eventually { log.entries.contains("after resume finished") })
+        #expect(service.hooks.pausedFeatures.isEmpty)
+        scheduler.post([step("next", owner: owner, feature: automaticFeature.id, routes: ["tier.fast"])], kind: "pageLoaded", subject: UUID(), event: UUID(), document: page("/a"))
+        #expect(await eventually { log.entries.contains("next finished") })
+        #expect(!log.entries.contains { $0.hasSuffix("skipped paused") })
     }
 
     @Test func aChangedRouteStopsTheRunningStepsThatUseIt() async {

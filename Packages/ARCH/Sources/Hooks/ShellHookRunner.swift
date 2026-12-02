@@ -36,7 +36,6 @@ public struct HookInterpreterResolution: Equatable, Sendable {
 
 /// The rules for a shell hook's file and interpreter, which the trust sheet and the runner share.
 public enum HookShellScript {
-    public static let maximumSize = 1024 * 1024
     /// The script's whole environment.
     public static let environmentNames = ["PATH", "HOME", "LANG", "TMPDIR", "ARCH_HOOK_ID", "ARCH_HOOK_EVENT", "ARCH_HOOK_TICKET"]
     /// What the trust sheet says about the commands the script runs.
@@ -67,9 +66,8 @@ public enum HookShellScript {
         }
     }
 
-    /// Why Arch would not trust or run the bytes, or nil: at most 1 MB of UTF-8 text without hidden characters whose first line names its interpreter.
+    /// Why Arch would not trust or run the bytes, or nil: UTF-8 text of any size without hidden characters whose first line names its interpreter.
     public static func problem(in script: Data) -> String? {
-        guard script.count <= maximumSize else { return localized("The script is larger than 1 MB.") }
         guard let text = String(data: script, encoding: .utf8) else { return localized("The script is not UTF-8 text.") }
         if text.unicodeScalars.contains(where: isHidden) { return hiddenCharacterSentence }
         return interpreterLine(of: script) == nil ? firstLineSentence : nil
@@ -101,12 +99,11 @@ public enum HookShellScript {
         return .path(program, argument: option)
     }
 
-    /// Reads a file for the trust sheet: a regular file, or a link to one, of at most 1 MB that `problem(in:)` accepts.
+    /// Reads a file for the trust sheet: a regular file, or a link to one, that `problem(in:)` accepts.
     public static func read(fileAt url: URL) throws -> Data {
         var status = stat()
         guard stat(url.path, &status) == 0 else { throw HookShellScriptProblem(localized("Arch cannot read \(url.path).")) }
         guard status.st_mode & S_IFMT == S_IFREG else { throw HookShellScriptProblem(localized("\(url.path) is not a regular file.")) }
-        guard status.st_size <= maximumSize else { throw HookShellScriptProblem(localized("The script is larger than 1 MB.")) }
         guard let data = FileManager.default.contents(atPath: url.path) else { throw HookShellScriptProblem(localized("Arch cannot read \(url.path).")) }
         if let problem = problem(in: data) { throw HookShellScriptProblem(problem) }
         return data
@@ -361,7 +358,7 @@ public final class ShellHookRunner: HookScriptRunning {
         if state.isCancelled { state.end() }
         Task.detached { for await _ in process.output {} }
         let watchdog = Task { [weak state] in
-            try await Task.sleep(until: invocation.deadline, clock: .continuous)
+            try await AIClock.sleep(until: invocation.deadline)
             state?.didTimeOut = true
             state?.end()
         }
@@ -493,7 +490,7 @@ final class ShellHookRunTools {
         var handles: [UUID: String] = [:]
         if let tab = invocation.eventTab, invocation.tabs.contains(tab) { handles[tab] = "t1" }
         var next = 2
-        for tab in host.tabs(in: invocation.personaID) where invocation.tabs.contains(tab.id) && handles[tab.id] == nil {
+        for tab in invocation.tabPersonaIDs.flatMap({ host.tabs(in: $0) }) where invocation.tabs.contains(tab.id) && handles[tab.id] == nil {
             handles[tab.id] = "t\(next)"
             next += 1
         }
@@ -570,7 +567,7 @@ final class ShellHookRunTools {
 
     /// The run tabs that still show the document they had when the run started, by handle.
     private func listTabs() -> AgentToolResult {
-        let shown = host.tabs(in: invocation.personaID).filter { handles[$0.id] != nil && invocation.documentIDs[$0.id] == $0.documentID }
+        let shown = invocation.tabPersonaIDs.flatMap { host.tabs(in: $0) }.filter { handles[$0.id] != nil && invocation.documentIDs[$0.id] == $0.documentID }
             .sorted { (Int(handles[$0.id]!.dropFirst()) ?? 0) < (Int(handles[$1.id]!.dropFirst()) ?? 0) }
         var rows: [AgentJSON] = []
         var lines: [String] = []
@@ -606,7 +603,7 @@ final class ShellHookRunTools {
         guard let id = handles.first(where: { $0.value == handle })?.key else {
             return AgentToolResult(status: .refused, code: "notGranted", text: "\(handle) is not one of this hook's run tabs.")
         }
-        guard let document = invocation.documents[id], let live = host.tabs(in: invocation.personaID).first(where: { $0.id == id }),
+        guard let document = invocation.documents[id], let live = host.tabs(in: invocation.tabPersonas[id] ?? invocation.personaID).first(where: { $0.id == id }),
               invocation.documentIDs[id] == live.documentID, live.url?.hookDocument == document.hookDocument else {
             return AgentToolResult(status: .stale, code: "stale", text: "\(handle) shows another page than when the run started.", structured: ["tab": .string(handle)])
         }

@@ -33,7 +33,8 @@ final class PluginsMenu: NSObject, NSMenuItemValidation {
         subscription = session.$windows
             .map { windows -> AnyPublisher<Persona.ID?, Never> in
                 guard let window = windows.first else { return Just(Optional(Persona.defaultID)).eraseToAnyPublisher() }
-                guard !window.isPrivate else { return Just(nil).eraseToAnyPublisher() }
+                // A private window shows its copy of the plugins the user allows in private windows.
+                if let id = window.privateSessionID { return Just(Optional(id)).eraseToAnyPublisher() }
                 return window.$currentSpaceID
                     .map { id -> Persona.ID? in session.spaces.first { $0.id == id }?.resolvedPersonaID ?? Persona.defaultID }
                     .eraseToAnyPublisher()
@@ -85,6 +86,6 @@ final class PluginsMenu: NSObject, NSMenuItemValidation {
 
     /// Plugin commands need a browser window.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        session.activeWindow.map { !$0.isPrivate } == true
+        session.activeWindow != nil
     }
 }

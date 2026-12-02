@@ -113,13 +113,13 @@ public struct AIHookRegistration: Sendable {
     public var priority: Int
     /// How long after the event the hook runs. A newer event for the same subject during the wait replaces this one.
     public var delay: Duration
-    /// The center cancels the hook when it runs longer, and waits for it no longer.
-    public var timeout: Duration
+    /// A caller-supplied time limit; nil leaves the hook's duration unrestricted.
+    public var timeout: Duration?
     /// The kinds of action the center passes on to the host; it drops the others.
     public var allowedActions: Set<AIHookActionKind>
     public var handler: @Sendable (AIHookEvent, AIHookContext) async throws -> AIHookResult
 
-    public init(feature: AIFeatureID, events: Set<AIHookEventKind>, priority: Int = 100, delay: Duration = .zero, timeout: Duration = .seconds(30),
+    public init(feature: AIFeatureID, events: Set<AIHookEventKind>, priority: Int = 100, delay: Duration = .zero, timeout: Duration? = nil,
                 allowedActions: Set<AIHookActionKind>, handler: @escaping @Sendable (AIHookEvent, AIHookContext) async throws -> AIHookResult) {
         self.feature = feature
         self.events = events

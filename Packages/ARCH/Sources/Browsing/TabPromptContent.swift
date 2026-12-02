@@ -169,7 +169,6 @@ enum TabPromptContent {
         case .access, .enginePermissions:
             var notes: [PromptNote] = []
             if let keeps = question.keeps { notes.append(PromptNote(id: "keeps", symbol: "clock", text: keeps, tone: .info)) }
-            if question.confirmsNext { notes.append(PromptNote(id: "confirms", symbol: "touchid", text: localized("Arch asks for Touch ID or your password next."), tone: .info)) }
             let extensionIdentity = PromptIdentity(icon: icon.map(PromptIcon.image) ?? .symbol("puzzlepiece.extension"), name: question.extensionName, isSecure: false,
                                                    tag: question.version.map { localized("\($0.displayName) version") })
             return PromptContent(kind: .extensionAccess, identity: extensionIdentity, glyph: .symbol("hand.raised.fill", tint: .accent, label: localized("Extension Access")),

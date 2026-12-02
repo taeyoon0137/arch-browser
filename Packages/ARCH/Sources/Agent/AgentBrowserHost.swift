@@ -42,7 +42,7 @@ public struct AgentTabInfo: Identifiable, Equatable, Sendable {
     public var engine: EngineKind
     /// The agent session or outside client's grant whose agent folder holds the tab, or nil for a tab of the user's.
     public var agentOwnerID: UUID?
-    /// Private tabs can be read only by the agent that opened them, never through sharing.
+    /// A tab of a private window's in-memory session: an agent reaches one only as its own agent tab or, in a session started in that private window, as one of that window's tabs.
     public var isPrivate: Bool
 
     public init(id: UUID, spaceID: UUID?, title: String, url: URL?, isLoading: Bool, canGoBack: Bool = false, canGoForward: Bool = false, engine: EngineKind, agentOwnerID: UUID? = nil, documentID: UUID = UUID(), isLoaded: Bool = true, isPrivate: Bool = false) {
@@ -62,7 +62,8 @@ public struct AgentTabInfo: Identifiable, Equatable, Sendable {
 
     /// Allows sharing only a loaded user tab whose site policy permits its title.
     func canShareWithAgent(allowsAI: (URL) -> Bool) -> Bool {
-        !isPrivate && isLoaded && agentOwnerID == nil && AgentPolicy.showsTitle(of: url, allowsAI: allowsAI)
+        // A private or unloaded tab can be shared as well: reading one loads it.
+        agentOwnerID == nil && AgentPolicy.showsTitle(of: url, allowsAI: allowsAI)
     }
 
     /// Checks the tab ID, document ID, and URL before reusing reviewed content.
@@ -81,13 +82,16 @@ public struct AgentTabOwner: Equatable, Sendable {
     public var isPrivate: Bool
     /// Opens an internal tab without a row in the sidebar, for checking pages; it stays in the agent folder and closes with it.
     public var isHidden: Bool
+    /// The private window's session the tab opens in, sharing that window's in-memory storage, for a session started in a private window; nil otherwise. Unless `isPrivate` asks for storage of its own, the tab opens in this session.
+    public var privateSessionID: UUID?
 
-    public init(id: UUID, spaceID: UUID, folderName: String, isPrivate: Bool = false, isHidden: Bool = false) {
+    public init(id: UUID, spaceID: UUID, folderName: String, isPrivate: Bool = false, isHidden: Bool = false, privateSessionID: UUID? = nil) {
         self.id = id
         self.spaceID = spaceID
         self.folderName = folderName
         self.isPrivate = isPrivate
         self.isHidden = isHidden
+        self.privateSessionID = privateSessionID
     }
 }
 
@@ -152,12 +156,15 @@ public enum AgentDialogKind: String, Equatable, Sendable {
 
 /// A download an agent tab started, as `list_downloads` shows it: no path.
 public struct AgentDownloadInfo: Equatable, Sendable {
+    /// The tab that started the download, retained after that tab closes.
+    public var sourceTabID: UUID?
     public var name: String
     public var completedBytes: Int64
     public var totalBytes: Int64
     public var state: EngineDownloadState
 
-    public init(name: String, completedBytes: Int64, totalBytes: Int64, state: EngineDownloadState) {
+    public init(name: String, completedBytes: Int64, totalBytes: Int64, state: EngineDownloadState, sourceTabID: UUID? = nil) {
+        self.sourceTabID = sourceTabID
         self.name = name
         self.completedBytes = completedBytes
         self.totalBytes = totalBytes
@@ -300,10 +307,17 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void)
     /// An agent tab's trusted input, which the action tools use where it exists (docs/agents.md, Actions); nil for a tab of the user's and for an engine that offers none.
     func trustedInput(of tabID: UUID) -> AgentTabInput?
-    /// The user's own open tabs of a Persona, without agent tabs, in sidebar order, which `request_tab` offers.
+    /// The user's own open tabs of a Persona, without agent tabs, in sidebar order, which `request_tab` offers. For the ID of a private window's session, which stands in for a Persona there, the user's tabs of that private session; no Persona's tabs include a private tab.
     func userTabs(in personaID: UUID) -> [AgentTabInfo]
+    /// Whether the private window's session with this ID is still open.
+    func hasPrivateSession(_ id: UUID) -> Bool
+    /// The tabs inside one isolated private session, for plugins allowed in that session.
+    func privateTabs(in sessionID: UUID) -> [AgentTabInfo]
+    func hasPrivatePluginSession(_ id: UUID) -> Bool
     /// Shows the tab in a main window, without moving it out of its folder: for Take Over, `hand_to_user`, and the panel's steps.
     func showTab(_ tabID: UUID)
+    /// Keeps a finished hook run's remaining agent tabs as user tabs.
+    func releaseAgentTabs(of ownerID: UUID)
     /// The downloads the owner's agent tabs started, which the user allowed.
     func agentDownloads(of ownerID: UUID) -> [AgentDownloadInfo]
     /// The name of the app that opens `url`, or nil when none does.
@@ -357,6 +371,10 @@ public extension AgentBrowserHost {
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool { false }
     func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool { false }
     func loadPage(of tabID: UUID) async {}
+    func hasPrivateSession(_ id: UUID) -> Bool { false }
+    func privateTabs(in sessionID: UUID) -> [AgentTabInfo] { userTabs(in: sessionID) }
+    func hasPrivatePluginSession(_ id: UUID) -> Bool { hasPrivateSession(id) }
+    func releaseAgentTabs(of ownerID: UUID) {}
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }

@@ -1,4 +1,4 @@
-// Settings ▸ AI ▸ Hooks controls Run Hooks and Allow Shell Scripts (`docs/hooks.md`).
+// Settings ▸ AI ▸ Hooks controls Run Hooks, Allow Shell Scripts, and Confirm with Touch ID (`docs/hooks.md`).
 // It shows notices about `hooks.json`, New Script Hook…, hooks in run order, and Clear Activity.
 // Each row shows its switch, name, situation, last run, and the program that added it. Agent hooks also show their model and record.
 // A paused row shows its reason with Resume or Review. Its menu offers Edit…, Run on Current Tab, Duplicate, and Delete.
@@ -42,6 +42,12 @@ struct AgentHooksPage: View {
                 .disabled(!registry.isReady)
             Toggle(localized("Allow Shell Scripts"), isOn: Binding(get: { registry.allowsShellScripts }, set: { registry.setAllowsShellScripts($0) }))
                 .disabled(!registry.isReady)
+            // The private windows' events reach the user's hooks only while this is on; their runs' records stay in memory.
+            Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { registry.allowsPrivateWindows }, set: { registry.setAllowsPrivateWindows($0) }))
+                .disabled(!registry.isReady)
+                .help(localized("Hooks also run in private sessions covered by their filters. They reach only that session, and their activity stays in memory."))
+            Toggle(localized("Confirm with Touch ID"), isOn: Binding(get: { registry.confirmsWithTouchID }, set: { registry.setConfirmsWithTouchID($0) }))
+                .disabled(!registry.isReady)
             if let notice = registry.notice {
                 HStack(alignment: .firstTextBaseline) {
                     Text(HookSummary.sentence(for: notice)).foregroundStyle(.secondary)
@@ -69,7 +75,7 @@ struct AgentHooksPage: View {
                     .disabled(!registry.isReady)
             }
         } footer: {
-            formFootnote(localized("A hook runs a script when something happens in a tab, such as a new tab loading its first page. Hooks run one after another, in this list's order, after Arch's own AI features. While Run Hooks is off, no hook runs. A shell script runs outside Arch's sandbox with your rights, only while Allow Shell Scripts is on and after you trust its file with Touch ID or your login password."))
+            formFootnote(localized("A hook runs a script when something happens in a tab, such as a new tab loading its first page. Hooks run one after another, in this list's order, after Arch's own AI features. While Run Hooks is off, no hook runs. A shell script runs outside Arch's sandbox with your rights, only while Allow Shell Scripts is on and after you trust its file. With Confirm with Touch ID on, trusting a shell script and adding a program's hook ask for Touch ID or your login password."))
         }
         Section {
             if registry.hooks.isEmpty {
@@ -151,6 +157,12 @@ struct AgentHooksPage: View {
                     }
                     if let reason = hook.state.pauseReason {
                         pauseRow(for: hook, reason: reason)
+                    } else if registry.lastRuns[hook.id]?.last?.code == "unknownProvider" {
+                        // The hook stays on; its runs wait for the review of the provider they would reach.
+                        HStack {
+                            Text(HookSummary.sentence(for: .unknownProvider)).font(.caption).foregroundStyle(.orange)
+                            reviewProvidersButton(for: hook)
+                        }
                     }
                 }
                 Spacer()
@@ -166,19 +178,24 @@ struct AgentHooksPage: View {
             case .scriptChanged:
                 Button(localized("Review")) { edit(hook, reviewing: true) }
             case .unknownProvider:
-                Button(localized("Review")) {
-                    let providers = registry.providersForReview(of: hook.id)
-                    guard !providers.isEmpty else { return registry.resume(hook.id) }
-                    let settings = AIService.shared.settings
-                    let described = providers.map { item in settings.providers.first { $0.id == item.id }.map(HookSummary.review(of:)) ?? item.id.rawValue }
-                    providerReview = ProviderReview(hook: hook.id, providers: providers, description: ([HookSummary.reviewIntro] + described).joined(separator: "\n\n"))
-                }
+                reviewProvidersButton(for: hook)
             // Allow Shell Scripts resumes the shell hooks it paused.
             case .user, .needsNewerArch, .shellScriptsOff:
                 EmptyView()
             default:
                 Button(localized("Resume")) { registry.resume(hook.id) }
             }
+        }
+    }
+
+    /// Review shows the providers the hook's route would reach that Arch did not see the user set up; with none left, it resumes a hook an earlier Arch paused for them.
+    private func reviewProvidersButton(for hook: Hook) -> some View {
+        Button(localized("Review")) {
+            let providers = registry.providersForReview(of: hook.id)
+            guard !providers.isEmpty else { return registry.resume(hook.id) }
+            let settings = AIService.shared.settings
+            let described = providers.map { item in settings.providers.first { $0.id == item.id }.map(HookSummary.review(of:)) ?? item.id.rawValue }
+            providerReview = ProviderReview(hook: hook.id, providers: providers, description: ([HookSummary.reviewIntro] + described).joined(separator: "\n\n"))
         }
     }
 
@@ -328,10 +345,9 @@ enum HookScriptActions {
                                matchesDigest: file.matchesDigest)
     }
 
-    /// A copy for after the list's last hook, with the original's script, switched on and the user's. Refused for a file that is missing or changed outside Arch, and for an outside program's hook, whose copy would lose the caps of its origin.
+    /// A copy for after the list's last hook, with the original's script, switched on and the user's, also of an outside program's hook. Refused for a file that is missing or changed outside Arch.
     static func copy(of hook: Hook, file: HookScriptFile?) throws -> (hook: Hook, script: Data) {
         let name = "\u{201C}\(hook.name)\u{201D}"
-        guard !hook.origin.isOutsideProgram else { throw Refusal(sentence: localized("Hooks that other programs added cannot be duplicated.")) }
         guard !hook.script.isShell else { throw Refusal(sentence: localized("A shell script is trusted for its own hook only. Make a new hook with its file instead.")) }
         guard let file else { throw Refusal(sentence: localized("Arch cannot read the script of \(name).")) }
         guard file.matchesDigest else { throw Refusal(sentence: localized("The script of \(name) changed outside Arch. Review it before you duplicate the hook.")) }
@@ -539,7 +555,7 @@ enum HookSummary {
     static func sentence(for reason: HookPauseReason) -> String {
         switch reason {
         case .user: return localized("Paused.")
-        case .failures: return localized("Paused after \(HookRegistry.failuresBeforePause) failed runs in a row.")
+        case .failures: return localized("Paused after failed runs in a row.")
         case .providerErrors: return localized("Paused after repeated errors from its model's provider.")
         case .ranTooOften: return localized("This hook ran too often, so Arch paused it.")
         case .stopAllAgents: return localized("Paused by Stop All Agents.")

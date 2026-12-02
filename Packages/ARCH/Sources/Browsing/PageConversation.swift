@@ -75,10 +75,13 @@ final class PageConversation: ObservableObject {
     private var replyDocumentID: UUID?
     private var lastPageDocumentID: UUID?
     private let documentID: () -> UUID?
+    /// Whether the tab is a private window's, whose page text and questions stay out of the AI interface's Activity content (`AIRequest.recordsContent`).
+    private let isPrivate: Bool
     private var task: Task<Void, Never>?
     private var answeringID: Exchange.ID?
 
-    init(feature: AIFeatureID, tabID: UUID, instructions: String, pages: any AIPageSource, client: any AIClient, documentID: @escaping () -> UUID? = { nil }) {
+    init(feature: AIFeatureID, tabID: UUID, instructions: String, pages: any AIPageSource, client: any AIClient, documentID: @escaping () -> UUID? = { nil }, isPrivate: Bool = false) {
+        self.isPrivate = isPrivate
         self.feature = feature
         self.tabID = tabID
         self.instructions = instructions
@@ -179,7 +182,7 @@ final class PageConversation: ObservableObject {
             update(id) { $0.state = .sent }
             let question = AIMessage(role: .user, parts: parts)
             var reply = ""
-            for try await event in client.stream(AIRequest(feature: feature, instructions: instructions, messages: history + [question])) {
+            for try await event in client.stream(AIRequest(feature: feature, instructions: instructions, messages: history + [question], recordsContent: !isPrivate)) {
                 try Task.checkCancellation()
                 switch event {
                 case .waiting(let reason):

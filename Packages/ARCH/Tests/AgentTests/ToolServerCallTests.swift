@@ -107,5 +107,14 @@ import Testing
         session.setMode(.readOnly)
         #expect(await tools.run(AgentToolCall(name: "propose_hook", arguments: arguments)).status == .refused)
         #expect(registrar.sessionProposals.count == 2)
+        // A session's hook may read titles and pages and keep nothing, which a program's may not.
+        session.setMode(.actInAgentTabs)
+        let options = #"{"prompt":"Read it.","model":{"tier":"fast"},"tabAccess":"page","tools":["read_text"],"record":"none"}"#
+        let reading: [String: AgentJSON] = ["name": "Read pages", "event": "pageLoaded", "permissions": ["tabs", "agent"], "record": "none",
+                                            "agent_options": .string(options), "script": .string(script)]
+        let read = await tools.run(AgentToolCall(name: "propose_hook", arguments: reading))
+        #expect(read.status == .ok, "\(read.text)")
+        let (readingProposal, _) = try #require(registrar.sessionProposals.last)
+        #expect(readingProposal.readsTabs && readingProposal.record == .none && readingProposal.agent?.tabAccess == .page)
     }
 }

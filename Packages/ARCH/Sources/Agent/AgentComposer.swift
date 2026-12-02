@@ -85,6 +85,8 @@ public struct AgentReaderExcerpt: Equatable {
     public let id = UUID()
     public var personaID: UUID
     public var spaceID: UUID
+    /// The private window's session a draft of a private window starts its task in, whose ID `personaID` and `spaceID` then hold; nil for a Persona's space.
+    public var privateSessionID: UUID?
     /// The "Persona / Space" name when this draft was created.
     public var place: String
     /// The document reviewed when this draft opened.
@@ -105,9 +107,10 @@ public struct AgentReaderExcerpt: Equatable {
 
     public nonisolated static func == (lhs: AgentComposerContext, rhs: AgentComposerContext) -> Bool { lhs === rhs }
 
-    public init(personaID: UUID, spaceID: UUID, place: String, tab: AgentTabInfo?, text: String = "", problem: String? = nil) {
+    public init(personaID: UUID, spaceID: UUID, place: String, tab: AgentTabInfo?, text: String = "", problem: String? = nil, privateSessionID: UUID? = nil) {
         self.personaID = personaID
         self.spaceID = spaceID
+        self.privateSessionID = privateSessionID
         self.place = place
         self.tab = tab
         self.text = text
@@ -126,6 +129,7 @@ public struct AgentReaderExcerpt: Equatable {
         var start = AgentService.SessionStart(task: task, personaID: personaID, spaceID: spaceID, attachedTabIDs: tab.map { [$0.id] } ?? [],
                                               mode: mode, model: nil, effort: nil)
         start.reviewedDocument = tab
+        start.privateSessionID = privateSessionID
         return start
     }
 }
@@ -236,7 +240,8 @@ public struct AgentComposer: View {
                     AgentAttachButton(draft: $context.text)
                     modeMenu
                     modelMenu
-                    moreMenu
+                    // A private window's task runs in its private session, where the Agents Persona has no place.
+                    if context.privateSessionID == nil { moreMenu }
                     Spacer(minLength: 0)
                     AgentRoundButton(symbol: "arrow.up",
                                      isEnabled: selectedModel != nil && !context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -369,14 +374,17 @@ public struct AgentComposer: View {
             // Checked while the chosen mode is the one every new session starts in; checking it makes it so, as Settings ▸ AI ▸ Agents does.
             Toggle(localized("Always Run in This Mode"), isOn: Binding(get: { service.newSessionMode == chosenMode }, set: { if $0 { service.setNewSessionMode(chosenMode) } }))
                 .disabled(!service.canChangeSettings)
-            Divider()
-            // The user's tabs the agent reaches: in Always Allow it acts in all of them, in the other modes it acts in one the user shares for acting.
-            Picker(localized("Tabs"), selection: Binding(get: { chosenTabRange }, set: { context.tabRange = $0 })) {
-                ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            // A private window's session reaches that window's tabs whatever its range, so its composer offers none.
+            if context.privateSessionID == nil {
+                Divider()
+                // The user's tabs the agent reaches: in Always Allow it acts in all of them, in the other modes it acts in one the user shares for acting.
+                Picker(localized("Tabs"), selection: Binding(get: { chosenTabRange }, set: { context.tabRange = $0 })) {
+                    ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Toggle(localized("Always Use This Range"), isOn: Binding(get: { service.settings.newSessionTabRange == chosenTabRange }, set: { if $0 { service.setNewSessionTabRange(chosenTabRange) } }))
+                    .disabled(!service.canChangeSettings)
             }
-            .pickerStyle(.inline)
-            Toggle(localized("Always Use This Range"), isOn: Binding(get: { service.settings.newSessionTabRange == chosenTabRange }, set: { if $0 { service.setNewSessionTabRange(chosenTabRange) } }))
-                .disabled(!service.canChangeSettings)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "shield")
@@ -536,6 +544,7 @@ public struct AgentComposer: View {
                                               mode: chosenMode, model: context.model, effort: context.effort.flatMap { effortLevels.contains($0) ? $0 : nil },
                                               usesAgentsPersona: context.usesAgentsPersona)
         start.tabRange = chosenTabRange
+        start.privateSessionID = context.privateSessionID
         if !attached.isEmpty { start.reviewedDocument = attachableTab }
         if context.sharesExcerpt, let excerpt = context.readerExcerpt, attached.contains(excerpt.tabID) { start.readerExcerpt = excerpt }
         do {

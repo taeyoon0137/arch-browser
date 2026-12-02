@@ -58,17 +58,8 @@ import Testing
         let cases: [(String, String)] = [
             ("[]", "The reply must be a JSON object with a manifest object and a files object."),
             ("{", "The reply is not valid JSON."),
-            (reply(["sites": ["https://example.org/*"]]), "plugin.json: sites is not offered to plugins that AI writes."),
-            (reply(["contributes": ["pageScripts": [["matches": ["<all_urls>"], "js": ["page.js"]]]]]),
-             "plugin.json: contributes.pageScripts is not offered to plugins that AI writes."),
-            (reply(["permissions": ["tabs", "ai"]]), "plugin.json: permissions lists “ai”, which is not offered to plugins that AI writes."),
-            (reply(["permissions": [["ai": ["page"]]]]), "plugin.json: permissions lists “ai”, which is not offered to plugins that AI writes."),
-            (reply(["permissions": ["network"]]), "plugin.json: permissions lists “network”, which is not offered to plugins that AI writes."),
-            (reply(["permissions": [["network": ["api.example.com"]]]]), "plugin.json: permissions lists “network”, which is not offered to plugins that AI writes."),
-            (reply(files: ["lib/background.js": ""]), "files names “lib/background.js”, which is not a plain file name that ends in .js."),
-            (reply(files: ["notes.txt": ""]), "files names “notes.txt”, which is not a plain file name that ends in .js."),
-            (reply(files: ["background.js": "", "format.js": ""]),
-             "files names “format.js”, which is not the manifest\u{2019}s background script. Only the background script runs, so put all the code in it."),
+            (reply(files: ["../background.js": ""]), "“../background.js” is not a path inside the package."),
+            (reply(files: ["plugin.json": "{}"]), "files must not replace plugin.json; use the manifest object."),
             (reply(files: ["background.js": 1]), "files.background.js must be text."),
             // Staging checks what it checks for every package.
             (reply(["permissions": ["camera"]]), "plugin.json: permissions lists “camera”, which Arch does not grant."),
@@ -83,10 +74,20 @@ import Testing
         #expect(stagedPackages().isEmpty)
     }
 
-    @Test func endsAtOnceWithAReplyLargerThanAPlugin() async throws {
-        let (composer, _) = composer(replying: [reply(files: ["background.js": "//" + String(repeating: "a", count: 256 * 1024)])])
-        await #expect(throws: PluginComposerError.unusableReply("The plugin\u{2019}s files come to more than 256 KB.")) { try await composer.write(request) }
-        #expect(log.requests.count == 1 && stagedPackages().isEmpty)
+    @Test func stagesOrdinaryPermissionsPageScriptsAndLargePackages() async throws {
+        let script = "//" + String(repeating: "a", count: 256 * 1024)
+        let (composer, _) = composer(replying: [reply([
+            "background": "lib/background.js",
+            "sites": ["https://example.org/*"],
+            "permissions": ["ai", "agent.browse", ["network": ["localhost"]]],
+            "contributes": ["pageScripts": [["matches": ["https://example.org/*"], "js": ["page.js"]]]],
+        ], files: ["lib/background.js": script, "page.js": "document.title;", "notes.txt": "Package notes"])])
+        let package = try await composer.write(request)
+        #expect(package.manifest.permissions == [.ai, .agentBrowse, .network])
+        #expect(package.manifest.contributions.pageScripts.count == 1)
+        #expect(package.text(of: "lib/background.js") == script)
+        #expect(package.files.contains("notes.txt"))
+        #expect(log.requests.count == 1 && stagedPackages().count == 1)
     }
 
     @Test func endsAtOnceWithAReplyCutAtTheLengthLimit() async throws {

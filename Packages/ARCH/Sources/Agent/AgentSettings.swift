@@ -4,13 +4,16 @@ import AgentControl
 import Foundation
 
 /// The agent settings and persistent grants stored in `agent.json`.
-/// Which of the user's tabs an in-app session may reach: its own Persona's, or every Persona's. Always Allow acts in each of them without asking; the other modes read them after list_tabs and act in one after the user shares it for acting with request_tab.
+/// Which of the user's tabs an in-app session may reach: its own space's, its own Persona's, or every Persona's. Always Allow acts in each of them without asking; the other modes read them after list_tabs and act in one after the user shares it for acting with request_tab.
 public enum AgentTabRange: String, Codable, CaseIterable, Sendable {
+    /// The tabs of the session's own space.
+    case space
     case persona
     case allPersonas
 
     public var localizedTitle: String {
         switch self {
+        case .space: return localized("This Space\u{2019}s Tabs")
         case .persona: return localized("This Persona\u{2019}s Tabs")
         case .allPersonas: return localized("All Personas\u{2019} Tabs")
         }
@@ -41,11 +44,22 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     /// Instructions: the user's text for every in-app task, and texts for pages that a pattern matches (`AgentInstructions.swift`).
     public var instructions = ""
     public var siteInstructions: [AgentSiteInstruction] = []
+    /// How long an outside client's card and the grant and hook sheets stay open, in minutes, among `AgentLimits.outsideApprovalMinuteChoices`.
+    public var outsideApprovalMinutes = AgentLimits.outsideApprovalDefaultMinutes
+    /// How long an in-app session's card and its wait while the user holds the session stay open, in minutes, among `AgentLimits.inAppApprovalMinuteChoices`.
+    public var inAppApprovalMinutes = AgentLimits.inAppApprovalMinutes
+    /// How soon an outside client's call that waits for the user answers `approvalPending`, in seconds, among `AgentLimits.callAnswerSecondChoices`.
+    public var callAnswerSeconds = AgentLimits.callAnswerSeconds
+    /// How long an in-app session's CLI waits for Arch's tool server to start, in seconds, among `AgentLimits.toolServerStartSecondChoices`.
+    public var toolServerStartSeconds = AgentLimits.toolServerStartSeconds
+    /// Ask for Touch ID When Allowing Programs: whether Allow on the grant sheet asks for Touch ID or the login password, for the grants `AgentGrantChoice.needsAuthentication` names. Off until the user turns it on.
+    public var grantsAskForTouchID = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
+        case outsideApprovalMinutes, inAppApprovalMinutes, callAnswerSeconds, toolServerStartSeconds, grantsAskForTouchID
     }
 
     /// A field that a hand-written file or an earlier build lacks takes its default.
@@ -65,6 +79,11 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
         instructions = try container.decodeIfPresent(String.self, forKey: .instructions) ?? ""
         siteInstructions = try container.decodeIfPresent([AgentSiteInstruction].self, forKey: .siteInstructions) ?? []
+        outsideApprovalMinutes = try container.decodeIfPresent(Int.self, forKey: .outsideApprovalMinutes) ?? AgentLimits.outsideApprovalDefaultMinutes
+        inAppApprovalMinutes = try container.decodeIfPresent(Int.self, forKey: .inAppApprovalMinutes) ?? AgentLimits.inAppApprovalMinutes
+        callAnswerSeconds = try container.decodeIfPresent(Int.self, forKey: .callAnswerSeconds) ?? AgentLimits.callAnswerSeconds
+        toolServerStartSeconds = try container.decodeIfPresent(Int.self, forKey: .toolServerStartSeconds) ?? AgentLimits.toolServerStartSeconds
+        grantsAskForTouchID = try container.decodeIfPresent(Bool.self, forKey: .grantsAskForTouchID) ?? false
     }
     /// Older builds ignore explicit scopes rather than widening them to the primary Persona.
     public func encode(to encoder: Encoder) throws {
@@ -82,6 +101,11 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encode(inAppAgentsUseToolServers, forKey: .inAppAgentsUseToolServers)
         try container.encode(instructions, forKey: .instructions)
         try container.encode(siteInstructions, forKey: .siteInstructions)
+        try container.encode(outsideApprovalMinutes, forKey: .outsideApprovalMinutes)
+        try container.encode(inAppApprovalMinutes, forKey: .inAppApprovalMinutes)
+        try container.encode(callAnswerSeconds, forKey: .callAnswerSeconds)
+        try container.encode(toolServerStartSeconds, forKey: .toolServerStartSeconds)
+        try container.encode(grantsAskForTouchID, forKey: .grantsAskForTouchID)
     }
 }
 

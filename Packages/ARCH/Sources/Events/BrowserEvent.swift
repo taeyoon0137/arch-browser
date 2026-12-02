@@ -198,7 +198,7 @@ public struct BrowserEventCause: Codable, Hashable, Sendable {
     }
 
     public var origin: Origin
-    /// The hooks whose runs led to this change, oldest first, at most three.
+    /// The hooks whose runs led to this change, oldest first, each at most once.
     public var hookChain: [UUID]
 
     public init(origin: Origin, hookChain: [UUID] = []) {

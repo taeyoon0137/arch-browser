@@ -71,8 +71,14 @@ final class SessionWebExtensionHost: WebExtensionHost {
     /// One of the Persona's windows as its extensions see it: its identity, the space its tabs belong to, its tabs in order, its active tab, and the window that shows it.
     private typealias ExtensionWindow = (id: UUID, space: Space, tabs: [Tab], active: Tab?, showing: BrowserWindowModel?)
 
-    /// Each space of the Persona, with the first main window that shows it, and then each small window of the Persona, with its one tab, as its extensions' windows. A space's identity is its window's. A restored tab that no window has shown has no page for the engines to list, so it joins its window once its page loads, and an index among a window's tabs counts only the tabs that have pages.
+    /// Each space of the Persona, with the first main window that shows it, and then each small window of the Persona, with its one tab, as its extensions' windows. A space's identity is its window's. A restored tab that no window has shown has no page for the engines to list, so it joins its window once its page loads, and an index among a window's tabs counts only the tabs that have pages. For a private window's session that the user opened, whose runtime runs the extensions the user allows in private windows, its window with its tabs, under the identity of its session, which stands in for its space.
     private func extensionWindows(of personaID: Persona.ID, in session: BrowserSession) -> [ExtensionWindow] {
+        if session.hasPrivateSession(personaID) {
+            return session.windows.filter { $0.privateSessionID == personaID }.map { window in
+                let tabs = window.privateTabs.filter(\.isLoaded)
+                return (window.id, window.currentSpace, tabs, window.selectedTab.flatMap { tab in tabs.first { $0 === tab } }, window)
+            }
+        }
         let spaces = session.spaces.filter { $0.resolvedPersonaID == personaID }
         // A favorite's tab belongs to no space: it is in the Persona's space where a window shows it, or else in the Persona's first space.
         let favoriteTabs = Dictionary(grouping: session.openFavoriteTabs.filter { !$0.isPrivate && $0.personaID == personaID }) { tab in
@@ -100,7 +106,8 @@ final class SessionWebExtensionHost: WebExtensionHost {
 
     /// The window that last became main as the Persona's extensions see it, when it is the Persona's: a small window itself, or else the space of a main window.
     private func focusedWindowID(of personaID: Persona.ID, in session: BrowserSession) -> UUID? {
-        guard let window = session.windows.first, !window.isPrivate, window.personaID == personaID else { return nil }
+        guard let window = session.windows.first, window.personaID == personaID else { return nil }
+        if window.isPrivate { return window.id }
         return window.kind == .small ? window.id : window.currentSpaceID
     }
 
@@ -115,12 +122,16 @@ final class SessionWebExtensionHost: WebExtensionHost {
     }
 
     func webContents(ofTab id: UUID) -> (any EngineWebContents)? {
-        session?.allTabs.first { $0.id == id && !$0.isPrivate }?.webContents
+        tab(withID: id)?.webContents
     }
 
     /// The window that shows the tab selects it again, or else the front main window that shows the tab's space, which the extensions see as the tab's window, so that another window keeps its space; otherwise a window selects it as for a tab no window shows, which takes a favorite's tab to a window of its Persona.
     func activate(_ tab: any EngineWebContents) {
         guard let session, let tab = self.tab(tab) else { return }
+        if let id = tab.privateSessionID {
+            session.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == tab.id } }?.selectTab(tab.id)
+            return
+        }
         if let window = session.window(showing: tab) ?? session.windows.first(where: { !$0.isPrivate && $0.kind == .main && $0.currentSpaceID == tab.spaceID }) {
             window.selectTab(tab.id)
         } else {
@@ -137,14 +148,21 @@ final class SessionWebExtensionHost: WebExtensionHost {
 
     func present(_ popup: EngineExtensionPopup, for tab: (any EngineWebContents)?) -> Bool {
         guard let session else { return false }
-        let window = if let tab { self.tab(tab).flatMap(session.window(showing:)) } else { session.windows.first }
-        guard let window, !window.isPrivate, let anchor = window.siteControlAnchor(window.siteSettingsButtonView) else { return false }
+        let window = if let tab { self.tab(tab).flatMap { tab in tab.privateSessionID.flatMap { id in session.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == tab.id } } } ?? session.window(showing: tab) } } else { session.windows.first }
+        guard let window, let anchor = window.siteControlAnchor(window.siteSettingsButtonView) else { return false }
         ExtensionPopupPresenter.present(popup, relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
         return true
     }
 
     /// The tab opens among the space's open tabs, a small window's space for a small window, which holds one tab: before the tab at `index` among the space's tabs of the engine when that one is an open tab outside folders and the window is a space, else after the space's active tab when that one is, else at their end. The extensions hear of it at once, before the completion. It downloads as a tab that the user opens does, as other browsers download what an extension's tabs open: a file at its address downloads as a normal download, and its pages' downloads go through the tab's gate, whose first goes on (`PageDownloadGate`). Arch cannot tell a `tabs.create` that the user's click in the extension's popup or options page starts from the extension's own call, so neither is held as a script plugin's tab is.
     func openTab(_ url: URL?, in engine: EngineKind, persona: PersonaID, window windowID: UUID?, active: Bool, index: Int?, completion: @escaping ((any EngineWebContents)?) -> Void) {
+        // A private window's extension opens its tab in that window, in the window's session.
+        if let session, session.hasPrivateSession(persona) {
+            guard let window = session.windows.first(where: { $0.privateSessionID == persona && (windowID == nil || $0.id == windowID) }),
+                  let tab = session.openPrivateTab(url: url, in: window, ownerID: window.privateOwnerID, engine: engine, select: active) else { return completion(nil) }
+            reportToEveryPersona()
+            return completion(tab.webContents)
+        }
         guard let session, session.personas.contains(where: { $0.id == persona }) else { return completion(nil) }
         let windows = extensionWindows(of: persona, in: session)
         let named = windows.first { $0.id == windowID }
@@ -166,6 +184,16 @@ final class SessionWebExtensionHost: WebExtensionHost {
 
     /// A small window with the page, or the new tab page for none, as its one tab, which belongs to the Persona's focused space or its preferred one; extensions see it as a new window that lists only that tab. A request for several pages opens nothing, since a small window holds one tab. Without `focused`, the window that was key stays key. Its tab downloads as one that `openTab` opens does.
     func openWindow(with urls: [URL], in engine: EngineKind, persona: PersonaID, focused: Bool, completion: @escaping (UUID?) -> Void) {
+        // A private extension opens another window in its isolated session, which its controller can report and reach.
+        if let session, session.hasPrivateSession(persona) {
+            let keyWindow = NSApp.keyWindow
+            guard let window = session.makeWindow(inPrivateSession: persona) else { return completion(nil) }
+            for url in urls { _ = session.openPrivateTab(url: url, in: window, ownerID: window.privateOwnerID, engine: engine) }
+            if urls.isEmpty { _ = session.openPrivateTab(url: nil, in: window, ownerID: window.privateOwnerID, engine: engine) }
+            if focused { window.nsWindow?.makeKeyAndOrderFront(nil) } else { keyWindow?.makeKeyAndOrderFront(nil) }
+            reportToEveryPersona()
+            return completion(window.id)
+        }
         guard let session, session.personas.contains(where: { $0.id == persona }), urls.count <= 1 else { return completion(nil) }
         let space = focusedSpace(of: persona, in: session) ?? session.preferredSpace(in: persona)
         let keyWindow = NSApp.keyWindow
@@ -177,7 +205,7 @@ final class SessionWebExtensionHost: WebExtensionHost {
 
     /// Shows the question as a card over the tab, or without a tab over the tab of the window that last became main. A question for a tab that has closed, or without any tab, gets the safe answer. The card shows the extension's action icon for the tab as the site settings popover does, or the extension symbol without one.
     func ask(_ question: WebExtensionQuestion, for tab: (any EngineWebContents)?, completion: @escaping (Bool) -> Void) {
-        guard let session, let tab = if let tab { self.tab(tab) } else { session.focusedTab }, !tab.isPrivate else { return completion(false) }
+        guard let session, let tab = if let tab { self.tab(tab) } else { session.focusedTab }, tab.privateSessionID.map(session.hasPrivateSession) ?? true else { return completion(false) }
         let icon = question.pluginID.flatMap { id in session.webExtensions(in: tab.personaID)?.actions(for: tab.webContents).first { $0.id == id }?.action?.icon }
         let content = TabPromptContent.extensionQuestion(question, icon: icon, identity: PromptSiteIdentity.make(for: tab.url, in: tab))
         session.enqueuePrompt(content, for: tab) { completion(TabPromptContent.extensionAnswer($0)) }
@@ -192,8 +220,14 @@ final class SessionWebExtensionHost: WebExtensionHost {
         session.installFromWebStore?(persona, space?.id, id)
     }
 
-    /// The open tab whose web contents `webContents` is.
+    /// The open tab whose web contents `webContents` is: outside private windows, or in a private window the user opened, whose profiles only the window's runtime's extensions run in.
     private func tab(_ webContents: any EngineWebContents) -> Tab? {
-        session?.allTabs.first { $0.webContents === webContents && !$0.isPrivate }
+        guard let session else { return nil }
+        return session.allTabs.first { $0.webContents === webContents && ($0.privateSessionID.map(session.hasPrivateSession) ?? true) }
+    }
+
+    private func tab(withID id: UUID) -> Tab? {
+        guard let session else { return nil }
+        return session.allTabs.first { $0.id == id && ($0.privateSessionID.map(session.hasPrivateSession) ?? true) }
     }
 }

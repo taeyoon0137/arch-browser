@@ -4,9 +4,6 @@ import AgentControl
 import Foundation
 
 extension AgentService {
-    /// How long a card about one of the user's servers' tools waits before it counts as denied.
-    static let toolServerCallWindow: TimeInterval = 300
-
     func answerToolServerCall(_ permission: AIAgentToolPermission, in session: AgentSession) async -> AIAgentToolPermission.Answer {
         guard !session.hasEnded, session.isTurnRunning, !session.isTakenOver else {
             return .deny("The session is not running a turn, so Arch did not run this tool.")
@@ -24,7 +21,7 @@ extension AgentService {
         var card = AgentApproval(ownerID: session.id, clientName: session.title, isOutsideClient: false, kind: .toolServerCall, isSensitive: false,
                                  offers: [.allowOnce, .allowForSession, .deny, .denyAndStop],
                                  action: "Use \(name) on \(permission.server)", exactText: permission.input,
-                                 createdAt: now, deadline: now.addingTimeInterval(Self.toolServerCallWindow))
+                                 createdAt: now, deadline: now.addingTimeInterval(sessionQuestionWindow))
         card.displayAction = AgentCardText.toolServerCall(name: name, server: permission.server)
         let answer = await approvals.request(card)
         guard !session.hasEnded, !session.isTakenOver else { return .deny("The session ended before the user answered.") }

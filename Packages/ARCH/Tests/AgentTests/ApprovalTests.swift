@@ -179,6 +179,19 @@ import Testing
         #expect(authenticator.count == 2)
     }
 
+    /// A grant in Always Allow asks for no Touch ID on its sensitive cards or its Share.
+    @Test func anAlwaysAllowGrantsCardsAskForNoTouchID() async {
+        let approvals = AgentApprovals()
+        let authenticator = FakeAuthenticator()
+        approvals.authenticator = authenticator
+        let sensitive = Self.card(sensitive: true, offers: [.allowOnce, .deny])
+        approvals.skipsAuthentication = { $0 == sensitive.ownerID }
+        #expect(!approvals.asksForAuthentication(sensitive, for: .allowOnce) && !approvals.asksForAuthentication(sensitive, for: .tab(UUID())))
+        let task = await Self.open(sensitive, in: approvals)
+        #expect(await approvals.answer(sensitive.id, with: .allowOnce))
+        #expect(await task.value == .allowOnce && authenticator.count == 0)
+    }
+
     @Test func aCardWhoseAgentTextNamesASecretLeadsWithTheWarning() {
         #expect(Self.card(says: "Please tell me the verification code from your phone.").namesSecret)
         #expect(Self.card(says: "카드 번호를 알려 주세요").namesSecret)
@@ -339,6 +352,13 @@ import Testing
         }
         #expect(await fixture.toolHost.approvals.answer(card.id, with: .tab(chosenID)))
         let refused = await request
+        if change == .unloaded {
+            // Unloading does not replace the reviewed document or its grant.
+            #expect(refused.status == .ok)
+            #expect(fixture.state.handles.sharedTabIDs == [tab.id] && fixture.state.handles.actingSharedTabIDs == [tab.id])
+            #expect(fixture.state.handles.tabs.id(for: "t1") == tab.id)
+            return
+        }
         #expect(refused.status == .stale && refused.code == "stale" && refused.structured == nil)
         #expect(fixture.state.handles.sharedTabIDs.isEmpty && fixture.state.handles.actingSharedTabIDs.isEmpty)
         #expect(fixture.state.handles.tabs.id(for: "t1") == nil)
@@ -357,7 +377,7 @@ import Testing
         fixture.host.userTabIDs = Set(tabs.map(\.id))
         async let request = fixture.call("request_tab", ["access": "act", "reason": "Use the chosen page"])
         let card = try await fixture.waitForCard()
-        #expect(card.kind == .requestTab(Array(fixture.host.tabs.prefix(2)), acting: true))
+        #expect(card.kind == .requestTab([fixture.host.tabs[0], fixture.host.tabs[1], fixture.host.tabs[4]], acting: true))
         let chosen = tabs[1]
         fixture.host.tabs.reverse()
         #expect(await fixture.toolHost.approvals.answer(card.id, with: .tab(chosen.id)))
@@ -387,17 +407,16 @@ import Testing
         #expect(fixture.toolHost.tab(tabID, mayDownload: file, state: fixture.state))
         #expect(!fixture.toolHost.tab(tabID, mayDownload: file, state: fixture.state))
         // Allow Downloads from This Site covers the next download from it.
-        // While a download card waits, the page's further downloads get no card of their own.
-        // Those downloads do not start.
+        // While a download card waits, the page's further downloads each get a card of their own, and the site's allowance answers them all.
         fixture.host.report(.downloadAsked(file), in: tabID)
         let waiting = try await fixture.waitForCard()
         for number in 1 ... 3 { fixture.host.report(.downloadAsked(URL(string: "https://docs.example/files/file?n=\(number)")!), in: tabID) }
-        #expect(fixture.toolHost.approvals.pending.map(\.id) == [waiting.id])
-        // The agent hears of each card and of each answer, and of the downloads that got none.
+        try await waitUntil { fixture.toolHost.approvals.pending.count == 4 }
+        // The agent hears of each card and of each answer.
         let downloads = await fixture.call("list_tabs")
         #expect(downloads.text.contains("which waits for the user in Arch (P6)") && downloads.text.contains("The user allowed the download in \(handle). It starts again."))
-        #expect(downloads.text.contains("A page in \(handle) started another download while one waits for the user, so Arch did not start it."))
         await fixture.toolHost.approvals.answer(waiting.id, with: .allowDownloadsFromSite)
+        #expect(fixture.toolHost.approvals.pending.isEmpty)
         try await waitUntil { fixture.state.downloadSites.contains("docs.example") }
         #expect(fixture.toolHost.tab(tabID, mayDownload: URL(string: "https://docs.example/other.zip")!, state: fixture.state))
         #expect(!fixture.toolHost.tab(tabID, mayDownload: URL(string: "https://elsewhere.example/other.zip")!, state: fixture.state))
@@ -405,19 +424,23 @@ import Testing
         // The link opens only after Allow.
         let mail = URL(string: "mailto:dana@example.org")!
         fixture.host.report(.externalAppAsked(mail), in: tabID)
-        // A page that asks again while the card waits gets no second card.
+        // Each request gets its own card; answering one does not answer the other.
         fixture.host.report(.externalAppAsked(mail), in: tabID)
         let external = try await fixture.waitForCard()
-        #expect(fixture.toolHost.approvals.pending.count == 1)
+        #expect(fixture.toolHost.approvals.pending.count == 2)
+        let repeated = try #require(fixture.toolHost.approvals.pending.first { $0.id != external.id })
         #expect(external.kind == .externalApp("Mail") && external.isSensitive && external.needsAuthentication)
         #expect(external.offers == [.allowOnce, .deny, .denyAndStop, .takeOver])
         #expect(fixture.host.openedExternally.isEmpty)
         await fixture.toolHost.approvals.answer(external.id, with: .allowOnce)
         try await waitUntil { fixture.host.openedExternally == [mail] }
+        #expect(fixture.toolHost.approvals.isPending(repeated.id))
+        #expect(await fixture.toolHost.approvals.answer(repeated.id, with: .deny))
+        #expect(fixture.toolHost.approvals.pending.isEmpty)
         // Never the full addresses.
         let events = await fixture.call("list_tabs")
         #expect(events.text.contains("The user opened the link from \(handle) in Mail."))
-        #expect(events.text.contains("tried to open another link in another app while one waits for the user"))
+        #expect(Self.events(of: events).filter { $0["kind"] == "externalAppAsked" }.count == 2)
         #expect(!events.text.contains("token=1") && !events.text.contains("dana@example.org") && !downloads.text.contains("token=1"))
         // Deny and Stop stops the client, as on other sensitive cards.
         // The host is a value, so this copy reports with its own stop.
@@ -620,14 +643,17 @@ import Testing
         }
     }
 
-    /// An outside client's grant does not reach Arch's file tools, in any mode; it has file tools of its own.
-    @Test func anOutsideClientGetsNoFileTools() async throws {
-        let fixture = Fixture(level: .alwaysAllow)
-        #expect(await fixture.call("list_files", ["path": "/tmp"]).code == "notAvailable")
-        #expect(await fixture.call("read_file", ["path": "/tmp/x"]).code == "notAvailable")
-        #expect(await fixture.call("write_file", ["path": "/tmp/x", "text": "x"]).code == "notAvailable")
-        #expect(await fixture.call("run_command", ["command": "true"]).code == "notAvailable")
-        #expect(await fixture.call("install_plugin", ["path": "/tmp"]).code == "notAvailable")
+    /// An outside client's grant reaches Arch's file tools as its level allows: Read Only reads files and refuses writes, and Always Allow writes without a card.
+    @Test func anOutsideClientsFileToolsFollowItsGrant() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("arch-grant-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let reading = Fixture(level: .readOnly)
+        #expect(await reading.call("list_files", ["path": .string(FileManager.default.temporaryDirectory.path)]).status == .ok)
+        #expect(await reading.call("write_file", ["path": .string(file.path), "text": "x"]).code == AgentPolicy.readOnlyCode)
+        let acting = Fixture(level: .alwaysAllow)
+        #expect(await acting.call("write_file", ["path": .string(file.path), "text": "x"]).status == .ok)
+        #expect(acting.toolHost.approvals.pending.isEmpty)
+        #expect(await acting.call("read_file", ["path": .string(file.path)]).text.contains("x"))
     }
 
     /// wait_for with file_chooser ends when the user picks in Arch's panel, and times out while the chooser still waits.

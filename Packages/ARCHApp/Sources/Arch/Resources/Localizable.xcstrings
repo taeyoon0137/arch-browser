@@ -336,7 +336,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나 삭제…"
+            "value" : "Persona 삭제…"
           }
         }
       }
@@ -606,7 +606,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 페르소나에 합치기…"
+            "value" : "다른 Persona에 합치기…"
           }
         }
       }
@@ -646,7 +646,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭을 스페이스로 이동"
+            "value" : "탭을 Space로 이동"
           }
         }
       }
@@ -686,7 +686,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "새 페르소나…"
+            "value" : "새 Persona…"
           }
         }
       }
@@ -696,7 +696,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "새 스페이스"
+            "value" : "새 Space"
           }
         }
       }
@@ -726,7 +726,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다음 스페이스"
+            "value" : "다음 Space"
           }
         }
       }
@@ -856,7 +856,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이전 스페이스"
+            "value" : "이전 Space"
           }
         }
       }
@@ -956,7 +956,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페르소나 이름 변경…"
+            "value" : "Persona 이름 변경…"
           }
         }
       }
@@ -1166,7 +1166,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스페이스"
+            "value" : "Space"
           }
         }
       }

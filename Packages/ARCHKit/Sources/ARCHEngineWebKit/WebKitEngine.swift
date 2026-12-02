@@ -71,7 +71,11 @@ public final class WebKitApplication: EngineApplication {
         completion(.success(makeBrowserContext(storageIdentifier: storageIdentifier, dataStore: dataStore)))
     }
     public func createEphemeralBrowserContext(completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
-        completion(.success(makeBrowserContext(storageIdentifier: nil, dataStore: .nonPersistent(), allowsExtensions: false)))
+        createEphemeralBrowserContext(runsExtensions: false, completion: completion)
+    }
+    /// With `runsExtensions`, the profile's `WKWebExtensionController` uses a non-persistent configuration over the profile's non-persistent store, so the extensions keep nothing on disk, and its extensions see its windows as private (`WebKitExtensions`).
+    public func createEphemeralBrowserContext(runsExtensions: Bool, completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
+        completion(.success(makeBrowserContext(storageIdentifier: nil, dataStore: .nonPersistent(), allowsExtensions: runsExtensions)))
     }
     /// A profile over the selected persistent or in-memory website data store.
     func makeBrowserContext(storageIdentifier: UUID?, dataStore: WKWebsiteDataStore, allowsExtensions: Bool = true) -> WebKitBrowserContext {

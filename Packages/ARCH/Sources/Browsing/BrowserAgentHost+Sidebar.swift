@@ -1,5 +1,5 @@
 // The sidebar tools' browser side (docs/agents.md, Tools ▸ Sidebar): an agent's moves run the commands that the user's drags and menus run, on the user's own tabs and folders.
-// Moves stay within the tab's Persona, since a move to another Persona makes a new tab, and no window follows a moved tab.
+// A move to a space of another Persona runs as Move to Space does there: a new tab of that Persona, or a folder with new IDs, takes the moved one's place. No window follows a moved tab.
 import Agent
 import ARCHEngine
 import Foundation
@@ -18,28 +18,36 @@ extension BrowserAgentHost: AgentSidebarHost {
 
     public func moveUserTab(_ tabID: UUID, to placement: AgentTabPlacement) -> Bool {
         // The tool host has checked that an agent tab is the caller's own; leaving its agent folder makes it the user's, as a drag out of the folder does.
-        guard let tab = movableSidebarTab(tabID) else { return false }
+        guard let moving = movableSidebarTab(tabID) else { return false }
         switch placement {
         case let .before(neighborID), let .after(neighborID):
-            guard let neighbor = userSidebarTab(neighborID), neighbor.id != tab.id, let spaceID = neighbor.spaceID, session.canMoveTab(tab.id, toSpace: spaceID) else { return false }
-            if tab.spaceID != spaceID { session.moveTab(tab.id, toSpace: spaceID, windowsFollow: false) }
+            guard let neighbor = userSidebarTab(neighborID), neighbor.id != moving.id, let spaceID = neighbor.spaceID, let tab = carry(moving, toSpace: spaceID) else { return false }
             // Pinning keeps the page as the tab's saved page, which a direct move would skip.
             if tab.isPinned != neighbor.isPinned { session.togglePinned(tab) }
             session.moveTab(tab.id, to: neighbor, after: { if case .after = placement { return true } else { return false } }())
             return tab.spaceID == spaceID && tab.isPinned == neighbor.isPinned && tab.folderID == neighbor.folderID
         case .inFolder(let folderID):
-            guard let folder = session.folders.first(where: { $0.id == folderID && $0.agentSessionID == nil }), session.canMoveTab(tab.id, toSpace: folder.spaceID) else { return false }
-            if tab.spaceID != folder.spaceID { session.moveTab(tab.id, toSpace: folder.spaceID, windowsFollow: false) }
+            guard let folder = session.folders.first(where: { $0.id == folderID && $0.agentSessionID == nil }), let tab = carry(moving, toSpace: folder.spaceID) else { return false }
             if tab.isPinned != folder.isPinned { session.togglePinned(tab) }
             session.moveTab(tab.id, toFolder: folderID)
             return tab.folderID == folderID
         case let .endOfList(spaceID, pinned):
-            guard session.canMoveTab(tab.id, toSpace: spaceID) else { return false }
-            if tab.spaceID != spaceID { session.moveTab(tab.id, toSpace: spaceID, windowsFollow: false) }
+            guard let tab = carry(moving, toSpace: spaceID) else { return false }
             if tab.isPinned != pinned { session.togglePinned(tab) }
             session.moveTabToListEnd(tab.id, pinned: pinned)
             return tab.spaceID == spaceID && tab.isPinned == pinned && tab.folderID == nil
         }
+    }
+
+    /// Moves the tab to the space as Move to Space does, also to a space of another Persona, and returns the tab that holds its place there: the same tab within its Persona, or the new tab of the other Persona, which joins the end of the session's tabs; nil when the tab cannot move there.
+    private func carry(_ tab: Tab, toSpace spaceID: UUID) -> Tab? {
+        if tab.spaceID == spaceID { return tab }
+        guard session.canCarryTab(tab.id, toSpace: spaceID) else { return nil }
+        let personaID = session.personaID(ofSpace: spaceID)
+        let samePersona = tab.personaID == personaID
+        session.moveTab(tab.id, toSpace: spaceID, windowsFollow: false)
+        if samePersona { return tab.spaceID == spaceID ? tab : nil }
+        return session.tabs.last.flatMap { $0.spaceID == spaceID && $0.personaID == personaID ? $0 : nil }
     }
 
     public func setUserTabPinned(_ tabID: UUID, _ isPinned: Bool) -> Bool {
@@ -66,9 +74,16 @@ extension BrowserAgentHost: AgentSidebarHost {
 
     public func moveUserFolder(_ folderID: UUID, into parentID: UUID?, space spaceID: UUID?) -> Bool {
         guard let folder = session.folders.first(where: { $0.id == folderID && $0.agentSessionID == nil }) else { return false }
+        var folderID = folderID
         if let spaceID, spaceID != folder.spaceID {
-            guard session.personaID(ofSpace: spaceID) == session.personaID(ofSpace: folder.spaceID), session.canMoveFolder(folderID, toSpace: spaceID) else { return false }
+            guard session.canMoveFolder(folderID, toSpace: spaceID) else { return false }
+            // In a space of another Persona the folder takes a new ID, which the rest of the move follows.
+            let before = Set(session.folders.map(\.id))
             session.moveFolder(folderID, toSpace: spaceID, windowsFollow: false)
+            if !session.folders.contains(where: { $0.id == folderID }) {
+                guard let moved = session.folders.first(where: { !before.contains($0.id) && $0.spaceID == spaceID && $0.parentID == nil }) else { return false }
+                folderID = moved.id
+            }
         }
         if let parentID {
             guard session.folderTree.canMoveFolder(folderID, into: parentID) else { return false }
@@ -142,6 +157,11 @@ extension BrowserAgentHost: AgentSidebarHost {
               favorite.resolvedPersonaID == target.resolvedPersonaID else { return false }
         session.moveFavorite(favoriteID, to: target)
         return true
+    }
+
+    public func lastClosedTabID(within spaceIDs: Set<UUID>) -> UUID? {
+        guard let spaceID = session.lastClosedTabSpaceID, spaceIDs.contains(spaceID) else { return nil }
+        return session.lastClosedTabID
     }
 
     public func reopenLastClosedTab(within spaceIDs: Set<UUID>) -> AgentTabInfo? {

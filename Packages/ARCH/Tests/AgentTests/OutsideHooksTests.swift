@@ -52,11 +52,11 @@ import Testing
 }
 
 @MainActor @Suite(.serialized) struct OutsideHooksTests {
-    private func connected(_ harness: Harness) async throws -> (AgentService, FakeRegistrar, TestClient) {
+    private func connected(_ harness: Harness, level: AgentAccessLevel = .askBeforeActing) async throws -> (AgentService, FakeRegistrar, TestClient) {
         let service = try await harness.makeOpenService()
         let registrar = FakeRegistrar()
         service.hookRegistrar = registrar
-        harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.defaultPersona.id))]
+        harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.defaultPersona.id), level: level)]
         let client = try TestClient(harness.location)
         _ = try await client.hello()
         return (service, registrar, client)
@@ -95,7 +95,7 @@ import Testing
         let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first { $0.name == "Home" })
         #expect(proposal.filter.scope == .places([.space(home.id)]) && proposal.filter.kinds == [.pageLoaded])
         let grant = AgentHookProposal.agentGrant(for: try #require(proposal.agent))
-        #expect(grant.tabAccess == .title && grant.minimumRecord == .activity && !grant.returnsReply && grant.runsPerDay == 200)
+        #expect(grant.tabAccess == .title && grant.minimumRecord == .activity && grant.returnsReply && grant.runsPerDay == nil)
         // Without places, the hook covers the grant's Persona alone.
         registrar.decision = .declined("You did not allow it.")
         let (declined, _) = try await propose(Self.add(), on: client)
@@ -104,11 +104,6 @@ import Testing
     }
 
     @Test(arguments: [
-        ("tabs", OutsideHooksTests.add(permissions: ["tabs.rename", "tabs"])),
-        ("page", OutsideHooksTests.add(permissions: ["agent"], agent: ["prompt": "Read it.", "model": ["tier": "fast"], "tabAccess": "page", "tools": ["read_text"]])),
-        ("none", OutsideHooksTests.add(record: "none")),
-        ("run none", OutsideHooksTests.add(permissions: ["agent"], agent: ["prompt": "Name it.", "model": ["tier": "fast"], "record": "none"])),
-        ("agent tabs", OutsideHooksTests.add(filter: AgentEventFilter(tabKinds: ["agent"]))),
         ("another space", OutsideHooksTests.add(filter: AgentEventFilter(spaces: ["Office"]))),
         ("options without agent", OutsideHooksTests.add(agent: ["prompt": "Name it.", "model": ["tier": "fast"]])),
         ("agent without options", OutsideHooksTests.add(permissions: ["agent"])),
@@ -125,6 +120,18 @@ import Testing
         #expect(registrar.proposals.isEmpty, "\(name)")
     }
 
+    @Test func hooksKeepTheRequestedDataAndRecordOptionsWithinTheirGrantedPlaces() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (_, registrar, client) = try await connected(harness)
+        let agent: AgentJSON = ["prompt": "Read it.", "model": ["tier": "fast"], "tabAccess": "page", "tools": ["read_text"], "record": "none"]
+        let (result, _) = try await propose(Self.add(permissions: ["tabs", "agent"], agent: agent, record: "none", filter: AgentEventFilter(tabKinds: ["agent"])), on: client)
+        #expect(result.status == .added)
+        let proposal = try #require(registrar.proposals.last)
+        #expect(proposal.readsTabs && proposal.record == .none && proposal.agent?.tabAccess == .page && proposal.agent?.record == AgentRunRecord.none)
+        #expect(proposal.filter.tabKinds == [.agent])
+    }
+
     @Test func anUnknownToolIsRefusedByItsName() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -137,15 +144,39 @@ import Testing
     @Test func listAndRemoveReachTheRegistrarWithTheClientsIdentity() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
-        let (_, registrar, client) = try await connected(harness)
+        let (service, registrar, client) = try await connected(harness)
         let summary = AgentHookSummary(id: UUID(), name: "Name tabs", trigger: "When a new tab loads its first page", state: "active", lastRun: "2033-05-18T03:33:20Z completed")
         registrar.listed = [summary]
         // Without Watch Browser Events, the list does not say when the hook last ran.
         var unwatched = summary
         unwatched.lastRun = nil
         #expect(try await client.call(AgentControlMethod.hooksList).decode(as: AgentHookListing.self) == AgentHookListing(hooks: [unwatched]))
-        #expect(try await client.call(AgentControlMethod.hooksRemove, params: ["hook": .string(summary.id.uuidString)])["removed"] == .bool(true))
+        let removing = Task { try await client.call(AgentControlMethod.hooksRemove, params: ["hook": .string(summary.id.uuidString)]) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        #expect(registrar.removed.isEmpty)
+        #expect(await service.approvals.answer(try #require(service.approvals.pending.first).id, with: .allowOnce))
+        #expect(try await removing.value["removed"] == .bool(true))
         #expect(registrar.removed.first?.0 == summary.id && registrar.removed.first?.1 == harness.identity.value.key)
+    }
+
+    @Test func removingHooksFollowsTheClientsMode() async throws {
+        for level in [AgentAccessLevel.readOnly, .actInAgentTabs, .alwaysAllow] {
+            let harness = try Harness()
+            defer { harness.cleanUp() }
+            let (service, registrar, client) = try await connected(harness, level: level)
+            let hook = AgentHookSummary(id: UUID(), name: "Names", trigger: "Page loaded", state: "active")
+            registrar.listed = [hook]
+            if level == .readOnly {
+                await #expect(throws: AgentClientError.self) {
+                    _ = try await client.call(AgentControlMethod.hooksRemove, params: ["hook": .string(hook.id.uuidString)])
+                }
+                #expect(registrar.removed.isEmpty)
+            } else {
+                #expect(try await client.call(AgentControlMethod.hooksRemove, params: ["hook": .string(hook.id.uuidString)])["removed"] == true)
+                #expect(registrar.removed.count == 1)
+            }
+            #expect(service.approvals.pending.isEmpty)
+        }
     }
 
     @Test func theListKeepsLastRunsForAGrantThatWatchesEvents() async throws {

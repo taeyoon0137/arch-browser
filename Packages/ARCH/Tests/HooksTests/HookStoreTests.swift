@@ -253,7 +253,10 @@ import Testing
         // The defaults of each trigger's timing.
         #expect(HookTiming(for: .pageLoaded(loads: .newAddress, includesRestoredTabs: false)).delay == .milliseconds(1_500))
         #expect(HookTiming(for: .titleChanged(sources: [.page])).delay == .seconds(1))
-        #expect(HookTiming(for: .tabOpened) == HookTiming(delay: .zero, timeout: .seconds(30), runsPerDay: 500))
+        #expect(HookTiming(for: .tabOpened) == HookTiming(delay: .zero, timeout: .seconds(30)))
+        // A hook without runs a day writes none and counts none.
+        #expect(try text(HookTiming(delay: .zero, timeout: .seconds(30))) == #"{"delay":0,"timeout":30}"#)
+        #expect(try roundTrip(HookTiming(delay: .zero, timeout: .seconds(30))))
     }
 
     @Test func aCommandLineProvidersDestinationCoversWhatCanSendItsRequestsElsewhere() {

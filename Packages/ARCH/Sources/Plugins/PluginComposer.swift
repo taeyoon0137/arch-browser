@@ -1,5 +1,5 @@
 // The composer asks Arch's AI interface to write a script plugin from the user's description.
-// It checks the reply against rules for AI-written plugins, sends problems back to the model, and stages a package for review.
+// It checks the package, sends problems back to the model, and stages it for review.
 // Nothing in that package runs until the user installs and enables it.
 import AI
 import Foundation
@@ -17,8 +17,6 @@ extension AIFeature {
 public final class PluginComposer {
     /// The replies one request may take, so that the model can correct the problems Arch finds twice before the user sees them.
     private static let attemptLimit = 3
-    /// The UTF-8 bytes that a plugin's files, `plugin.json` among them, may hold together. A command-line tool gets no output limit, so its reply can be larger.
-    private static let sizeLimit = 256 * 1024
     /// Room for a whole plugin in one reply, which the instructions give the model as the reply's limit.
     static let replyTokens = 8_192
 
@@ -39,7 +37,7 @@ public final class PluginComposer {
         self.service = service
     }
 
-    /// Asks the model for the plugin that `request` describes, or, once a version exists, for the change it describes to that version, and stages the new version in the composer's Persona for the review without running any of it. A reply that breaks a rule goes back to the model with the problem, at most twice, unless it is larger than a plugin may be; one cut at the output limit ends the request. Throws the AI interface's errors, `PluginComposerError.unusableReply` when no reply could be used, and file errors from staging.
+    /// Asks the model for the plugin that `request` describes, or, once a version exists, for the change it describes to that version, and stages the new version in the composer's Persona for the review without running any of it. A reply that breaks a rule goes back to the model with the problem, at most twice; one cut at the output limit ends the request. Throws the AI interface's errors, `PluginComposerError.unusableReply` when no reply could be used, and file errors from staging.
     public func write(_ request: String) async throws -> PluginPackage {
         var messages = [AIMessage(role: .user, parts: [.text(requests.first ?? request)])]
         if let currentReply {
@@ -71,8 +69,6 @@ public final class PluginComposer {
                 return package
             } catch let error as PluginError {
                 problem = error.localizedDescription
-                // A reply larger than a plugin may be would cost more to send back than the model can fix.
-                guard reply.text.utf8.count <= Self.sizeLimit else { break }
                 messages += [AIMessage(role: .assistant, parts: [.text(reply.text)]),
                              AIMessage(role: .user, parts: [.text("Arch cannot use this plugin: \(problem) Reply with the whole plugin again, corrected.")])]
             }
@@ -80,28 +76,11 @@ public final class PluginComposer {
         throw PluginComposerError.unusableReply(problem)
     }
 
-    /// The package's files that a reply describes, with `plugin.json` written from its manifest and the identifier and plugin API version that Arch gives. Throws `PluginError.invalidPackage` for a reply that breaks a rule for plugins that AI writes; staging checks the rest, as it does for every package.
+    /// The package's files that a reply describes, with `plugin.json` written from its manifest and the identifier and plugin API version that Arch gives. Throws `PluginError.invalidPackage` for malformed files or a background script that cannot run; staging applies the ordinary package rules.
     private func files(of reply: String) throws -> [String: String] {
         guard case let .object(fields)? = try? JSONDecoder().decode(PluginValue.self, from: Data(reply.utf8)),
               case var .object(manifest)? = fields["manifest"], case let .object(written)? = fields["files"] else {
             throw PluginError.invalidPackage("The reply must be a JSON object with a manifest object and a files object.")
-        }
-        var contributions: [String: PluginValue] = [:]
-        if case let .object(fields)? = manifest["contributes"] { contributions = fields }
-        // Plugins that AI writes do not reach pages. A key with `null` or an empty list asks for nothing, as staging reads it.
-        let absent: [PluginValue?] = [nil, .null, .array([])]
-        for (key, value) in [("sites", manifest["sites"]), ("contributes.pageScripts", contributions["pageScripts"])] where !absent.contains(value) {
-            throw PluginError.invalidPackage("plugin.json: \(key) is not offered to plugins that AI writes.")
-        }
-        // Nor do they reach models or hosts, with permission names or permission objects.
-        if case let .array(permissions)? = manifest["permissions"] {
-            for permission in permissions {
-                for name in [PluginPermission.ai.rawValue, PluginPermission.network.rawValue, PluginPermission.agentBrowse.rawValue] {
-                    var asks = permission == .string(name)
-                    if case let .object(fields) = permission { asks = fields[name] != nil }
-                    if asks { throw PluginError.invalidPackage("plugin.json: permissions lists “\(name)”, which is not offered to plugins that AI writes.") }
-                }
-            }
         }
         manifest["id"] = .string(pluginID.rawValue)
         manifest["apiVersion"] = .number(Double(PluginManifest.apiVersion))
@@ -110,32 +89,20 @@ public final class PluginComposer {
         var files = ["plugin.json": String(decoding: try encoder.encode(PluginValue.object(manifest)), as: UTF8.self)]
         let context = JSContext()
         for (name, value) in written.sorted(by: { $0.key < $1.key }) {
-            guard Self.isScriptName(name) else { throw PluginError.invalidPackage("files names “\(name)”, which is not a plain file name that ends in .js.") }
-            // The background document loads the background script and no other file.
-            guard manifest["background"] == .string(name) else {
-                throw PluginError.invalidPackage("files names “\(name)”, which is not the manifest\u{2019}s background script. Only the background script runs, so put all the code in it.")
-            }
+            guard name != "plugin.json" else { throw PluginError.invalidPackage("files must not replace plugin.json; use the manifest object.") }
             guard case let .string(source) = value else { throw PluginError.invalidPackage("files.\(name) must be text.") }
-            if let error = ScriptPlugin.syntaxError(in: source, context: context) {
+            if manifest["background"] == .string(name), let error = ScriptPlugin.syntaxError(in: source, context: context) {
                 throw PluginError.invalidPackage("\(name) does not parse as a script: \(error).")
             }
             files[name] = source
         }
-        guard files.values.reduce(0, { $0 + $1.utf8.count }) <= Self.sizeLimit else {
-            throw PluginError.invalidPackage("The plugin\u{2019}s files come to more than \(Self.sizeLimit / 1024) KB.")
-        }
         return files
-    }
-
-    /// Whether `name` is a plain file name that ends in `.js`: letters, digits, `-`, `_`, and `.`, starting with no dot.
-    private static func isScriptName(_ name: String) -> Bool {
-        name.hasSuffix(".js") && !name.hasPrefix(".") && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
     }
 }
 
 /// Errors that prevent AI from producing a usable plugin package.
 public enum PluginComposerError: Error, Hashable, Sendable {
-    /// Every reply to a request broke a rule for plugins that AI writes; the text states the last reply's problem as a sentence.
+    /// Every reply to a request described an unusable package; the text states the last reply's problem as a sentence.
     case unusableReply(String)
 }
 

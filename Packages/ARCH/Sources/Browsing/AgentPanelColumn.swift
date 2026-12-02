@@ -246,7 +246,8 @@ private struct AgentsIndicatorMenu: View {
     var body: some View {
         if agents.isAnyAgentActing {
             Menu {
-                ForEach(agents.sessions.filter(\.isTurnRunning)) { session in
+                // A private window's sessions show only in that window, and a Persona's only in the Personas' windows.
+                ForEach(agents.sessions.filter { $0.isTurnRunning && $0.privateSessionID == windowModel.privateSessionID }) { session in
                     let title = "\(session.title) \u{2014} \(agents.place(of: session))"
                     Button(session.state == .waitingForUser ? localized("\(title) \u{2014} Waiting for You") : title) {
                         windowModel.showAgentSession(session.id)

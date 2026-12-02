@@ -69,11 +69,15 @@ import Testing
         #expect(try text(program) == json)
         #expect(try decode(AgentRunGrant.self, json) == program)
         let user = AgentRunGrant(tools: ["rename_tab"])
-        #expect(user.minimumRecord == .none && user.maximumRecord == .session && user.runsPerDay == 200 && user.returnsReply && user.tabAccess == .title)
+        #expect(user.minimumRecord == .none && user.maximumRecord == .session && user.runsPerDay == nil && user.limits == nil && user.returnsReply && user.tabAccess == .title)
+        // A grant without runs a day or ceilings writes neither.
+        let open = #"{"maximumRecord":"session","minimumRecord":"none","returnsReply":true,"tabAccess":"title","tools":["rename_tab"]}"#
+        #expect(try text(user) == open)
+        #expect(try decode(AgentRunGrant.self, open) == user)
     }
 
     @Test func grantChecksToolsRecordBoundsAndLimitsAtThePointOfUse() throws {
-        let grant = AgentRunGrant(tools: ["rename_tab", "read_text", "snapshot"], tabAccess: .page, minimumRecord: .activity, maximumRecord: .activity)
+        let grant = AgentRunGrant(tools: ["rename_tab", "read_text", "snapshot"], tabAccess: .page, minimumRecord: .activity, maximumRecord: .activity, limits: AgentRunLimits())
         let allowed = AgentRunOptions(prompt: "Name the tab.", model: .tier(.fast), record: .activity, tools: ["rename_tab"])
         #expect(grant.refusal(for: allowed) == nil)
         let changes: [(inout AgentRunOptions) -> Void] = [
@@ -81,7 +85,7 @@ import Testing
             { $0.record = .none }, { $0.record = .session }, { $0.limits.rounds += 1 },
             { $0.limits.toolCalls += 1 }, { $0.limits.timeout += .seconds(1) },
             { $0.limits.timeout = .zero }, { $0.limits.rounds = 0 }, { $0.limits.toolCalls = 0 },
-            { $0.prompt = "  " }, { $0.prompt = String(repeating: "x", count: 4_001) }
+            { $0.prompt = "  " }
         ]
         for change in changes {
             var options = allowed
@@ -93,7 +97,33 @@ import Testing
         page.tools = ["read_text"]
         #expect(grant.refusal(for: page) == nil)
         #expect(AgentRunGrant(tools: ["read_text"]).refusal(for: page) != nil)
-        #expect(throws: DecodingError.self) { try decode(AgentRunLimits.self, #"{"timeout":1e300}"#) }
+        // Without ceilings, a long prompt and any limits the caller sets pass.
+        var long = allowed
+        long.prompt = String(repeating: "x", count: 10_000)
+        long.limits = AgentRunLimits(timeout: .seconds(3_600), rounds: 100, toolCalls: 500)
+        var open = grant
+        open.limits = nil
+        #expect(open.refusal(for: long) == nil)
+        #expect(try decode(AgentRunLimits.self, #"{"timeout":1e300}"#).timeout == .seconds(Int64.max))
+    }
+
+    @Test func aRunAcceptsThePageActionsItsGrantExplicitlyNames() {
+        let names = ["click", "run_script", "open_tab", "list_downloads"]
+        let grant = AgentRunGrant(tools: Set(names), tabAccess: .page)
+        let options = AgentRunOptions(prompt: "Use the requested tools", tabAccess: .page, model: .tier(.standard), tools: names)
+        #expect(grant.refusal(for: options) == nil)
+        var withoutScript = grant
+        withoutScript.tools.remove("run_script")
+        #expect(withoutScript.refusal(for: options) != nil)
+    }
+
+    @Test(arguments: ["screenshot", "run_script", "read_cookies"])
+    func pageDataToolsRespectTheSelectedTabAccess(_ tool: String) {
+        let grant = AgentRunGrant(tools: [tool], tabAccess: .page)
+        var options = AgentRunOptions(prompt: "Read this page", model: .tier(.standard), tools: [tool])
+        #expect(grant.refusal(for: options) != nil)
+        options.tabAccess = .page
+        #expect(grant.refusal(for: options) == nil)
     }
 
     @Test func aResultHasFixedJSON() throws {

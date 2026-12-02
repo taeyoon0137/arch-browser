@@ -101,6 +101,9 @@ public enum AgentAttention {
         return nil
     }
 
+    /// Whether a notification identifier is a task-ended notice, whose click opens the conversation even with no card waiting.
+    public static func isEndedNotice(_ identifier: String) -> Bool { identifier.hasPrefix(endedPrefix) }
+
     /// The notice that a session's task ended, which names only how it ended, since notifications show on the lock screen.
     static func endedRequest(for ownerID: UUID, failed: Bool) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()

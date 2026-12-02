@@ -7,6 +7,14 @@ import Testing
 @MainActor @Suite struct PageConversationTests {
     private let selection = AISelection(pageURL: URL(string: "https://example.com/")!, pageTitle: "Example", text: "Selected text")
 
+    @Test func privateConversationsDoNotRecordPageContent() async throws {
+        let client = RecordingClient()
+        let conversation = PageConversation(feature: .pageQuestion, tabID: UUID(), instructions: "", pages: FixedPageSource(), client: client, isPrivate: true)
+        conversation.ask("What is this?")
+        try await Self.waitUntilAnswered(conversation)
+        #expect(client.recordsContent == [false])
+    }
+
     @Test func stoppingWhileThePageIsReadShowsTheQuestionStoppedAtOnce() async throws {
         let pages = HeldPageSource()
         let conversation = PageConversation(feature: .pageReader, tabID: UUID(), instructions: "", pages: pages, client: RecordingClient())
@@ -145,11 +153,13 @@ private final class HeldPageSource: AIPageSource {
 private final class RecordingClient: AIClient, @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
+    private var contentFlags: [Bool] = []
+    var recordsContent: [Bool] { lock.withLock { contentFlags } }
 
     var requestCount: Int { lock.withLock { count } }
 
     func stream(_ request: AIRequest) -> AsyncThrowingStream<AIEvent, any Error> {
-        lock.withLock { count += 1 }
+        lock.withLock { count += 1; contentFlags.append(request.recordsContent) }
         return AsyncThrowingStream { $0.finish() }
     }
 }

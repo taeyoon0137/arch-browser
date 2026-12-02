@@ -86,7 +86,8 @@ import Testing
         #expect(AgentLimits.snapshotMaximumCharacters == 40_000 && AgentLimits.snapshotDefaultCharacters == 16_000)
         #expect(maximum("read_text", "max_chars") == 20_000)
         #expect(maximum("read_text", "offset") == AgentLimits.readTextMaximumCharacters)
-        #expect(maximum("wait_for", "timeout_ms") == 30_000)
+        let wait = try #require(AgentToolCatalog.tool(named: "wait_for")?.parameters.first { $0.name == "timeout_ms" })
+        #expect(wait.minimum == 1 && wait.maximum == nil)
         #expect(maximum("search_history", "limit") == 20)
         #expect(maximum("click", "count") == 2)
         let snapshot = try #require(AgentToolCatalog.tool(named: "snapshot"))
@@ -106,7 +107,7 @@ import Testing
         #expect(select.inputSchema["properties"]?["values"]?["minItems"] == 1)
     }
 
-    @Test func pageCodeAndCookiesHaveTheirOwnToolsAndNoToolReadsFilesOrChangesSettings() {
+    @Test func pageCodeAndCookiesHaveTheirOwnToolsAndNoToolReadsFilesOrChangesSettings() throws {
         // Page code and cookies come only through run_script and the cookie tools, and files through choose_files and the file tools of in-app sessions; no tool reads passwords or the clipboard, or changes settings, grants, plugins, or Personas.
         let fileTools = ["choose_files", "list_files", "read_file", "write_file"]
         let forbidden = ["eval", "javascript", "file", "password", "clipboard", "setting", "grant", "plugin", "persona"]
@@ -116,7 +117,8 @@ import Testing
             #expect(!forbidden.contains { tool.name.contains($0) }, "\(tool.name)")
         }
         #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("script") || $0.contains("cookie") } == ["run_script", "read_cookies", "set_cookie", "delete_cookies"])
-        #expect(AgentToolCatalog.tool(named: "run_script")?.parameters.first { $0.name == "timeout_ms" }?.maximum == AgentLimits.toolWaitSeconds * 1000)
+        let scriptWait = try #require(AgentToolCatalog.tool(named: "run_script")?.parameters.first { $0.name == "timeout_ms" })
+        #expect(scriptWait.minimum == 1 && scriptWait.maximum == nil)
         #expect(AgentToolCatalog.tool(named: "list_tabs")?.inputSchema["properties"]?["scope"]?["enum"] == ["agent", "shared", "all"])
     }
 }

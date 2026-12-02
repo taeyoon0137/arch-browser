@@ -1,4 +1,4 @@
-// The sidebar tools on a real session (docs/agents.md, Tools ▸ Sidebar): an in-app session lists the user's tabs and folders without a card and can then read them, makes, fills, renames, and deletes folders, pins and moves tabs, and closes none of the user's tabs in any mode; Ask Before Acting asks once on each change's card; Read Only lists only.
+// The sidebar tools on a real session (docs/agents.md, Tools ▸ Sidebar): an in-app session lists the user's tabs and folders without a card and can then read them, makes, fills, renames, and deletes folders, pins and moves tabs, and closes the user's tabs as its mode allows; Ask Before Acting asks once on each change's card; Read Only lists only.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -90,14 +90,39 @@ import Testing
         #expect(!fixture.session.folders.contains { $0.id == folder.id })
         #expect(fixture.session.tabs.contains { $0.id == docs.id } && docs.folderID == nil)
 
-        // Only the user closes their own tabs, in every mode.
-        for mode in [AgentAccessLevel.readOnly, .askBeforeActing, .actInAgentTabs, .alwaysAllow] {
+        // Closing one of the user's tabs follows the mode: Read Only refuses it, Ask Before Acting asks on its card, and Act in Agent Tabs and Always Allow close it without asking.
+        agent.setMode(.readOnly)
+        #expect(await fixture.run("close_sidebar_tab", ["tab": .string(newsHandle)], in: agent).code == "readOnly")
+        let tools = fixture.tools
+        agent.setMode(.askBeforeActing)
+        let denied = Task { await fixture.run("close_sidebar_tab", ["tab": .string(newsHandle)], in: agent) }
+        try await AgentSidebarToolTests.poll { !tools.approvals.pending.isEmpty }
+        let card = try #require(tools.approvals.pending.first)
+        #expect(card.kind == .step && card.action.hasPrefix("Close \(newsHandle): "))
+        #expect(await tools.approvals.answer(card.id, with: .deny))
+        #expect(await denied.value.status == .denied)
+        #expect(fixture.session.tabs.contains { $0.id == news.id })
+        for mode in [AgentAccessLevel.actInAgentTabs, .alwaysAllow] {
             agent.setMode(mode)
             let closed = await fixture.run("close_sidebar_tab", ["tab": .string(newsHandle)], in: agent)
-            #expect(closed.status == .refused && closed.code == "userTab" && closed.text.contains("Only the user closes their own tabs"))
-            #expect(fixture.tools.approvals.pending.isEmpty)
+            // The tab is pinned, so it unloads its page and keeps its place, as when the user closes it.
+            #expect(closed.status == .ok && closed.text.contains("unloaded its page") && tools.approvals.pending.isEmpty, "\(mode)")
         }
-        #expect(fixture.session.tabs.contains { $0.id == news.id })
+    }
+
+    /// create_space takes a Persona by name among those the tab range reaches: the session's own when left out, another only with All Personas' Tabs.
+    @Test func createSpaceTakesAPersonaInReach() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let work = fixture.session.addPersona(named: "Work")
+        let agent = fixture.agentSession(.alwaysAllow)
+        #expect(await fixture.run("create_space", ["name": "Mine"], in: agent).status == .ok)
+        #expect(fixture.session.spaces.first { $0.name == "Mine" }?.resolvedPersonaID == fixture.space.resolvedPersonaID)
+        let outside = await fixture.run("create_space", ["name": "Theirs", "persona": "Work"], in: agent)
+        #expect(outside.code == "personaNotFound" && !fixture.session.spaces.contains { $0.name == "Theirs" })
+        agent.setTabRange(.allPersonas)
+        #expect(await fixture.run("create_space", ["name": "Theirs", "persona": "work"], in: agent).status == .ok)
+        #expect(fixture.session.spaces.first { $0.name == "Theirs" }?.resolvedPersonaID == work.id)
     }
 
     /// Ask Before Acting asks once on each change's card, which names the step; Allow runs it, Deny changes nothing, and listing asks nothing.
@@ -201,12 +226,14 @@ import Testing
         #expect(!tab.isPinned)
     }
 
-    /// A session an outside client started asks once, and a denial changes nothing.
+    /// A session an outside client started in Ask Before Acting asks once, and a denial changes nothing; in the other levels it asks nothing.
     @Test func aDeniedCardChangesNothing() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         _ = fixture.session.openTab(url: URL(string: "https://docs.example/")!, in: fixture.space.id, select: false)
-        let agent = fixture.agentSession(.actInAgentTabs, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
+        let acting = fixture.agentSession(.actInAgentTabs, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
+        #expect(await fixture.run("list_sidebar", in: acting).status == .ok && fixture.tools.approvals.pending.isEmpty)
+        let agent = fixture.agentSession(.askBeforeActing, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
         let call = Task { await fixture.run("list_sidebar", in: agent) }
         try await AgentSidebarToolTests.poll { !fixture.tools.approvals.pending.isEmpty }
         #expect(await fixture.tools.approvals.answer(try #require(fixture.tools.approvals.pending.first).id, with: .deny))

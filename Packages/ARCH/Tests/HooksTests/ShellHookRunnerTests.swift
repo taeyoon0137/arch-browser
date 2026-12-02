@@ -373,7 +373,8 @@ private func values(_ prefix: String, in output: String?) -> [String] {
             #expect(HookShellScript.problem(in: Data(refused.utf8)) == HookShellScript.firstLineSentence, "\(refused)")
         }
         #expect(HookShellScript.problem(in: Data([0x23, 0x21, 0x2F, 0xFF])) == catalogText("The script is not UTF-8 text."))
-        #expect(HookShellScript.problem(in: Data("#!/bin/sh\n".utf8) + Data(repeating: 0x20, count: HookShellScript.maximumSize)) == catalogText("The script is larger than 1 MB."))
+        // A file of any size is trusted, as long as its first line names its interpreter.
+        #expect(HookShellScript.problem(in: Data("#!/bin/sh\n".utf8) + Data(repeating: 0x20, count: 1024 * 1024)) == nil)
     }
 
     @Test func aScriptWithCharactersTheTrustSheetCannotShowIsRefused() async throws {
@@ -467,11 +468,12 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         #expect(throws: HookRegistryError.shellScriptsOff) { try registry.add(try shellHook(script), script: script) }
         registry.setAllowsShellScripts(true)
         #expect(registry.hooks.first { $0.id == hook.id }?.state == .active)
-        // Outside programs never add shell hooks.
+        // A shell hook with an outside program's origin follows Allow Shell Scripts as the user's do.
         // The registry immediately refuses a file the runner would refuse.
         var outside = try shellHook(script)
         outside.origin = .outsideClient(.signed(identifier: "com.example.agent", team: "ABCDE12345"), name: "Agent")
-        #expect(throws: HookRegistryError.shellScriptsOff) { try registry.add(outside, script: script) }
+        try registry.add(outside, script: script)
+        #expect(registry.hooks.contains { $0.id == outside.id })
         #expect(throws: HookRegistryError.invalidScript(HookShellScript.firstLineSentence)) { try registry.add(try shellHook(script), script: Data("echo hi\n".utf8)) }
         // `hooks.json` keeps the switch.
         let file = harness.store.fileURL

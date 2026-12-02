@@ -46,13 +46,13 @@ public enum AgentRunRecord: String, Codable, Comparable, Sendable {
     }
 }
 
-/// A run's limits. In JSON the timeout is in seconds, `{"timeout": 20, "rounds": 1, "toolCalls": 2}`, and an omitted member takes its default.
+/// A run's limits, which its caller or the user sets. In JSON the timeout is in seconds, `{"timeout": 20, "rounds": 1, "toolCalls": 2}`, and an omitted member takes its default.
 public struct AgentRunLimits: Codable, Hashable, Sendable {
-    /// 30 seconds by default; 5 seconds to 10 minutes. It covers the whole run, a CLI's start included.
+    /// 30 seconds by default; any positive time. It covers the whole run, a CLI's start included.
     public var timeout: Duration
-    /// Model requests, or a CLI's turns; 2 by default, 1 to 20.
+    /// Model requests, or a CLI's turns; 2 by default, at least 1.
     public var rounds: Int
-    /// 5 by default, 1 to 50.
+    /// 5 by default, at least 1.
     public var toolCalls: Int
 
     public init(timeout: Duration = .seconds(30), rounds: Int = 2, toolCalls: Int = 5) {
@@ -70,10 +70,11 @@ public struct AgentRunLimits: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AgentRunLimits()
         if let seconds = try container.decodeIfPresent(Double.self, forKey: .timeout) {
-            guard seconds.isFinite, abs(seconds) < Double(Int64.max) else {
+            guard seconds.isFinite else {
                 throw DecodingError.dataCorruptedError(forKey: .timeout, in: container, debugDescription: "The timeout is out of range.")
             }
-            timeout = .seconds(seconds)
+            // JSON numbers round at Int64's endpoints; retain the representable endpoint instead of trapping or refusing a stored large timeout.
+            timeout = seconds >= Double(Int64.max) ? .seconds(Int64.max) : seconds <= Double(Int64.min) ? .seconds(Int64.min) : .seconds(seconds)
         } else {
             timeout = defaults.timeout
         }
@@ -92,9 +93,7 @@ public struct AgentRunLimits: Codable, Hashable, Sendable {
 
 /// One run's request as its caller writes it. In JSON, `prompt`, `model`, `tabAccess`, and `tools` are required, and the rest take their defaults: Keep Nothing, the default limits, no closed tab, and no dry run. A script's options that leave out `tabAccess` or `tools` get its grant's values before they decode (VII.27).
 public struct AgentRunOptions: Codable, Hashable, Sendable {
-    public static let maximumPromptLength = 4_000
-
-    /// At most `maximumPromptLength` characters.
+    /// Not empty.
     public var prompt: String
     public var tabAccess: AgentRunTabAccess
     public var model: AIRouteChoice
@@ -140,18 +139,18 @@ public struct AgentRunOptions: Codable, Hashable, Sendable {
 public struct AgentRunGrant: Codable, Hashable, Sendable {
     public var tools: Set<String>
     public var tabAccess: AgentRunTabAccess
-    /// `activity` for outside programs, so every run and tool call is logged; `none` otherwise.
+    /// The least recording the caller's selected grant requires; outside programs may choose `none`.
     public var minimumRecord: AgentRunRecord
     public var maximumRecord: AgentRunRecord
-    /// 200 by default, 1 to 2,000.
-    public var runsPerDay: Int
-    /// The ceilings of each run's limits.
-    public var limits: AgentRunLimits
-    /// false for an outside program's hook, whose script then gets no `reply` (`docs/hooks.md`, Hooks from outside programs).
+    /// The runs a day the user set, at least 1; nil, the default, counts no runs a day.
+    public var runsPerDay: Int?
+    /// The ceilings of each run's limits, which the user or the grant set; nil, the default, puts no ceiling on them.
+    public var limits: AgentRunLimits?
+    /// false when the grant keeps the agent's words from the script (`docs/hooks.md`, Hooks from outside programs).
     public var returnsReply: Bool
 
     public init(tools: Set<String>, tabAccess: AgentRunTabAccess = .title, minimumRecord: AgentRunRecord = .none, maximumRecord: AgentRunRecord = .session,
-                runsPerDay: Int = 200, limits: AgentRunLimits = AgentRunLimits(), returnsReply: Bool = true) {
+                runsPerDay: Int? = nil, limits: AgentRunLimits? = nil, returnsReply: Bool = true) {
         self.tools = tools
         self.tabAccess = tabAccess
         self.minimumRecord = minimumRecord
@@ -161,19 +160,22 @@ public struct AgentRunGrant: Codable, Hashable, Sendable {
         self.returnsReply = returnsReply
     }
 
-    /// Why the requested run exceeds its grant or Arch's run limits. The editor and the runner use the same check.
+    /// The tools that read a tab's page, which a run asks for only with tab access `page`.
+    public static let pageTools: Set<String> = ["read_text", "snapshot", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "wait_for", "watch_tab"]
+
+    /// Why the requested run exceeds its grant: the grant's tools, tab access, record levels, and ceilings, which the user or the caller's grant set. The editor and the runner use the same check.
     public func refusal(for options: AgentRunOptions) -> String? {
-        guard !options.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              options.prompt.count <= AgentRunOptions.maximumPromptLength else { return "The prompt must contain 1 to 4,000 characters." }
+        guard !options.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "The prompt must not be empty." }
         guard options.tabAccess <= tabAccess else { return "The grant does not allow this tab access." }
         guard minimumRecord <= options.record, options.record <= maximumRecord else { return "The record level is outside the grant." }
-        let permittedTools: Set<String> = options.tabAccess == .page ? ["rename_tab", "read_text", "snapshot"] : ["rename_tab"]
-        guard options.tools.allSatisfy({ tools.contains($0) && permittedTools.contains($0) }) else { return "The run asks for a tool outside its grant or tab access." }
-        guard (1...2_000).contains(runsPerDay) else { return "The daily run limit must be from 1 to 2,000." }
+        guard options.tools.allSatisfy({ tools.contains($0) && (options.tabAccess == .page || !Self.pageTools.contains($0)) }) else {
+            return "The run asks for a tool outside its grant or tab access."
+        }
+        if let runsPerDay, runsPerDay < 1 { return "The daily run count must be at least 1." }
         let request = options.limits
-        guard (.seconds(5)...Duration.seconds(600)).contains(request.timeout), request.timeout <= limits.timeout else { return "The timeout exceeds the allowed range." }
-        guard (1...20).contains(request.rounds), request.rounds <= limits.rounds else { return "The number of model rounds exceeds the allowed range." }
-        guard (1...50).contains(request.toolCalls), request.toolCalls <= limits.toolCalls else { return "The number of tool calls exceeds the allowed range." }
+        guard request.timeout > .zero, request.timeout <= limits?.timeout ?? request.timeout else { return "The timeout must be positive and within the grant." }
+        guard request.rounds >= 1, request.rounds <= limits?.rounds ?? request.rounds else { return "The number of model rounds must be at least 1 and within the grant." }
+        guard request.toolCalls >= 1, request.toolCalls <= limits?.toolCalls ?? request.toolCalls else { return "The number of tool calls must be at least 1 and within the grant." }
         return nil
     }
 
@@ -188,8 +190,8 @@ public struct AgentRunGrant: Codable, Hashable, Sendable {
         try container.encode(tabAccess, forKey: .tabAccess)
         try container.encode(minimumRecord, forKey: .minimumRecord)
         try container.encode(maximumRecord, forKey: .maximumRecord)
-        try container.encode(runsPerDay, forKey: .runsPerDay)
-        try container.encode(limits, forKey: .limits)
+        try container.encodeIfPresent(runsPerDay, forKey: .runsPerDay)
+        try container.encodeIfPresent(limits, forKey: .limits)
         try container.encode(returnsReply, forKey: .returnsReply)
     }
 }
@@ -246,10 +248,20 @@ public struct AgentRunRequest: Sendable {
     public var sharedTabs: Set<UUID> = []
     /// An outside run rechecks this scope when a tab moves during a provider call.
     public var browserGrant: AgentGrant?
+    /// The original live client supplies its mode, plugin approvals, and browser grant to normal tool dispatch.
+    var makeToolClient: (@MainActor @Sendable () -> AgentToolClient?)?
+    var actingSharedTabs: Set<UUID> = []
+    var currentTabAccess: (@MainActor @Sendable (AgentTabInfo) -> AgentTabAccess)?
+    /// A private plugin or hook keeps its run inside this isolated session.
+    public var privateSessionID: UUID?
     /// Plugin runs recheck their live grant before every page read and action.
     public var isCurrent: (@MainActor @Sendable () -> Bool)?
+    /// Resolves field visibility for an outside or plugin snapshot, asking on demand only for an explicit reveal in Ask Before Acting.
+    public var snapshotValues: (@MainActor @Sendable ([String: AgentJSON], AgentTabInfo, String) async -> (reveal: Bool, failure: AgentToolResult?))?
     /// The shared run tabs the user let the client rename on P19's card, which the run renames without asking.
     public var renamingSharedTabs: Set<UUID> = []
+    /// Whether a program's hook keeps the program caps: false while the program's grant is in Always Allow.
+    public var programCapsApply = true
 
     public init(options: AgentRunOptions, tabs: [UUID], allowedTabs: Set<UUID>?, documents: [UUID: URL] = [:], documentIDs: [UUID: UUID] = [:], closedTab: AgentRunClosedTab? = nil,
                 knownProviders: [AIProviderID: String]?, origin: AgentRunOrigin, promptSource: AgentRunPromptSource, feature: AIFeatureID, grant: AgentRunGrant) {
@@ -335,10 +347,11 @@ extension AIFeature {
 }
 
 extension AgentRunGrant {
-    /// The run grant of an outside client with Start Agent Tasks (`docs/hooks.md`, arch-cli agent run and rename): `read_text` and `snapshot`, which the client could call itself at every level, and `rename_tab` for its own agent tabs and the shared tabs the user let it rename on P19's card (P19); page access; Keep Activity Only to Keep the Session; the ceilings of 10 minutes, 20 rounds, and 50 tool calls; the grant's runs a day; and the reply, since the client asked.
+    /// A run uses the client's available tools, selected mode, page access, record range, and daily run allowance.
+    @MainActor
     public static func forClient(_ grant: AgentGrant) -> AgentRunGrant {
-        AgentRunGrant(tools: [AgentToolCatalog.renameTab.name, "read_text", "snapshot"], tabAccess: .page, minimumRecord: .activity, maximumRecord: .session,
-                      runsPerDay: grant.runsPerDay, limits: AgentRunLimits(timeout: .seconds(600), rounds: 20, toolCalls: 50), returnsReply: true)
+        AgentRunGrant(tools: Set(AgentToolHost.tools(for: grant.level, scopes: grant.scopes).map(\.name) + (grant.level == .readOnly ? [] : [AgentToolCatalog.renameTab.name])), tabAccess: .page, minimumRecord: .none, maximumRecord: .session,
+                      runsPerDay: grant.runsPerDay, limits: nil, returnsReply: true)
     }
 }
 

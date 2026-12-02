@@ -1,7 +1,7 @@
 // Tests plugin events and tab calls (`docs/plugins.md`, Values, events, and storage; `docs/hooks.md`, Plugins).
 // A manifest declares `events` and `tabs.rename`.
 // An enabled script plugin receives the bus's events for the manager's Persona through `arch.events.on`, in the script view its grant allows.
-// It receives only the kinds it lists. It never receives its own renames. It receives at most 10 events for one tab a minute.
+// It receives only the kinds it lists. It never receives its own renames. No rate caps the events it receives.
 // A plugin that asks for the user's setting changes receives them once they settle. Each save of a secret counts as a change.
 // No event or setting change arrives after the plugin turns off, an update removes the setting or event, the plugin is removed, or its manager closes.
 // The context's tabs, renames, opens, closes, selections, moves, and pins use the browser host under the grant, with the plugin as their cause.
@@ -314,8 +314,8 @@ private final class QuietSettingsPlugin: SettingsPlugin {
     }
 
     /// A listener that renames the tab on each title change would otherwise run endlessly for its own renames.
-    /// Changes from elsewhere, such as a hook that answers each rename, have a cap instead.
-    @Test func aPluginGetsNoEventsOfItsOwnRenamesAndAtMostTenForOneTabAMinute() async throws {
+    /// Changes from elsewhere all arrive: no rate caps a plugin's events, so automated work never stops for a count.
+    @Test func aPluginGetsNoEventsOfItsOwnRenamesAndEveryOtherEvent() async throws {
         let manager = manager()
         defer { manager.close() }
         let background = """
@@ -354,12 +354,12 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         for _ in 0..<12 {
             bus.post(.titleChanged(tab: first, source: .page))
         }
-        #expect(await eventually { runs() == .number(10) })
+        #expect(await eventually { runs() == .number(13) })
         try await Task.sleep(for: .milliseconds(300))
-        #expect(runs() == .number(10))
-        // Another tab's changes still arrive.
+        #expect(runs() == .number(13))
+        // Another tab's changes arrive too.
         bus.post(.titleChanged(tab: second, source: .page))
-        #expect(await eventually { runs() == .number(11) })
+        #expect(await eventually { runs() == .number(14) })
     }
 
     @Test func tabCallsGoThroughTheBrowserHostUnderTheGrant() async throws {
@@ -509,11 +509,9 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         #expect(host.changes.count == 2)
     }
 
-    /// A plugin opens at most 10 tabs within a minute.
-    /// This stops plugins that open a tab for each other's `tabOpened`, since each tab is a separate event subject.
-    /// An open that the host refuses does not count.
-    /// Another plugin's opens count for that plugin alone.
-    @Test func aPluginOpensAtMostTenTabsWithinAMinute() async throws {
+    /// No rate caps the tabs a plugin opens: well past the ten a minute an earlier build allowed, each open reaches the host, also through the plugin's next context.
+    /// An open that the host refuses still throws its own error.
+    @Test func aPluginOpensTabsWithoutARateCap() async throws {
         let manager = manager(builtIns: [ManagingPlugin.self])
         let installed = try #require(manager.plugins.first)
         let space = UUID()
@@ -521,15 +519,10 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         let context = manager.makeContext(for: installed)
         let address = URL(string: "https://example.org/new")!
         #expect(throws: PluginError.notGranted(persona)) { _ = try context.openTab(address, PluginOpenTabOptions(spaceID: persona)) }
-        for _ in 0..<PluginManager.tabOpenLimit { _ = try context.openTab(address, PluginOpenTabOptions(select: false)) }
-        #expect(throws: PluginError.tooManyTabs) { _ = try context.openTab(address, PluginOpenTabOptions(select: false)) }
-        #expect(host.changes.count == PluginManager.tabOpenLimit)
-        // A context that the plugin's next instance gets counts the same opens.
-        #expect(throws: PluginError.tooManyTabs) { _ = try manager.makeContext(for: installed).openTab(address, PluginOpenTabOptions()) }
-        var other = installed
-        other.manifest.id = PluginID(rawValue: "org.example.other")!
-        _ = try manager.makeContext(for: other).openTab(address, PluginOpenTabOptions())
-        #expect(host.changes.count == PluginManager.tabOpenLimit + 1)
+        for _ in 0..<25 { _ = try context.openTab(address, PluginOpenTabOptions(select: false)) }
+        #expect(host.changes.count == 25)
+        _ = try manager.makeContext(for: installed).openTab(address, PluginOpenTabOptions())
+        #expect(host.changes.count == 26)
     }
 
     /// A script plugin reaches the tab members through `arch.tabs`, including `move`, `pin`, and `unpin`.

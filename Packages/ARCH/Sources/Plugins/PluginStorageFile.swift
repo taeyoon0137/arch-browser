@@ -1,45 +1,33 @@
 // A plugin's storage in one Persona, kept in `storage.json` in the plugin's folder: a JSON object of the plugin's keys and values, and of its setting values under keys with a reserved prefix. The file is read when the storage is created and written atomically once changes settle, or while they keep coming, and at quit. Each instance of the plugin reaches it through a view of its own that stops writing when the instance stops.
 import AppKit
 
-/// A plugin's `storage.json` in one Persona, with the quota that its keys and settings share.
+/// A plugin's `storage.json` in one Persona, which holds its keys and settings without a size cap, so that a plugin's automated work never stops for room.
 @MainActor
 final class PluginStorageFile: PluginStorage {
-    /// 5 MB, counted as the UTF-8 bytes of each key plus the JSON of its value, for the plugin's keys and its settings together.
-    static let quota = 5_000_000
     /// The start of the keys under which the plugin's setting values live, which the plugin's own keys cannot use.
     static let settingKeyPrefix = "arch.setting:"
 
     private static let encoder = JSONEncoder()
 
     private let fileURL: URL
-    private var entries: [String: Entry] = [:]
-    /// The sum of the entries' sizes.
-    private var size = 0
+    private var entries: [String: PluginValue] = [:]
     /// How long a change waits for more before the file is written, and the longest a change waits while more keep coming, so that a stream of changes still reaches the file before a crash could lose it. The tests give their own.
     private let saveDelay: TimeInterval
     private let longestSaveDelay: TimeInterval
     private var pendingSave: DispatchWorkItem?
     /// When the first change that has not reached the file was made.
     private var firstUnsavedChange: DispatchTime?
+    /// Whether changes stay in memory and never reach the file, as for a private window's copy of the plugin, which starts from what the file holds.
+    private let keepsChangesInMemory: Bool
 
-    /// A stored value with the size it counts against the quota.
-    private struct Entry {
-        var value: PluginValue
-        /// What the entry counts against the quota.
-        var size: Int
-    }
-
-    init(fileURL: URL, saveDelay: TimeInterval = 0.5, longestSaveDelay: TimeInterval = 5) {
+    init(fileURL: URL, saveDelay: TimeInterval = 0.5, longestSaveDelay: TimeInterval = 5, keepsChangesInMemory: Bool = false) {
         self.fileURL = fileURL
         self.saveDelay = saveDelay
         self.longestSaveDelay = longestSaveDelay
-        for (key, value) in PluginFile.read([String: PluginValue].self, at: fileURL) ?? [:] {
-            // Values read from the file always encode again.
-            let entry = Entry(value: value, size: (try? Self.size(of: value, forKey: key)) ?? 0)
-            entries[key] = entry
-            size += entry.size
-        }
+        self.keepsChangesInMemory = keepsChangesInMemory
+        entries = PluginFile.read([String: PluginValue].self, at: fileURL) ?? [:]
         // A change made just before quitting still reaches the file. NotificationCenter drops the observer when the storage goes.
+        guard !keepsChangesInMemory else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(applicationWillTerminate), name: NSApplication.willTerminateNotification, object: nil)
     }
 
@@ -48,7 +36,7 @@ final class PluginStorageFile: PluginStorage {
     }
 
     func value(forKey key: String) -> PluginValue? {
-        Self.isReserved(key) ? nil : entries[key]?.value
+        Self.isReserved(key) ? nil : entries[key]
     }
 
     func setValue(_ value: PluginValue?, forKey key: String) throws {
@@ -62,7 +50,7 @@ final class PluginStorageFile: PluginStorage {
 
     /// The value of the setting `key`, which Settings stored.
     func settingValue(forKey key: String) -> PluginValue? {
-        entries[Self.settingKeyPrefix + key]?.value
+        entries[Self.settingKeyPrefix + key]
     }
 
     /// nil removes the value, so the setting reads as its default. Throws like `setValue(_:forKey:)`.
@@ -74,13 +62,11 @@ final class PluginStorageFile: PluginStorage {
     func setSettingValueAndSave(_ value: PluginValue?, forKey key: String) throws {
         let storedKey = Self.settingKeyPrefix + key
         let previous = entries[storedKey]
-        let previousSize = size
         do {
             try setSettingValue(value, forKey: key)
             try saveChangesForSync()
         } catch {
             entries[storedKey] = previous
-            size = previousSize
             throw error
         }
     }
@@ -93,7 +79,7 @@ final class PluginStorageFile: PluginStorage {
     /// Reports write failures so sync does not acknowledge unsaved settings.
     func saveChangesForSync() throws {
         guard let pendingSave else { return }
-        let data = try Self.encoder.encode(entries.mapValues(\.value))
+        let data = try Self.encoder.encode(entries)
         try PluginFile.write(data, to: fileURL)
         pendingSave.cancel()
         self.pendingSave = nil
@@ -107,18 +93,16 @@ final class PluginStorageFile: PluginStorage {
         firstUnsavedChange = nil
     }
 
-    /// Only a write that grows the storage can exceed the quota.
+    /// A value that JSON cannot hold throws before the storage changes.
     private func store(_ value: PluginValue?, forKey key: String) throws {
-        let oldSize = entries[key]?.size ?? 0
-        let newSize = try value.map { try Self.size(of: $0, forKey: key) } ?? 0
-        if newSize > oldSize, size - oldSize + newSize > Self.quota { throw PluginError.quotaExceeded }
-        entries[key] = value.map { Entry(value: $0, size: newSize) }
-        size += newSize - oldSize
+        if let value { try Self.checkEncodable(value) }
+        entries[key] = value
         scheduleSave()
     }
 
     /// Combines rapid changes into one file write, like the app's other stores: `saveDelay` after the last change, but no later than `longestSaveDelay` after the first one that has not reached the file.
     private func scheduleSave() {
+        guard !keepsChangesInMemory else { return }
         pendingSave?.cancel()
         let now = DispatchTime.now()
         let first = firstUnsavedChange ?? now
@@ -134,9 +118,9 @@ final class PluginStorageFile: PluginStorage {
         key.hasPrefix(settingKeyPrefix)
     }
 
-    /// Encodes the value inside an array, one level down as in the file's object, so that it throws for a value nested too deep for the file, and leaves out the brackets.
-    private static func size(of value: PluginValue, forKey key: String) throws -> Int {
-        try key.utf8.count + encoder.encode([value]).count - 2
+    /// Encodes the value inside an array, one level down as in the file's object, so that it throws for a value nested too deep for the file.
+    private static func checkEncodable(_ value: PluginValue) throws {
+        _ = try encoder.encode([value])
     }
 }
 

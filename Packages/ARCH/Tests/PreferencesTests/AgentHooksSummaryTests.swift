@@ -1,7 +1,7 @@
 // Tests the text in Settings ▸ AI ▸ Hooks for a hook's situation, sites, and pause.
 // Tests place names under Persona rule 7 with one Persona and with two.
 // Tests restoring a script hook draft's trigger and filter.
-// Tests tab kinds with the last one kept on.
+// Tests tab kinds with the last one kept on, and agent tabs.
 // Tests Edit… and Duplicate for a script file changed outside Arch.
 // Tests Show Session's kept runs and transcript for the last run.
 @testable import Agent
@@ -93,6 +93,23 @@ import Testing
         #expect(restored.script == Data(AgentHookTemplate.script(for: .tabSelected).utf8) && restored.hook.grant.permissions == [.agent])
     }
 
+    @Test func largeTimingValuesSaturateWithoutChangingTheUsersRunLimits() throws {
+        var draft = ScriptHookDraft(new: places, guided: true)
+        draft.agentPrompt = "Name the tab."
+        draft.agentModel = .tier(.fast)
+        draft.seconds = Int.max
+        draft.delay = Double.greatestFiniteMagnitude
+        draft.rounds = Int.max
+        draft.toolCalls = Int.max
+        let hook = try draft.makeHook().hook
+        #expect(hook.timing.delay == .seconds(Int64.max))
+        #expect(hook.timing.timeout == .seconds(Int64.max))
+        #expect(hook.agent?.limits.timeout == .seconds(Int64.max))
+        #expect(hook.agent?.limits.rounds == Int.max && hook.agent?.limits.toolCalls == Int.max)
+        let decoded = try JSONDecoder().decode(Hook.self, from: JSONEncoder().encode(hook))
+        #expect(decoded.timing == hook.timing && decoded.agent?.limits == hook.agent?.limits)
+    }
+
     @Test func thePresetOpensAsANewEditableDraftAndTheTabNamesWarningFollowsTheTwoLoadEvents() throws {
         let preset = HookPresets.tidyTabNames
         let draft = ScriptHookDraft(editing: preset, script: AgentHookTemplate.script(for: .pageLoaded), places: places, reviewing: false, isNew: true)
@@ -178,6 +195,11 @@ import Testing
         for kind in [BrowserTabKind.open, .pinned, .favorite] {
             draft.setIncludes(kind, true)
         }
+        #expect(draft.tabKinds.isEmpty && !draft.includes(.agent))
+        // Agent tabs join with the four kinds listed, and leave the empty set behind again.
+        draft.setIncludes(.agent, true)
+        #expect(draft.tabKinds == [.open, .pinned, .favorite, .smallWindow, .agent] && draft.includes(.agent) && draft.includes(.open))
+        draft.setIncludes(.agent, false)
         #expect(draft.tabKinds.isEmpty)
     }
 
@@ -204,10 +226,10 @@ import Testing
         #expect(throws: HookScriptActions.Refusal.self) { try HookScriptActions.draft(editing: hook, file: nil, places: places, reviewing: true) }
         let binary = HookScriptFile(contents: Data([0xFF, 0xFE, 0xFD]), matchesDigest: false)
         #expect(throws: HookScriptActions.Refusal.self) { try HookScriptActions.draft(editing: hook, file: binary, places: places, reviewing: true) }
-        // A copy of an outside program's hook would belong to the user without its origin's limits.
+        // A copy of an outside program's hook belongs to the user.
         var outside = hook
         outside.origin = .outsideClient(.signed(identifier: "com.example.client", team: "TEAM"), name: "Codex")
-        #expect(throws: HookScriptActions.Refusal.self) { try HookScriptActions.copy(of: outside, file: checked) }
+        #expect(try HookScriptActions.copy(of: outside, file: checked).hook.origin == .user)
         #expect(throws: HookScriptActions.Refusal.self) { try HookScriptActions.copy(of: hook, file: changed) }
         #expect(throws: HookScriptActions.Refusal.self) { try HookScriptActions.copy(of: hook, file: nil) }
         let copy = try HookScriptActions.copy(of: hook, file: checked)
@@ -226,7 +248,7 @@ import Testing
         }
         let saved = draft(of: hook)
         #expect(!saved.needsTrust && saved.trustedCopy == script)
-        // Another file with the same bytes, other bytes, and another interpreter each need Touch ID.
+        // Another file with the same bytes, other bytes, and another interpreter each need trust again.
         var moved = saved
         moved.shell?.source = "/Users/fixture/other.sh"
         var edited = saved

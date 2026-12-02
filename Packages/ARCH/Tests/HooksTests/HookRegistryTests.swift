@@ -1,4 +1,4 @@
-// The hook registry (`docs/hooks.md`, Running and the sections after it): triggers and filters with the run's tabs; list order after the center's hooks in one chain of the shared scheduler; the delay and its replacement; a newer event canceling a run; a new document ending a run for the earlier one, with a `firstAfterOpen` hook so ended running once for the next load; a close hook running after its tab is gone, with the closed tab's last name and address in memory only; a close ending the tab's other runs; the concurrency caps and the dropped oldest run; loop protection, with one skip logged a minute and a pause only for code that keeps a title hook running; a timeout after a slot wait counted toward no pause; pausing after three failures, after the scheduler's pause, also across a relaunch, and Resume; an update that keeps the state and stops a running run; Stop All Agents, also over a provider-error pause; a deleted place; a changed script; the daily count, also for runs that waited for a slot together; the run log without content, with nothing at Keep Nothing but a failure's sentence and a skip in memory, Clear Activity, no file without a change, and its latest entries; agent hooks' features and site exclusions; known providers, none from `ai.json` after a deleted file; Run Hooks; and tests that report without applying and stay within the filter. A fake runner stands in for the script runners.
+// The hook registry (`docs/hooks.md`, Running and the sections after it): triggers and filters with the run's tabs; list order after the center's hooks in one chain of the shared scheduler; the delay and its replacement; a newer event canceling a run; a new document ending a run for the earlier one, with a `firstAfterOpen` hook so ended running once for the next load; a close hook running after its tab is gone, with the closed tab's last name and address in memory only; a close ending the tab's other runs; every run starting at once; loop protection, which skips only a hook's own effects, with no rate cap and no pause for a hook that code keeps running; failures, timeouts, and provider errors that pause no hook; Resume; an update that keeps the state and stops a running run; Stop All Agents; a deleted place; a changed script; the runs a day the user set, also for runs of one moment; the run log without content, with nothing at Keep Nothing but a failure's sentence and a skip in memory, Clear Activity, no file without a change, and its latest entries; agent hooks' features and site exclusions; known providers, none from `ai.json` after a deleted file; Run Hooks; and tests that report without applying and stay within the filter. A fake runner stands in for the script runners.
 import Agent
 import AgentControl
 import AI
@@ -52,15 +52,31 @@ import Testing
         #expect(!HookTrigger.tabOpened.matches(first))
     }
 
+    @Test func aFilterReachesItsSelectedPersonasAndAgentTabs() async throws {
+        defer { harness.cleanUp() }
+        try await harness.start()
+        let filter = BrowserEventFilter(scope: .places([.persona(HookIDs.persona), .persona(HookIDs.otherPersona)]), tabKinds: [.open, .agent])
+        _ = try harness.add(instantHook("Selected places", .tabOpened, filter: filter))
+        let opened = harness.tab("/opened")
+        let ownAgent = harness.tab("/own-agent", kind: .agent)
+        let otherAgent = harness.tab("/other-agent", persona: HookIDs.otherPersona, space: HookIDs.other, kind: .agent)
+        let outside = harness.tab("/outside", persona: UUID())
+        [opened, ownAgent, otherAgent, outside].forEach(harness.host.show)
+        harness.bus.post(.tabOpened(tab: opened, openerTabID: nil))
+        #expect(await eventually { runner.invocations.count == 1 })
+        let invocation = try #require(runner.invocations.first)
+        #expect(invocation.tabs == [opened.id, ownAgent.id, otherAgent.id])
+        #expect(invocation.tabPersonas[otherAgent.id] == HookIDs.otherPersona)
+    }
+
     @Test func aFilterChoosesTheEventsAndTheRunsTabs() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let filter = BrowserEventFilter(scope: .places([.space(HookIDs.work)]), sites: [AISitePattern("example.org")])
         let hook = try harness.add(instantHook("Work", .tabOpened, filter: filter))
         #expect(hook.filter.kinds == [.tabOpened])
-        #expect(throws: HookRegistryError.namesAgentTabs) {
-            try registry.add(instantHook("Agents", .tabOpened, filter: BrowserEventFilter(tabKinds: [.agent])), script: Data())
-        }
+        // A filter may name agent tabs.
+        #expect((try? HookRegistry.checked(instantHook("Agents", .tabOpened, filter: BrowserEventFilter(tabKinds: [.agent])))) != nil)
 
         let covered = harness.tab("/covered")
         let home = harness.tab("/home", space: HookIDs.home)
@@ -238,81 +254,46 @@ import Testing
 
     // MARK: Concurrency
 
-    @Test func runsWaitForASlotAndTheOldestWaitingRunIsDropped() async throws {
+    @Test func everyRunStartsAtOnce() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let opened = try harness.add(instantHook("Opened", .tabOpened))
         let selected = try harness.add(instantHook("Selected", .tabSelected))
         runner.behaviors[opened.id] = .hold
         runner.behaviors[selected.id] = .hold
-        // 110 chains of their own: 4 run, 100 wait, and the 6 oldest waiting are dropped.
+        // 110 chains of their own all run together, none waits, and none is dropped.
         let tabs = (0..<55).map { harness.tab("/\($0)") }
         tabs.forEach(harness.host.show)
         for tab in tabs {
             harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
             harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
         }
-        #expect(await eventually { registry.log.entries.filter { $0.reason == .dropped }.count == 6 })
-        #expect(runner.invocations.count == HookRegistry.maximumRunning)
-        #expect(runner.mostRunningPerHook.values.allSatisfy { $0 <= HookRegistry.maximumRunningPerHook })
-        while runner.invocations.count < 104 || runner.heldCount > 0 {
-            runner.releaseAll()
-            guard await eventually({ runner.heldCount > 0 || runner.invocations.count == 104 }) else { break }
-        }
-        #expect(await eventually { registry.log.entries.filter { $0.outcome == .completed }.count == 104 })
-        #expect(runner.mostRunning == HookRegistry.maximumRunning)
-        #expect(runner.mostRunningPerHook.values.allSatisfy { $0 <= HookRegistry.maximumRunningPerHook })
-    }
-
-    @Test func slotsStartWaitingRunsInArrivalOrderWithinTheCaps() async throws {
-        let slots = HookRunSlots(total: 2, perHook: 1, waiting: 2)
-        let first = UUID(), second = UUID()
-        let started = OrderLog()
-        func acquire(_ name: String, hook: UUID) {
-            Task {
-                do {
-                    try await slots.acquire(run: UUID(), hook: hook)
-                    started.record(name)
-                } catch {
-                    started.record("\(name) dropped")
-                }
-            }
-        }
-        try await slots.acquire(run: UUID(), hook: first)
-        // `a` waits for its hook's slot, and `b` takes the other.
-        acquire("a", hook: first)
-        #expect(await eventually { slots.waitingCount == 1 })
-        let b = UUID()
-        try await slots.acquire(run: b, hook: second)
-        acquire("late", hook: second)
-        #expect(await eventually { slots.waitingCount == 2 })
-        // A third waiting run makes the wait too long, so the oldest, `a`, is dropped.
-        acquire("c", hook: first)
-        #expect(await eventually { started.entries == ["a dropped"] })
-        #expect(slots.waitingCount == 2)
-        // `late` came before `c`, and `c`'s hook still runs.
-        slots.release(run: b)
-        #expect(await eventually { started.entries == ["a dropped", "late"] })
-        #expect(slots.runningCount == 2)
-        #expect(slots.waitingCount == 1)
+        #expect(await eventually { runner.heldCount == 110 })
+        #expect(runner.mostRunningPerHook[opened.id] == 55 && runner.mostRunningPerHook[selected.id] == 55)
+        runner.releaseAll()
+        #expect(await eventually { registry.log.entries.filter { $0.outcome == .completed }.count == 110 })
+        #expect(registry.log.entries.allSatisfy { $0.reason != .dropped })
     }
 
     // MARK: Loop protection
 
-    @Test func aHookNeverRunsForItsOwnEffectsNorThreeHooksDeep() async throws {
+    @Test func aHookNeverRunsForItsOwnEffectsButRunsInAChainOfAnyLength() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let hook = try harness.add(instantHook("Loop", .tabOpened))
         let tab = harness.tab()
         harness.host.show(tab)
-        let other = UUID()
+        let other = UUID(), first = UUID(), second = UUID()
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil), cause: BrowserEventCause(origin: .hookRun(hook: hook.id, run: UUID()), hookChain: [hook.id]))
-        harness.bus.post(.tabOpened(tab: harness.tab(), openerTabID: nil), cause: BrowserEventCause(origin: .hookRun(hook: other, run: UUID()), hookChain: [UUID(), UUID(), other]))
-        #expect(await eventually { harness.entries(of: hook.id).count == 2 })
-        #expect(harness.entries(of: hook.id).map(\.reason) == [.loop, .loop])
-        harness.bus.post(.tabOpened(tab: tab, openerTabID: nil), cause: BrowserEventCause(origin: .plugin(id: "sample"), hookChain: [other]))
+        #expect(await eventually { harness.entries(of: hook.id).map(\.reason) == [.loop] })
+        let deep = harness.tab()
+        harness.host.show(deep)
+        harness.bus.post(.tabOpened(tab: deep, openerTabID: nil), cause: BrowserEventCause(origin: .hookRun(hook: other, run: UUID()), hookChain: [first, second, other]))
         #expect(await eventually { runner.invocations.count == 1 })
-        #expect(runner.invocations[0].cause.hookChain == [other, hook.id])
+        #expect(runner.invocations[0].cause.hookChain == [first, second, other, hook.id])
+        harness.bus.post(.tabOpened(tab: tab, openerTabID: nil), cause: BrowserEventCause(origin: .plugin(id: "sample"), hookChain: [other]))
+        #expect(await eventually { runner.invocations.count == 2 })
+        #expect(runner.invocations[1].cause.hookChain == [other, hook.id])
     }
 
     /// A hook's rename posts its title change while the run still runs; another hook's step for that change waits for the run instead of stopping it.
@@ -338,65 +319,41 @@ import Testing
         #expect(runner.invocations(of: following.id).map(\.cause.hookChain) == [[following.id], [renaming.id, following.id]])
     }
 
-    @Test func runsPastTheRateCapsAreSkippedWithoutAPauseAndLoggedOnceAMinute() async throws {
+    @Test func aHookRunsForEveryEventWithoutARateCap() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let hook = try harness.add(instantHook("Selections", .tabSelected))
-        let tab = harness.tab()
-        harness.host.show(tab)
-        func skips() -> Int {
-            harness.entries(of: hook.id).filter { $0.reason == .rateLimit }.count
-        }
-        // 10 for one tab within a minute: the 2 past them are skipped, and the first of them is logged.
-        for _ in 0..<12 {
+        // 70 tabs within a minute, past what an earlier Arch allowed, all run.
+        for _ in 0..<70 {
+            let tab = harness.tab()
+            harness.host.show(tab)
             harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
         }
-        #expect(await eventually { skips() == 1 })
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(skips() == 1)
+        #expect(await eventually { runner.invocations(of: hook.id).count == 70 })
+        #expect(harness.entries(of: hook.id).allSatisfy { $0.reason != .rateLimit })
         #expect(registry.hooks[0].state == .active)
-        // A minute later, 60 in all: the 61st other tab is skipped and logged.
-        harness.clock.now += 61
-        for _ in 0..<61 {
-            harness.bus.post(.tabSelected(tab: harness.tab(), windowID: UUID()))
-        }
-        #expect(await eventually { skips() == 2 })
-        #expect(registry.hooks[0].state == .active)
-        harness.clock.now += 61
-        harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(skips() == 2)
     }
 
-    /// A page's own title changes past the cap only skip, while code that answers each rename, as a plugin may, pauses the hook.
-    @Test func aTitleHookThatCodeKeepsRunningForOneTabPausesUntilResumed() async throws {
+    /// Code that answers each rename, as a plugin may, keeps a title hook running without a pause.
+    @Test func aTitleHookThatCodeKeepsRunningForOneTabIsNeverPaused() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let hook = try harness.add(instantHook("Titles", .titleChanged(sources: [.page])))
         let tab = harness.tab()
         harness.host.show(tab)
-        for _ in 0...BrowserEventRateLimiter.runsPerSubject {
-            harness.bus.post(.titleChanged(tab: tab, source: .page))
-        }
-        #expect(registry.hooks[0].state == .active)
-        #expect(await eventually { harness.entries(of: hook.id).contains { $0.reason == .rateLimit } })
-        harness.clock.now += 61
         let plugin = BrowserEventCause(origin: .plugin(id: "sample"), hookChain: [])
-        for _ in 0...BrowserEventRateLimiter.runsPerSubject {
+        for _ in 0..<20 {
             harness.bus.post(.titleChanged(tab: tab, source: .page), cause: plugin)
         }
-        #expect(registry.hooks[0].state == .paused(.ranTooOften))
-        #expect(await eventually { harness.entries(of: hook.id).contains { $0.reason == .rateLimit } })
-        registry.resume(hook.id)
+        #expect(await eventually { !runner.invocations(of: hook.id).isEmpty })
+        try? await Task.sleep(for: .milliseconds(50))
         #expect(registry.hooks[0].state == .active)
-        let before = runner.invocations.count
-        harness.bus.post(.titleChanged(tab: tab, source: .page))
-        #expect(await eventually { runner.invocations.count == before + 1 })
+        #expect(harness.entries(of: hook.id).allSatisfy { $0.reason != .rateLimit })
     }
 
     // MARK: Pausing
 
-    @Test func threeFailuresInARowPauseTheHookAndResumeStartsTheCountAgain() async throws {
+    @Test func failuresInARowNeverPauseTheHook() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let hook = try harness.add(instantHook("Failing", .tabOpened))
@@ -414,14 +371,11 @@ import Testing
         runner.behaviors[hook.id] = .fail("Boom")
         await open(expecting: 4)
         await open(expecting: 5)
-        #expect(registry.hooks[0].state == .active)
         await open(expecting: 6)
-        #expect(registry.hooks[0].state == .paused(.failures))
-        #expect(registry.lastRuns[hook.id]?.last?.message == "Boom")
-        #expect(registry.dayCounts[hook.id]?.failures == 5)
-        registry.resume(hook.id)
         await open(expecting: 7)
         #expect(registry.hooks[0].state == .active)
+        #expect(registry.lastRuns[hook.id]?.last?.message == "Boom")
+        #expect(registry.dayCounts[hook.id]?.failures == 6)
     }
 
     /// The agent runs' daily count, which `ai-usage.json` keeps across launches, can run out before the hook's own; such runs fail without pausing the hook.
@@ -430,7 +384,7 @@ import Testing
         try await harness.start()
         let hook = try harness.add(instantHook("Agent", .tabOpened))
         runner.behaviors[hook.id] = .failCode("dailyRuns")
-        for count in 1...HookRegistry.failuresBeforePause {
+        for count in 1...3 {
             let tab = harness.tab()
             harness.host.show(tab)
             harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
@@ -440,45 +394,26 @@ import Testing
         #expect(registry.hooks[0].state == .active)
     }
 
-    @Test func theSchedulersPauseFollowsTheHookAndItsTiersRouteChangeResumesItAlsoAfterARelaunch() async throws {
+    @Test func providerErrorsInARowNeverPauseTheHook() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let hook = try harness.add(agentHook("Agent", .tabOpened))
-        runner.behaviors[hook.id] = .requests(Array(repeating: AIError.authentication(harness.provider.id), count: AIHookScheduler.failuresBeforePause))
+        runner.behaviors[hook.id] = .requests(Array(repeating: AIError.authentication(harness.provider.id), count: 5))
         let tab = harness.tab()
         harness.host.show(tab)
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
-        #expect(await eventually { registry.hooks[0].state == .paused(.providerErrors) })
-        let twoModels = AIRoute(isEnabled: true, models: [AIModelRef(provider: harness.provider.id, model: "model-a"), AIModelRef(provider: harness.provider.id, model: "model-b")])
-        harness.service.settings.setRoute(twoModels, for: .tier(.fast))
-        #expect(await eventually { registry.hooks[0].state == .active })
+        #expect(await eventually { harness.entries(of: hook.id).count == 1 })
+        #expect(registry.hooks[0].state == .active)
+        #expect(harness.service.hooks.scheduler.pausedOwners.isEmpty)
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
         #expect(await eventually { runner.invocations.count == 2 })
-        #expect(await eventually { registry.hooks[0].state == .paused(.providerErrors) })
-        let url = harness.folder.appendingPathComponent("hooks.json")
-        #expect(await eventually {
-            (try? AgentJSON.decode(Data(contentsOf: url))["settings"]?["hooks"]?.arrayValue?.first?["state"]) == ["paused": "providerErrors"]
-        })
-
-        // After a relaunch the scheduler holds no pause, and a change to the tier's route still resumes the hook.
-        let next = RegistryHarness(folder: harness.folder, keys: harness.keys)
-        let relaunched = try await next.start()
-        #expect(relaunched.hooks[0].state == .paused(.providerErrors))
-        next.service.settings.setRoute(AIRoute(isEnabled: true, models: [AIModelRef(provider: next.provider.id, model: "model-a"), AIModelRef(provider: next.provider.id, model: "model-b")]),
-                                       for: .tier(.fast))
-        #expect(await eventually { relaunched.hooks[0].state == .active })
-        next.host.show(tab)
-        next.javaScript.behaviors[hook.id] = .requests(Array(repeating: AIError.authentication(next.provider.id), count: AIHookScheduler.failuresBeforePause))
-        next.bus.post(.tabOpened(tab: tab, openerTabID: nil))
-        #expect(await eventually { next.javaScript.invocations.count == 1 })
-
-        // Stop All Agents replaces the pause, so a later route change does not resume the hook.
-        #expect(await eventually { relaunched.hooks[0].state == .paused(.providerErrors) })
-        relaunched.stopAgentHooks()
-        #expect(relaunched.hooks[0].state == .paused(.stopAllAgents))
-        next.service.settings.setRoute(AIRoute(isEnabled: true, models: [AIModelRef(provider: next.provider.id, model: "model-b")]), for: .tier(.fast))
+        #expect(registry.hooks[0].state == .active)
+        // Stop All Agents pauses the hook until the user resumes it.
+        registry.stopAgentHooks()
+        #expect(registry.hooks[0].state == .paused(.stopAllAgents))
+        harness.service.settings.setRoute(AIRoute(isEnabled: true, models: [AIModelRef(provider: harness.provider.id, model: "model-b")]), for: .tier(.fast))
         try? await Task.sleep(for: .milliseconds(50))
-        #expect(relaunched.hooks[0].state == .paused(.stopAllAgents))
+        #expect(registry.hooks[0].state == .paused(.stopAllAgents))
     }
 
     @Test func anUpdateKeepsTheHooksStateForPauseAndResumeToChange() async throws {
@@ -621,58 +556,34 @@ import Testing
         #expect(await eventually { harness.entries(of: hook.id).last?.outcome == .completed })
     }
 
-    @Test func runsThatWaitedForASlotTogetherStayWithinTheDailyCount() async throws {
+    @Test func runsOfOneMomentStayWithinTheDailyCount() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
-        let opened = try harness.add(instantHook("Opened", .tabOpened))
-        let selected = try harness.add(instantHook("Selected", .tabSelected))
         let daily = try harness.add(instantHook("Daily", .pageLoaded(loads: .every, includesRestoredTabs: false), runsPerDay: 1))
-        runner.behaviors[opened.id] = .hold
-        runner.behaviors[selected.id] = .hold
-        // The other hooks' runs hold every slot.
-        for index in 0..<2 {
-            let tab = harness.tab("/held\(index)")
-            harness.host.show(tab)
-            harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
-            harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
-        }
-        #expect(await eventually { runner.heldCount == HookRegistry.maximumRunning })
-        // Each load passes the daily count after its delay, before any of them has run, and waits for a slot.
+        runner.behaviors[daily.id] = .hold
+        // Three loads of other tabs come together; the first run counts, and the others find the day's runs used up.
         for index in 0..<3 {
             harness.load(harness.tab("/load\(index)"))
         }
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(runner.invocations(of: daily.id).isEmpty)
-        runner.releaseAll()
-        #expect(await eventually { harness.entries(of: daily.id).count == 2 })
+        #expect(await eventually { runner.invocations(of: daily.id).count == 1 && harness.entries(of: daily.id).count == 1 })
         try? await Task.sleep(for: .milliseconds(100))
         #expect(runner.invocations(of: daily.id).count == 1)
+        runner.releaseAll()
+        #expect(await eventually { harness.entries(of: daily.id).count == 2 })
         #expect(registry.dayCounts[daily.id]?.runs == 1)
         let entries = harness.entries(of: daily.id)
         #expect(entries.filter { $0.outcome == .completed }.count == 1)
         #expect(entries.filter { $0.reason == .dailyLimit }.count == 1)
     }
 
-    /// A run that waited for a slot had less than its time, so running out of it counts toward no pause.
-    @Test func runsThatRunOutOfTimeAfterWaitingForASlotDoNotPauseTheHook() async throws {
+    @Test func runsThatRunOutOfTimeDoNotPauseTheHook() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
-        let opened = try harness.add(instantHook("Opened", .tabOpened))
-        let selected = try harness.add(instantHook("Selected", .tabSelected))
-        let slow = try harness.add(instantHook("Slow", .pageLoaded(loads: .every, includesRestoredTabs: false), timeout: .seconds(2)))
-        [opened, selected, slow].forEach { runner.behaviors[$0.id] = .hold }
-        for round in 0..<HookRegistry.failuresBeforePause {
-            for index in 0..<2 {
-                let tab = harness.tab("/held\(round)-\(index)")
-                harness.host.show(tab)
-                harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
-                harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
-            }
-            #expect(await eventually { runner.heldCount == HookRegistry.maximumRunning })
+        let slow = try harness.add(instantHook("Slow", .pageLoaded(loads: .every, includesRestoredTabs: false), timeout: .seconds(1)))
+        runner.behaviors[slow.id] = .hold
+        for round in 0..<4 {
             harness.load(harness.tab("/slow\(round)"))
-            try? await Task.sleep(for: .milliseconds(1300))
-            runner.releaseAll()
-            #expect(await eventually { harness.entries(of: slow.id).filter { $0.outcome == .timedOut }.count == round + 1 })
+            #expect(await eventually(within: .seconds(5)) { harness.entries(of: slow.id).filter { $0.outcome == .timedOut }.count == round + 1 })
         }
         #expect(registry.hooks.first { $0.id == slow.id }?.state == .active)
     }
@@ -824,6 +735,18 @@ import Testing
         #expect(runner.invocations.isEmpty)
         #expect(harness.entries(of: hook.id).allSatisfy { $0.outcome == .failed && $0.code == "notConfigured" })
         #expect(registry.lastRuns[hook.id]?.last?.message == "Assign a model to the Deep tier in Settings ▸ AI.")
+        #expect(registry.hooks[0].state == .active)
+    }
+
+    @Test func aRunThatWouldReachAnUnknownProviderLeavesTheHookOn() async throws {
+        defer { harness.cleanUp() }
+        try await harness.start()
+        let hook = try harness.add(instantHook("Agent", .tabOpened))
+        runner.behaviors[hook.id] = .failCode("unknownProvider")
+        let tab = harness.tab()
+        harness.host.show(tab)
+        harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
+        #expect(await eventually { harness.entries(of: hook.id).first?.code == "unknownProvider" })
         #expect(registry.hooks[0].state == .active)
     }
 
@@ -1008,7 +931,7 @@ import Testing
         #expect(preset.agent?.model == .tier(.fast) && preset.agent?.tabAccess == .title && preset.record == .none)
         #expect(preset.grant.agent?.tools == ["rename_tab"] && preset.agent?.tools == ["rename_tab"])
         #expect(preset.agent?.limits == AgentRunLimits(timeout: .seconds(20), rounds: 1, toolCalls: 2))
-        #expect(preset.timing.delay == .milliseconds(1500) && preset.timing.runsPerDay == 300 && preset.grant.agent?.runsPerDay == 300)
+        #expect(preset.timing.delay == .milliseconds(1500) && preset.timing.runsPerDay == nil && preset.grant.agent?.runsPerDay == nil)
         #expect(preset.timing.timeout == .seconds(25))
         #expect(preset.agent?.prompt.contains("at most four words, in the language of its title") == true)
         let tab = harness.tab()

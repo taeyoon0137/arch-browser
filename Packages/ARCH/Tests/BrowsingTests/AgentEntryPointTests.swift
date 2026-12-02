@@ -79,13 +79,17 @@ import Testing
         #expect(!start.usesAgentsPersona)
     }
 
-    @Test func askAgentAttachesNoTabOnAnExcludedSite() {
+    @Test func askAgentAttachesNoExcludedOrMissingPage() {
         let excluded = Self.context(tab: Self.tab(url: Self.page))
         #expect(excluded.sessionStart(task: "compare these two plans", mode: .askBeforeActing) { $0.host != "example.com" }.attachedTabIDs.isEmpty)
-        // A page that is not on the web, such as a file, has no site to put in scope, and neither has a tab without a page.
-        #expect(Self.context(tab: Self.tab(url: URL(fileURLWithPath: "/tmp/plans.pdf"))).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }.attachedTabIDs.isEmpty)
         #expect(Self.context(tab: Self.tab(url: nil)).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }.attachedTabIDs.isEmpty)
         #expect(Self.context(tab: nil).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }.attachedTabIDs.isEmpty)
+    }
+
+    @Test func askAgentAttachesALocalFilePage() {
+        let tab = Self.tab(url: URL(fileURLWithPath: "/tmp/plans.pdf"))
+        let start = Self.context(tab: tab).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }
+        #expect(start.attachedTabIDs == [tab.id])
     }
 
     @Test func continueAsAgentTaskTakesTheTypedQuestionOrElseTheLastOneAsked() {

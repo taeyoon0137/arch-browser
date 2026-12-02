@@ -285,12 +285,15 @@ public struct AgentSessionPanel: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-            Divider()
-            // The user's tabs the agent reaches, changed at once: in Always Allow it acts in all of them, in the other modes in one the user shares for acting.
-            Picker(localized("Tabs"), selection: Binding(get: { session.tabRange }, set: { session.setTabRange($0) })) {
-                ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            // A private window's session reaches that window's tabs whatever its range, so its panel offers none.
+            if !session.isPrivate {
+                Divider()
+                // The user's tabs the agent reaches, changed at once: in Always Allow it acts in all of them, in the other modes in one the user shares for acting.
+                Picker(localized("Tabs"), selection: Binding(get: { session.tabRange }, set: { session.setTabRange($0) })) {
+                    ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+                }
+                .pickerStyle(.inline)
             }
-            .pickerStyle(.inline)
         } label: {
             // Secondary information beside the field, so it stays smaller and quieter than Send.
             HStack(spacing: 4) {
@@ -308,7 +311,7 @@ public struct AgentSessionPanel: View {
         .disabled(session.hasEnded)
     }
 
-    /// The session's model, as the composer's model menu shows it; a choice serves the conversation from the next message. It lists the models of the session's own tool, or the HTTP models for an API-key session.
+    /// The session's model, as the composer's model menu shows it; a choice serves the conversation from the next message. It lists every model the composer offers for agents; one of another tool or provider moves the conversation to a new runner.
     private var modelMenu: some View {
         let models = service.models(for: session)
         let chosen = session.requestedModel ?? session.model

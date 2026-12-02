@@ -95,7 +95,7 @@ import Testing
         #expect(await fixture.call("list_tabs").text == "This client has no agent tabs open.")
     }
 
-    @Test func privateTabsBelongOnlyToTheOpeningClientAndCannotBeShared() async throws {
+    @Test func privateTabsBelongOnlyToTheOpeningClientUntilTheUserSharesThem() async throws {
         let fixture = Fixture()
         let opened = await fixture.call("open_tab", ["url": .string(Fixture.guide.absoluteString), "private": true])
         #expect(opened.status == .ok)
@@ -113,23 +113,23 @@ import Testing
         #expect(await fixture.call("navigate", ["tab": "t1", "action": "reload"]).code == "P17")
         #expect(await fixture.call("close_tab", ["tab": "t1"]).code == "P17")
 
-        // A user-created private tab remains inaccessible even if an old handle and sharing entry exist.
+        // A user's private tab that the user shares reads like any shared tab: Arch adds no limit by the kind of tab.
         fixture.host.tabs[0].agentOwnerID = nil
         fixture.state.handles.sharedTabIDs.append(tab.id)
-        #expect(!fixture.host.tabs[0].canShareWithAgent(allowsAI: { _ in true }))
-        #expect(await fixture.call("read_text", ["tab": "t1"]).code == "P17")
-        #expect(await fixture.call("list_tabs", ["scope": "shared"]).text == "The user has shared no tabs with this client.")
+        #expect(fixture.host.tabs[0].canShareWithAgent(allowsAI: { _ in true }))
+        #expect(await fixture.call("read_text", ["tab": "t1"]).status == .ok)
+        #expect(await fixture.call("list_tabs", ["scope": "shared"]).text.hasPrefix("1 shared tab."))
     }
 
     @Test func excludedSitesAndInternalPagesAreRefusedAtNavigation() async {
         let fixture = Fixture()
-        for address in ["https://excluded.example/plans", "about:blank", "file:///etc/hosts", "arch://settings", "javascript:alert(1)", "chrome://version"] {
+        for address in ["https://excluded.example/plans", "about:blank", "arch://settings", "javascript:alert(1)", "chrome://version"] {
             let result = await fixture.call("open_tab", ["url": .string(address)])
             #expect(result.status == .refused && result.code == "P16", "\(address)")
         }
         #expect(await fixture.call("open_tab", ["url": "https://excluded.example/plans"]).text
             == "Arch did not open the address. \(AgentPolicy.excludedSentence) (P16)")
-        #expect(await fixture.call("open_tab", ["url": "file:///etc/hosts"]).text == "Arch did not open the address. \(AgentPolicy.schemeSentence) (P16)")
+        #expect(await fixture.call("open_tab", ["url": "arch://settings"]).text == "Arch did not open the address. \(AgentPolicy.schemeSentence) (P16)")
         #expect(fixture.host.openedOwners.isEmpty)
 
         let handle = await fixture.open()
@@ -341,20 +341,21 @@ import Testing
         #expect(await fixture.call("read_text", ["tab": "t1"]).structured?["title"]?.stringValue?.hasSuffix(cut) == true)
 
         // Tabs whose addresses are long: the list leaves out its last rows and says how many.
-        for number in 2 ... AgentLimits.agentTabs {
+        let tabCount = 50
+        for number in 2 ... tabCount {
             _ = await fixture.open(URL(string: "https://docs.example/\(number)/" + String(repeating: "a", count: 4_000))!)
         }
         let crowded = await fixture.call("list_tabs")
         #expect(crowded.text.utf8.count <= AgentLimits.resultTextBytes)
         let leftOut = crowded.structured?["limits"]?["leftOut"]
         let rows = crowded.structured?["tabs"]?.array?.count ?? 0
-        #expect(leftOut != nil && leftOut.map { $0 == .number(Double(AgentLimits.agentTabs - rows)) } == true)
-        #expect(crowded.text.hasPrefix("\(AgentLimits.agentTabs) agent tabs.") && crowded.text.hasSuffix("more tabs left out to keep the result within its limit."))
+        #expect(leftOut != nil && leftOut.map { $0 == .number(Double(tabCount - rows)) } == true)
+        #expect(crowded.text.hasPrefix("\(tabCount) agent tabs.") && crowded.text.hasSuffix("more tabs left out to keep the result within its limit."))
 
         // An address too long for any result: the call says so in its place and keeps the tab's handle.
         _ = await fixture.call("close_tab", ["tab": "t2"])
         let huge = await fixture.call("open_tab", ["url": .string("https://docs.example/" + String(repeating: "b", count: 60_000))])
-        #expect(huge.status == .error && huge.code == "limitReached" && huge.structured?["tab"] == .string("t\(AgentLimits.agentTabs + 1)"))
+        #expect(huge.status == .error && huge.code == "limitReached" && huge.structured?["tab"] == .string("t\(tabCount + 1)"))
         #expect(huge.text == "open_tab's result would pass 48 KB of text, the most a result carries, as a page's very long address can make it.")
     }
 
@@ -404,20 +405,18 @@ import Testing
 
     @Test func limitsAndTheirMessages() async throws {
         let fixture = Fixture()
-        for number in 1 ... AgentLimits.agentTabs {
+        // No count of agent tabs stops a client: past the 50 it once had, open_tab still opens one, and a page's popup stays open.
+        for number in 1 ... 60 {
             let url = URL(string: "https://docs.example/page\(number)")!
             fixture.host.pages[url] = ("Page \(number)", "Text \(number)")
             _ = await fixture.open(url)
         }
-        let over = await fixture.call("open_tab", ["url": "https://docs.example/one-more"])
-        #expect(over.status == .error && over.code == "limitReached")
-        #expect(over.text == "This client has \(AgentLimits.agentTabs) agent tabs open, the most at once. Close one with close_tab first.")
-        #expect(over.structured?["limits"] == ["agentTabs": .number(Double(AgentLimits.agentTabs))])
-        // A page's popup past the limit closes again, and the client hears of it.
+        let more = await fixture.call("open_tab", ["url": "https://docs.example/one-more"])
+        #expect(more.status == .ok && more.structured?["limits"] == nil)
         let popup = try #require(fixture.host.openPopup(from: fixture.id("t1"), at: Fixture.other))
         await fixture.settle()
-        #expect(fixture.host.closedTabIDs == [popup])
-        #expect(await fixture.call("list_tabs").text.contains("- A page in t1 opened another tab, which Arch closed: a client has at most \(AgentLimits.agentTabs) agent tabs open."))
+        #expect(fixture.host.closedTabIDs.isEmpty && fixture.host.tabs.contains { $0.id == popup })
+        #expect(await !fixture.call("list_tabs").text.contains("which Arch closed"))
 
         // read_text pages through a long text.
         let long = URL(string: "https://docs.example/long")!
@@ -448,11 +447,6 @@ import Testing
         let crowded = await fixture.call("list_downloads")
         #expect(crowded.text.utf8.count <= AgentLimits.resultTextBytes)
         #expect(crowded.text.contains("earlier events left out to keep the result within its limit."))
-
-        // A grant's calls a day.
-        fixture.state.seedCalls(AgentLimits.toolCallsPerGrantPerDay, at: Date())
-        let tired = await fixture.call("list_tabs")
-        #expect(tired.status == .error && tired.code == "limitReached" && tired.text.hasPrefix("This client made \(AgentToolHost.number(AgentLimits.toolCallsPerGrantPerDay)) tool calls today"))
     }
 
     @Test func statusesOfNavigationsReadsAndWaits() async {
@@ -479,6 +473,7 @@ import Testing
         // Waits: met at once, met after a while, and timed out.
         fixture.host.tabs[0].isLoading = false
         #expect(await fixture.call("wait_for", ["tab": .string(handle), "load": true]).status == .ok)
+        #expect(await fixture.call("wait_for", ["tab": .string(handle), "load": true, "timeout_ms": 1_000_000_000_000]).status == .ok)
         #expect(await fixture.call("wait_for", ["tab": .string(handle), "text": "HELLO WORLD"]).status == .ok)
         let absent = await fixture.call("wait_for", ["tab": .string(handle), "text": "absent", "timeout_ms": 300])
         #expect(absent.status == .timeout && absent.text == "t1: the wait for the text \u{201C}absent\u{201D} to appear timed out after 0.3 seconds.")

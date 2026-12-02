@@ -12,6 +12,8 @@ enum CodexAgent {
     /// Without these two in the list, Arch could not confirm that the shell is off.
     static let shellFeatures = ["shell_tool", "unified_exec"]
     static let serverName = "arch"
+    /// A finite wait in the signed-64-bit millisecond range, with headroom for macOS's monotonic Instant arithmetic. Codex 0.164.0 accepts this seconds value and completes a real MCP call; its largest parsed Duration instead panics when added to Instant.
+    static let toolTimeoutSeconds = Double(Int64.max / 1000)
     /// The first error item of an ordinary request, which turns the code-mode host off since it calls no tool.
     static let codeModeUnavailablePrefix = "Code Mode is unavailable"
     /// What `exec resume` says on standard error, and exits with status 1, for a thread whose process ended before its turn started, since Codex writes the thread's rollout file only then (Codex 0.164.0: "Error: thread/resume: thread/resume failed: no rollout found for thread id …").
@@ -19,10 +21,39 @@ enum CodexAgent {
 
     // MARK: Arguments
 
-    /// The settings every run gets: read-only, no approvals, no web search, no prompt history or project document, no skills in the instructions, and no telemetry or update check.
-    static let baseSettings = ["sandbox_mode=\"read-only\"", "approval_policy=\"never\"", "web_search=\"disabled\"",
-                               "history.persistence=\"none\"", "project_doc_max_bytes=0", "skills.include_instructions=false",
-                               "analytics.enabled=false", "otel.exporter=\"none\"", "check_for_update_on_startup=false"]
+    /// The settings every run gets: read-only, no approvals, no web search, no prompt history or project document, and no telemetry or update check. `listsSkills` lists the user's skills in the instructions, as a session with Arch's skill folder does; ordinary requests, which call no tool, list none.
+    static func baseSettings(listsSkills: Bool = false) -> [String] {
+        ["sandbox_mode=\"read-only\"", "approval_policy=\"never\"", "web_search=\"disabled\"",
+         "history.persistence=\"none\"", "project_doc_max_bytes=0", "skills.include_instructions=\(listsSkills)",
+         "analytics.enabled=false", "otel.exporter=\"none\"", "check_for_update_on_startup=false"]
+    }
+
+    /// Where the user's Codex skills are in a session with a skill folder.
+    struct UserSkills: Equatable, Sendable {
+        /// `$HOME/.agents/skills`, the user's skill folder that Codex lists and that Settings installs Arch's entry skill in, where an agent installs a skill.
+        var folder: URL
+        /// `${CODEX_HOME:-$HOME/.codex}/plugins/cache`, where Codex keeps the user's plugins with their skills. `--ignore-user-config` keeps the plugins out, and with them their MCP servers, which Codex would call without asking Arch, so the model reads their skills there with `read_file`.
+        var pluginCache: URL?
+    }
+
+    /// The user's Codex skill folders under `environment`; nil without an absolute `HOME`.
+    static func userSkillsFolder(environment: [String: String]) -> UserSkills? {
+        guard let home = environment["HOME"], home.hasPrefix("/") else { return nil }
+        let homeFolder = URL(fileURLWithPath: home, isDirectory: true)
+        let codexHome = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+        let codex = codexHome.map { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil } ?? homeFolder.appendingPathComponent(".codex", isDirectory: true)
+        return UserSkills(folder: homeFolder.appendingPathComponent(".agents/skills", isDirectory: true),
+                          pluginCache: codex?.appendingPathComponent("plugins/cache", isDirectory: true))
+    }
+
+    /// The static harness, and with `userSkills` how to use and install the user's skills. It names the folders, which come from the tool's own configuration rather than from the session.
+    static func instructions(_ harness: String, userSkills: UserSkills?) -> String {
+        guard let userSkills else { return harness }
+        let plugins = userSkills.pluginCache.map { " The skills of the user's Codex plugins are in \($0.path)/<marketplace>/<plugin>/<version>/skills/<name>/SKILL.md: find them with list_files and read one with read_file." } ?? ""
+        return harness + "\n\n" + """
+            Skills: the skills listed in your instructions include the user's own. To use one, read its SKILL.md with read_file, by the absolute path its skill root gives, and follow it; run what it needs with run_command, as the mode allows.\(plugins) To install a skill for the user, write its SKILL.md with write_file to \(userSkills.folder.path)/<name>/SKILL.md: front matter with name and description, then the instructions, with any files it names beside it. Read it with read_file to use it in this session.
+            """
+    }
 
     /// Arch's server, with the ticket passed by name from the environment Arch gives `codex`, and the static harness.
     static func sessionSettings(server: AIAgentToolServer, instructions: String) -> [String] {
@@ -30,8 +61,8 @@ enum CodexAgent {
          "mcp_servers.\(serverName).args=\(tomlArray(server.arguments))",
          "mcp_servers.\(serverName).env_vars=\(tomlArray(server.environment.keys.sorted()))",
          "mcp_servers.\(serverName).required=true",
-         "mcp_servers.\(serverName).startup_timeout_sec=20",
-         "mcp_servers.\(serverName).tool_timeout_sec=900",
+         "mcp_servers.\(serverName).startup_timeout_sec=\(server.startupTimeoutSeconds)",
+         "mcp_servers.\(serverName).tool_timeout_sec=\(toolTimeoutSeconds)",
          "mcp_servers.\(serverName).default_tools_approval_mode=\"approve\"",
          "developer_instructions=\(tomlString(instructions))"]
     }
@@ -50,20 +81,22 @@ enum CodexAgent {
     }
 
     /// A session's first turn. `--no-daemon` is a top-level flag, so it comes before `exec`.
-    static func firstTurnArguments(server: AIAgentToolServer, instructions: String, disabled: [String], model: String, effort: String?, levels: [String: [String]], folder: URL, ephemeral: Bool = false) -> [String] {
-        ["--no-daemon", "exec", "--json"] + (ephemeral ? ["--ephemeral"] : []) + options(settings: baseSettings + sessionSettings(server: server, instructions: instructions), disabled: disabled)
+    static func firstTurnArguments(server: AIAgentToolServer, instructions: String, userSkills: UserSkills? = nil, disabled: [String], model: String, effort: String?, levels: [String: [String]], folder: URL, ephemeral: Bool = false) -> [String] {
+        ["--no-daemon", "exec", "--json"] + (ephemeral ? ["--ephemeral"] : [])
+            + options(settings: baseSettings(listsSkills: userSkills != nil) + sessionSettings(server: server, instructions: Self.instructions(instructions, userSkills: userSkills)), disabled: disabled)
             + modelArguments(model: model, effort: effort, levels: levels) + ["-C", folder.path, "-"]
     }
 
     /// A follow-up turn on the thread. `exec resume` takes neither `-C` nor `-s`, so the runner starts it in the session folder.
-    static func resumeArguments(thread: String, server: AIAgentToolServer, instructions: String, disabled: [String], model: String, effort: String?, levels: [String: [String]]) -> [String] {
-        ["--no-daemon", "exec", "resume", thread, "--json"] + options(settings: baseSettings + sessionSettings(server: server, instructions: instructions), disabled: disabled)
+    static func resumeArguments(thread: String, server: AIAgentToolServer, instructions: String, userSkills: UserSkills? = nil, disabled: [String], model: String, effort: String?, levels: [String: [String]]) -> [String] {
+        ["--no-daemon", "exec", "resume", thread, "--json"]
+            + options(settings: baseSettings(listsSkills: userSkills != nil) + sessionSettings(server: server, instructions: Self.instructions(instructions, userSkills: userSkills)), disabled: disabled)
             + modelArguments(model: model, effort: effort, levels: levels) + ["-"]
     }
 
     /// A request of another feature: ephemeral, no server or harness, and the code-mode host off too, since it calls no tool.
     static func ordinaryArguments(disabled: [String], model: String) -> [String] {
-        ["--no-daemon", "exec", "--json", "--ephemeral"] + options(settings: baseSettings, disabled: disabled + ["code_mode_host"])
+        ["--no-daemon", "exec", "--json", "--ephemeral"] + options(settings: baseSettings(), disabled: disabled + ["code_mode_host"])
             + (model.isEmpty ? [] : ["-m", model]) + ["-"]
     }
 
@@ -168,7 +201,7 @@ enum CodexAgent {
     }
 
     /// The session's settings with placeholder values of the same types, since the probe validates keys, feature names, and value types, and the two free texts are TOML strings whatever they hold.
-    static let probeSettings = baseSettings + sessionSettings(server: AIAgentToolServer(executable: URL(fileURLWithPath: "/arch-mcp"), arguments: ["--session"],
+    static let probeSettings = baseSettings(listsSkills: true) + sessionSettings(server: AIAgentToolServer(executable: URL(fileURLWithPath: "/arch-mcp"), arguments: ["--session"],
                                                                                          environment: ["ARCH_AGENT_TICKET": ""], tools: []), instructions: "Arch")
 
     /// `--strict-config` with every `-c` and `--disable` of the session, which starts nothing. The tool names an unknown feature itself; for an unknown key or value it says only that the configuration is unavailable, so Arch then probes the settings in groups and names the first the tool refuses: each `-c` alone, except the server's, which go together because the server is invalid without its command.

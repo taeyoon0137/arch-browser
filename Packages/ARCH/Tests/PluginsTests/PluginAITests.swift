@@ -7,7 +7,7 @@
 // A panel's requests, renames, closes, selections, and moves run outside the plugin's hook steps. Closing the panel stops its requests.
 // A plugin with `ai` runs events one at a time as steps of the shared hook scheduler once its feature has a model.
 // An event does not run after a stop during plugin startup. Stopping a step, such as at a close or route change, ends its requests. Later requests never go out.
-// Three provider errors pause the plugin. A step's renames apply only to its event's document.
+// Provider errors do not pause the plugin. A step's renames apply only to its event's document.
 // A stopped step cannot close, select, or move its event's tab.
 // The plugin receives setting changes outside the scheduler, even before its feature has a model.
 import AI
@@ -531,8 +531,8 @@ private final class RecordingHost: PluginBrowserHost {
         #expect(host.renames.count == 2)
     }
 
-    /// Consecutive provider errors of a plugin's hook requests pause the plugin's hooks.
-    @Test func threeProviderErrorsInARowPauseThePluginsHooks() async throws {
+    /// Consecutive provider errors do not stop the plugin's later hooks.
+    @Test func providerErrorsInARowDoNotPauseThePluginsHooks() async throws {
         let feature = AIFeatureID.plugin(AIHookPlugin.id.rawValue)
         let service = service()
         let failing = Self.tool(failing: true)
@@ -545,10 +545,10 @@ private final class RecordingHost: PluginBrowserHost {
             bus.post(.pageLoaded(tab: tab(path), isRestore: false, isFirstLoadAfterOpen: true))
         }
         #expect(await eventually { AIRecorder.shared.failures.count == 3 })
-        #expect(service.hooks.scheduler.pausedOwners == [feature.rawValue])
+        #expect(service.hooks.scheduler.pausedOwners.isEmpty)
         bus.post(.pageLoaded(tab: tab("/d"), isRestore: false, isFirstLoadAfterOpen: true))
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(AIRecorder.shared.hookEvents.count == 3)
+        #expect(await eventually { AIRecorder.shared.failures.count == 4 })
+        #expect(AIRecorder.shared.hookEvents.count == 4)
     }
 
     @Test func aScriptPluginsReplyWaitsBeyondTheHangLimitAndAStoppedStepsRequestsEnd() async throws {

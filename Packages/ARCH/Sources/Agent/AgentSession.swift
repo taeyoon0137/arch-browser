@@ -14,7 +14,7 @@ import Foundation
     func end(keepingThread: Bool) async
     /// Archives the conversation with the agent's own archive where it has one, as Codex's; false otherwise.
     func archiveThread() async -> Bool
-    /// Serves the conversation on `ref` from the next message (`AgentSession.changeModel(to:)`).
+    /// Serves the conversation on another model of the same tool, or another HTTP model, from the next message (`AgentSession.changeModel(to:inPlace:)`).
     func changeModel(to ref: AIModelRef) throws
 }
 
@@ -47,7 +47,7 @@ extension AgentAPISession: AgentSessionRunning {
     public enum Origin: Equatable, Sendable {
         /// The user started it in Arch.
         case app
-        /// An outside client started it with `arch-cli task` under this grant: the client's text adds nothing to the site scope, Allow on its sensitive cards asks for Touch ID, and `deniesApprovals` denies each approval at once without a card.
+        /// An outside client started it with `arch-cli task` under this grant: the client's text adds nothing to the site scope, Allow follows the grant's Touch ID setting, and `deniesApprovals` denies each approval at once without a card.
         case outsideClient(grantID: UUID, clientName: String, deniesApprovals: Bool)
     }
 
@@ -78,13 +78,15 @@ extension AgentAPISession: AgentSessionRunning {
         }
     }
 
-    /// How long a call waits for the model's first output after the start check, and at most while the user has taken the session over (the in-app approval wait).
+    /// How long a call waits for the model's first output after the start check. The wait while the user has taken the session over follows Settings' in-app approval window (`AgentService.sessionTakeOverWait`).
     static let readyWait: Duration = .seconds(10)
-    static let takeOverWait: Duration = .seconds(AgentLimits.inAppApprovalMinutes * 60)
 
     public let id: UUID
     public let personaID: UUID
     public let spaceID: UUID
+    /// The private window's session a task started in a private window runs in, or nil. Its `personaID` and `spaceID` are this ID, its agent tabs open in that private session, the user's tabs it reaches are that session's, and nothing of it is written to disk.
+    public let privateSessionID: UUID?
+    public var isPrivate: Bool { privateSessionID != nil }
     public let origin: Origin
     /// The model the user chose, at the start or later in the panel; nil uses the `agent` route.
     @Published public private(set) var requestedModel: AIModelRef?
@@ -130,6 +132,12 @@ extension AgentAPISession: AgentSessionRunning {
     let ready = AgentGate(isOpen: false)
     let handedBack = AgentGate(isOpen: true)
     private(set) var runner: (any AgentSessionRunning)?
+    /// The model Arch last asked the current runner to serve: the one it started on, or the last one it switched to in place. It tells the service whether a model change stays with this runner (`AgentService.changeModel(of:to:)`).
+    private(set) var runnerModel: AIModelRef?
+    /// Whether the next message moves the conversation to a new runner for `requestedModel`, as after the user chose a model of another tool or provider.
+    private(set) var switchesRunner = false
+    /// The service's: gives the session a new runner for `requestedModel` through `replaceRunner(_:processRecord:)` and ends the one it had, and returns true; returns false when the runner turned out to serve the model itself, as once a session on the route's default learned its tool from its first reply, and switched it in place (`switchInPlace(to:)`).
+    var switchRunner: (() throws -> Bool)?
     /// The CLI process Arch started last, as it was right after it started.
     private(set) var spawnedProcess: AgentProcessRecord?
     /// Counts what ends the calls of the turn before: a new turn, Stop, a new runner, and the end. A call that waited at a gate runs only when the count is still the one it arrived with.
@@ -182,8 +190,10 @@ extension AgentAPISession: AgentSessionRunning {
     private var hasSentFirstMessage = false
     /// When the session started, which a kept conversation keeps.
     var createdAt = Date()
-    /// The conversation before Arch quit, which the first message after the session reopens carries (`AgentSavedSession.earlierConversation`).
+    /// The conversation so far, which the first message to a new runner carries: after the session reopens (`AgentSavedSession.earlierConversation`), or after the user moved it to a model of another tool or provider.
     var earlierConversation: String?
+    /// The earlier conversation the runner received but has not answered yet, which a runner that replaces it receives again.
+    private var undeliveredConversation: String?
     /// The user's page instructions the agent already had in this session (`AgentInstructions.swift`).
     var deliveredSiteInstructions: Set<UUID> = []
     /// Called after each turn ends, so that the service keeps the conversation.
@@ -208,12 +218,13 @@ extension AgentAPISession: AgentSessionRunning {
 
     public var items: [AgentTranscriptItem] { transcript.items }
 
-    init(id: UUID = UUID(), title: String, personaID: UUID, spaceID: UUID, origin: Origin, mode: AgentAccessLevel, model: AIModelRef?, effort: String?,
+    init(id: UUID = UUID(), title: String, personaID: UUID, spaceID: UUID, privateSessionID: UUID? = nil, origin: Origin, mode: AgentAccessLevel, model: AIModelRef?, effort: String?,
          scope: AgentSiteScope, attachedTabIDs: [UUID], tools: [String]) {
         self.id = id
         self.title = title
         self.personaID = personaID
         self.spaceID = spaceID
+        self.privateSessionID = privateSessionID
         self.origin = origin
         self.mode = mode
         requestedModel = model
@@ -281,6 +292,7 @@ extension AgentAPISession: AgentSessionRunning {
     /// Starts driving `runner`, whose events the session reads until it ends. `processRecord` reads each CLI process's start time right after it starts.
     func attach(_ runner: any AgentSessionRunning, processRecord: @escaping (pid_t) -> AgentProcessRecord?) {
         self.runner = runner
+        runnerModel = requestedModel
         // Calls wait again from each CLI process's start until its start check passed and it gave its first output (`ready` or `processReady`), as after a Retry or a Stop's new process.
         commandLineRunner?.processDidStart = { [weak self] processID in
             self?.spawnedProcess = processRecord(processID)
@@ -312,6 +324,7 @@ extension AgentAPISession: AgentSessionRunning {
         switch event {
         case .ready(let ref):
             model = ref
+            undeliveredConversation = nil
             ready.open()
             if state == .starting { state = .running }
         case .modelChanged(let ref):
@@ -350,16 +363,18 @@ extension AgentAPISession: AgentSessionRunning {
     private func runnerEnded(_ runner: any AgentSessionRunning, error: AIError?) {
         guard runner === self.runner else { return }
         isTurnRunning = false
-        queuedMessages = []
+        if error == nil { queuedMessages = [] }
         endCallsOfTheTurn()
         guard let error, !hasEnded else { return }
         var (sentence, action) = describe(error)
-        // A conversation never moves to another model, and a new runner would not carry it, so Retry stays for a session no model held.
+        // A conversation never moves to another model on its own, so Retry stays for a session no model held; the model menu moves it to a new runner.
         if model != nil, action == .retry { action = nil }
         transcript.append(.error(sentence, action))
         state = .failed(sentence, action)
         taskEvent?(.failed, sentence)
         turnDidSettle?()
+        // A failed process must not discard unsent messages, including those already waiting for a chosen replacement model.
+        if switchesRunner, !queuedMessages.isEmpty { startTurn(queuedMessages.removeFirst()) }
     }
 
     // MARK: Messages
@@ -367,11 +382,18 @@ extension AgentAPISession: AgentSessionRunning {
     /// Sends the user's message, or queues it while a turn runs. Throws the runner's refusal, such as for a message that starts with `/` while Claude Code may hold a session with Arch's skills; the message then stays in the composer.
     public func send(_ text: String) throws {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !hasEnded, let runner else { return }
+        guard !text.isEmpty, !hasEnded, runner != nil else { return }
+        // A message after the user chose a model of another tool or provider goes to a new runner, which checks it; a running turn finishes on the old one, and the switch waits for the queued message.
+        if switchesRunner, !isTurnRunning { try moveToNewRunner() }
+        guard let runner else { return }
         if case .failed(let sentence, _) = state { throw AgentService.SessionError(message: sentence) }
         try runner.checkMessage(text)
         if isTurnRunning {
             queuedMessages.append(text)
+        } else if !queuedMessages.isEmpty {
+            // Messages still queued, as after a move to another model that could not start, go first.
+            queuedMessages.append(text)
+            startTurn(queuedMessages.removeFirst())
         } else {
             startTurn(text)
         }
@@ -386,12 +408,34 @@ extension AgentAPISession: AgentSessionRunning {
         return isTurnRunning
     }
 
-    /// Serves the conversation on another model from the next message, which the runner keeps (`AgentSessionRunning.changeModel(to:)`); a running turn finishes on its model. The model the session reports follows once that message starts.
-    func changeModel(to ref: AIModelRef) throws {
-        guard !hasEnded, let runner else { return }
-        guard ref != requestedModel else { return }
-        try runner.changeModel(to: ref)
+    /// Serves the conversation on another model from the next message; a running turn finishes on its model, and the model the session reports follows once that message starts. `inPlace` keeps the runner, which switches itself (`AgentSessionRunning.changeModel(to:)`): Claude Code's `set_model`, Codex's `resume -m`, or the next HTTP request. Otherwise, or when the runner cannot take the model, the next message goes to a new runner for it, which receives the conversation so far first (`moveToNewRunner()`).
+    func changeModel(to ref: AIModelRef, inPlace: Bool) {
+        guard !hasEnded, runner != nil else { return }
+        if inPlace, ref == requestedModel, !switchesRunner { return }
+        switchesRunner = !(inPlace && switchInPlace(to: ref))
         requestedModel = ref
+    }
+
+    /// Has the current runner serve `ref` from the next message, without asking it when Arch already asked it for that model. False when the runner refuses.
+    func switchInPlace(to ref: AIModelRef) -> Bool {
+        guard let runner else { return false }
+        if ref == runnerModel { return true }
+        guard (try? runner.changeModel(to: ref)) != nil else { return false }
+        runnerModel = ref
+        return true
+    }
+
+    /// Gives the session a new runner for `requestedModel` and has its first message carry the conversation so far, since the old runner's own does not move. A conversation reopened after Arch quit that no runner received yet keeps its own text. A retry leaves out the message it sends again.
+    private func moveToNewRunner(retrying: Bool = false) throws {
+        guard let switchRunner else { throw AgentService.SessionError(message: localized("This session cannot move to another model.")) }
+        var items = transcript.items
+        // A retry's message and what its failed turn added after it go with the message, not before it.
+        if retrying, let last = items.lastIndex(where: { if case .user = $0.kind { return true } else { return false } }) { items.removeSubrange(last...) }
+        let carried = earlierConversation ?? AgentSavedSession.earlierConversation(
+            items, context: "which another model held until the user moved it to you, without tool results. The session's tabs and tab handles still stand, and session_info lists them; continue from it.")
+        let moved = try switchRunner()
+        switchesRunner = false
+        if moved { earlierConversation = carried }
     }
 
     /// Archives the conversation with the agent's own archive where it has one (`AgentSessionRunning.archiveThread()`).
@@ -439,6 +483,17 @@ extension AgentAPISession: AgentSessionRunning {
 
     /// Sends one message to the runner; a retry sends the last one again without showing it twice.
     private func startTurn(_ text: String, isRetry: Bool = false, notice: String? = nil) {
+        if switchesRunner {
+            do {
+                try moveToNewRunner(retrying: isRetry)
+            } catch {
+                if isRetry { return noteError(error) }
+                // Retry would resend an earlier message, so the error offers none. A queued message waits at the front of the queue, where Send Now tries the move again; Arch's own message, as a watch's, is not the user's to send.
+                if notice == nil { queuedMessages.insert(text, at: 0) }
+                transcript.append(.error(describe(Self.aiError(error)).0, nil))
+                return
+            }
+        }
         guard let runner else { return }
         transcript.beginTurn(text, isRetry: isRetry, notice: notice)
         // The user's own addresses join the scope; an outside client's never do, nor Arch's.
@@ -446,9 +501,11 @@ extension AgentAPISession: AgentSessionRunning {
         callsThisTurn = 0
         callEpoch += 1
         var message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
-        if let earlier = earlierConversation {
+        let earlier = earlierConversation
+        if let earlier {
             message = earlier + message
             earlierConversation = nil
+            undeliveredConversation = earlier
         }
         do {
             if isRetry { try runner.retry(message) } else { try runner.send(message) }
@@ -457,6 +514,11 @@ extension AgentAPISession: AgentSessionRunning {
             isTurnRunning = true
             state = model == nil ? .starting : .running
         } catch {
+            // The runner did not take the message, so the next one carries the earlier conversation.
+            if let earlier {
+                earlierConversation = earlier
+                undeliveredConversation = nil
+            }
             let (sentence, action) = describe(Self.aiError(error))
             transcript.append(.error(sentence, action))
         }
@@ -554,23 +616,11 @@ extension AgentAPISession: AgentSessionRunning {
 
     // MARK: The tool host
 
-    /// Counts a call against the limits per user turn and per session, or returns the result that refuses it.
-    func countCall() -> AgentToolResult? {
-        if callsThisSession >= AgentLimits.toolCallsPerSession {
-            return AgentToolResult(status: .error, code: "limitReached", text: "This session made \(AgentLimits.toolCallsPerSession) tool calls, the most for a session. Tell the user what is done and what is left.",
-                                   structured: ["limits": ["toolCallsPerSession": .number(Double(AgentLimits.toolCallsPerSession))]])
-        }
-        if callsThisTurn >= AgentLimits.toolCallsPerTurn {
-            return AgentToolResult(status: .error, code: "limitReached", text: "This turn made \(AgentLimits.toolCallsPerTurn) tool calls, the most for one message. Tell the user what is done and what is left.",
-                                   structured: ["limits": ["toolCallsPerTurn": .number(Double(AgentLimits.toolCallsPerTurn))]])
-        }
+    /// Counts a call that reaches the tool host, for this user turn and for the session; no count stops a call.
+    func countCall() {
         callsThisTurn += 1
         callsThisSession += 1
-        return nil
     }
-
-    var callsLeftThisTurn: Int { max(AgentLimits.toolCallsPerTurn - callsThisTurn, 0) }
-    var callsLeftThisSession: Int { max(AgentLimits.toolCallsPerSession - callsThisSession, 0) }
 
     /// A tool step from the host.
     func record(_ step: AgentStep) {
@@ -651,9 +701,14 @@ extension AgentAPISession: AgentSessionRunning {
         commandLineRunner?.endProcesses()
     }
 
-    /// Gives the session a new runner after one that failed, as Retry does when no model started it; the first message goes again with the preamble.
+    /// Gives the session a new runner: after one that failed, as Retry does when no model started it, or for a model of another tool or provider. The first message goes again with the preamble, and with the earlier conversation the old runner never answered.
     func replaceRunner(_ newRunner: any AgentSessionRunning, processRecord: @escaping (pid_t) -> AgentProcessRecord?) {
         hasSentFirstMessage = false
+        if earlierConversation == nil { earlierConversation = undeliveredConversation }
+        undeliveredConversation = nil
+        // The service makes every runner for `requestedModel`, so a Retry's new runner also completes a pending switch.
+        switchesRunner = false
+        model = nil
         spawnedProcess = nil
         snapshots = AgentSnapshotStore()
         callEpoch += 1

@@ -38,8 +38,6 @@ public enum AIPolicyReason: Sendable {
     case commandLineToolWithPageData
     /// Claude Code or Codex showed a tool, server, skill, or item that Arch did not ask for, so Arch ended it. The text says what, in a sentence.
     case agentUsedOwnTools(String)
-    /// A message that starts with `/` in a session where Claude Code loads Arch's skills, which Claude Code would run as one of its own commands.
-    case agentMessageIsCommand
     /// The hook's approved provider destination no longer matches its route or settings.
     case unknownProvider
     /// A request or session named a route or a model for a stored automatic feature, which keeps the models the user chose for it.
@@ -106,8 +104,6 @@ extension AIError: LocalizedError {
             return localized("This command-line tool may run its own tools, so it gets no page data.")
         case .blockedByPolicy(.agentUsedOwnTools(let detail)):
             return detail
-        case .blockedByPolicy(.agentMessageIsCommand):
-            return localized("Claude Code would run a message that starts with \"/\" as one of its own commands, so Arch does not send it.")
         case .blockedByPolicy(.unknownProvider):
             return localized("The provider destination changed. Review it before running this hook.")
         case .blockedByPolicy(.routeNotAllowed):

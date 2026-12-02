@@ -53,7 +53,8 @@ struct AgentConversationSidebar: View {
                             AgentConversationRowView(row: row, isCurrent: row.id == currentID, isArchived: showsArchived,
                                                      open: { windowModel.openAgentConversation(row.id) },
                                                      rename: { rename(row) },
-                                                     archive: { Task { await agents.archiveConversation(row.id) } },
+                                                     // A private window's conversations stay in memory and go with the window, so none is archived.
+                                                     archive: windowModel.isPrivate ? nil : { Task { await agents.archiveConversation(row.id) } },
                                                      unarchive: { agents.unarchiveConversation(row.id) },
                                                      delete: { confirmDelete(row) })
                         }
@@ -68,8 +69,10 @@ struct AgentConversationSidebar: View {
                 }
             }
             .scrollIndicators(.never)
-            LibraryToolRow(symbol: showsArchived ? "chevron.backward" : "archivebox", title: showsArchived ? localized("All Tasks") : localized("Archived Tasks")) {
-                showsArchived.toggle()
+            if !windowModel.isPrivate {
+                LibraryToolRow(symbol: showsArchived ? "chevron.backward" : "archivebox", title: showsArchived ? localized("All Tasks") : localized("Archived Tasks")) {
+                    showsArchived.toggle()
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -124,7 +127,8 @@ private struct AgentConversationRowView: View {
     let isArchived: Bool
     let open: () -> Void
     let rename: () -> Void
-    let archive: () -> Void
+    /// Nil where conversations are not archived, as in a private window.
+    let archive: (() -> Void)?
     let unarchive: () -> Void
     let delete: () -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -161,7 +165,7 @@ private struct AgentConversationRowView: View {
             Button(localized("Rename…"), action: rename)
             if isArchived {
                 Button(localized("Unarchive"), action: unarchive)
-            } else {
+            } else if let archive {
                 Button(localized("Archive"), action: archive)
             }
             Divider()

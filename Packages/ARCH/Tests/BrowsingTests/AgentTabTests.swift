@@ -198,8 +198,8 @@ import Testing
         #expect(!source.isLoaded && ended[source.id] == [initial, reloaded])
     }
 
-    /// Only agent tabs run the agents' target check (docs/agents.md, Actions). Only they give the tool host their trusted input at the page's zoom. A tab the user keeps runs no check in its next documents.
-    @Test func onlyAgentTabsRunTheTargetCheckAndGiveTheirTrustedInput() async throws {
+    /// Every tab runs a dormant target check, including user tabs and tabs the user keeps from an agent. Access is checked by the tool host before any input.
+    @Test func userAndAgentTabsRunTheTargetCheckAndGiveTheirTrustedInput() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchAgentInputTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -219,10 +219,10 @@ import Testing
         let userTab = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
         let userPage = try #require(userTab.webContents as? PageDouble)
         userPage.input = InputDouble()
-        #expect(userPage.pageScripts == [TabUnloading.inputScript] && host.trustedInput(of: userTab.id) == nil)
+        #expect(userPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck] && host.trustedInput(of: userTab.id)?.input === userPage.input)
         session.keepTabs(ofFolder: try #require(session.tabs.first { $0.id == info.id }?.folderID))
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
-        #expect(agentPage.pageScripts == [TabUnloading.inputScript] && host.trustedInput(of: info.id) == nil)
+        #expect(agentPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck] && host.trustedInput(of: info.id)?.input === agentPage.input)
     }
 
     /// P7 through the session: an agent tab's chooser queues no panel among the tab's prompts. It reaches the agents' service first through `BrowserAgentHost`, naming who asks as Arch's panel does. The page gets no file on the service's denial, a new document, quitting, an engine change, or the tab's close. It also gets no file in a session without the service's callback. The user's own tab still queues Arch's panel.

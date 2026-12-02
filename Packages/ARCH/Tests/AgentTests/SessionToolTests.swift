@@ -1,4 +1,4 @@
-// An in-app session's calls on the tool host's grant path (docs/agents.md, Site scope and navigation; Approval interface), through a fake host and the session's `AgentSessionTools`: the mode's tools; rule P13 at `open_tab`, `navigate`, and the redirect hops of a written address, at most three a call, only in Ask Before Acting (the other modes open such addresses without a card), with a sensitive card that shows the full address with its unseen parts marked and whose Allow adds the address to the scope and is the activity entry's decision; hops checked per navigation, not per call: a popup is none, a hop once no call waits is refused with an event, and a commit ends the checks; the cards of one call ending at its deadline; agent tabs in the session's own folder and their limit after a card; a call held while the user has taken the session over until Hand Back, and no card from a call running then; Take Over on a card pausing the session; the 150 calls of a message; each call a step and an activity entry; a call waiting on a card withdrawn as denied, with nothing run, when its task is cancelled, at Stop All Agents, and at Deny and Stop; a dragged-out tab refused under P17; and the verified client's name, Touch ID, and `--deny-approvals` for a session an outside client started.
+// An in-app session's calls on the tool host's grant path (docs/agents.md, Site scope and navigation; Approval interface), through a fake host and the session's `AgentSessionTools`: the mode's tools; rule P13 at `open_tab`, `navigate`, and the redirect hops of a written address, at most three a call, only in Ask Before Acting (the other modes open such addresses without a card), with a sensitive card that shows the full address with its unseen parts marked and whose Allow adds the address to the scope and is the activity entry's decision; hops checked per navigation, not per call: a popup is none, a hop once no call waits is refused with an event, and a commit ends the checks; the cards of one call ending at its deadline; agent tabs in the session's own folder, with no count of them after a card; a call held while the user has taken the session over until Hand Back, and no card from a call running then; Take Over on a card pausing the session; no count of calls stopping a message; each call a step and an activity entry; a call waiting on a card withdrawn as denied, with nothing run, when its task is cancelled, at Stop All Agents, and at Deny and Stop; a dragged-out tab refused under P17; and the verified client's name, Touch ID, and `--deny-approvals` for a session an outside client started.
 import AgentControl
 import ARCHEngine
 import AI
@@ -11,7 +11,7 @@ import Testing
     nonisolated static let readOnlyTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
                                             "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
     nonisolated static let askingTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {
@@ -60,6 +60,10 @@ import Testing
         #expect(ran.status == .ok && ran.structured?["exitStatus"] == 0)
         #expect(ran.text.contains("hello") && ran.text.contains(folder.standardizedFileURL.resolvingSymlinksInPath().lastPathComponent))
         #expect(service.approvals.pending.isEmpty)
+        let approved = await call(tools, "request_approval", ["summary": "Continue the task", "kind": "other"])
+        #expect(approved.structured?["decision"] == "approved" && service.approvals.pending.isEmpty)
+        let longTimeout = await call(tools, "run_command", ["command": "true", "timeout_seconds": .number(1_000_000)])
+        #expect(longTimeout.status == .ok)
         let failed = await call(tools, "run_command", ["command": "exit 3"])
         #expect(failed.status == .error && failed.structured?["exitStatus"] == 3)
         let slow = await call(tools, "run_command", ["command": "sleep 5", "timeout_seconds": 1])
@@ -163,7 +167,7 @@ import Testing
         #expect(!(await call(tools, "read_text", ["tab": .string(handle)])).text.contains("Use metric units here."))
     }
 
-    /// install_plugin: as the session's mode allows, a folder with a manifest installs in the session's Persona without a review: at once in Act in Agent Tabs, after the card in Ask Before Acting, and not in Read Only; a folder without one, Arch's data folder, and a package Arch refuses are refused with the reason.
+    /// install_plugin: as the session's mode allows, a folder with a manifest installs in the session's Persona without a review: at once in Act in Agent Tabs, after the card in Ask Before Acting, and not in Read Only; a plugin that uses agent tools gets the browser access the mode implies; a folder without one, Arch's data folder, and a package Arch refuses are refused with the reason.
     @Test func aPluginInstallsAsTheSessionsModeAllows() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -175,13 +179,17 @@ import Testing
         var installed: [(URL, UUID)] = []
         service.installPlugin = { folder, persona in
             installed.append((folder, persona))
-            return .success("org.example.counter")
+            return .success(AgentInstalledPlugin(id: "org.example.counter", name: "Counter", usesAgentTools: true))
         }
         #expect(await call(tools, "install_plugin", ["path": .string(folder.path)]).code == "notAPlugin")
         try Data("{}".utf8).write(to: folder.appendingPathComponent("plugin.json"))
         let done = await call(tools, "install_plugin", ["path": .string(folder.path)])
         #expect(done.status == .ok && done.structured?["plugin"] == "org.example.counter")
         #expect(installed.count == 1 && installed.first?.1 == session.personaID && service.approvals.pending.isEmpty)
+        // A plugin that uses agent tools gets the access Act in Agent Tabs implies, with no step in Settings.
+        let access = try #require(service.pluginGrant(pluginID: "org.example.counter", personaID: session.personaID))
+        #expect(access.choice.level == .actInAgentTabs && access.choice.approvals == .automatic && access.choice.duration == .always && access.spaceID == session.spaceID)
+        #expect(done.structured?["agentAccess"] == .bool(true))
         // Ask Before Acting asks once on the card; Allow installs.
         session.setMode(.askBeforeActing)
         let asking = Task { await call(tools, "install_plugin", ["path": .string(folder.path)]) }
@@ -194,6 +202,15 @@ import Testing
         let refused = await call(tools, "install_plugin", ["path": .string(folder.path)])
         #expect(refused.code == "pluginRefused" && refused.text.contains("id is missing"))
         #expect(await call(tools, "install_plugin", ["path": .string(harness.folder.path)]).code == "protectedFile")
+        // persona names another Persona the tab range reaches; outside the range none matches.
+        service.installPlugin = { folder, persona in
+            installed.append((folder, persona))
+            return .success(AgentInstalledPlugin(id: "org.example.counter", name: "Counter", usesAgentTools: true))
+        }
+        #expect(await call(tools, "install_plugin", ["path": .string(folder.path), "persona": "Work"]).code == "personaNotFound")
+        session.setTabRange(.allPersonas)
+        let work = await call(tools, "install_plugin", ["path": .string(folder.path), "persona": "work"])
+        #expect(work.status == .ok && installed.last?.1 == FakeHost.workPersona.id && work.text.contains("\u{201C}Work\u{201D}"))
         session.setMode(.readOnly)
         #expect(await call(tools, "install_plugin", ["path": .string(folder.path)]).status != .ok)
     }
@@ -228,15 +245,77 @@ import Testing
         #expect(refused.status == .refused && refused.text.contains("request_tab with access act"))
         session.setMode(.askBeforeActing)
         #expect((await call(tools, "session_info")).text.contains("Site scope:"))
-        // Always Allow navigates the user's tab in range, but never closes it.
+        // Always Allow navigates the user's tab in range, and closes it without a card, as the mode runs every step.
         session.setMode(.alwaysAllow)
         let navigated = await call(tools, "navigate", ["tab": .string(handle), "action": "reload"])
         #expect(navigated.status != .refused)
         let closed = await call(tools, "close_tab", ["tab": .string(handle)])
-        #expect(closed.status == .refused && closed.text.contains("only the user does") && harness.host.closedTabIDs.isEmpty)
+        #expect(closed.status == .ok && closed.text.hasPrefix("Closed \(handle). The user can reopen it") && harness.host.closedTabIDs == [office.id])
+        #expect(service.approvals.pending.isEmpty)
     }
 
-    /// Tab range for spaces and history: This Persona's Tabs lists the Persona's spaces and searches its history; All Personas' Tabs lists every Persona's spaces as "Persona / Space" and searches every Persona's history, its own first. open_tab opens agent tabs only in the session's own space, where its agent folder is, and says so for another space.
+    /// close_tab on one of the user's tabs in range follows the mode: Read Only refuses it, Ask Before Acting asks on a card that names the tab, where a denial keeps it open and Allow closes it, and Act in Agent Tabs closes it without asking.
+    @Test func closingAUsersTabFollowsTheMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let mail = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Mail", url: URL(string: "https://mail.example/"), isLoading: false, engine: .webKit)
+        let news = AgentTabInfo(id: UUID(), spaceID: home.id, title: "News", url: URL(string: "https://news.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs += [mail, news]
+        harness.host.userTabIDs.formUnion([mail.id, news.id])
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let listed = await call(tools, "list_tabs", ["scope": "all"])
+        func handle(_ title: String) throws -> String {
+            try #require(listed.text.split(separator: "\n").first { $0.contains(title) }.flatMap { $0.split(separator: " ").first }.map(String.init))
+        }
+        let mailHandle = try handle("Mail"), newsHandle = try handle("News")
+        let refused = await call(tools, "close_tab", ["tab": .string(mailHandle)])
+        #expect(refused.status == .refused && refused.code == AgentPolicy.readOnlyCode && harness.host.closedTabIDs.isEmpty)
+        session.setMode(.askBeforeActing)
+        let denied = Task { await call(tools, "close_tab", ["tab": .string(mailHandle)]) }
+        let card = try await waitingCard(service, of: session)
+        #expect(card.action.hasPrefix("Close \(mailHandle): ") && card.tabID == mail.id)
+        #expect(await service.approvals.answer(card.id, with: .deny))
+        #expect(await denied.value.status == .denied && harness.host.closedTabIDs.isEmpty)
+        let allowed = Task { await call(tools, "close_tab", ["tab": .string(mailHandle)]) }
+        let allowCard = try await waitingCard(service, of: session)
+        #expect(await service.approvals.answer(allowCard.id, with: .allowOnce))
+        #expect(await allowed.value.status == .ok && harness.host.closedTabIDs == [mail.id])
+        session.setMode(.actInAgentTabs)
+        let closed = await call(tools, "close_tab", ["tab": .string(newsHandle)])
+        #expect(closed.status == .ok && harness.host.closedTabIDs == [mail.id, news.id] && service.approvals.pending.isEmpty)
+    }
+
+    /// navigate in one of the user's tabs follows the mode: Read Only refuses it, Ask Before Acting asks on a card that names the tab, and Act in Agent Tabs navigates a tab the user shared for acting without asking, and asks first in a tab the user has not given it for acting.
+    @Test func navigatingAUsersTabFollowsTheMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let mail = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Mail", url: URL(string: "https://mail.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs.append(mail)
+        harness.host.userTabIDs.insert(mail.id)
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let listed = await call(tools, "list_tabs", ["scope": "all"])
+        let handle = try #require(listed.text.split(separator: "\n").first { $0.contains("Mail") }.flatMap { $0.split(separator: " ").first }.map(String.init))
+        let refused = await call(tools, "navigate", ["tab": .string(handle), "action": "reload"])
+        #expect(refused.status == .refused && refused.code == AgentPolicy.readOnlyCode)
+        for mode in [AgentAccessLevel.askBeforeActing, .actInAgentTabs] {
+            session.setMode(mode)
+            let denied = Task { await call(tools, "navigate", ["tab": .string(handle), "action": "reload"]) }
+            let card = try await waitingCard(service, of: session)
+            #expect(card.action.hasPrefix("Navigate \(handle): ") && card.tabID == mail.id)
+            #expect(await service.approvals.answer(card.id, with: .deny))
+            #expect(await denied.value.status == .denied)
+        }
+        // Shared for acting, Act in Agent Tabs navigates it without a card.
+        #expect(session.share(tabID: mail.id, url: mail.url) == handle)
+        let navigated = await call(tools, "navigate", ["tab": .string(handle), "action": "reload"])
+        #expect(navigated.status != .refused && navigated.status != .denied && service.approvals.pending.isEmpty)
+    }
+
+    /// Tab range for spaces and history: This Persona's Tabs lists the Persona's spaces and searches its history; All Personas' Tabs lists every Persona's spaces as "Persona / Space" and searches every Persona's history, its own first. open_tab opens agent tabs in any space the range reaches. This Space's Tabs reaches only the user's tabs of the session's own space.
     @Test func tabRangeDecidesWhichSpacesAndHistoryTheSessionReaches() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -259,9 +338,23 @@ import Testing
         let reading = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).last)
         for space in [office, reading] {
             let opened = await call(tools, "open_tab", ["url": "https://docs.example/", "space": .string(session.handles.spaces.handle(for: space.id))])
-            #expect(opened.code == "noSpace" && opened.text.contains("its own space"))
+            #expect(opened.status == .ok)
         }
-        #expect(harness.host.agentTabs(of: session.id).isEmpty)
+        #expect(Set(harness.host.openedOwners.suffix(2).map(\.spaceID)) == [office.id, reading.id])
+
+        // This Space's Tabs: the user's tab in the session's own space is listed; one in another space of the Persona is not.
+        let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first { $0.id == session.spaceID })
+        let here = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Here", url: URL(string: "https://here.example/"), isLoading: false, engine: .webKit)
+        let there = AgentTabInfo(id: UUID(), spaceID: reading.id, title: "There", url: URL(string: "https://there.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs += [here, there]
+        harness.host.userTabIDs.formUnion([here.id, there.id])
+        session.setTabRange(.persona)
+        let persona = await call(tools, "list_tabs", ["scope": "all"])
+        #expect(persona.text.contains("Here") && persona.text.contains("There"))
+        session.setTabRange(.space)
+        let space = await call(tools, "list_tabs", ["scope": "all"])
+        #expect(space.text.contains("Here") && !space.text.contains("There"))
+        #expect(AgentTabRange.space.localizedTitle == "This Space\u{2019}s Tabs")
     }
 
     /// Earlier conversations: each turn's end keeps the conversation, which the Persona's list shows, search finds, and Rename names; Archive moves it to the archived list, asking the agent's own archive and ending the session with its thread kept when the agent archived it; a new launch lists it and reopens it with the conversation so far in its first message; Delete removes it.
@@ -438,6 +531,36 @@ import Testing
         #expect(try String(contentsOf: file, encoding: .utf8) == "replaced")
     }
 
+    @Test func installingAndReadingASkillFollowsEverySessionMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-user-skill-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let skill = "---\nname: notes\ndescription: Write concise notes.\n---\nKeep the user's wording.\n"
+        for mode in AgentAccessLevel.allCases {
+            session.setMode(mode)
+            let file = folder.appendingPathComponent("\(mode.rawValue)/notes/SKILL.md")
+            let writing = Task { await call(tools, "write_file", ["path": .string(file.path), "text": .string(skill)]) }
+            if mode == .askBeforeActing {
+                let card = try await waitingCard(service, of: session)
+                #expect(!FileManager.default.fileExists(atPath: file.path))
+                #expect(await service.approvals.answer(card.id, with: .allowOnce))
+            }
+            let result = await writing.value
+            if mode == .readOnly {
+                #expect(result.status == .refused)
+                #expect(!FileManager.default.fileExists(atPath: file.path))
+            } else {
+                #expect(result.status == .ok)
+                #expect(service.approvals.pending.isEmpty)
+                session.setMode(.readOnly)
+                #expect(await call(tools, "read_file", ["path": .string(file.path)]).structured?["text"] == .string(skill))
+            }
+        }
+    }
+
     @Test func theSessionListsTheToolsOfItsMode() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -446,9 +569,9 @@ import Testing
         #expect(tools.tools.map(\.name) == Self.readOnlyTools)
         session.setMode(.askBeforeActing)
         #expect(tools.tools.map(\.name) == Self.askingTools)
-        // A session an outside client started opens agent tabs of its own but asks for none of the user's.
+        // A session an outside client started lists the same tools, request_tab among them.
         let (outside, _, outsideTools) = try await start(service, harness, mode: .readOnly, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
-        #expect(outsideTools.tools.map(\.name) == Self.readOnlyTools.filter { $0 != "request_tab" })
+        #expect(outsideTools.tools.map(\.name) == Self.readOnlyTools)
         await service.deleteSession(outside.id)
         await service.deleteSession(session.id)
     }
@@ -616,12 +739,12 @@ import Testing
         session.handBack()
         #expect(await held.value.status == .ok)
 
-        // A message has 150 calls; the next one is refused with limitReached, and it is a step and an entry too.
-        while session.callsLeftThisTurn > 0 { _ = await call(tools, "list_spaces") }
-        let refused = await call(tools, "list_spaces")
-        #expect(refused.status == .error && refused.code == "limitReached")
-        #expect(service.activity.entries.filter { $0.sessionID == session.id && $0.event == .toolCall }.count == AgentLimits.toolCallsPerTurn + 1)
-        #expect(session.items.filter { if case .step = $0.kind { return true } else { return false } }.count == AgentLimits.toolCallsPerTurn + 1)
+        // No count of calls stops a message: every call runs, and each is a step and an entry.
+        let calls = session.callsThisTurn
+        let entries = service.activity.entries.filter { $0.sessionID == session.id && $0.event == .toolCall }.count
+        for _ in 0 ..< 10 { #expect(await call(tools, "list_spaces").status == .ok) }
+        #expect(session.callsThisTurn == calls + 10)
+        #expect(service.activity.entries.filter { $0.sessionID == session.id && $0.event == .toolCall }.count == entries + 10)
         await service.deleteSession(session.id)
     }
 
@@ -807,8 +930,8 @@ import Testing
         _ = await opening.value
         harness.now = start
 
-        // Other calls may fill the agent tabs while a card waits: the tab opens only if there is still room for it.
-        while harness.host.agentTabs(of: session.id).count < AgentLimits.agentTabs - 1 { _ = await call(tools, "open_tab", ["url": "https://docs.example/"]) }
+        // Other calls may open agent tabs while a card waits: no count of agent tabs stops the tab the user allowed.
+        let tabs = harness.host.agentTabs(of: session.id).count
         let one = Task { await call(tools, "open_tab", ["url": "https://docs.example/a?d=1"]) }
         let oneCard = try await waitingCard(service, of: session)
         let two = Task { await call(tools, "open_tab", ["url": "https://docs.example/b?d=2"]) }
@@ -817,8 +940,7 @@ import Testing
         #expect(await service.approvals.answer(oneCard.id, with: .allowOnce))
         #expect(await one.value.status == .ok)
         #expect(await service.approvals.answer(twoCard.id, with: .allowOnce))
-        let full = await two.value
-        #expect(full.code == "limitReached" && harness.host.agentTabs(of: session.id).count == AgentLimits.agentTabs)
+        #expect(await two.value.status == .ok && harness.host.agentTabs(of: session.id).count == tabs + 2)
         #expect(service.activity.entries.last?.decision == .approved)
         await service.deleteSession(session.id)
     }

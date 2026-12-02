@@ -96,7 +96,6 @@ import Testing
         fixture.host.tabs.append(tab)
         fixture.host.agentTabDidReport?(accessID, tab.id, .downloadAsked(file))
         let card = try #require(service.approvals.pending.first)
-        #expect(!card.offers.contains(.allowDownloadsFromSite))
         state.allowedDownloads.insert(file)
         fixture.host.tabs[0].spaceID = fixture.host.spaces(in: fixture.personaID)[1].id
         #expect(fixture.host.agentTabMayDownload?(accessID, tab.id, file) == false)

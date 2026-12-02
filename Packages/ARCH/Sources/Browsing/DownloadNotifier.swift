@@ -9,6 +9,8 @@ final class DownloadNotifier: NSObject, UNUserNotificationCenterDelegate {
     private let center: UNUserNotificationCenter? = Bundle.main.bundleURL.pathExtension == "app" ? .current() : nil
     private let authorization: NotificationAuthorization
     var showWaitingAgent: (@MainActor (UUID) -> Void)?
+    /// Opens the conversation a task-ended notice names.
+    var showEndedAgent: (@MainActor (UUID) -> Void)?
 
     /// Becoming the delegate at launch, before the session starts an engine, lets a click on a notification from an earlier run still reveal its file. Chromium's notification service, which posts websites' notifications through the same center, makes itself the delegate while it runs, passes the calls for the app's own notifications on to the delegate it replaced, and puts that delegate back when it ends (`docs/plan.md`, engine changes table), so the notifier never takes the role back and passes nothing on.
     init(authorization: NotificationAuthorization) {
@@ -50,7 +52,8 @@ final class DownloadNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let request = response.notification.request
         if let owner = AgentAttention.ownerID(in: request.identifier) {
-            DispatchQueue.main.async { [weak self] in self?.showWaitingAgent?(owner) }
+            let ended = AgentAttention.isEndedNotice(request.identifier)
+            DispatchQueue.main.async { [weak self] in ended ? self?.showEndedAgent?(owner) : self?.showWaitingAgent?(owner) }
         } else if let path = request.content.userInfo[Self.pathKey] as? String {
             // The notification keeps the name the file finished with, so a file a hook renamed since shows in its folder.
             let file = URL(fileURLWithPath: path)

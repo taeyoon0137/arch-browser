@@ -1,8 +1,8 @@
 // New Script Hook… and Edit… in Settings ▸ AI ▸ Hooks edit a hook's name, situation, places, sites, engines, tabs, access, and script (`docs/hooks.md`).
 // Save checks the script before the registry stores it with its digest. Review opens a script changed outside Arch; saving allows it to run again.
-// Edits made in Arch need no Touch ID except for shell scripts. When Allow Shell Scripts is on, Shell Script shows the file's text and resolved interpreter path.
-// It also shows what the script receives and what its commands may access. Arch copies it after Touch ID or the login password.
-// Update from File, a changed interpreter, and Let Agent Runs Read Pages require that approval again.
+// Edits made in Arch save without Touch ID, except a shell script the user trusts while Confirm with Touch ID is on. When Allow Shell Scripts is on, Shell Script shows the file's text and resolved interpreter path.
+// It also shows what the script receives and what its commands may access. Trust and Save copies the bytes the sheet showed.
+// Update from File, a changed interpreter, and Let Agent Runs Read Pages show Trust and Save again.
 import AppKit
 import Agent
 import AI
@@ -27,7 +27,7 @@ struct ShellScriptChoice: Equatable {
     var text: String { String(decoding: contents, as: UTF8.self) }
 }
 
-/// What the user last trusted of a shell hook, so that a save that changes none of it asks for no Touch ID.
+/// What the user last trusted of a shell hook, so that a save that changes none of it keeps Arch's copy.
 struct ShellTrust: Equatable {
     /// The file's path, so that another file with the same bytes is trusted as a new file, which Update from File then reads.
     var source: String
@@ -69,7 +69,7 @@ struct ScriptHookDraft: Identifiable {
     var siteChoice = SiteChoice.all
     var siteList = ""
     var engine = EngineChoice.both
-    /// Empty stands for every kind but agent tabs.
+    /// Empty stands for every kind but agent tabs; agent tabs join only when named, with the other kinds listed.
     var tabKinds: Set<BrowserTabKind> = []
     var readsTabs = false
     var renamesTabs = false
@@ -86,7 +86,8 @@ struct ScriptHookDraft: Identifiable {
     var seconds = 30
     var rounds = 2
     var toolCalls = 5
-    var dailyLimit = 200
+    /// The runs a day the user set; nil counts none.
+    var dailyLimit: Int?
     var delay = 1.5
     var script: String
     /// Shell Script, for a new hook while Allow Shell Scripts is on, or a shell hook as stored.
@@ -183,7 +184,7 @@ struct ScriptHookDraft: Identifiable {
         }
     }
 
-    /// Whether saving needs Touch ID: a new shell script, another file, other bytes or another interpreter than the user trusted, or agent runs that now read pages.
+    /// Whether saving trusts the shell script again: a new shell script, another file, other bytes or another interpreter than the user trusted, or agent runs that now read pages.
     var needsTrust: Bool {
         guard isShell, let shell else { return false }
         guard let trusted, let interpreter = shell.resolution?.interpreter else { return true }
@@ -230,18 +231,16 @@ struct ScriptHookDraft: Identifiable {
         hook.trigger = trigger
         hook.filter = filter
         hook.grant.permissions = hook.grant.permissions.intersection([.agent])
-        // An outside program's hook never reads other tabs' titles and addresses (`docs/hooks.md`, Hooks from outside programs).
-        if readsTabs, !origin.isOutsideProgram { hook.grant.permissions.insert(.tabs) }
+        // The user's edits give an outside program's hook what the user chooses (`docs/hooks.md`, Hooks from outside programs).
+        if readsTabs { hook.grant.permissions.insert(.tabs) }
         if renamesTabs { hook.grant.permissions.insert(.tabsRename) }
-        if !hook.origin.isOutsideProgram {
-            // A shell hook's agent runs read pages only with Let Agent Runs Read Pages.
-            var choices = self
-            if isShell {
-                choices.readsPageText = letsAgentReadPages
-                choices.readsPageOutline = letsAgentReadPages
-            }
-            try choices.configureAgent(in: &hook)
+        // A shell hook's agent runs read pages only with Let Agent Runs Read Pages.
+        var choices = self
+        if isShell {
+            choices.readsPageText = letsAgentReadPages
+            choices.readsPageOutline = letsAgentReadPages
         }
+        try choices.configureAgent(in: &hook)
         if isShell, let grant = hook.grant.agent {
             let limited = HookShellScript.agentGrant(grant, readsPages: letsAgentReadPages)
             hook.grant.agent = limited
@@ -253,7 +252,7 @@ struct ScriptHookDraft: Identifiable {
             let tools = (agentRenamesTabs ? ["rename_tab"] : []) + (readsPageText ? ["read_text"] : []) + (readsPageOutline ? ["snapshot"] : [])
             let options = AgentRunOptions(prompt: agentPrompt, tabAccess: readsPageText || readsPageOutline ? .page : .title, model: model, record: agentRecord,
                                           tools: tools, limits: AgentRunLimits(timeout: .seconds(seconds), rounds: rounds, toolCalls: toolCalls))
-            AgentHookTemplate.configure(&hook, options: options, dailyLimit: dailyLimit, delay: .seconds(delay), generated: generated)
+            AgentHookTemplate.configure(&hook, options: options, dailyLimit: dailyLimit, delay: HookTiming.duration(seconds: delay), generated: generated)
             if let reason = hook.grant.agent?.refusal(for: options) { throw invalid(reason) }
         }
         return (hook, bytes)
@@ -270,7 +269,7 @@ struct ScriptHookDraft: Identifiable {
         guard let agentModel else { throw HookRegistryError.invalidAgentOptions(localized("Choose the model for this hook.")) }
         var grant = hook.grant.agent ?? AgentRunGrant(tools: [], maximumRecord: .none)
         // The agent runs' daily count agrees with the hook's, so that the runner does not refuse runs the registry starts.
-        grant.runsPerDay = min(max(hook.timing.runsPerDay, 1), 2_000)
+        grant.runsPerDay = hook.timing.runsPerDay
         let previouslyGranted = grant.tools
         if agentRenamesTabs { grant.tools.insert("rename_tab") } else { grant.tools.remove("rename_tab") }
         if readsPageText { grant.tools.insert("read_text") } else { grant.tools.remove("read_text") }
@@ -347,9 +346,9 @@ struct ScriptHookDraft: Identifiable {
     /// The tab kinds Where offers, which all on stand for an empty set.
     static let offeredTabKinds: Set<BrowserTabKind> = [.open, .pinned, .favorite, .smallWindow]
 
-    /// Whether the hook runs for tabs of the kind: every kind when the set is empty.
+    /// Whether the hook runs for tabs of the kind: every kind but agent tabs when the set is empty.
     func includes(_ kind: BrowserTabKind) -> Bool {
-        tabKinds.isEmpty || tabKinds.contains(kind)
+        kind == .agent ? tabKinds.contains(.agent) : tabKinds.isEmpty || tabKinds.contains(kind)
     }
 
     /// Whether Where lets the user turn the kind off: not the last kind left on, since no kind at all would read as every kind.
@@ -358,7 +357,7 @@ struct ScriptHookDraft: Identifiable {
         return included != [kind]
     }
 
-    /// Turns the kind on or off; all four on become the empty set, and the last kind left on stays on.
+    /// Turns the kind on or off; the four kinds all on without agent tabs become the empty set, and the last of the four left on stays on.
     mutating func setIncludes(_ kind: BrowserTabKind, _ isOn: Bool) {
         guard isOn || mayExclude(kind) else { return }
         var kinds = tabKinds.isEmpty ? Self.offeredTabKinds : tabKinds
@@ -409,10 +408,8 @@ struct ScriptHookSheet: View {
     @State private var testResult: String?
     @State private var problem: String?
     @State private var resolving: Task<Void, Never>?
-    /// Asks for Touch ID or the login password, then saves; a sheet that closes meanwhile saves nothing.
+    /// Asks for Touch ID or the login password while Confirm with Touch ID is on, then saves; a sheet that closes meanwhile saves nothing.
     @State private var trusting: Task<Void, Never>?
-
-    private var isTrusting: Bool { trusting != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -431,11 +428,11 @@ struct ScriptHookSheet: View {
                 whereSection
                 if !draft.guided || !draft.generated {
                     Section(localized("Script permissions")) {
-                        if !draft.origin.isOutsideProgram { Toggle(localized("Read Tab Titles and Addresses"), isOn: $draft.readsTabs) }
+                        Toggle(localized("Read Tab Titles and Addresses"), isOn: $draft.readsTabs)
                         Toggle(localized("Rename Tabs"), isOn: $draft.renamesTabs)
                     }
                 }
-                if draft.stored?.origin.isOutsideProgram != true { agentSettings }
+                agentSettings
                 // Bytes that another program wrote run only once the user has read and saved them (hook decision 8).
                 if draft.guided && draft.enablesAgent && !draft.isReview { testSection }
                 scriptSection
@@ -449,10 +446,10 @@ struct ScriptHookSheet: View {
                 // While Touch ID is asked for, the answer decides; Cancel would leave a save behind.
                 Button(localized("Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(isTrusting)
+                    .disabled(trusting != nil)
                 Button(saveTitle) { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(testing != nil || isTrusting || draft.name.trimmingCharacters(in: .whitespaces).isEmpty || routeProblem != nil
+                    .disabled(testing != nil || trusting != nil || draft.name.trimmingCharacters(in: .whitespaces).isEmpty || routeProblem != nil
                               || (draft.isShell && draft.shell?.resolution == nil))
             }
             .padding(16)
@@ -537,17 +534,20 @@ struct ScriptHookSheet: View {
                     Text(recordDetail).font(.caption)
                 }
                 Section(localized("Limits")) {
-                    numberRow(localized("Time limit"), value: $draft.seconds, in: 5...600, unit: localized("seconds"))
-                    numberRow(localized("Model rounds"), value: $draft.rounds, in: 1...20, unit: nil)
-                    numberRow(localized("Tool calls"), value: $draft.toolCalls, in: 1...50, unit: nil)
-                    numberRow(localized("Runs per day"), value: $draft.dailyLimit, in: 1...2_000, unit: nil)
-                    Stepper(localized("Wait before running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...60, step: 0.5)
+                    numberRow(localized("Time limit"), value: $draft.seconds, in: 1...Int.max, unit: localized("seconds"))
+                    numberRow(localized("Model rounds"), value: $draft.rounds, in: 1...Int.max, unit: nil)
+                    numberRow(localized("Tool calls"), value: $draft.toolCalls, in: 1...Int.max, unit: nil)
+                    Toggle(localized("Limit Runs a Day"), isOn: Binding(get: { draft.dailyLimit != nil }, set: { draft.dailyLimit = $0 ? draft.dailyLimit ?? 200 : nil }))
+                    if draft.dailyLimit != nil {
+                        numberRow(localized("Runs per day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), in: 1...Int.max, unit: nil)
+                    }
+                    Stepper(localized("Wait before running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...Double.greatestFiniteMagnitude, step: 0.5)
                 }
             }
         }
     }
 
-    /// A number the user can type or step, since some ranges are too wide to step through; Save refuses a typed value outside the range.
+    /// A number the user can type or step, since the ranges are too wide to step through; Save refuses a typed value below the range.
     private func numberRow(_ title: String, value: Binding<Int>, in range: ClosedRange<Int>, unit: String?) -> some View {
         LabeledContent(title) {
             HStack(spacing: 6) {
@@ -832,6 +832,7 @@ struct ScriptHookSheet: View {
             tabKindToggle(localized("Pinned tabs"), .pinned)
             tabKindToggle(localized("Favorites' tabs"), .favorite)
             tabKindToggle(localized("Small windows' tabs"), .smallWindow)
+            tabKindToggle(localized("Agent tabs"), .agent)
         }
     }
 
@@ -841,7 +842,7 @@ struct ScriptHookSheet: View {
         }))
     }
 
-    /// The four kinds all on stand for an empty set, which matches every kind but agent tabs, so the last kind left on cannot be turned off.
+    /// The four kinds all on stand for an empty set, which matches every kind but agent tabs, so the last of the four left on cannot be turned off; agent tabs turn on and off on their own.
     private func tabKindToggle(_ title: String, _ kind: BrowserTabKind) -> some View {
         Toggle(title, isOn: Binding(get: { draft.includes(kind) }, set: { draft.setIncludes(kind, $0) }))
             .disabled(draft.includes(kind) && !draft.mayExclude(kind))
@@ -867,7 +868,7 @@ struct ScriptHookSheet: View {
     }
 
     private var routeProblem: String? {
-        guard draft.enablesAgent, draft.stored?.origin.isOutsideProgram != true else { return nil }
+        guard draft.enablesAgent else { return nil }
         guard let route = draft.agentModel else { return localized("Choose the model for this hook.") }
         let refs = models(on: route)
         guard !refs.isEmpty, refs.allSatisfy(connectedModels.contains) else { return localized("Choose a connected model that supports agent runs.") }
@@ -889,14 +890,14 @@ struct ScriptHookSheet: View {
         return draft.stored == nil ? localized("Trust and Add") : localized("Trust and Save")
     }
 
-    /// Saves the hook; a shell script that needs trust waits for Touch ID or the login password first, and the bytes the sheet showed are the ones Arch copies.
+    /// Saves the hook; Trust and Save copies the bytes the sheet showed, after Touch ID or the login password while Confirm with Touch ID is on.
     private func save() {
         do {
             let (hook, data) = try draft.makeHook()
-            guard draft.needsTrust else { return try commit(hook, data, trusted: false) }
+            guard draft.needsTrust, registry.confirmsWithTouchID else { return try commit(hook, data, trusted: draft.needsTrust) }
             trusting = Task { @MainActor in
                 defer { trusting = nil }
-                let trusted = await AgentDeviceOwnerAuthentication().authenticate(reason: localized("trust the shell script of the hook \u{201C}\(hook.name)\u{201D}"))
+                let trusted = await registry.authenticator.authenticate(reason: localized("trust the shell script of the hook \u{201C}\(hook.name)\u{201D}"))
                 guard !Task.isCancelled else { return }
                 guard trusted else {
                     problem = localized("Arch did not trust the script.")
