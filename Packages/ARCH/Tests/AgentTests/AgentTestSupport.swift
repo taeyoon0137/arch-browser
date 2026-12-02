@@ -321,6 +321,14 @@ import Testing
     private(set) var activeToolCalls = 0
     private(set) var toolCalls = 0
     private(set) var reportedTools: [[String]] = []
+    /// Whether the agent has an archive of its own, as Codex does, and how often the session asked it to archive.
+    var archivesThread = false
+    private(set) var archiveRequests = 0
+
+    func archiveThread() async -> Bool {
+        archiveRequests += 1
+        return archivesThread
+    }
 
     init(request: AIAgentSessionRequest) {
         self.request = request

@@ -481,6 +481,16 @@
         }
       }
     },
+    "Hide Earlier Agent Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 에이전트 작업 가리기"
+          }
+        }
+      }
+    },
     "Hide Library" : {
       "localizations" : {
         "ko" : {
@@ -1097,6 +1107,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "개발자 도구 보기"
+          }
+        }
+      }
+    },
+    "Show Earlier Agent Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 에이전트 작업 보기"
           }
         }
       }

@@ -12,6 +12,8 @@ import Foundation
     func retry(_ message: String) throws
     func stop()
     func end(keepingThread: Bool) async
+    /// Archives the conversation with the agent's own archive where it has one, as Codex's; false otherwise.
+    func archiveThread() async -> Bool
 }
 
 extension AgentSessionRunning {
@@ -34,6 +36,7 @@ extension AIAgentSession: AgentCommandLineRunning {}
 extension AgentAPISession: AgentSessionRunning {
     public func checkMessage(_ message: String) throws {}
     public func end(keepingThread: Bool) async { end() }
+    public func archiveThread() async -> Bool { false }
 }
 
 /// Keeps one in-app agent conversation, its runner, tools, transcript, and lifetime.
@@ -171,6 +174,12 @@ extension AgentAPISession: AgentSessionRunning {
     /// Available through session_info after the model starts, while the user still shares the source page.
     var readerExcerpt: AgentReaderExcerpt?
     private var hasSentFirstMessage = false
+    /// When the session started, which a kept conversation keeps.
+    var createdAt = Date()
+    /// The conversation before Arch quit, which the first message after the session reopens carries (`AgentSavedSession.earlierConversation`).
+    var earlierConversation: String?
+    /// Called after each turn ends, so that the service keeps the conversation.
+    var turnDidSettle: (() -> Void)?
     private var hasNotedForeignTicket = false
 
     /// The status shown beside the conversation and its sidebar folder.
@@ -338,6 +347,7 @@ extension AgentAPISession: AgentSessionRunning {
         transcript.append(.error(sentence, action))
         state = .failed(sentence, action)
         taskEvent?(.failed, sentence)
+        turnDidSettle?()
     }
 
     // MARK: Messages
@@ -364,6 +374,25 @@ extension AgentAPISession: AgentSessionRunning {
         return isTurnRunning
     }
 
+    /// Archives the conversation with the agent's own archive where it has one (`AgentSessionRunning.archiveThread()`).
+    func archiveThread() async -> Bool {
+        await runner?.archiveThread() ?? false
+    }
+
+    /// Fills a reopened session with its kept conversation and the time it started.
+    func restore(_ saved: AgentSavedSession) {
+        transcript.restore(saved.transcriptItems)
+        createdAt = saved.createdAt
+        earlierConversation = saved.earlierConversation
+    }
+
+    /// The conversation as Arch keeps it.
+    func saved(at date: Date) -> AgentSavedSession {
+        // The model the user chose, or nil for the route's default; the model that answered may not be one the route offers.
+        AgentSavedSession(id: id, title: title, personaID: personaID, spaceID: spaceID, mode: mode, model: requestedModel,
+                          createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
+    }
+
     func sendDraft() throws {
         guard !messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !hasEnded, runner != nil else { return }
         try send(messageDraft)
@@ -384,7 +413,11 @@ extension AgentAPISession: AgentSessionRunning {
         if !isFromOutsideClient, notice == nil { scope.addAddresses(inUserText: text) }
         callsThisTurn = 0
         callEpoch += 1
-        let message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
+        var message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
+        if let earlier = earlierConversation {
+            message = earlier + message
+            earlierConversation = nil
+        }
         do {
             if isRetry { try runner.retry(message) } else { try runner.send(message) }
             hasSentFirstMessage = true
@@ -402,6 +435,7 @@ extension AgentAPISession: AgentSessionRunning {
         endCallsOfTheTurn()
         isTurnRunning = false
         state = next
+        turnDidSettle?()
         guard !queuedMessages.isEmpty, !hasEnded else { return }
         startTurn(queuedMessages.removeFirst())
     }

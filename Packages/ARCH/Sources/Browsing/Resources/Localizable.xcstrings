@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "All Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 작업"
+          }
+        }
+      }
+    },
+    "Archived Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관된 작업"
+          }
+        }
+      }
+    },
     "Close Player" : {
       "localizations" : {
         "ko" : {
@@ -17,6 +37,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭으로 돌아가기"
+          }
+        }
+      }
+    },
+    "Delete “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 삭제할까요?"
+          }
+        }
+      }
+    },
+    "Delete…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "삭제…"
+          }
+        }
+      }
+    },
+    "No Archived Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관된 작업 없음"
+          }
+        }
+      }
+    },
+    "No Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 없음"
           }
         }
       }
@@ -47,6 +107,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 음소거"
+          }
+        }
+      }
+    },
+    "Rename Task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 이름 변경"
+          }
+        }
+      }
+    },
+    "Rename…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 변경…"
+          }
+        }
+      }
+    },
+    "Search Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 검색"
+          }
+        }
+      }
+    },
+    "Show Earlier Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 작업 보기"
+          }
+        }
+      }
+    },
+    "The conversation and its steps are deleted. This cannot be undone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화와 작업 단계가 삭제되며 되돌릴 수 없습니다."
+          }
+        }
+      }
+    },
+    "The conversation could not open." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화를 열 수 없습니다."
+          }
+        }
+      }
+    },
+    "Unarchive" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관 해제"
           }
         }
       }

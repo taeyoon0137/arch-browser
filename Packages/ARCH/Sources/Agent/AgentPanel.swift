@@ -24,6 +24,9 @@ public struct AgentSessionPanel: View {
     @State private var panelHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsDetails = false
+    /// The title while the user renames the task in the title bar.
+    @State private var editedTitle: String?
+    @FocusState private var isTitleFocused: Bool
 
     public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil, close: (() -> Void)? = nil) {
         self.close = close
@@ -70,6 +73,13 @@ public struct AgentSessionPanel: View {
 
     // MARK: Header
 
+    /// Keeps the name the user typed; an empty one keeps the title.
+    private func commitTitle() {
+        guard let edited = editedTitle else { return }
+        editedTitle = nil
+        service.renameConversation(session.id, to: edited)
+    }
+
     /// The session state shown below its title, with pending decisions taking priority.
     private var statusSentence: String {
         if !approvals.pending.filter({ $0.ownerID == session.id }).isEmpty { return localized("Waiting for your decision") }
@@ -79,16 +89,39 @@ public struct AgentSessionPanel: View {
         return session.isTurnRunning ? localized("Working on your task") : localized("Ready for your next message")
     }
 
-    /// The panel's one title bar, as tall as the new-task screen's: the title, then New Agent Task, the session menu, and Close.
+    /// The panel's one title bar, as tall as the new-task screen's: the sidebar of earlier conversations, the title, which a click renames, then New Agent Task, the session menu, and Close.
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            // The session's title, which its model writes from the task; its state shows in the transcript, the strip, or a card.
-            Text(session.title)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(session.title)
+            if let toggle = actions.toggleConversations {
+                Button(action: toggle) { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.borderless)
+                    .help(localized("Show Earlier Tasks"))
+                    .accessibilityLabel(localized("Show Earlier Tasks"))
+            }
+            // The session's title, which its model writes from the task and the user can rename; its state shows in the transcript, the strip, or a card.
+            if let edited = editedTitle {
+                TextField(localized("Task Name"), text: Binding(get: { edited }, set: { editedTitle = $0 }))
+                    .textFieldStyle(.plain)
+                    .font(.headline)
+                    .focused($isTitleFocused)
+                    .onSubmit(commitTitle)
+                    .onExitCommand { editedTitle = nil }
+                    .onChange(of: isTitleFocused) { _, focused in if !focused { commitTitle() } }
+                    .onAppear { isTitleFocused = true }
+            } else {
+                Button { editedTitle = session.title } label: {
+                    Text(session.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(localized("Rename Task"))
+                .accessibilityLabel(session.title)
+                .accessibilityHint(localized("Rename Task"))
                 .accessibilityValue(statusSentence)
+            }
             Spacer(minLength: 4)
             if let newTask = actions.newTask {
                 Button(action: newTask) { Image(systemName: "square.and.pencil") }

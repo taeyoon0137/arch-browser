@@ -347,6 +347,14 @@ public final class AIAgentSession {
         if turn?.outcome == nil { complete(.finished(.stopped)) }
     }
 
+    /// Archives the session's Codex thread with Codex's own archive, before the session ends keeping the thread; false when no Codex thread holds the session, as for Claude Code, which keeps none.
+    public func archiveThread() async -> Bool {
+        guard !request.ephemeral, let threadID, let holder = candidates.first, case .commandLine(let tool) = holder.provider.kind, tool.agent == .codex else { return false }
+        let environment = await tool.runEnvironment()
+        guard let result = try? await AIAgentCommand.run(tool.executable, CodexAgent.archiveArguments(thread: threadID), environment: environment) else { return false }
+        return result.succeeded
+    }
+
     /// Runs `codex --no-daemon delete --force` on the session's thread when `candidate` is the Codex model that holds it.
     private func deleteThread(of candidate: AIRouteModel) async {
         guard let threadID, case .commandLine(let tool) = candidate.provider.kind, tool.agent == .codex else { return }

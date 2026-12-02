@@ -468,6 +468,7 @@ import Terminal
         libraryItem.keyEquivalentModifierMask = [.command, .shift]
         viewMenu.addItem(withTitle: localized("Show Page Reader"), action: #selector(togglePageReader), keyEquivalent: "")
         viewMenu.addItem(withTitle: localized("Show Agent Panel"), action: #selector(toggleAgentPanel), keyEquivalent: "")
+        viewMenu.addItem(withTitle: localized("Show Earlier Agent Tasks"), action: #selector(toggleAgentConversations), keyEquivalent: "")
         // The mode of what the agent panel shows, a session's or the task form's, as the panel's own menu sets it, from the menu bar and the keyboard too.
         let agentModeMenu = NSMenu(title: localized("Agent Mode"))
         for (index, title) in AgentService.panelModeTitles.enumerated() {
@@ -684,6 +685,13 @@ import Terminal
     @objc private func setAgentMode(_ item: NSMenuItem) {
         let (sessionID, composer) = agentPanelTarget()
         agents?.setPanelMode(index: item.tag, session: sessionID, composer: composer)
+    }
+
+    @objc private func toggleAgentConversations() {
+        guard session.activeWindow?.isPrivate != true else { return }
+        let window = session.activeWindow ?? frontSidebarTarget()
+        guard window.canToggleAgentPanel else { return showAgentModelSetup() }
+        window.toggleAgentConversations()
     }
 
     @objc private func toggleAgentPanel() {
@@ -945,7 +953,7 @@ import Terminal
                 #selector(newPersona), #selector(renamePersona), #selector(deletePersona), #selector(mergePersona),
                 #selector(togglePinned), #selector(addFavorite), #selector(openInSplitView), #selector(moveTabUp), #selector(moveTabDown),
                 #selector(goBackToSavedPage), #selector(useCurrentPageAsSavedPage), #selector(editSavedAddress),
-                #selector(toggleDownloads), #selector(reopenClosedTab), #selector(toggleAgentPanel), #selector(newAgentTask),
+                #selector(toggleDownloads), #selector(reopenClosedTab), #selector(toggleAgentPanel), #selector(toggleAgentConversations), #selector(newAgentTask),
                 #selector(togglePageReader), #selector(goHome), #selector(importBookmarksAndHistory), #selector(importFromBrowser)]
             if let action = item.action, unavailable.contains(action) { return false }
             if item.action == #selector(nextTab) || item.action == #selector(previousTab) || item.action == #selector(closeOtherTabs) {
@@ -1060,6 +1068,11 @@ import Terminal
             item.isHidden = !PageAssistant.isReaderAvailable
             item.title = activeWindow?.isPageReaderVisible == true ? localized("Hide Page Reader") : localized("Show Page Reader")
             return activeWindow?.canTogglePageReader == true
+        }
+        if item.action == #selector(toggleAgentConversations) {
+            let window = activeWindow ?? session?.lastMainWindow
+            item.title = window?.agentPanel != nil && window?.showsAgentConversations == true ? localized("Hide Earlier Agent Tasks") : localized("Show Earlier Agent Tasks")
+            return agents?.agentModels().isEmpty != false || window?.canToggleAgentPanel == true
         }
         if item.action == #selector(toggleAgentPanel) {
             let window = activeWindow ?? session?.lastMainWindow

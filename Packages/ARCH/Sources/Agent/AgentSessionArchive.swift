@@ -1,0 +1,139 @@
+// The conversations of the sessions the user started in Arch, kept on disk after each turn so that the panel lists them and reopens them after Arch quits (docs/agents.md, Earlier conversations).
+// A file holds the title, Persona / Space, mode, model, and the transcript's messages, replies, steps, notices, and errors; deleting the session deletes it. Sessions an outside client started are not kept.
+import AgentControl
+import AI
+import Foundation
+
+/// A session's conversation as Arch keeps it.
+public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var personaID: UUID
+    public var spaceID: UUID
+    public var mode: AgentAccessLevel
+    public var model: AIModelRef?
+    public var createdAt: Date
+    public var updatedAt: Date
+    /// When the user archived the conversation; nil while it is in the list of conversations.
+    public var archivedAt: Date?
+    var items: [Item]
+
+    /// One transcript item, without what only the running session holds: an error's action and the pages a turn read.
+    struct Item: Codable, Equatable, Sendable {
+        var id: UUID
+        var date: Date
+        var kind: String
+        var text: String?
+        var tool: String?
+        var tabHandle: String?
+        var status: AgentResultStatus?
+        var model: AIModelRef?
+        var usage: AIUsage?
+
+        init(_ item: AgentTranscriptItem) {
+            id = item.id
+            date = item.date
+            switch item.kind {
+            case .user(let text): kind = "user"; self.text = text
+            case .reply(let text): kind = "reply"; self.text = text
+            case .thinking(let text): kind = "thinking"; self.text = text
+            case .notice(let text): kind = "notice"; self.text = text
+            case .error(let text, _): kind = "error"; self.text = text
+            case .step(let step): kind = "step"; text = step.sentence; tool = step.tool; tabHandle = step.tabHandle; status = step.status
+            case .turnFooter(let model, let usage): kind = "turnFooter"; self.model = model; self.usage = usage
+            }
+        }
+
+        /// The item as the transcript shows it, or nil for a kind this version does not know.
+        var transcriptItem: AgentTranscriptItem? {
+            let kind: AgentTranscriptItem.Kind
+            switch self.kind {
+            case "user": kind = .user(text ?? "")
+            case "reply": kind = .reply(text ?? "")
+            case "thinking": kind = .thinking(text ?? "")
+            case "notice": kind = .notice(text ?? "")
+            case "error": kind = .error(text ?? "", nil)
+            case "step": kind = .step(AgentStep(tool: tool ?? "", sentence: text ?? "", tabHandle: tabHandle, tabID: nil, status: status ?? .ok))
+            case "turnFooter": kind = .turnFooter(model: model, usage: usage)
+            default: return nil
+            }
+            return AgentTranscriptItem(id: id, date: date, kind: kind)
+        }
+    }
+
+    /// Whether the title or a message or reply contains every word of `query`, ignoring case and accents.
+    func matches(_ query: String) -> Bool {
+        AgentSavedSession.text(title, items.compactMap { $0.kind == "user" || $0.kind == "reply" ? $0.text : nil }, contains: query)
+    }
+
+    static func text(_ title: String, _ texts: [String], contains query: String) -> Bool {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return true }
+        let haystack = ([title] + texts).joined(separator: "\n")
+        return words.allSatisfy { haystack.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    /// The transcript as the panel shows it.
+    var transcriptItems: [AgentTranscriptItem] { items.compactMap(\.transcriptItem) }
+
+    /// The messages and replies so far, for the first message after the session reopens, since the model's own conversation did not outlive Arch.
+    var earlierConversation: String? {
+        let lines = transcriptItems.compactMap { item -> String? in
+            switch item.kind {
+            case .user(let text): return "User: \(text)"
+            case .reply(let text): return "Agent: \(text)"
+            case .notice(let text): return "Arch: \(text)"
+            default: return nil
+            }
+        }
+        guard !lines.isEmpty else { return nil }
+        return "<earlier-conversation>\nThe conversation so far in this session, which Arch reopened after it quit, without tool results. Your agent tabs and tab handles from then are gone; continue from it.\n\n"
+            + lines.joined(separator: "\n\n") + "\n</earlier-conversation>\n\n"
+    }
+}
+
+/// The folder of kept conversations, one JSON file per session, readable only by the user.
+final class AgentSessionArchive {
+    let folder: URL
+    private let queue = DispatchQueue(label: "xyz.taeyoon.arch.agent-sessions", qos: .utility)
+
+    init(folder: URL) {
+        self.folder = folder
+    }
+
+    /// Every kept conversation, newest first; a file that does not read is skipped.
+    func load() -> [AgentSavedSession] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { try? decoder.decode(AgentSavedSession.self, from: Data(contentsOf: $0)) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func save(_ session: AgentSavedSession) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(session) else { return }
+        let folder = folder, file = file(session.id)
+        queue.async {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? data.write(to: file, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    func remove(_ id: UUID) {
+        let file = file(id)
+        queue.async { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// Waits for queued writes, as tests and quitting need.
+    func finishWrites() {
+        queue.sync {}
+    }
+
+    private func file(_ id: UUID) -> URL {
+        folder.appendingPathComponent(id.uuidString + ".json")
+    }
+}

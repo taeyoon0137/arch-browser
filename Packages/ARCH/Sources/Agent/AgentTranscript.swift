@@ -62,6 +62,13 @@ public struct AgentTranscriptItem: Identifiable, Equatable, Sendable {
         self.kind = kind
         date = Date()
     }
+
+    /// An item of a kept conversation, with its own identity and time.
+    init(id: UUID, date: Date, kind: Kind) {
+        self.id = id
+        self.kind = kind
+        self.date = date
+    }
 }
 
 /// Builds one session's in-memory transcript and tracks its current turn.
@@ -77,6 +84,12 @@ struct AgentTranscript: Equatable {
     /// The kind of the last item while streamed text still grows it.
     private enum Growing: Equatable {
         case reply, thinking
+    }
+
+    /// The transcript of a kept conversation that reopens, with no turn running.
+    mutating func restore(_ items: [AgentTranscriptItem]) {
+        self.items = items
+        turnStartIndex = items.count
     }
 
     /// Appends an item and tracks whether its error can be retried.

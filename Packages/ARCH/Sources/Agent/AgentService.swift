@@ -36,7 +36,7 @@ import Foundation
     /// The grants whose clients are connected now.
     @Published public private(set) var connectedGrantIDs: Set<UUID> = []
     /// In-app sessions in the order they started, until the user deletes them or Arch quits.
-    @Published public private(set) var sessions: [AgentSession] = []
+    @Published public internal(set) var sessions: [AgentSession] = []
     public let activity: AgentActivityLog
     public let acting = AgentActingState()
     private var hookCLIs: [UUID: AgentHookCLIRun] = [:]
@@ -196,6 +196,8 @@ import Foundation
 
     init(directory: URL, host: any AgentBrowserHost, version: String, dependencies: Dependencies) {
         dataDirectory = directory
+        archive = AgentSessionArchive(folder: directory.appendingPathComponent("Agent/Sessions", isDirectory: true))
+        savedSessions = archive.load()
         self.host = host
         self.version = version
         self.dependencies = dependencies
@@ -847,6 +849,9 @@ import Foundation
     var tabWatches: [UUID: [AgentTabWatch]] = [:]
     var watchTasks: [String: Task<Void, Never>] = [:]
     var watchCounts: [UUID: Int] = [:]
+    /// The conversations of the sessions the user started in Arch, kept after each turn (`AgentSessionArchive.swift`), newest first.
+    let archive: AgentSessionArchive
+    @Published public internal(set) var savedSessions: [AgentSavedSession] = []
     /// The length of one of a watch's interval seconds; tests shorten it.
     var watchSecond: Duration = .seconds(1)
 
@@ -1060,7 +1065,7 @@ import Foundation
     }
 
     /// Chooses the session runner. Only a CLI runner receives a ticket, a working directory, and the bundled MCP tool.
-    private func makeRunner(for session: AgentSession) throws -> any AgentSessionRunning {
+    func makeRunner(for session: AgentSession) throws -> any AgentSessionRunning {
         if !session.isFromOutsideClient, case .http(let model) = try dependencies.sessionRoute(session.requestedModel) {
             session.ticket = nil
             return AgentAPISession(client: dependencies.apiClient, tools: SessionTools(service: self, session: session), model: model, id: session.id)
@@ -1090,7 +1095,12 @@ import Foundation
     }
 
     /// Connects a session's attachment, mode, and task events to the service and its approvals.
-    private func configure(_ session: AgentSession) {
+    func configure(_ session: AgentSession) {
+        // Each turn's end keeps the conversation (`AgentServiceHistory.swift`).
+        session.turnDidSettle = { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.keep(session)
+        }
         session.toolState.acting = acting
         session.toolState.actingOwnerID = session.id
         session.attachmentDidChange = { [weak approvals, id = session.id] tabID in
@@ -1158,12 +1168,26 @@ import Foundation
 
     /// Delete Session: its connections close, its CLI processes and folder go, and Codex's copy of its thread unless Keep Codex's Copy of Agent Conversations is on.
     public func deleteSession(_ id: UUID) async {
+        // A kept conversation goes too, open or not.
+        archive.remove(id)
+        savedSessions.removeAll { $0.id == id }
         guard let session = session(withID: id) else { return }
         sessions.removeAll { $0.id == id }
         sessionObservers[id] = nil
         endWatches(of: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
         await session.end(keepingThread: keepsCodexCopy)
+        updateSessionsChannel()
+    }
+
+    /// Ends a session the user archived: it leaves the open sessions as Delete does, but Arch keeps its conversation, and the agent keeps its thread when it archived it.
+    func closeForArchive(_ session: AgentSession, keepingThread: Bool) async {
+        let id = session.id
+        sessions.removeAll { $0.id == id }
+        sessionObservers[id] = nil
+        endWatches(of: id)
+        for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
+        await session.end(keepingThread: keepingThread || keepsCodexCopy)
         updateSessionsChannel()
     }
 
@@ -1194,6 +1218,9 @@ import Foundation
 
     /// At quit, before the endpoint stops: every session ends, with its folder and Codex's thread, within `limit`; whatever is left ends its processes at `stop()`.
     public func endSessionsForQuit(within limit: Duration = .seconds(5)) async {
+        // A turn that runs at quit keeps what it reached.
+        sessions.forEach(keep)
+        archive.finishWrites()
         let live = sessions.filter { !$0.hasEnded }
         guard !live.isEmpty else { return }
         let keepsCopy = keepsCodexCopy
@@ -1229,7 +1256,7 @@ import Foundation
     }
 
     /// Keeps the local endpoint available while a live CLI session needs it.
-    private func updateSessionsChannel() {
+    func updateSessionsChannel() {
         sessionsNeedChannel = sessions.contains { !$0.hasEnded && $0.commandLineRunner != nil }
     }
 
@@ -1350,7 +1377,7 @@ import Foundation
         return grants.first { $0.id == grantID }?.scopes.searchHistory ?? false
     }
 
-    private func listedTools(for session: AgentSession) -> [String] {
+    func listedTools(for session: AgentSession) -> [String] {
         AgentToolHost.sessionTools(for: session.mode, scopes: AgentGrantScopes(searchHistory: searchesHistory(session), startTasks: false))
             .filter { $0.name != "request_tab" || session.origin == .app }
             .map(\.name)
