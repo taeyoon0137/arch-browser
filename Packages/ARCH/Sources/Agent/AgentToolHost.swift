@@ -821,9 +821,10 @@ import Foundation
     }
 
     private func waitFor(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState) async -> Outcome {
-        let given = ["load", "text", "url", "ref"].filter { arguments[$0] != nil }
-        guard given.count == 1 else { return Self.error("invalidArguments", "wait_for takes one of load, text, url, or ref.") }
+        let given = ["load", "text", "url", "ref", "file_chooser"].filter { arguments[$0] != nil }
+        guard given.count == 1 else { return Self.error("invalidArguments", "wait_for takes one of load, text, url, ref, or file_chooser.") }
         if given == ["load"], arguments["load"] != .bool(true) { return Self.error("invalidArguments", "load must be true.") }
+        if given == ["file_chooser"], arguments["file_chooser"] != .bool(true) { return Self.error("invalidArguments", "file_chooser must be true.") }
         let tab: AgentTabInfo, handle: String
         switch readableTab(arguments["tab"]?.stringValue ?? "", client, state: state) {
         case .value(let resolved): (tab, handle) = resolved
@@ -851,6 +852,21 @@ import Foundation
                 if isMet || Date() >= deadline || Task.isCancelled { break }
                 try? await Task.sleep(for: .milliseconds(500))
             }
+        } else if arguments["file_chooser"] != nil {
+            // The chooser ends when the user picks or cancels in Arch's panel, or choose_files answers it, each recording fileChooserEnded, or when it closes otherwise, as when the user denies its card.
+            waited = "its file chooser to end"
+            let since = state.events.last?.sequence ?? 0
+            let hadChooser = state.fileChoosers[tab.id] != nil
+            isMet = await Self.poll(for: deadline.timeIntervalSinceNow) {
+                guard let current = host.tabs(withIDs: [tab.id]).first, mayStillRead(current, client, state: state) else { return true }
+                if hadChooser, state.fileChoosers[tab.id] == nil { return true }
+                return state.events.contains { event in
+                    guard event.sequence > since, event.tabID == tab.id, case .fileChooserEnded = event.kind else { return false }
+                    return true
+                }
+            }
+            guard let current = host.tabs(withIDs: [tab.id]).first else { return Self.error("tabNotFound", "\(handle) closed while it waited.") }
+            guard mayStillRead(current, client, state: state) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
         } else if let text = arguments["text"]?.stringValue {
             waited = "the text \u{201C}\(text)\u{201D} to appear"
             while !isMet {
@@ -1233,7 +1249,7 @@ import Foundation
             json["kind"] = "fileChooserAsked"
             json["rule"] = "P7"
             json["asks"] = .string(Self.chooserName(mode))
-            line = "A page in \(handle) asks for \(Self.chooserObject(mode)), which waits for the user in Arch (P7). The user picks in Arch's panel, and you learn only how many items the page receives."
+            line = "A page in \(handle) asks for \(Self.chooserObject(mode)), which waits for the user in Arch (P7). The user picks in Arch's panel, and you learn only how many items the page receives; wait_for with file_chooser waits until the user picks or cancels."
         case .fileChooserForAgent(let mode, let accepts):
             json["kind"] = "fileChooserForAgent"
             json["rule"] = "P7"

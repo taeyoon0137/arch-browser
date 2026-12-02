@@ -294,9 +294,10 @@ public enum AgentToolCatalog {
             AgentToolParameter("session", .string, required: true, "A session id from list_sessions."),
             AgentToolParameter("offset", .integer, "The transcript item to start from; 0 by default.", minimum: 0),
         ]),
-        AgentTool("wait_for", .reads, [], "Waits until the tab's document loads, a text appears in the page, its address contains a text, or an element appears, and says whether that happened before timeout_ms.", [
+        AgentTool("wait_for", .reads, [], "Waits until the tab's document loads, a text appears in the page, its address contains a text, an element appears, or the tab's file chooser ends because files were chosen or the chooser was cancelled, and says whether that happened before timeout_ms.", [
             tab(),
-            AgentToolParameter("load", .boolean, "Wait for the document to load. Give one of load, text, url, or ref."),
+            AgentToolParameter("load", .boolean, "Wait for the document to load. Give one of load, text, url, ref, or file_chooser."),
+            AgentToolParameter("file_chooser", .boolean, "Wait for the tab's file chooser to end: the user picks files in Arch's panel or cancels, or the chooser closes. The result's events say how many items the page received."),
             AgentToolParameter("text", .string, "Wait for this text to appear in the page."),
             AgentToolParameter("url", .string, "Wait for the tab's address to contain this text."),
             ref(required: false, "Wait for this element to appear."),
