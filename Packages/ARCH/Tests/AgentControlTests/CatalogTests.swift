@@ -12,6 +12,7 @@ import Testing
             ("click", .interacts, []), ("type", .interacts, []), ("press", .interacts, []), ("select_option", .interacts, []),
             ("scroll", .interacts, [.allowedInReadOnly]), ("hover", .interacts, [.allowedInReadOnly]),
             ("run_script", .interacts, []), ("read_cookies", .reads, []), ("choose_files", .interacts, []), ("answer_sign_in", .interacts, []), ("set_cookie", .interacts, []), ("delete_cookies", .interacts, [.destructive]),
+            ("list_files", .reads, []), ("read_file", .reads, []), ("write_file", .interacts, []),
             ("list_sessions", .reads, []), ("read_session", .reads, []),
             ("wait_for", .reads, []), ("list_downloads", .reads, []), ("search_history", .reads, [.needsHistoryScope]),
             ("ask_user", .reads, [.waitsForUser]), ("request_approval", .sensitive, [.waitsForUser]), ("hand_to_user", .reads, [.waitsForUser]),
@@ -105,10 +106,11 @@ import Testing
     }
 
     @Test func pageCodeAndCookiesHaveTheirOwnToolsAndNoToolReadsFilesOrChangesSettings() {
-        // Page code and cookies come only through run_script and the cookie tools, and files only to a page's file chooser through choose_files; no tool reads files, passwords, or the clipboard, or changes settings, grants, plugins, or Personas.
+        // Page code and cookies come only through run_script and the cookie tools, and files through choose_files and the file tools of in-app sessions; no tool reads passwords or the clipboard, or changes settings, grants, plugins, or Personas.
+        let fileTools = ["choose_files", "list_files", "read_file", "write_file"]
         let forbidden = ["eval", "javascript", "file", "password", "clipboard", "setting", "grant", "plugin", "persona"]
-        #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("file") } == ["choose_files"])
-        for tool in AgentToolCatalog.tools where tool.name != "choose_files" {
+        #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("file") } == fileTools)
+        for tool in AgentToolCatalog.tools where !fileTools.contains(tool.name) {
             #expect(!forbidden.contains { tool.name.contains($0) }, "\(tool.name)")
         }
         #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("script") || $0.contains("cookie") } == ["run_script", "read_cookies", "set_cookie", "delete_cookies"])
