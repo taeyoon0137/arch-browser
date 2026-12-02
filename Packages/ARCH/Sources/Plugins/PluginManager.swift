@@ -479,6 +479,11 @@ public final class PluginManager: ObservableObject {
             recordChoice(isEnabled, for: id)
             next[index].isEnabled = isEnabled
             next[index].failure = failure
+            // A setting change that has not settled reaches nothing once the plugin turns off, even if it turns on again before that change's delivery runs.
+            if !isEnabled {
+                settingChanges[id]?.values.forEach { $0.delivery.cancel() }
+                settingChanges[id] = nil
+            }
             // Switching a plugin on tries again the engines where it failed to start; the runtime checks again the package of one that every engine refused.
             if isEnabled { next[index].engineFailures = [:] }
             changed.append(id)
