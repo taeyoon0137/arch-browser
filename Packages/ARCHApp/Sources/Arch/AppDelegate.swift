@@ -197,6 +197,15 @@ import Terminal
         // Hooks that outside programs propose show their sheet in the front main window, as the grant sheet does, and pause when the program's grant ends.
         hooks.proposalPrompt = HookProposalSheetPresenter(window: { [weak agents] in agents?.host.windowForSheet() })
         agents.hookRegistrar = hooks
+        // A plugin folder that a session installs, as its mode allows, installs in the session's Persona as one the user installs, enabled.
+        agents.installPlugin = { [weak session] folder, personaID in
+            guard let session else { return .failure(AgentPluginRefusal("Arch is closing.")) }
+            do {
+                return .success(try await session.plugins(in: personaID).installFromAgent(folder).rawValue)
+            } catch {
+                return .failure(AgentPluginRefusal((error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
+            }
+        }
         hooks.featureDidEnd = { [weak agents] in agents?.runs.deleteKeptRuns(of: $0) }
         hooks.runsDidLeave = { [weak agents] in agents?.runs.deleteKeptRuns(ofHookRuns: $0) }
         hooks.activityDidClear = { [weak agents] in agents?.runs.deleteAllKeptRuns() }

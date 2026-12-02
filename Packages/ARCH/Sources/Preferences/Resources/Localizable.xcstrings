@@ -561,6 +561,16 @@
         }
       }
     },
+    "A session you start begins in this mode, and you can change its mode at any time. Sessions a program starts with arch-cli task begin at the access you granted the program. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch’s sessions. Claude Code’s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; their tools follow the session’s mode: Read Only refuses them, Ask Before Acting asks before each call, and the other modes run them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 시작하는 세션은 이 모드로 시작되며, 언제든지 모드를 바꿀 수 있습니다. 프로그램이 arch-cli task로 시작하는 세션은 그 프로그램에 허용한 권한으로 시작됩니다. 여기에서 보관하도록 설정하지 않으면, Codex는 에이전트가 읽은 페이지를 포함한 각 에이전트 대화의 사본을 Arch가 세션과 함께 삭제할 때까지 보관합니다. 삭제에 실패하거나 종료로 인해 삭제가 중단되면 사본이 남습니다. Claude Code는 Arch의 세션을 보관하지 않습니다. 이 설정을 켠 뒤 시작하는 세션에는 claude.ai 커넥터 같은 Claude Code의 자체 MCP 서버가 함께 연결됩니다. 그 도구는 세션 모드를 따릅니다: 읽기 전용은 거부하고, 작업 전에 묻기는 호출할 때마다 묻고, 나머지 모드는 바로 실행합니다."
+          }
+        }
+      }
+    },
     "A shell script is trusted for its own hook only. Make a new hook with its file instead." : {
       "localizations" : {
         "ko" : {
@@ -627,6 +637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "웹 확장 프로그램입니다."
+          }
+        }
+      }
+    },
+    "Add Instructions for Pages…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 지침 추가…"
           }
         }
       }
@@ -2861,6 +2881,16 @@
         }
       }
     },
+    "Glob" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "글롭"
+          }
+        }
+      }
+    },
     "Grants" : {
       "localizations" : {
         "ko" : {
@@ -2957,6 +2987,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이미지"
+          }
+        }
+      }
+    },
+    "In-app agents follow these as your own messages. The first text joins every task as it starts. A page’s texts reach the agent the first time in a task that it works on a page they match. A glob reads * as any run of characters: without a slash it matches the host, such as *.example.com; with one, the host and path, such as example.com/docs/*; with ://, the whole address. A regular expression matches anywhere in the whole address." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 안 에이전트는 이 지침을 사용자의 메시지처럼 따릅니다. 첫 지침은 모든 작업이 시작될 때 함께 전달됩니다. 페이지 지침은 작업 중 그 패턴에 맞는 페이지를 처음 다룰 때 전달됩니다. 글롭의 *는 아무 글자열이나 뜻합니다: 슬래시가 없으면 호스트(*.example.com), 있으면 호스트와 경로(example.com/docs/*), ://가 있으면 전체 주소와 비교합니다. 정규식은 전체 주소의 어느 부분에서든 맞으면 적용됩니다."
           }
         }
       }
@@ -3257,6 +3297,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "지시 사항"
+          }
+        }
+      }
+    },
+    "Instructions for every task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 작업에 대한 지침"
+          }
+        }
+      }
+    },
+    "Instructions for these pages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지들에 대한 지침"
           }
         }
       }
@@ -4571,6 +4631,16 @@
         }
       }
     },
+    "Pattern" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패턴"
+          }
+        }
+      }
+    },
     "PDF files" : {
       "localizations" : {
         "ko" : {
@@ -4907,6 +4977,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "‘새로고침’은 제공자에게 모델 목록을 요청합니다. 설정이 자동으로 보내는 유일한 요청입니다."
+          }
+        }
+      }
+    },
+    "Regular Expression" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정규식"
           }
         }
       }
@@ -5877,6 +5957,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "중지됨."
+          }
+        }
+      }
+    },
+    "Such as: Answer in Korean. Ask before buying anything." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예: 한국어로 답해 줘. 구매 전에는 물어봐 줘."
           }
         }
       }

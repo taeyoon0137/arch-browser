@@ -594,7 +594,7 @@ import Testing
                 #expect(!result.text.contains(name) && !json.contains(name), "\(name)")
             }
         }
-        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file"].contains(tool.name) {
+        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file", "install_plugin"].contains(tool.name) {
             let fileNames: Set = tool.name == "set_cookie" ? ["file", "files", "filename"] : ["path", "file", "files", "filename"]
             #expect(!tool.parameters.contains { fileNames.contains($0.name) }, "\(tool.name)")
         }
@@ -623,6 +623,8 @@ import Testing
         #expect(await fixture.call("list_files", ["path": "/tmp"]).code == "notAvailable")
         #expect(await fixture.call("read_file", ["path": "/tmp/x"]).code == "notAvailable")
         #expect(await fixture.call("write_file", ["path": "/tmp/x", "text": "x"]).code == "notAvailable")
+        #expect(await fixture.call("run_command", ["command": "true"]).code == "notAvailable")
+        #expect(await fixture.call("install_plugin", ["path": "/tmp"]).code == "notAvailable")
     }
 
     /// wait_for with file_chooser ends when the user picks in Arch's panel, and times out while the chooser still waits.

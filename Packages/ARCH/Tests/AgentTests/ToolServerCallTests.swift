@@ -75,26 +75,37 @@ import Testing
     }
 
     /// propose_hook from an in-app session goes through the registry's session proposal with the session's title, and its arguments become the same proposal hooks add makes.
-    @Test func aSessionProposesAHookThatTheUserAllows() async throws {
+    /// A session's hook follows the session's mode: Act in Agent Tabs adds it at once, Ask Before Acting after the card that shows the script, and Read Only refuses it; a hook Arch refuses is refused before any card.
+    @Test func aSessionsHookFollowsTheSessionsMode() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let registrar = FakeRegistrar()
         service.hookRegistrar = registrar
-        let (session, _) = try await start(service, harness, mode: .askBeforeActing)
+        let (session, _) = try await start(service, harness, mode: .actInAgentTabs)
         let tools = service.sessionTools(for: session)
-        #expect(AgentToolHost.sessionTools(for: .readOnly, scopes: AgentGrantScopes()).contains { $0.name == "propose_hook" })
-        let result = await tools.run(AgentToolCall(name: "propose_hook", arguments: [
-            "name": "Mark docs", "event": "pageLoaded", "sites": ["docs.example"], "permissions": ["tabs.rename"],
-            "script": "arch.events.on(\"pageLoaded\", async (event) => { await arch.tabs.rename(event.tab.id, \"Docs\") })",
-        ]))
+        let script = "arch.events.on(\"pageLoaded\", async (event) => { await arch.tabs.rename(event.tab.id, \"Docs\") })"
+        let arguments: [String: AgentJSON] = ["name": "Mark docs", "event": "pageLoaded", "sites": ["docs.example"], "permissions": ["tabs.rename"], "script": .string(script)]
+        let result = await tools.run(AgentToolCall(name: "propose_hook", arguments: arguments))
         #expect(result.status == .ok, "\(result.text)")
+        #expect(service.approvals.pending.isEmpty)
         let (proposal, title) = try #require(registrar.sessionProposals.first)
         #expect(title == session.title && proposal.name == "Mark docs" && proposal.renamesTabs && proposal.event.rawValue == "pageLoaded")
-        // A refused part never reaches the registrar.
+        // A refused part never reaches the registrar, and no card asks about it.
+        session.setMode(.askBeforeActing)
         let refused = await tools.run(AgentToolCall(name: "propose_hook", arguments: ["name": "Bad", "event": "pageLoaded", "script": "x", "permissions": ["agent"]]))
-        #expect(refused.status == .refused && registrar.sessionProposals.count == 1, "\(refused.text)")
+        #expect(refused.status == .refused && registrar.sessionProposals.count == 1 && service.approvals.pending.isEmpty, "\(refused.text)")
         let bad = await tools.run(AgentToolCall(name: "propose_hook", arguments: ["name": "Bad", "event": "pageLoaded", "script": "x", "agent_options": "[1]"]))
         #expect(bad.status == .error, "\(bad.text)")
+        // Ask Before Acting asks on the card with the script.
+        let asking = Task { await tools.run(AgentToolCall(name: "propose_hook", arguments: arguments)) }
+        try await waitUntil { !service.approvals.pending.isEmpty }
+        let card = try #require(service.approvals.pending.first)
+        #expect(card.exactText == script)
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(await asking.value.status == .ok && registrar.sessionProposals.count == 2)
+        session.setMode(.readOnly)
+        #expect(await tools.run(AgentToolCall(name: "propose_hook", arguments: arguments)).status == .refused)
+        #expect(registrar.sessionProposals.count == 2)
     }
 }

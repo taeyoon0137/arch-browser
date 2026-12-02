@@ -13,7 +13,7 @@ import Testing
             ("scroll", .interacts, [.allowedInReadOnly]), ("hover", .interacts, [.allowedInReadOnly]),
             ("run_script", .interacts, []), ("read_cookies", .reads, []), ("choose_files", .interacts, []), ("answer_sign_in", .interacts, []), ("set_cookie", .interacts, []), ("delete_cookies", .interacts, [.destructive]),
             ("list_files", .reads, []), ("read_file", .reads, []), ("write_file", .interacts, []),
-            ("watch_tab", .reads, []), ("list_watches", .reads, []), ("unwatch", .reads, []),
+            ("run_command", .interacts, []), ("install_plugin", .interacts, []), ("watch_tab", .reads, []), ("list_watches", .reads, []), ("unwatch", .reads, []),
             ("list_sessions", .reads, []), ("read_session", .reads, []),
             ("wait_for", .reads, []), ("list_downloads", .reads, []), ("search_history", .reads, [.needsHistoryScope]),
             ("ask_user", .reads, [.waitsForUser]), ("request_approval", .sensitive, [.waitsForUser]), ("hand_to_user", .reads, [.waitsForUser]),
@@ -111,7 +111,8 @@ import Testing
         let fileTools = ["choose_files", "list_files", "read_file", "write_file"]
         let forbidden = ["eval", "javascript", "file", "password", "clipboard", "setting", "grant", "plugin", "persona"]
         #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("file") } == fileTools)
-        for tool in AgentToolCatalog.tools where !fileTools.contains(tool.name) {
+        // install_plugin installs only a package the session wrote, in its Persona, as the session's mode allows; no tool changes another plugin's grant.
+        for tool in AgentToolCatalog.tools where !fileTools.contains(tool.name) && tool.name != "install_plugin" {
             #expect(!forbidden.contains { tool.name.contains($0) }, "\(tool.name)")
         }
         #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("script") || $0.contains("cookie") } == ["run_script", "read_cookies", "set_cookie", "delete_cookies"])

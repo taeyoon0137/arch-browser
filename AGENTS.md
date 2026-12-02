@@ -37,6 +37,7 @@ Items higher in the list take precedence. Ask if a conflict is unclear.
 - Write new code for each feature. Start from a row in `docs/features.md` and build the smallest module that delivers it.
 - Design type names, module boundaries, method signatures, and file layout for Arch. A row in `docs/features.md` describes what a feature does, not how to build it.
 - Add engine protocol members only when a feature needs them.
+- The session's mode alone decides what an in-app agent's step needs. Read Only refuses the step, Ask Before Acting asks once on the panel's card, and Act in Agent Tabs and Always Allow run it without asking. Do not add a review sheet, Touch ID prompt, confirmation, or "the user installs it" step that applies in every mode. The only exceptions are the security limits that hold in every mode: sites excluded from AI, internal pages, Arch's data folder and the keychains, tabs the agent was not given, and the user's own tabs that an agent may not close. Outside programs follow their grant.
 - All AI features use Arch's AI interface, a single provider-neutral API; no feature calls a provider directly. The user connects providers using an API key for a service they subscribe to or a command-line tool signed in through the built-in terminal, and chooses a provider and model for each feature. API keys stay in the Keychain and go only to their provider.
 
 ## Files and sources of truth

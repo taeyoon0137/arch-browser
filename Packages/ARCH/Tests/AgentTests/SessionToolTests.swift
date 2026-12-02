@@ -10,7 +10,7 @@ import Testing
     nonisolated static let readOnlyTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
                                             "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
     nonisolated static let askingTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {
@@ -44,6 +44,100 @@ import Testing
     private func waitingCard(_ service: AgentService, of session: AgentSession) async throws -> AgentApproval {
         try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id } }
         return try #require(service.approvals.pending.first { $0.ownerID == session.id })
+    }
+
+    /// run_command: a command runs in zsh in the folder, with its exit status and output, stops at its time limit, cannot reach Arch's data folder, asks on a card that shows it in Ask Before Acting, and is refused in Read Only.
+    @Test func runCommandFollowsTheSessionsMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-command-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (session, _, tools) = try await start(service, harness, mode: .actInAgentTabs)
+        let ran = await call(tools, "run_command", ["command": "echo hello && pwd", "folder": .string(folder.path)])
+        #expect(ran.status == .ok && ran.structured?["exitStatus"] == 0)
+        #expect(ran.text.contains("hello") && ran.text.contains(folder.standardizedFileURL.resolvingSymlinksInPath().lastPathComponent))
+        #expect(service.approvals.pending.isEmpty)
+        let failed = await call(tools, "run_command", ["command": "exit 3"])
+        #expect(failed.status == .error && failed.structured?["exitStatus"] == 3)
+        let slow = await call(tools, "run_command", ["command": "sleep 5", "timeout_seconds": 1])
+        #expect(slow.code == "timeout" && slow.structured?["timedOut"] == true)
+        // Arch's data folder stays out of the command's reach.
+        let fenced = await call(tools, "run_command", ["command": .string("ls '\(harness.folder.path)'")])
+        #expect(fenced.status == .error && fenced.text.contains("Operation not permitted"))
+        #expect(await call(tools, "run_command", ["command": "true", "folder": .string(harness.folder.path)]).code == "protectedFile")
+        // Ask Before Acting shows the command on a card and runs it after Allow.
+        session.setMode(.askBeforeActing)
+        let asking = Task { await call(tools, "run_command", ["command": "echo asked", "folder": .string(folder.path)]) }
+        let card = try await waitingCard(service, of: session)
+        #expect(card.exactText == "echo asked" && card.action.hasPrefix("Run a command in "))
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(await asking.value.text.contains("asked"))
+        session.setMode(.readOnly)
+        #expect(await call(tools, "run_command", ["command": "true"]).status != .ok)
+    }
+
+    /// Instructions: a glob reads the host, the host and path, or the whole address by its form, and a regular expression the whole address; the text for every task joins the session's instructions, and a page's text reaches the agent once, after the first call on a page it matches.
+    @Test func instructionsReachTheAgent() async throws {
+        let docs = URL(string: "https://docs.example.com/guide/intro?x=1")!
+        #expect(AgentSiteInstruction(kind: .glob, pattern: "*.example.com").matches(docs))
+        #expect(!AgentSiteInstruction(kind: .glob, pattern: "example.com").matches(docs))
+        #expect(AgentSiteInstruction(kind: .glob, pattern: "docs.example.com/guide/*").matches(docs))
+        #expect(!AgentSiteInstruction(kind: .glob, pattern: "docs.example.com/api/*").matches(docs))
+        #expect(AgentSiteInstruction(kind: .glob, pattern: "https://docs.example.com/*?x=?").matches(docs))
+        #expect(AgentSiteInstruction(kind: .regex, pattern: "/guide/(intro|setup)").matches(docs))
+        #expect(AgentSiteInstruction(kind: .regex, pattern: "[").problem != nil && !AgentSiteInstruction(kind: .regex, pattern: "[").matches(docs))
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.setInstructions("Answer in Korean.")
+        service.setSiteInstructions([AgentSiteInstruction(kind: .glob, pattern: "docs.example/*", text: "Use metric units here."),
+                                     AgentSiteInstruction(kind: .glob, pattern: "other.example", text: "Never shown.")])
+        let page = URL(string: "https://docs.example/guide")!
+        harness.host.pages[page] = ("Guide", "Text")
+        let (_, runner, tools) = try await start(service, harness, mode: .readOnly)
+        #expect(runner.request.instructions.contains("The user's own instructions for every task") && runner.request.instructions.hasSuffix("Answer in Korean."))
+        let opened = await call(tools, "open_tab", ["url": .string(page.absoluteString)])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        let all = opened.text + (await call(tools, "read_text", ["tab": .string(handle)])).text
+        #expect(all.components(separatedBy: "Use metric units here.").count == 2 && !all.contains("Never shown."))
+        #expect(!(await call(tools, "read_text", ["tab": .string(handle)])).text.contains("Use metric units here."))
+    }
+
+    /// install_plugin: as the session's mode allows, a folder with a manifest installs in the session's Persona without a review: at once in Act in Agent Tabs, after the card in Ask Before Acting, and not in Read Only; a folder without one, Arch's data folder, and a package Arch refuses are refused with the reason.
+    @Test func aPluginInstallsAsTheSessionsModeAllows() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-plugin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (session, _, tools) = try await start(service, harness, mode: .actInAgentTabs)
+        var installed: [(URL, UUID)] = []
+        service.installPlugin = { folder, persona in
+            installed.append((folder, persona))
+            return .success("org.example.counter")
+        }
+        #expect(await call(tools, "install_plugin", ["path": .string(folder.path)]).code == "notAPlugin")
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("plugin.json"))
+        let done = await call(tools, "install_plugin", ["path": .string(folder.path)])
+        #expect(done.status == .ok && done.structured?["plugin"] == "org.example.counter")
+        #expect(installed.count == 1 && installed.first?.1 == session.personaID && service.approvals.pending.isEmpty)
+        // Ask Before Acting asks once on the card; Allow installs.
+        session.setMode(.askBeforeActing)
+        let asking = Task { await call(tools, "install_plugin", ["path": .string(folder.path)]) }
+        let card = try await waitingCard(service, of: session)
+        #expect(card.exactText == folder.standardizedFileURL.resolvingSymlinksInPath().path && installed.count == 1)
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(await asking.value.status == .ok && installed.count == 2)
+        session.setMode(.alwaysAllow)
+        service.installPlugin = { _, _ in .failure(AgentPluginRefusal("plugin.json: id is missing.")) }
+        let refused = await call(tools, "install_plugin", ["path": .string(folder.path)])
+        #expect(refused.code == "pluginRefused" && refused.text.contains("id is missing"))
+        #expect(await call(tools, "install_plugin", ["path": .string(harness.folder.path)]).code == "protectedFile")
+        session.setMode(.readOnly)
+        #expect(await call(tools, "install_plugin", ["path": .string(folder.path)]).status != .ok)
     }
 
     /// Earlier conversations: each turn's end keeps the conversation, which the Persona's list shows, search finds, and Rename names; Archive moves it to the archived list, asking the agent's own archive and ending the session with its thread kept when the agent archived it; a new launch lists it and reopens it with the conversation so far in its first message; Delete removes it.

@@ -36,7 +36,7 @@ import Testing
 
     private(set) var sessionProposals: [(AgentHookProposal, String)] = []
 
-    func proposeFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision {
+    func addFromSession(_ proposal: AgentHookProposal, sessionTitle: String) async -> AgentHookDecision {
         sessionProposals.append((proposal, sessionTitle))
         return decision
     }
