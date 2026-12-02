@@ -46,6 +46,49 @@ import Testing
         return try #require(service.approvals.pending.first { $0.ownerID == session.id })
     }
 
+    /// Earlier conversations: each turn's end keeps the conversation, which the Persona's list shows, search finds, and Rename names; Archive moves it to the archived list, asking the agent's own archive and ending the session with its thread kept when the agent archived it; a new launch lists it and reopens it with the conversation so far in its first message; Delete removes it.
+    @Test func earlierConversationsAreKeptArchivedAndReopened() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let persona = FakeHost.defaultPersona.id
+        let (session, runner, _) = try await start(service, harness, task: "Find the release notes", mode: .readOnly)
+        runner.emit(.text("The notes are on the blog."))
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { !session.isTurnRunning }
+        #expect(service.savedSessions.first?.id == session.id)
+        #expect(service.conversations(in: persona).map(\.id) == [session.id])
+        #expect(service.conversations(in: persona, matching: "blog notes").count == 1)
+        #expect(service.conversations(in: persona, matching: "nothing here").isEmpty)
+        service.renameConversation(session.id, to: "Release notes")
+        #expect(session.title == "Release notes" && service.savedSessions.first?.title == "Release notes")
+        // Archive asks the agent's own archive; with one, as Codex's, the session ends keeping its thread.
+        runner.archivesThread = true
+        await service.archiveConversation(session.id)
+        #expect(runner.archiveRequests == 1 && runner.endedKeepingThread == true)
+        #expect(service.session(withID: session.id) == nil)
+        #expect(service.conversations(in: persona).isEmpty)
+        #expect(service.conversations(in: persona, archived: true).map(\.title) == ["Release notes"])
+        service.unarchiveConversation(session.id)
+        #expect(service.conversations(in: persona).map(\.title) == ["Release notes"])
+        service.archive.finishWrites()
+        // A new launch lists the kept conversation and reopens it; its first message carries the conversation so far.
+        let relaunched = try await harness.makeOpenService()
+        #expect(relaunched.conversations(in: persona).map(\.title) == ["Release notes"])
+        let reopened = try relaunched.reopenSession(session.id)
+        #expect(reopened.items.contains { $0.kind == .reply("The notes are on the blog.") })
+        let reopenedRunner = try #require(harness.runners.last)
+        reopenedRunner.emit(.ready(Self.model))
+        try reopened.send("Summarize them")
+        let first = try #require(reopenedRunner.sent.first)
+        #expect(first.contains("<earlier-conversation>") && first.contains("User: Find the release notes") && first.contains("Agent: The notes are on the blog.") && first.contains("Summarize them"))
+        // Delete removes the kept conversation, open or not.
+        await relaunched.deleteSession(session.id)
+        relaunched.archive.finishWrites()
+        #expect(relaunched.conversations(in: persona).isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(at: relaunched.archive.folder, includingPropertiesForKeys: nil).isEmpty)
+    }
+
     /// A watch tells the agent when its tab's page changes: as an event while a turn runs, and in a turn Arch starts, with a notice, once the turn has ended. It ends when it fires, unless it repeats, and with unwatch.
     @Test func aWatchWakesTheAgentWhenItsTabChanges() async throws {
         let harness = try Harness()

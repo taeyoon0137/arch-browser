@@ -30,6 +30,11 @@ struct LibraryHistoryDay: Identifiable {
     }
 
     func title(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
+        Self.title(of: date, relativeTo: now, calendar: calendar)
+    }
+
+    /// A day's heading, as the history list and the agent panel's list of conversations show it.
+    static func title(of date: Date, relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return localized("Today") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return localized("Yesterday")

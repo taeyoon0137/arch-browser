@@ -24,11 +24,15 @@ public struct AgentPanelActions {
     public var signIn: (AIProviderID) -> Void
     /// Opens a new task's composer in the window, which an ended session offers; nil where the window has none.
     public var newTask: (() -> Void)?
+    /// Shows or hides the panel's sidebar of earlier conversations; nil where the window has none.
+    public var toggleConversations: (() -> Void)?
 
     public init(formatReply: @escaping (String) -> AttributedString, openLink: @escaping (URL) -> Void, showTab: @escaping (UUID) -> Void,
                 openAISettings: @escaping () -> Void, signIn: @escaping (AIProviderID) -> Void,
-                openModelSettings: ((AgentModelSettingsPage) -> Void)? = nil, showReadTab: ((UUID) -> Void)? = nil, newTask: (() -> Void)? = nil) {
+                openModelSettings: ((AgentModelSettingsPage) -> Void)? = nil, showReadTab: ((UUID) -> Void)? = nil, newTask: (() -> Void)? = nil,
+                toggleConversations: (() -> Void)? = nil) {
         self.newTask = newTask
+        self.toggleConversations = toggleConversations
         self.formatReply = formatReply
         self.openLink = openLink
         self.showTab = showTab

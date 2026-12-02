@@ -70,6 +70,11 @@ enum CodexAgent {
         ["--no-daemon", "delete", "--force", thread]
     }
 
+    /// Moves the thread to Codex's own archived sessions, as `codex archive` does, which Arch runs when the user archives the conversation.
+    static func archiveArguments(thread: String) -> [String] {
+        ["--no-daemon", "archive", thread]
+    }
+
     // MARK: TOML
 
     /// A TOML basic string, so that no text can be read as TOML.

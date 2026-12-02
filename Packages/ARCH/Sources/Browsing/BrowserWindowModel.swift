@@ -104,6 +104,8 @@ public enum BrowserWindowKind {
     @Published public private(set) var isPageReaderVisible = false
     /// What the agent panel shows in the trailing column in place of the page reader, or nil while it is hidden; only one of the two shows.
     @Published public private(set) var agentPanel: AgentPanelContent?
+    /// Whether the agent panel shows its sidebar of earlier conversations beside the composer or the conversation.
+    @Published public internal(set) var showsAgentConversations = false
     /// Unsubmitted tasks belong to this window and their original spaces.
     private var agentDrafts: [Space.ID: AgentComposerContext] = [:]
     private var draftSpaceObserver: AnyCancellable?
@@ -1399,6 +1401,18 @@ public enum BrowserWindowKind {
     public var canToggleAgentPanel: Bool { !isPrivate && (agentPanel != nil || resumableAgentDraft != nil || canStartAgentTask) }
 
     /// Hides the panel, or resumes its draft in this space before showing the most recent session or a new composer.
+    /// View ▸ Show Earlier Agent Tasks: the panel's sidebar of earlier conversations, opening the panel first when it is closed.
+    public func toggleAgentConversations() {
+        if agentPanel == nil {
+            // The panel opens with its sidebar already out, so that it draws it from the start.
+            showsAgentConversations = true
+            toggleAgentPanel()
+            if agentPanel == nil { showsAgentConversations = false }
+            return
+        }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showsAgentConversations.toggle() }
+    }
+
     public func toggleAgentPanel() {
         guard agentPanel == nil else { return hideAgentPanel() }
         if let draft = resumableAgentDraft {
@@ -1411,6 +1425,21 @@ public enum BrowserWindowKind {
     }
 
     /// Hides the agent column with the sidebar's spring animation.
+    /// Shows a conversation from the agent panel's sidebar: an open session at once, or a kept one reopened. The sidebar closes, so that the conversation has the panel's width.
+    func openAgentConversation(_ id: UUID) {
+        guard let agents = session.agents else { return }
+        do {
+            let opened = try agents.reopenSession(id)
+            showAgentSession(opened.id)
+            showsAgentConversations = false
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = localized("The conversation could not open.")
+            alert.informativeText = (error as? AgentService.SessionError)?.message ?? error.localizedDescription
+            if let window = nsWindow { alert.beginSheetModal(for: window) } else { alert.runModal() }
+        }
+    }
+
     public func hideAgentPanel() {
         withAnimation(SidebarView.pageSpring) { agentPanel = nil }
     }

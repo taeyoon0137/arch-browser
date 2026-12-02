@@ -50,7 +50,10 @@ struct AgentPanelColumn: View {
                           signIn: { [session] provider in session.signInToAgentTool?(provider) },
                           openModelSettings: session.showAgentModelSettings,
                           showReadTab: { [windowModel] id in windowModel.showReadTab(id) },
-                          newTask: { [windowModel] in windowModel.showAgentComposer() })
+                          newTask: { [windowModel] in windowModel.showAgentComposer() },
+                          toggleConversations: { [windowModel] in
+                              withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { windowModel.showsAgentConversations.toggle() }
+                          })
     }
 }
 
@@ -64,22 +67,52 @@ private struct AgentPanelFrame: View {
     let keepTabs: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 0) {
-            // A session's panel draws the one title bar itself, with the session's title, New Agent Task, and Close.
-            if case .session = content, agents.session(withID: { if case .session(let id) = content { return id } else { return UUID() } }()) != nil {
-                EmptyView()
-            } else {
-                titleBar
+        // The sidebar of earlier conversations slides in from the leading edge and pushes the panel's content aside, which keeps its width.
+        GeometryReader { proxy in
+            let sidebarWidth = min(AgentPanelFrame.sidebarWidth, proxy.size.width * 0.8)
+            HStack(spacing: 0) {
+                AgentConversationSidebar(agents: agents, personaID: windowModel.personaID, currentID: currentSessionID)
+                    .frame(width: sidebarWidth)
+                    .opacity(windowModel.showsAgentConversations ? 1 : 0)
+                    .accessibilityHidden(!windowModel.showsAgentConversations)
+                Divider().opacity(windowModel.showsAgentConversations ? 1 : 0)
+                VStack(spacing: 0) {
+                    // A session's panel draws the one title bar itself, with the session's title, New Agent Task, and Close.
+                    if let id = currentSessionID, agents.session(withID: id) != nil {
+                        EmptyView()
+                    } else {
+                        titleBar
+                    }
+                    contentView
+                }
+                .frame(width: proxy.size.width)
             }
-            contentView
+            .offset(x: windowModel.showsAgentConversations ? 0 : -(sidebarWidth + 1))
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+            .clipped()
         }
         .background(PageFrameShape().fill(AgentPanelColumn.fill))
         .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
     }
 
-    /// The title bar, on the same measures as a session's: the headline title, New Agent Task over the composer, then Close.
+    /// The sidebar's width, which a narrow panel narrows to four fifths of its own.
+    static let sidebarWidth: CGFloat = 260
+
+    /// The session the panel shows, which the sidebar marks.
+    private var currentSessionID: UUID? {
+        if case .session(let id) = content { return id }
+        return nil
+    }
+
+    /// The title bar, on the same measures as a session's: the sidebar of earlier conversations, the headline title, then Close.
     private var titleBar: some View {
         HStack(spacing: 12) {
+            if let toggle = actions.toggleConversations {
+                Button(action: toggle) { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.borderless)
+                    .help(localized("Show Earlier Tasks"))
+                    .accessibilityLabel(localized("Show Earlier Tasks"))
+            }
             Text(isComposer ? localized("New Agent Task") : localized("Agent"))
                 .font(.headline)
             Spacer(minLength: 4)

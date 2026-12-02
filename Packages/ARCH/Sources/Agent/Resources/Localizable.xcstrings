@@ -2001,6 +2001,16 @@
         }
       }
     },
+    "Rename Task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 이름 변경"
+          }
+        }
+      }
+    },
     "Rename your tab %@" : {
       "localizations" : {
         "ko" : {
@@ -2371,6 +2381,16 @@
         }
       }
     },
+    "Show Earlier Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 작업 보기"
+          }
+        }
+      }
+    },
     "Show Larger" : {
       "localizations" : {
         "ko" : {
@@ -2591,6 +2611,16 @@
         }
       }
     },
+    "Task Name" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 이름"
+          }
+        }
+      }
+    },
     "Tell the agent what to do instead" : {
       "localizations" : {
         "ko" : {
@@ -2607,6 +2637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "텍스트"
+          }
+        }
+      }
+    },
+    "The conversation's Persona was deleted." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 대화의 페르소나가 삭제되었습니다."
           }
         }
       }
@@ -2917,6 +2957,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 %@ 프로세스가 끝나면 이 접근 권한도 끝납니다."
+          }
+        }
+      }
+    },
+    "This conversation was deleted." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 대화는 삭제되었습니다."
           }
         }
       }
