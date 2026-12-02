@@ -8,6 +8,10 @@ public enum AgentLimits {
     public static let snapshotMaximumCharacters = 40_000
     /// `read_text`'s characters per call, from a read of the page's text of at most `readTextMaximumCharacters`.
     public static let readTextCharactersPerCall = 20_000
+    /// An in-app session's watches on tabs (`watch_tab`): how many at once, and how often each checks its tab, in seconds.
+    public static let watchesPerSession = 10
+    public static let watchIntervalSeconds = 5...3_600
+    public static let watchDefaultIntervalSeconds = 15
     public static let readTextMaximumCharacters = 400_000
     /// The text of any one result, in bytes (48 KB).
     public static let resultTextBytes = 48 * 1024

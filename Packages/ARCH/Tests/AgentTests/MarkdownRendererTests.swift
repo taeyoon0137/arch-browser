@@ -189,6 +189,16 @@ import WebKit
         #expect(AgentTableLayout.share(100, among: [300, 100]) == [75, 25])
     }
 
+    /// A turn Arch starts, as when a watch fires, is headed by its notice, which stays in view when the turn's work folds; a turn the user starts keeps the user's message there.
+    @Test func aTurnArchStartsIsHeadedByItsNotice() {
+        let items = [AgentTranscriptItem(.user("Watch the build")), AgentTranscriptItem(.reply("Watching.")), AgentTranscriptItem(.turnFooter(model: nil, usage: nil)),
+                     AgentTranscriptItem(.notice("Watch w1 fired on t1")), AgentTranscriptItem(.reply("The build passed.")), AgentTranscriptItem(.turnFooter(model: nil, usage: nil))]
+        let turns = AgentTurn.turns(of: items)
+        #expect(turns.count == 2)
+        #expect(turns[0].user?.kind == .user("Watch the build"))
+        #expect(turns[1].user?.kind == .notice("Watch w1 fired on t1") && turns[1].body.map(\.kind) == [.reply("The build passed.")])
+    }
+
     /// A table whose columns would get too narrow to read scrolls: each column gets what its text needs, up to the widest a column gets, and the table is wider than the reply.
     @Test func aTableTooWideToReadScrolls() {
         // Sharing 300 points leaves the sentences 120 and 60 points: the second is too narrow, so the table scrolls at 40 + 80 + 320 + 200.

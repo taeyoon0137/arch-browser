@@ -843,6 +843,12 @@ import Foundation
 
     /// Arch's data folder, which holds `agent.json`, `ai.json`, and the browsing data, and which the file tools keep out of reach.
     let dataDirectory: URL
+    /// Each in-app session's watches on tabs, their checking tasks by session and watch, and how many watches each session has set (`AgentServiceWatches.swift`).
+    var tabWatches: [UUID: [AgentTabWatch]] = [:]
+    var watchTasks: [String: Task<Void, Never>] = [:]
+    var watchCounts: [UUID: Int] = [:]
+    /// The length of one of a watch's interval seconds; tests shorten it.
+    var watchSecond: Duration = .seconds(1)
 
     /// The tool host for a call on a connection, or for what agent tabs report, with the service's cards and waits.
     func toolHost(connectionID: UUID? = nil, callID: Int? = nil) -> AgentToolHost {
@@ -1155,6 +1161,7 @@ import Foundation
         guard let session = session(withID: id) else { return }
         sessions.removeAll { $0.id == id }
         sessionObservers[id] = nil
+        endWatches(of: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
         await session.end(keepingThread: keepsCodexCopy)
         updateSessionsChannel()
@@ -1571,6 +1578,12 @@ import Foundation
             outcome = AgentToolHost.Outcome(result: await requestSharedTab(call, in: session, epoch: epoch, generation: generation, connectionID: connectionID, deadline: deadline, isConnected: isConnected))
         } else if call.name == AgentToolCatalog.proposeHook.name {
             outcome = await proposeSessionHook(call, in: session)
+        } else if call.name == "watch_tab" {
+            outcome = await watchTab(call.arguments, in: session)
+        } else if call.name == "list_watches" {
+            outcome = AgentToolHost.Outcome(result: listWatches(of: session))
+        } else if call.name == "unwatch" {
+            outcome = AgentToolHost.Outcome(result: unwatch(call.arguments, in: session))
         } else if call.name == "list_sessions" {
             outcome = AgentToolHost.Outcome(result: listSessions(besides: session))
         } else if call.name == "read_session" {

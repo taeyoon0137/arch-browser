@@ -355,6 +355,15 @@ extension AgentAPISession: AgentSessionRunning {
         }
     }
 
+    /// Starts a turn that Arch sends, as when one of the session's watches fires: the transcript shows `notice`, and the model receives `message`. Nothing starts while a turn runs, the user has taken the session over, or the session has ended or failed; the caller then tells the agent another way.
+    @discardableResult
+    func startArchTurn(notice: String, message: String) -> Bool {
+        guard !hasEnded, !isTurnRunning, !isTakenOver, runner != nil else { return false }
+        if case .failed = state { return false }
+        startTurn(message, notice: notice)
+        return isTurnRunning
+    }
+
     func sendDraft() throws {
         guard !messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !hasEnded, runner != nil else { return }
         try send(messageDraft)
@@ -368,11 +377,11 @@ extension AgentAPISession: AgentSessionRunning {
     }
 
     /// Sends one message to the runner; a retry sends the last one again without showing it twice.
-    private func startTurn(_ text: String, isRetry: Bool = false) {
+    private func startTurn(_ text: String, isRetry: Bool = false, notice: String? = nil) {
         guard let runner else { return }
-        transcript.beginTurn(text, isRetry: isRetry)
-        // The user's own addresses join the scope; an outside client's never do.
-        if !isFromOutsideClient { scope.addAddresses(inUserText: text) }
+        transcript.beginTurn(text, isRetry: isRetry, notice: notice)
+        // The user's own addresses join the scope; an outside client's never do, nor Arch's.
+        if !isFromOutsideClient, notice == nil { scope.addAddresses(inUserText: text) }
         callsThisTurn = 0
         callEpoch += 1
         let message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })

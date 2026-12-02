@@ -13,6 +13,7 @@ import Testing
             ("scroll", .interacts, [.allowedInReadOnly]), ("hover", .interacts, [.allowedInReadOnly]),
             ("run_script", .interacts, []), ("read_cookies", .reads, []), ("choose_files", .interacts, []), ("answer_sign_in", .interacts, []), ("set_cookie", .interacts, []), ("delete_cookies", .interacts, [.destructive]),
             ("list_files", .reads, []), ("read_file", .reads, []), ("write_file", .interacts, []),
+            ("watch_tab", .reads, []), ("list_watches", .reads, []), ("unwatch", .reads, []),
             ("list_sessions", .reads, []), ("read_session", .reads, []),
             ("wait_for", .reads, []), ("list_downloads", .reads, []), ("search_history", .reads, [.needsHistoryScope]),
             ("ask_user", .reads, [.waitsForUser]), ("request_approval", .sensitive, [.waitsForUser]), ("hand_to_user", .reads, [.waitsForUser]),

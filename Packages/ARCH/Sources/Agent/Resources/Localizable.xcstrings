@@ -3161,6 +3161,26 @@
         }
       }
     },
+    "Watch %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 감시"
+          }
+        }
+      }
+    },
+    "Watch %@ fired on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "감시 %1$@ 조건 충족: %2$@"
+          }
+        }
+      }
+    },
     "Watch browser events" : {
       "localizations" : {
         "ko" : {

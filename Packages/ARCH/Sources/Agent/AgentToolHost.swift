@@ -215,7 +215,7 @@ import Foundation
         }
         let shared = arguments["scope"]?.stringValue == "shared"
         // An outside client has file tools of its own; Arch's are for in-app sessions, whose CLI's own tools are off.
-        if ["list_files", "read_file", "write_file"].contains(tool.name), client.session == nil {
+        if ["list_files", "read_file", "write_file", "watch_tab", "list_watches", "unwatch"].contains(tool.name), client.session == nil {
             return Self.notAvailable("\(tool.name) is for sessions started in Arch.")
         }
         switch tool.name {
@@ -768,7 +768,7 @@ import Foundation
     }
 
     /// The page's text, at most `AgentLimits.readTextMaximumCharacters`, refused when the tab's page, before or after the read, is one agents do not read (P16) or the tab, before or after it, is no longer the client's to read (P17), as when the user takes it over meanwhile, and timed out when the page does not answer within `scriptWait`.
-    private func read(_ tab: AgentTabInfo, handle: String, mayReadTab: (AgentTabInfo) -> Bool) async -> Resolved<EngineReadableContent> {
+    func read(_ tab: AgentTabInfo, handle: String, mayReadTab: (AgentTabInfo) -> Bool) async -> Resolved<EngineReadableContent> {
         guard mayReadTab(tab) else { return .outcome(Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle))) }
         if case .refused(let rule, let sentence) = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
             return .outcome(Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle)))
@@ -1275,6 +1275,12 @@ import Foundation
             case 0?: line = "The user cancelled the file chooser in \(handle), so the page received no file (P7)."
             case let count?: line = "The user chose \(Self.chosenItems(count, mode: mode)) for the page in \(handle) (P7)."
             }
+        case .watchFired(let id, let what, let note):
+            json["kind"] = "watchFired"
+            json["watch"] = .string(id)
+            json["what"] = .string(what)
+            if let note { json["note"] = .string(note) }
+            line = "Watch \(id) on \(handle) fired: \(what)." + (note.map { " Your note: \($0)" } ?? "")
         }
         return (line, .object(json))
     }
@@ -1529,7 +1535,7 @@ struct AgentToolClient {
 /// An in-app session's calls (docs/agents.md, In-app sessions; Site scope and navigation): every tool runs on the grant's path (`run(_:for:state:)`) with the session's own tool state (`AgentSession.toolState`), the session as the agent folder's owner, its site scope for written addresses and redirect hops (P13), and its cards in its panel. The session's details, lists, and guide are its own, a question waits only during a turn, and Take Over shows the tab a read is using.
 extension AgentToolHost {
     /// The tools an in-app session runs: every served tool but `approval_wait`, since a session's call waits on its card instead of answering `approvalPending`.
-    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_files", "read_file", "write_file", "list_sessions", "read_session"]
+    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_files", "read_file", "write_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session"]
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {

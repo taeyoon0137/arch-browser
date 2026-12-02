@@ -477,6 +477,9 @@ One catalog in `AgentControl` serves `tools/list`, the MCP server, the CLI's com
 | `list_files` | `path` | A folder's items: name, folder or not, size, change date; in-app sessions only, and never inside Arch's data folder or the keychains | R |
 | `read_file` | `path`, `offset?` | A UTF-8 text file from `offset`, 20,000 characters at a time, or the size of a file that is not text; in-app sessions only, with the same folders out of reach | R |
 | `write_file` | `path`, `text`, `append?` | Writes or appends text and creates the folders on the path: without asking in Act in Agent Tabs and Always Allow, after a card in Ask Before Acting, and not offered in Read Only; in-app sessions only, with the same folders out of reach | I |
+| `watch_tab` | `tab`, one of `text`, `text_gone`, `url`, `changes`; `interval_seconds?` (5 to 3,600, 15 by default), `repeat?`, `note?` | Watches a tab the session may read (Watches, below); in-app sessions only, at most 10 at once | R |
+| `list_watches` | — | The session's watches: id, tab, condition, interval, repeat | R |
+| `unwatch` | `watch` | Ends a watch | R |
 | `list_sessions` | — | Arch's other agent sessions: id, title, state, mode, Persona | R |
 | `read_session` | `session`, `offset?` | Another session's transcript as text, paged | R |
 | `wait_for` | `tab`, one of `load`, `text`, `url`, `ref`, `file_chooser` (until the tab's file chooser ends, as when the user picks or cancels in Arch's panel); `timeout_ms?` (at most 30,000, the default) | Met or timed out | R |
@@ -523,6 +526,10 @@ One catalog in `AgentControl` serves `tools/list`, the MCP server, the CLI's com
 ### Sidebar
 
 The sidebar tools let an agent tidy the user's own tabs, spaces, and favorites, run tab commands (show, reopen, split view, engine, media), and set the appearance, as the user does by hand (`AgentSidebarTools.swift`, `BrowserAgentHost+Sidebar.swift`). They reach the spaces the client may use: an in-app session's Persona, or a grant's scope. A session the user starts in Arch, from ⌘F F or a menu, runs them without a card, since the user's request is the consent. An outside client's first sidebar call in a grant's launch or in a session it started shows one card that is not sensitive, Allow for This Session, Deny, Deny and Stop, or Reply, after which its sidebar calls run without asking. Read Only lists the sidebar and refuses every change; the other modes also move tabs, pin and unpin them, and make, rename, move, and delete folders. A plugin's grant needs Act in All Tabs and then asks no card. Agent folders and their tabs, private tabs, favorites' tabs, and small windows' tabs stay out. Moves stay within the tab's Persona, no window follows a moved tab, and pinning goes through Pin Tab so the tab keeps its saved page. A site that AI may not read lists by host only.
+
+### Watches
+
+An in-app session watches a tab with `watch_tab`. Arch reads the tab's page as `read_text` does every interval and compares it with the condition: a text appears or is gone, the address contains a text, or the text changes at all. A watch sees only the tabs and pages the session may read, loads a tab without its page first, and ends when it fires (unless it repeats), with `unwatch`, when its tab closes or leaves the session, and when the session is deleted. When it fires while a turn runs, the next result of a tool the tool host runs carries a `watchFired` event with the agent's note. Once the turn has ended, Arch starts a turn: the transcript shows the notice "Watch w1 fired on t2" instead of a message of the user's, and the model receives a message that says it comes from Arch and names the watch, what happened, and the note. While the user has taken the session over, or the session failed, the event waits for the agent's next call instead. Outside clients get `notAvailable`; they have `watch_events`.
 
 ### Results
 
