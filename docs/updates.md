@@ -42,7 +42,7 @@ A published release wakes running copies of Arch through CloudKit, so that they 
 1. In CloudKit Console, container `iCloud.xyz.taeyoon.arch`, Development: create the record type `ArchRelease` with the fields `build` (Int(64)) and `version` (String). Add a queryable index on `recordName` so the record browser can list it.
 2. Deploy the schema to Production.
 3. After the first release notice has saved `latest` in Production, in Schema ▸ Security Roles (in Development, then deployed to Production) for `ArchRelease`, keep Read for World and Write for Creator and remove Create from Authenticated, so that no other iCloud user can save an `ArchRelease` record and set off pushes. The first save needs Create. Whether the server-to-server key is held to these roles is not checked; if a later notice fails with a permission error, give Authenticated Create back.
-4. Create a server-to-server key for the container (API Access ▸ Server-to-Server Keys) from an EC P-256 key pair, and keep the private key outside the repository.
+4. In the container's Production environment, create a server-to-server key (Tokens & Keys ▸ Server-to-Server Keys) from an EC P-256 key pair, and keep the private key outside the repository. A key belongs to the one environment it was created in.
 5. Set the repository secrets `CLOUDKIT_KEY_ID` (the key ID that CloudKit Console shows) and `CLOUDKIT_PRIVATE_KEY` (the private key's PEM text).
 
 The key acts as the maintainer in the public database, so the record's creator is the maintainer, and each release replaces the same record.
