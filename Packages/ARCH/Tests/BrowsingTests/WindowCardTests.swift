@@ -366,6 +366,27 @@ import Testing
         #expect(other.events == ["reply false"])
     }
 
+    @Test func aQuitAppleEventAgreesFirstAndAppKitsTerminateThenQuitsOnce() {
+        let script = QuitScript()
+        let record = FlowScript()
+        let quit = flow(script, record)
+        var proceeds = 0
+        // The Dock, a script, or the updater's relaunch: AppKit asks first, with nothing to ask the user.
+        #expect(quit.shouldTerminate() == .now)
+        // AppKit then calls `terminate`, which runs AppKit's quit instead of doing nothing.
+        quit.requestQuit { proceeds += 1 }
+        #expect(proceeds == 1)
+        #expect(script.asked.isEmpty)
+        // Another quit while that one finishes does nothing.
+        quit.requestQuit { proceeds += 1 }
+        #expect(proceeds == 1)
+        // A quit AppKit returns from asks again next time.
+        quit.quitDidReturn()
+        #expect(quit.shouldTerminate() == .now)
+        quit.requestQuit { proceeds += 1 }
+        #expect(proceeds == 2)
+    }
+
     // MARK: Menus and chrome
 
     @Test func menuCommandsForACoveredWindowWaitAndAppCommandsGoOn() {
