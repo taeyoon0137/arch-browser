@@ -5750,6 +5750,46 @@
           }
         }
       }
+    },
+    "Suggest how to organize my Spaces and Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 Space와 Persona를 정리할 방법을 제안해 줘"
+          }
+        }
+      }
+    },
+    "Tidy the Pinned Tabs at the top of my sidebar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이드바 맨 위의 핀을 정리해 줘"
+          }
+        }
+      }
+    },
+    "Group the Favorite Tabs in my Spaces into folders by topic" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 Space의 즐겨찾기를 주제별 폴더로 묶어 줘"
+          }
+        }
+      }
+    },
+    "Move my imported Favorite Tabs to the Spaces they fit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져온 즐겨찾기를 알맞은 Space로 옮겨 줘"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

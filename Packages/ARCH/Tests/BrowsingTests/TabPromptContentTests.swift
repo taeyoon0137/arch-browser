@@ -131,10 +131,10 @@ import Testing
 
     @Test func extensionsQuestionsNameTheExtensionAndWaitToArm() {
         let access = WebExtensionQuestion(kind: .access, extensionName: "Reader", version: .chromium, items: ["Read your browsing history"],
-                                          keeps: "Only the Chromium version gets this access.")
+                                          keeps: "Only the package for Chromium gets this access.")
         let content = TabPromptContent.extensionQuestion(access, icon: nil, identity: Self.site)
         #expect(content.kind == .extensionAccess)
-        #expect(content.identity == PromptIdentity(icon: .symbol("puzzlepiece.extension"), name: "Reader", isSecure: false, tag: "Chromium version"))
+        #expect(content.identity == PromptIdentity(icon: .symbol("puzzlepiece.extension"), name: "Reader", isSecure: false, tag: "Package for Chromium"))
         #expect(content.title == "Allow this extension more access?" && content.items == ["Read your browsing history"])
         #expect(content.notes.map(\.symbol) == ["clock"])
         #expect(content.buttons.map(\.title) == ["Don\u{2019}t Allow", "Allow"] && content.buttons.last?.needsArming == true)

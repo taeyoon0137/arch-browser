@@ -11,6 +11,16 @@
         }
       }
     },
+    "Arch cannot install this plugin in another Persona from its files. Install it there from its source." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 설치된 파일로 이 플러그인을 다른 Persona에 설치할 수 없습니다. 그 Persona에서 원래 출처로 설치하세요."
+          }
+        }
+      }
+    },
     "Archived Tasks" : {
       "localizations" : {
         "ko" : {
@@ -71,6 +81,26 @@
         }
       }
     },
+    "Install Package for %@…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@용 패키지 설치…"
+          }
+        }
+      }
+    },
+    "Its developer may offer a separate package for %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자가 %@용 패키지를 따로 제공할 수 있습니다."
+          }
+        }
+      }
+    },
     "Merge Into" : {
       "localizations" : {
         "ko" : {
@@ -97,6 +127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업 없음"
+          }
+        }
+      }
+    },
+    "Package for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@용 패키지"
           }
         }
       }
@@ -221,6 +261,16 @@
         }
       }
     },
+    "The plugin is no longer installed in its Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인이 원래 Persona에 더 이상 설치되어 있지 않습니다."
+          }
+        }
+      }
+    },
     "Unarchive" : {
       "localizations" : {
         "ko" : {
@@ -317,16 +367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@/%2$@"
-          }
-        }
-      }
-    },
-    "%@ version" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전"
           }
         }
       }
@@ -2781,16 +2821,6 @@
         }
       }
     },
-    "Install %@ Version…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전 설치…"
-          }
-        }
-      }
-    },
     "Install Extension from This Page…" : {
       "localizations" : {
         "ko" : {
@@ -2957,16 +2987,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 웹사이트의 쿠키와 기타 웹사이트 데이터가 두 엔진 모두에서 제거되어 웹사이트에서 로그아웃됩니다. 열려 있는 탭은 다시 로드됩니다."
-          }
-        }
-      }
-    },
-    "Its developer may offer a separate version for %@." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "개발자가 %@용 버전을 따로 제공할 수 있습니다."
           }
         }
       }

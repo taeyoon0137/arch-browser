@@ -291,22 +291,22 @@
         }
       }
     },
-    "Only the %@ version gets this access." : {
+    "Only the package for %@ gets this access." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 버전에만 이 권한이 주어집니다."
+            "value" : "%@용 패키지에만 이 권한이 주어집니다."
           }
         }
       }
     },
-    "Only the %@ version gets this access. It keeps it until you quit Arch or switch the extension off." : {
+    "Only the package for %@ gets this access. It keeps it until you quit Arch or switch the extension off." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 버전에만 이 권한이 주어지며, Arch를 종료하거나 확장 프로그램을 끌 때까지 유지됩니다."
+            "value" : "%@용 패키지에만 이 권한이 주어지며, Arch를 종료하거나 확장 프로그램을 끌 때까지 유지됩니다."
           }
         }
       }

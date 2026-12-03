@@ -14,7 +14,8 @@ import Testing
         let userData = folder.url.appendingPathComponent("User Data")
         try FileManager.default.createDirectory(at: userData, withIntermediateDirectories: true)
         let webKit = BrowserSource(name: "Test Browser", bundleIdentifier: "test.webkit",
-                                   layout: .webKit(bookmarks: folder.url.appendingPathComponent("Bookmarks.plist"), history: folder.url.appendingPathComponent("History.db")),
+                                   layout: .webKit(bookmarks: folder.url.appendingPathComponent("Bookmarks.plist"), history: folder.url.appendingPathComponent("History.db"),
+                                                   tabs: folder.url.appendingPathComponent("Tabs.db"), cookies: folder.url.appendingPathComponent("Cookies.binarycookies")),
                                    privacySetting: .fullDiskAccess)
         #expect(BrowserSource.detected(among: [Self.source(userData: userData), webKit, Self.source(userData: folder.url.appendingPathComponent("Missing"))]).isEmpty)
 

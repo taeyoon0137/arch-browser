@@ -1,0 +1,181 @@
+// Onboarding's state over the browser session: the step, the import sources, the password managers' installs, and whether an agent model is connected.
+import Agent
+import AI
+import AppKit
+import Browsing
+import Combine
+import Import
+
+/// What onboarding needs from the app shell, which owns the import controller and the menu bar.
+public struct OnboardingActions {
+    /// Shows the import sheet, File ▸ Import from Browser…, on onboarding's window.
+    public var importFromBrowser: (NSWindow) -> Void
+    /// Find's shortcut as the menu shows it, which pressed twice starts an agent task.
+    public var findShortcut: () -> String
+    /// Runs once onboarding ends: the app shell opens the agent panel.
+    public var didFinish: () -> Void
+
+    public init(importFromBrowser: @escaping (NSWindow) -> Void, findShortcut: @escaping () -> String, didFinish: @escaping () -> Void) {
+        self.importFromBrowser = importFromBrowser
+        self.findShortcut = findShortcut
+        self.didFinish = didFinish
+    }
+}
+
+/// A browser the import reads, as the import step lists it.
+struct OnboardingImportSource: Identifiable, Hashable {
+    let name: String
+    let isOnThisMac: Bool
+    var id: String { name }
+}
+
+@MainActor final class OnboardingModel: ObservableObject {
+    @Published var flow = OnboardingFlow()
+    /// Install in Every Persona: an install that lands in the current Persona is copied to the others.
+    @Published var installsInEveryPersona = false
+    /// Nil until the import step's first showing reads them off the main thread.
+    @Published private(set) var importSources: [OnboardingImportSource]?
+    /// The Personas whose copy of an extension failed, by Web Store identifier.
+    @Published private(set) var failedCopies: [String: [String]] = [:]
+    /// Bumped when a Persona's plugins change, so that the install states show the change.
+    @Published private(set) var pluginRevision = 0
+    /// The Web Store identifiers whose copies to the other Personas are running.
+    @Published private(set) var copying: Set<String> = []
+    /// Runs when the last pending or running copy finishes, so that the window controller can release a model whose window closed.
+    var onCopiesDone: (() -> Void)?
+
+    let session: BrowserSession
+    let actions: OnboardingActions
+    private var pendingCopies = OnboardingPendingCopies()
+    private var personasSubscription: AnyCancellable?
+    private var pluginSubscriptions: [AnyCancellable] = []
+    private var storeSheetSubscription: AnyCancellable?
+
+    init(session: BrowserSession, actions: OnboardingActions) {
+        self.session = session
+        self.actions = actions
+        storeSheetSubscription = NotificationCenter.default.publisher(for: BrowserSession.webStoreInstallDidEndNotification).sink { [weak self] note in
+            guard let storeID = note.userInfo?["storeID"] as? String, let persona = note.userInfo?["persona"] as? Persona.ID else { return }
+            // After the plugins' own change, which publishes before it lands.
+            DispatchQueue.main.async { self?.storeSheetDidEnd(storeID, in: persona) }
+        }
+    }
+
+    // MARK: Import
+
+    /// Reads which of the import's browsers keep data on this Mac, once.
+    func loadImportSources() {
+        guard importSources == nil else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let sources = BrowserSource.importSources().map { OnboardingImportSource(name: $0.name, isOnThisMac: $0.isOnThisMac) }
+            DispatchQueue.main.async { [weak self] in self?.importSources = sources }
+        }
+    }
+
+    // MARK: Passwords
+
+    /// The front main window's Persona and space, where an install starts; nil while no main window is open.
+    var installPlace: (persona: Persona.ID, space: Space)? {
+        guard let window = session.lastMainWindow else { return nil }
+        return (window.personaID, window.currentSpace)
+    }
+
+    /// The install place as the step names it (Persona rule 7), or nil while the default Persona is the only one.
+    var installPlaceName: String? {
+        guard let place = installPlace else { return nil }
+        return BrowserSession.displayedPlace(ofPersona: place.persona, space: place.space, among: session.personas)
+    }
+
+    /// Whether there is another Persona to install in.
+    var hasOtherPersonas: Bool {
+        guard let place = installPlace else { return false }
+        return !session.pluginCopyTargets(from: place.persona).isEmpty
+    }
+
+    /// Whether the extension is in the current Persona.
+    func isInstalled(_ manager: OnboardingPasswordManager) -> Bool {
+        guard let place = installPlace else { return false }
+        return session.hasStoreExtension(manager.storeID, in: place.persona)
+    }
+
+    /// The other Personas that lack the extension.
+    func otherPersonasLacking(_ manager: OnboardingPasswordManager) -> Int {
+        guard let place = installPlace else { return 0 }
+        return session.personasLacking(storeExtension: manager.storeID, besides: place.persona).count
+    }
+
+    /// Install: the Web Store sheet with its review in Settings ▸ Plugins for the current Persona, or, once it is there, the copies to the other Personas.
+    func install(_ manager: OnboardingPasswordManager) {
+        guard let place = installPlace else { return }
+        guard session.hasStoreExtension(manager.storeID, in: place.persona) else {
+            pendingCopies.request(manager.storeID, in: place.persona, inEveryPersona: installsInEveryPersona)
+            session.installFromWebStore?(place.persona, place.space.id, manager.storeID)
+            return
+        }
+        copy(manager.storeID, from: place.persona)
+    }
+
+    /// Follows the plugins of the install place's Persona and of the Personas a copy reaches, as the Personas change, once the password step shows.
+    func watchPlugins() {
+        guard personasSubscription == nil else { return }
+        personasSubscription = session.$personas.sink { [weak self] _ in
+            // `$personas` publishes before the change, so the Personas are read on the next turn.
+            DispatchQueue.main.async { self?.followPlugins() }
+        }
+    }
+
+    private func followPlugins() {
+        guard let place = installPlace else { return pluginSubscriptions = [] }
+        let personas = [place.persona] + session.pluginCopyTargets(from: place.persona).map(\.id)
+        pluginSubscriptions = personas.map { persona in
+            session.plugins(in: persona).$plugins.dropFirst().sink { [weak self] _ in
+                // `$plugins` publishes before the change, so the states are read on the next turn.
+                DispatchQueue.main.async { self?.pluginsDidChange() }
+            }
+        }
+        pluginRevision += 1
+    }
+
+    private func pluginsDidChange() {
+        pluginRevision += 1
+        for (storeID, persona) in pendingCopies.due(isInstalled: { [session] in session.hasStoreExtension($0, in: $1) }) {
+            copy(storeID, from: persona)
+        }
+    }
+
+    /// A store sheet closed: an install that landed is copied, and a request whose sheet was cancelled or failed is forgotten.
+    private func storeSheetDidEnd(_ storeID: String, in persona: Persona.ID) {
+        pluginsDidChange()
+        pendingCopies.drop(storeID, in: persona)
+        if !hasCopyWork { onCopiesDone?() }
+    }
+
+    /// Whether a copy waits for its install to land or is running.
+    var hasCopyWork: Bool {
+        !pendingCopies.sources.isEmpty || !copying.isEmpty
+    }
+
+    private func copy(_ storeID: String, from persona: Persona.ID) {
+        guard copying.insert(storeID).inserted else { return }
+        Task {
+            let failed = await session.copyStoreExtension(storeID, from: persona).failed
+            let names = failed.map { failure in "\(session.personas.first { $0.id == failure.persona }?.name ?? "") (\(failure.reason))" }
+            failedCopies[storeID] = names.isEmpty ? nil : names
+            copying.remove(storeID)
+            pluginRevision += 1
+            if !hasCopyWork { onCopiesDone?() }
+        }
+    }
+
+    // MARK: Agent
+
+    /// Whether an agent model is connected, as the agent panel's composer decides.
+    var hasAgentModel: Bool {
+        session.agents?.agentModels().isEmpty == false
+    }
+
+    /// Settings ▸ AI ▸ Providers, where the user adds an API key or signs in to a command-line tool in the built-in terminal.
+    func connectProvider() {
+        session.showAgentModelSettings?(.providers)
+    }
+}

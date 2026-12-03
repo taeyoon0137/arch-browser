@@ -1,4 +1,4 @@
-// The new-task composer's suggestions (docs/agents.md, The agent panel ▸ Suggestions): four tasks that suit the moment, which show at once from the attached tab's title and address and are then replaced by four the chosen model writes from the same title and address, never the page's text. A site excluded from AI attaches no tab, so it gets the general suggestions and no request.
+// The new-task composer's suggestions (docs/agents.md, The agent panel ▸ Suggestions): four tasks that suit the moment, which show at once from the attached tab's title and address and are then replaced by four the chosen model writes from the same title and address, never the page's text. A site excluded from AI attaches no tab, so it gets the general suggestions and no request. While Arch is new to the user (`AgentSetupSuggestionWindow`), setup tasks take the general suggestions' place.
 import AgentControl
 import AI
 import Foundation
@@ -8,18 +8,26 @@ public enum AgentTaskSuggestions {
     /// How many the composer shows, each with its Command-number shortcut.
     public static let count = 4
 
-    /// The SF Symbol for each of `immediate(for:)`'s tasks, in the same order, naming what the task works on.
-    static func immediateSymbols(for tab: AgentTabInfo?) -> [String] {
-        guard tab?.url != nil else { return ["folder", "clock.arrow.circlepath", "newspaper", "square.on.square"] }
+    /// The SF Symbol for each of `immediate(for:isNewToArch:)`'s tasks, in the same order, naming what the task works on.
+    static func immediateSymbols(for tab: AgentTabInfo?, isNewToArch: Bool = false) -> [String] {
+        guard tab?.url != nil else {
+            return isNewToArch ? ["rectangle.stack", "pin", "folder", "arrow.right.square"] : ["folder", "clock.arrow.circlepath", "newspaper", "square.on.square"]
+        }
         return ["doc.text", "tablecells", "globe", "list.bullet"]
     }
 
     /// The symbol for a task the model wrote, whose subject the composer does not know.
     static let writtenSymbol = "sparkle"
 
-    /// The suggestions that show at once: for the attached page, or general ones without a page.
-    public static func immediate(for tab: AgentTabInfo?) -> [String] {
+    /// The suggestions that show at once: for the attached page, or general ones without a page, which are setup tasks while Arch is new to the user. The setup tasks say where Pinned Tabs and Favorite Tabs are, because the sidebar tools call the Persona's grid at the top favorites and each space's saved list pinned.
+    public static func immediate(for tab: AgentTabInfo?, isNewToArch: Bool = false) -> [String] {
         guard let tab, let url = tab.url else {
+            if isNewToArch {
+                return [localized("Suggest how to organize my Spaces and Personas"),
+                        localized("Tidy the Pinned Tabs at the top of my sidebar"),
+                        localized("Group the Favorite Tabs in my Spaces into folders by topic"),
+                        localized("Move my imported Favorite Tabs to the Spaces they fit")]
+            }
             return [localized("Sort my open tabs into folders by topic"),
                     localized("Find the pages I read this week about a topic"),
                     localized("Search the web for today\u{2019}s top news and summarize it"),

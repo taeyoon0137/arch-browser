@@ -1,4 +1,4 @@
-// The two imports on the browser window. File ▸ Import Bookmarks and History…: the user picks exported files in an open panel, their bookmarks become favorites and their pages go into the history store. File ▸ Import from Browser…: a sheet lists the browsers on this Mac with their profiles, and the checked items go to the session, the history store, and site search. Either way a sheet then sums up what came in. Passwords are left to the system's Passwords app.
+// The two imports on the browser window. File ▸ Import Bookmarks and History…: the user picks exported files in an open panel, their bookmarks become favorites and their pages go into the history store. File ▸ Import from Browser…: a sheet lists the browsers on this Mac with their profiles, and the checked items go to the session, the history store, site search, the Personas' cookies and permission answers, the zoom levels, and the Web Store installs. Either way a sheet then sums up what came in. Passwords are left to the system's Passwords app.
 import AppKit
 import Browsing
 import History
@@ -137,15 +137,30 @@ import SwiftUI
         isImporting = false
     }
 
-    /// Applies the selection in one turn of the run loop, as `docs/import-browsers.md` describes: each profile's sidebar items to its destination, then the shortcuts, the search engine, the record of what the profiles brought, and each profile's history pages, to the Persona its row went to, which a profile that brings only history makes when its destination is a new Persona. The session saves through its usual debounce. The summary follows once the history store has taken the pages, since it counts those that the store added or changed.
+    /// Applies the selection, as `docs/import-browsers.md` describes. In one turn of the run loop: each profile's sidebar items to its destination, its permission answers to the Persona its row went to, which a profile that brings no sidebar items makes when its destination is a new Persona, then the shortcuts, the zoom levels, the search engine, and the record of what the profiles brought. The session saves through its usual debounce. Then each profile's cookies, read off the main thread since the Keychain may ask for the browser's key, and its history pages go to that Persona. The summary follows once the history store has taken the pages, since it counts those that the store added or changed, and the Web Store reviews of the checked extensions start once the summary closes.
     private func add(_ selection: BrowserImportModel.Selection, record: SidebarImport.Record, in window: NSWindow) {
         var record = record
         var summary = ImportSummary()
         var history: [(persona: UUID, pages: [HistoryEntry])] = []
-        for (row, destination, pages) in selection.rows {
+        var cookies: [(persona: UUID, jar: CookieJar)] = []
+        var extensions: [(persona: UUID, ids: [String])] = []
+        for (row, destination, pages, extras) in selection.rows {
             summary.add(session.addImport(row, to: destination, record: &record))
-            if !pages.isEmpty, let persona = record.personaID(for: row.profile) { history.append((persona, pages)) }
+            guard let persona = record.personaID(for: row.profile) else { continue }
+            if !pages.isEmpty { history.append((persona, pages)) }
+            summary.permissions += session.importPermissionAnswers(extras.permissions.map { ($0.origin, $0.type, $0.decision) }, into: persona)
+            if let jar = extras.cookies { cookies.append((persona, jar)) }
+            if !extras.extensionIDs.isEmpty { extensions.append((persona, extras.extensionIDs)) }
         }
+        let leftOut: Bool
+        (extensions, leftOut) = Self.leavingOutAgentsPersona(extensions, isAgentsPersona: session.isAgentsPersona)
+        if leftOut { summary.leftOutOfAgentsPersona = true }
+        let installs = Self.extensionInstalls(extensions) { [session] id, persona in session.hasStoreExtension(id, in: persona) }.map { install in
+            WebStoreInstall(storeID: install.storeID, persona: install.personas[0], space: session.spaces.first { $0.resolvedPersonaID == install.personas[0] }?.id,
+                            alsoIn: Array(install.personas.dropFirst()))
+        }
+        summary.extensions = installs.count
+        summary.zoomLevels = session.importZoomFactors(selection.zoomFactors)
         let addedShortcutCount = siteSearch.add(selection.shortcuts)
         summary.shortcuts = addedShortcutCount
         summary.skippedShortcuts = selection.shortcuts.count - addedShortcutCount + selection.skippedShortcutCount
@@ -155,26 +170,75 @@ import SwiftUI
         }
         if !selection.rows.isEmpty { record.write() }
         summary.failures = selection.failures
-        summary.importHistory(history, into: self.history) { [weak self] summary in
-            self?.show(summary, emptyLine: localized("Everything checked was in Arch already."), in: window)
+        importCookies(cookies, summary: summary) { [weak self] summary in
+            guard let self else { return }
+            summary.importHistory(history, into: self.history) { [weak self] summary in
+                self?.show(summary, emptyLine: localized("Everything checked was in Arch already."), in: window) { [weak self] in
+                    if !installs.isEmpty { self?.session.installAllFromWebStore?(installs) }
+                }
+            }
+        }
+    }
+
+    /// The rows of extensions without those for the Agents Persona, which an import, choosing Personas on its own, leaves out as sync does (`docs/sync.md`), and whether it left any out, which the summary says.
+    static func leavingOutAgentsPersona(_ rows: [(persona: UUID, ids: [String])], isAgentsPersona: (UUID) -> Bool) -> (rows: [(persona: UUID, ids: [String])], leftOut: Bool) {
+        let kept = rows.filter { !isAgentsPersona($0.persona) }
+        return (kept, kept.count != rows.count)
+    }
+
+    /// The Web Store installs to start, one review per extension in the order the rows first name it, with the Personas it goes to in the order the rows name them: each Persona once, without those `isInstalled` says have it. The first Persona reviews it, and the others are checked under Also Install In.
+    static func extensionInstalls(_ rows: [(persona: UUID, ids: [String])], isInstalled: (String, UUID) -> Bool) -> [(storeID: String, personas: [UUID])] {
+        var installs: [(storeID: String, personas: [UUID])] = []
+        for (persona, ids) in rows {
+            for id in ids where !isInstalled(id, persona) {
+                let index = installs.firstIndex { $0.storeID == id } ?? {
+                    installs.append((id, []))
+                    return installs.count - 1
+                }()
+                if !installs[index].personas.contains(persona) { installs[index].personas.append(persona) }
+            }
+        }
+        return installs
+    }
+
+    /// Reads each Persona's cookies off the main thread, one jar after another, and adds them to the Persona's store, then completes with the summary counting those added and the jars that could not be read among its failures, each reason once. Each Keychain item is read once for all the jars that need it, so that a browser's profiles ask the Keychain once (`passwords` keeps what was read).
+    private func importCookies(_ jars: [(persona: UUID, jar: CookieJar)], summary: ImportSummary, passwords: CookieJar.Passwords = CookieJar.Passwords(),
+                               completion: @escaping (ImportSummary) -> Void) {
+        guard let (persona, jar) = jars.first else { return completion(summary) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var passwords = passwords
+            let result = Result { try passwords.cookies(of: jar) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                var summary = summary
+                let next = { self.importCookies(Array(jars.dropFirst()), summary: summary, passwords: passwords, completion: completion) }
+                switch result {
+                case .success(let cookies):
+                    self.session.importCookies(cookies, into: persona) { added in
+                        summary.cookies += added
+                        next()
+                    }
+                case .failure(let error):
+                    if !summary.failures.contains(error.localizedDescription) { summary.failures.append(error.localizedDescription) }
+                    next()
+                }
+            }
         }
     }
 
     // MARK: Summary
 
-    /// Sums up an import in a sheet on `window` and ends the import once the sheet closes. When nothing came in, the title says so, and `emptyLine`, if any, takes the place of the lines. The user can close `window` while the files are read or the pages go in; the summary then shows on the last main window, or in a window of its own when that has a sheet or no main window is open.
-    private func show(_ summary: ImportSummary, emptyLine: String?, in window: NSWindow) {
+    /// Sums up an import in a window card over `window` and ends the import once the card closes. When nothing came in, the title says so, and `emptyLine`, if any, takes the place of the lines. The user can close `window` while the files are read or the pages go in; the summary then shows on the last main window, or in a card of its own in the middle of the screen when that has a sheet or no main window is open.
+    private func show(_ summary: ImportSummary, emptyLine: String?, in window: NSWindow, completion: @escaping () -> Void = {}) {
         let lines = summary.hasAdditions ? summary.lines : emptyLine.map { [$0] } ?? summary.lines
-        let alert = NSAlert()
-        alert.messageText = summary.hasAdditions ? localized("The import finished.") : localized("Nothing was imported.")
-        alert.informativeText = (lines + summary.failures).joined(separator: "\n")
-        guard let host = window.isVisible ? window : session.lastMainWindow?.nsWindow, host.attachedSheet == nil else {
-            alert.runModal()
-            isImporting = false
-            return
-        }
-        alert.beginSheetModal(for: host) { [weak self] _ in
+        var card = WindowCard.notice(title: summary.hasAdditions ? localized("The import finished.") : localized("Nothing was imported."),
+                                     message: (lines + summary.failures).joined(separator: "\n"), symbol: "square.and.arrow.down")
+        card.tint = summary.hasAdditions ? .accent : .neutral
+        // A card over a window that shows a sheet would wait under the sheet, so it shows without a window then.
+        let host = (window.isVisible ? window : session.lastMainWindow?.nsWindow).flatMap { $0.attachedSheet == nil ? $0 : nil }
+        WindowCards.show(card, on: host) { [weak self] _ in
             self?.isImporting = false
+            completion()
         }
     }
 }
@@ -184,6 +248,7 @@ struct ImportSummary {
     var personas = 0
     var spaces = 0
     var pinnedTabs = 0
+    var openTabs = 0
     var favorites = 0
     /// The favorites, or bookmarks that would have become favorites, whose addresses the Persona's favorites had already.
     var presentFavorites = 0
@@ -193,6 +258,13 @@ struct ImportSummary {
     /// The shortcuts left out because another shortcut uses their keyword or Arch cannot use them.
     var skippedShortcuts = 0
     var searchEngine: SearchEngine?
+    var cookies = 0
+    var permissions = 0
+    var zoomLevels = 0
+    /// The extensions whose Web Store reviews start after the summary.
+    var extensions = 0
+    /// Whether a row brought extensions to the Agents Persona, which takes none from an import.
+    var leftOutOfAgentsPersona = false
     /// Why files, browsers, or items could not be read.
     var failures: [String] = []
 
@@ -211,13 +283,14 @@ struct ImportSummary {
         personas += counts.personas
         spaces += counts.spaces
         pinnedTabs += counts.pinnedTabs
+        openTabs += counts.openTabs
         favorites += counts.favorites
         presentFavorites += counts.presentFavorites
     }
 
-    /// Whether anything came in, which the title says. Favorites already present and skipped shortcuts do not count.
+    /// Whether anything came in, which the title says. Favorites already present and skipped shortcuts do not count; extensions do, since their reviews follow.
     var hasAdditions: Bool {
-        personas + spaces + pinnedTabs + favorites + historyPages + shortcuts > 0 || searchEngine != nil
+        personas + spaces + pinnedTabs + openTabs + favorites + historyPages + shortcuts + cookies + permissions + zoomLevels + extensions > 0 || searchEngine != nil
     }
 
     /// One line for each kind that came in or was already present or skipped, without the failures.
@@ -237,6 +310,9 @@ struct ImportSummary {
             let added = localized("Added \(Self.count(favorites, { localized("\($0) pinned tab") }, { localized("\($0) pinned tabs") })).")
             lines.append(presentFavorites > 0 ? added + " " + Self.count(presentFavorites, { localized("\($0) was already in pinned tabs.") }, { localized("\($0) were already in pinned tabs.") }) : added)
         }
+        if openTabs > 0 {
+            lines.append(localized("Added \(Self.count(openTabs, { localized("\($0) open tab") }, { localized("\($0) open tabs") }))."))
+        }
         if historyPages > 0 {
             lines.append(localized("Imported \(Self.count(historyPages, { localized("\($0) page") }, { localized("\($0) pages") })) into history."))
         }
@@ -246,6 +322,21 @@ struct ImportSummary {
         }
         if let searchEngine {
             lines.append(localized("The search engine is now \(searchEngine.title)."))
+        }
+        if cookies > 0 {
+            lines.append(localized("Added \(Self.count(cookies, { localized("\($0) cookie") }, { localized("\($0) cookies") }))."))
+        }
+        if permissions > 0 {
+            lines.append(localized("Added \(Self.count(permissions, { localized("\($0) site permission") }, { localized("\($0) site permissions") }))."))
+        }
+        if zoomLevels > 0 {
+            lines.append(localized("Added \(Self.count(zoomLevels, { localized("\($0) site zoom level") }, { localized("\($0) site zoom levels") }))."))
+        }
+        if extensions > 0 {
+            lines.append(Self.count(extensions, { localized("\($0) extension opens its Web Store review next.") }, { localized("\($0) extensions open their Web Store reviews next, one after another.") }))
+        }
+        if leftOutOfAgentsPersona {
+            lines.append(localized("Extensions are not imported into the Agents Persona. Install them from its list in Settings \u{25B8} Plugins."))
         }
         return lines
     }

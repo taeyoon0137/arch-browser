@@ -12,6 +12,7 @@ import Events
 import History
 import Hooks
 import Import
+import Onboarding
 import os
 import Plugins
 import Preferences
@@ -146,6 +147,8 @@ import Terminal
         // Data kept under the previous bundle identifier, then plugin data kept under the previous plugin identifiers, moves before the engines start and the preferences are read.
         BundleIdentifierMigration.runAtLaunch()
         PluginIdentifierMigration.runAtLaunch(in: supportDirectory)
+        // Read before the session writes its file: onboarding shows at a new profile's first launch.
+        let hadSavedSession = BrowserSession.hasSavedSession(in: supportDirectory)
         let registry = EngineRegistry.shared
         registry.register(WebKitEngine())
         let chromium = ChromiumEngine(frameworkPath: Self.cefFrameworkPath, helperPath: Self.cefHelperPath)
@@ -181,6 +184,7 @@ import Terminal
         session.showSettings = { PreferencesWindowController.shared.show() }
         session.installEngineVersion = { PreferencesWindowController.shared.showPlugin($2, in: $0, space: $1, installingVersionFor: $3) }
         session.installFromWebStore = { PreferencesWindowController.shared.showWebStoreInstall(of: $2, in: $0, space: $1) }
+        session.installAllFromWebStore = { PreferencesWindowController.shared.showWebStoreInstalls($0) }
         session.showAgentModelSettings = { PreferencesWindowController.shared.showAgentModelSettings($0) }
         session.pageAssistant.showAISettings = { PreferencesWindowController.shared.showAISection() }
         PreferencesWindowController.openTerminal = { TerminalWindowController.shared.show() }
@@ -302,7 +306,13 @@ import Terminal
         }
         acceptsRunningLinks = true
         NSApp.activate(ignoringOtherApps: true)
-        promptForDefaultBrowserIfNeeded()
+        // The default browser question waits until onboarding ends, so that its sheet does not show beside onboarding's window.
+        if OnboardingRecord().showsAtLaunch(hadSavedSession: hadSavedSession) {
+            onboardingIsFirstRun = true
+            showOnboarding()
+        } else {
+            promptForDefaultBrowserIfNeeded()
+        }
     }
 
     /// Opens web links from other apps and `open location` scripts through the session's window rules. Launch links wait for the session and open as regular tabs; later links may use small windows while Arch is in the background, except for hosts in the regular-window list.
@@ -692,8 +702,9 @@ import Terminal
         self.windowMenu = windowMenu
         mainMenu.addItem(submenu(windowMenu, title: localized("Window")))
 
-        // AppKit puts its menu search field in the Help menu. Arch has no help of its own to add.
+        // AppKit puts its menu search field in the Help menu, above onboarding, which shows again from here.
         let helpMenu = NSMenu(title: localized("Help"))
+        helpMenu.addItem(withTitle: localized("Welcome to Arch"), action: #selector(showOnboarding), keyEquivalent: "")
         self.helpMenu = helpMenu
         mainMenu.addItem(submenu(helpMenu, title: localized("Help")))
         return mainMenu
@@ -1376,6 +1387,27 @@ import Terminal
         guard let window = frontSidebarTarget().nsWindow else { return }
         importController.importFromBrowser(in: window)
     }
+
+    // MARK: Onboarding
+
+    /// Whether the onboarding that shows was shown at launch as a first run, not reopened from Help ▸ Welcome to Arch.
+    private var onboardingIsFirstRun = false
+
+    /// Onboarding's import step shows File ▸ Import from Browser…'s sheet on its own window. Its end opens the agent panel's new task in the sidebar target and then asks once to become the default browser; the end of a first run's onboarding also opens the setup suggestions' window.
+    private lazy var onboarding = OnboardingWindowController(session: session, actions: OnboardingActions(
+        importFromBrowser: { [weak self] window in self?.importController.importFromBrowser(in: window) },
+        findShortcut: { [weak self] in self?.findItem.flatMap(KeyShortcut.init(menuItem:))?.displayName ?? "\u{2318}F" },
+        didFinish: { [weak self] in
+            guard let self else { return }
+            if onboardingIsFirstRun {
+                onboardingIsFirstRun = false
+                AgentSetupSuggestionWindow().open(at: Date())
+            }
+            frontSidebarTarget().showAgentComposer()
+            promptForDefaultBrowserIfNeeded()
+        }))
+
+    @objc private func showOnboarding() { onboarding.show() }
 
     // MARK: Default browser
 

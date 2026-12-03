@@ -331,6 +331,16 @@
         }
       }
     },
+    "Extensions are not imported into the Agents Persona. Install them from its list in Settings ▸ Plugins." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents Persona에는 확장 프로그램을 가져오지 않습니다. 설정 ▸ 플러그인의 Agents Persona 목록에서 설치하세요."
+          }
+        }
+      }
+    },
     "Favorites" : {
       "localizations" : {
         "ko" : {
@@ -707,6 +717,276 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” 파일은 Arch에서 읽을 수 있는 북마크 파일이나 History 데이터베이스가 아닙니다."
+          }
+        }
+      }
+    },
+    "%@ Window %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 창 %2$@"
+          }
+        }
+      }
+    },
+    "%@ cookie" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 %@개"
+          }
+        }
+      }
+    },
+    "%@ cookies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 %@개"
+          }
+        }
+      }
+    },
+    "%@ extension not from the Web Store is left out." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어에서 받지 않은 확장 프로그램 %@개는 제외됩니다."
+          }
+        }
+      }
+    },
+    "%@ extension opens its Web Store review next." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 %@개의 웹 스토어 검토가 이어서 열립니다."
+          }
+        }
+      }
+    },
+    "%@ extensions not from the Web Store are left out." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어에서 받지 않은 확장 프로그램 %@개는 제외됩니다."
+          }
+        }
+      }
+    },
+    "%@ extensions open their Web Store reviews next, one after another." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 %@개의 웹 스토어 검토가 차례로 이어서 열립니다."
+          }
+        }
+      }
+    },
+    "%@ open tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열린 탭 %@개"
+          }
+        }
+      }
+    },
+    "%@ open tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열린 탭 %@개"
+          }
+        }
+      }
+    },
+    "%@ site permission" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 권한 %@개"
+          }
+        }
+      }
+    },
+    "%@ site permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 권한 %@개"
+          }
+        }
+      }
+    },
+    "%@ site zoom level" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 확대/축소 수준 %@개"
+          }
+        }
+      }
+    },
+    "%@ site zoom levels" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 확대/축소 수준 %@개"
+          }
+        }
+      }
+    },
+    "Answers this Persona already gave stay." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona에서 이미 정한 응답은 그대로 둡니다."
+          }
+        }
+      }
+    },
+    "Applies to every Persona. Sites already zoomed in Arch keep their zoom." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 Persona에 적용됩니다. Arch에서 이미 확대/축소한 사이트는 그대로 둡니다."
+          }
+        }
+      }
+    },
+    "Cookies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키"
+          }
+        }
+      }
+    },
+    "Each extension opens its review in Settings ▸ Plugins." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램마다 설정 ▸ 플러그인에서 검토가 열립니다."
+          }
+        }
+      }
+    },
+    "Extensions from the Web Store" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어 확장 프로그램"
+          }
+        }
+      }
+    },
+    "Goes into a folder of favorite tabs named Reading List." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 목록이라는 즐겨찾기 탭 폴더에 들어갑니다."
+          }
+        }
+      }
+    },
+    "Keeps you signed in to sites. Cookies that this Persona already has stay. Reading them may ask for your Mac’s password." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 로그인이 유지됩니다. 이 Persona에 이미 있는 쿠키는 그대로 둡니다. 쿠키를 읽을 때 Mac 암호를 물을 수 있습니다."
+          }
+        }
+      }
+    },
+    "Open Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열린 탭"
+          }
+        }
+      }
+    },
+    "Reading List" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 목록"
+          }
+        }
+      }
+    },
+    "Site Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 권한"
+          }
+        }
+      }
+    },
+    "Tabs load when you open them. Each window after the first gets a space of its own." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭은 열 때 로드됩니다. 첫 번째 창 다음의 창은 각각 자체 Space로 들어갑니다."
+          }
+        }
+      }
+    },
+    "The cookies could not be read because the Keychain did not give Arch the browser’s key for them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키체인이 브라우저의 쿠키 키를 Arch에 주지 않아 쿠키를 읽지 못했습니다."
+          }
+        }
+      }
+    },
+    "Unnamed Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 없는 그룹"
+          }
+        }
+      }
+    },
+    "Zoom Levels" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확대/축소 수준"
           }
         }
       }

@@ -1,4 +1,4 @@
-// The browser import's plan on sidebars built as values: merges by name and address without a record, the record's IDs after the user moved, renamed, or removed what an import brought, new Personas, the default destination, and `imports.json`. Rows hold made-up addresses only.
+// The browser import's plan on sidebars built as values: merges by name and address without a record, the record's IDs after the user moved, renamed, or removed what an import brought, open tabs, which a window that moved up does not bring again, new Personas, the default destination, and `imports.json`. Rows hold made-up addresses only.
 import Foundation
 import Testing
 @testable import Browsing
@@ -209,6 +209,92 @@ import Testing
         #expect(Self.row.defaultDestination(record: record, personas: remaining, currentPersonaID: current, isFirstProfile: false) == .newPersona)
     }
 
+    /// A row with a window's open tabs, pinned tab, and tab group in the space named after the browser, and a later window in a space of its own.
+    private static let openRow = SidebarImport(profile: profile, profileName: "Work Profile", favorites: [], spaces: [
+        SidebarImport.SourceSpace(origin: .bookmarks, name: "Browser", tint: nil, pinnedItems: [item("p", "p.example")], folders: [],
+                                  openItems: [item("o1", "o1.example"), item("o2", "o2.example"), item("dup", "o1.example")],
+                                  openFolders: [SidebarImport.Folder(sourceID: "group", name: "Trip", items: [item("g1", "g1.example")])]),
+        SidebarImport.SourceSpace(origin: .window(2), name: "Browser Window 2", tint: nil, pinnedItems: [], folders: [], openItems: [SidebarImport.Item(sourceID: nil, url: url("w2.example"), title: "W2")]),
+    ])
+
+    @Test func openTabsGoToTheirSpacesWithoutDuplicatesAndAgainNotAtAll() throws {
+        var sidebar = Self.sidebar()
+        let first = Self.plan(Self.openRow, in: sidebar)
+        #expect(first.spaces.map(\.name) == ["Browser", "Browser Window 2"])
+        let browser = try #require(first.spaces.first)
+        #expect(first.pinnedTabs.map(\.url) == [Self.url("p.example")])
+        #expect(first.openTabs.map(\.url) == [Self.url("o1.example"), Self.url("o2.example"), Self.url("g1.example"), Self.url("w2.example")])
+        #expect(first.openTabs.map(\.spaceID) == [browser.id, browser.id, browser.id, first.spaces[1].id])
+        #expect(first.folders.map(\.name) == ["Trip"])
+        #expect(first.folders.map(\.isPinned) == [false])
+        #expect(first.openTabs.map(\.folderID) == [nil, nil, first.folders[0].id, nil])
+        #expect(first.counts == SidebarImport.Counts(spaces: 2, pinnedTabs: 1, openTabs: 4))
+        #expect(first.entry.items(in: Persona.defaultID).spaces["window-2"] == first.spaces[1].id)
+        sidebar.apply(first)
+
+        // Again with the record, and without it, where addresses and names decide.
+        for entry in [nil, first.entry] {
+            let second = Self.plan(Self.openRow, entry: entry, in: sidebar)
+            #expect(second.spaces.isEmpty)
+            #expect(second.folders.isEmpty)
+            #expect(second.openTabs.isEmpty)
+            #expect(second.pinnedTabs.isEmpty)
+            #expect(second.counts == SidebarImport.Counts())
+        }
+
+        // A recorded tab the user closed comes back; one the user moved to another space does not.
+        let o1 = try #require(first.entry.items(in: Persona.defaultID).openTabs["o1"])
+        let o2 = try #require(first.entry.items(in: Persona.defaultID).openTabs["o2"])
+        sidebar.tabs.removeAll { $0.id == o1 }
+        let personal = try #require(sidebar.spaces.first { $0.name == "Personal" })
+        if let index = sidebar.tabs.firstIndex(where: { $0.id == o2 }) { sidebar.tabs[index].spaceID = personal.id }
+        let third = Self.plan(Self.openRow, entry: first.entry, in: sidebar)
+        #expect(third.openTabs.map(\.url) == [Self.url("o1.example")])
+    }
+
+    @Test func aWindowThatMovedUpBringsNoTabOpenInAnotherWindowsSpace() throws {
+        var sidebar = Self.sidebar()
+        let first = Self.plan(Self.openRow, in: sidebar)
+        sidebar.apply(first)
+        // The user pinned the second window's tab, which still counts as one an import brought.
+        if let index = sidebar.tabs.firstIndex(where: { $0.url == Self.url("w2.example") }) { sidebar.tabs[index].isPinned = true }
+        // The user closed the first window, so the second is now the first and goes to the space named after the browser.
+        let moved = SidebarImport(profile: Self.profile, profileName: "Work Profile", favorites: [], spaces: [
+            SidebarImport.SourceSpace(origin: .bookmarks, name: "Browser", tint: nil, pinnedItems: [], folders: [],
+                                      openItems: [SidebarImport.Item(sourceID: nil, url: Self.url("w2.example"), title: "W2"), SidebarImport.Item(sourceID: nil, url: Self.url("new.example"), title: "New")]),
+        ])
+        let second = Self.plan(moved, entry: first.entry, in: sidebar)
+        #expect(second.openTabs.map(\.url) == [Self.url("new.example")])
+        #expect(second.openTabs.map(\.spaceID) == [first.spaces[0].id])
+    }
+
+    @Test func tabsWithoutIDsAreRecordedBySpaceAndAddress() throws {
+        let tab = SidebarImport.Item(sourceID: nil, url: Self.url("same.example"), title: "Same")
+        let row = SidebarImport(profile: Self.profile, profileName: "Work Profile", favorites: [], spaces: [
+            SidebarImport.SourceSpace(origin: .space("one"), name: "One", tint: nil, pinnedItems: [], folders: [], openItems: [tab]),
+            SidebarImport.SourceSpace(origin: .space("two"), name: "Two", tint: nil, pinnedItems: [], folders: [], openItems: [tab]),
+        ])
+        let plan = Self.plan(row, in: Self.sidebar())
+        let recorded = plan.entry.items(in: Persona.defaultID).openTabs
+        #expect(plan.openTabs.count == 2)
+        #expect(Set(recorded.keys) == ["address:one:https://same.example/", "address:two:https://same.example/"])
+        #expect(Set(recorded.values) == Set(plan.openTabs.map(\.id)))
+    }
+
+    @Test func aRecordWrittenBeforeOpenTabsReadsAsHavingNone() throws {
+        let folder = try TemporaryFolder()
+        let persona = UUID()
+        let json = """
+            {"profiles": [{"profile": {"source": "test.browser", "folder": "Default"}, "personaID": "\(persona.uuidString)",
+             "personas": [{"personaID": "\(persona.uuidString)", "spaces": {}, "folders": {}, "favorites": {"fa": "\(UUID().uuidString)"}, "pinnedTabs": {}}]}]}
+            """
+        try Data(json.utf8).write(to: folder.url.appendingPathComponent("imports.json"))
+        let record = SidebarImport.Record(directory: folder.url)
+        #expect(record.entries.count == 1)
+        #expect(record.entries.first?.items(in: persona).openTabs == [:])
+        #expect(record.entries.first?.items(in: persona).favorites.count == 1)
+    }
+
     @Test func theRecordIsWrittenAndReadWithoutGoneItems() throws {
         let folder = try TemporaryFolder()
         var sidebar = Self.sidebar()
@@ -259,6 +345,7 @@ private extension SidebarImport.Sidebar {
         folders += plan.folders
         favorites += plan.favorites
         tabs += plan.pinnedTabs.map { TabState(id: $0.id, spaceID: $0.spaceID, isPinned: true, url: $0.url, savedURL: $0.url) }
+        tabs += plan.openTabs.map { TabState(id: $0.id, spaceID: $0.spaceID, isPinned: false, url: $0.url) }
     }
 }
 

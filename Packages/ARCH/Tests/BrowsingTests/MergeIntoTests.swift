@@ -84,6 +84,27 @@ import Testing
         }
     }
 
+    /// Onboarding's Install in Every Persona copies to the other Personas but the Agents Persona, and a Persona without the extension copies nothing. A new profile folder has no saved session.
+    @Test func everyOtherPersonaButTheAgentsPersonaTakesAPluginCopy() async throws {
+        try await temporarySession { session, directory in
+            let work = session.addPersona(named: "Work")
+            let agents = session.addPersona(named: "Agents")
+            session.agentOnlyPersonaID = agents.id
+            #expect(session.pluginCopyTargets(from: Persona.defaultID).map(\.id) == [work.id])
+            #expect(session.pluginCopyTargets(from: work.id).map(\.id) == [Persona.defaultID])
+            let storeID = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
+            #expect(!session.hasStoreExtension(storeID, in: Persona.defaultID))
+            #expect(session.personasLacking(storeExtension: storeID, besides: Persona.defaultID).map(\.id) == [work.id])
+            #expect(await session.copyStoreExtension(storeID, from: Persona.defaultID) == PluginCopyResult())
+            #expect(!session.hasStoreExtension(storeID, in: work.id))
+            let profile = directory.appendingPathComponent("New Profile")
+            try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+            #expect(!BrowserSession.hasSavedSession(in: profile))
+            try Data("{}".utf8).write(to: profile.appendingPathComponent("session.json"))
+            #expect(BrowserSession.hasSavedSession(in: profile))
+        }
+    }
+
     @Test func onlySpacesAndPersonasThatCanGoOfferTargets() async throws {
         try await temporarySession { session, _ in
             let home = try #require(session.spaces.first)

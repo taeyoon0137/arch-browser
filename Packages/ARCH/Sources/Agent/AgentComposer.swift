@@ -240,8 +240,14 @@ public struct AgentComposer: View {
         self.accessNamespace = accessNamespace
         self.didStart = didStart
         let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab(allowsAI: AIService.shared.settings.allowsAI(on:)) : nil
-        _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab))
-        _suggestionSymbols = State(initialValue: AgentTaskSuggestions.immediateSymbols(for: tab))
+        let isNewToArch = Self.isNewToArch(context)
+        _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab, isNewToArch: isNewToArch))
+        _suggestionSymbols = State(initialValue: AgentTaskSuggestions.immediateSymbols(for: tab, isNewToArch: isNewToArch))
+    }
+
+    /// Whether the composer suggests setup tasks: outside private windows and the Agents Persona, while the setup suggestion window is open.
+    private static func isNewToArch(_ context: AgentComposerContext) -> Bool {
+        context.privateSessionID == nil && !context.usesAgentsPersona && AgentSetupSuggestionWindow().isOpen(at: Date())
     }
 
     private var models: [AIModelRef] { service.agentModels() }
@@ -358,17 +364,18 @@ public struct AgentComposer: View {
 
     // MARK: Suggestions
 
-    /// What the suggestions depend on: the attached page and the chosen model.
+    /// What the suggestions depend on: the attached page, the Agents Persona, and the chosen model.
     private var suggestionSource: String {
         let tab = context.attachesTab && !context.usesAgentsPersona ? attachableTab?.url?.absoluteString ?? "" : ""
-        return tab + "|" + (selectedModel.map { "\($0.provider.rawValue)/\($0.model)" } ?? "")
+        return tab + "|" + String(context.usesAgentsPersona) + "|" + (selectedModel.map { "\($0.provider.rawValue)/\($0.model)" } ?? "")
     }
 
     /// Shows the suggestions for the moment at once, then the model's for the attached page when they come, unless the user already picked one.
     private func loadSuggestions() async {
         let tab = context.attachesTab && !context.usesAgentsPersona ? attachableTab : nil
-        suggestions = AgentTaskSuggestions.immediate(for: tab)
-        suggestionSymbols = AgentTaskSuggestions.immediateSymbols(for: tab)
+        let isNewToArch = Self.isNewToArch(context)
+        suggestions = AgentTaskSuggestions.immediate(for: tab, isNewToArch: isNewToArch)
+        suggestionSymbols = AgentTaskSuggestions.immediateSymbols(for: tab, isNewToArch: isNewToArch)
         pickedSuggestion = nil
         guard let model = selectedModel, let written = await service.suggestTasks(for: tab, model: model), !Task.isCancelled, pickedSuggestion == nil else { return }
         suggestions = written
@@ -540,6 +547,7 @@ public struct AgentComposer: View {
         do {
             let session = try service.startSession(start)
             context.problem = nil
+            if context.privateSessionID == nil, !context.usesAgentsPersona { AgentSetupSuggestionWindow().recordTaskStarted(at: Date()) }
             guard !reduceMotion else {
                 withAnimation(.easeOut(duration: 0.12)) { didStart(session) }
                 return

@@ -31,32 +31,32 @@
         }
       }
     },
-    "%@ cannot run this package, and the other version of “%@” runs on %@ tabs." : {
+    "%@ cannot run this package, and the other package of “%@” runs on %@ tabs." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@에서 이 패키지를 실행할 수 없으며, “%2$@”의 다른 버전은 %3$@ 탭에서 실행됩니다."
+            "value" : "%1$@에서 이 패키지를 실행할 수 없으며, “%2$@”의 다른 패키지는 %3$@ 탭에서 실행됩니다."
           }
         }
       }
     },
-    "%@ does not run this version." : {
+    "%@ does not run this package." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@에서 이 버전을 실행하지 않습니다."
+            "value" : "%@에서 이 패키지를 실행하지 않습니다."
           }
         }
       }
     },
-    "%@ does not run “%@”, so it cannot be the %@ version." : {
+    "%@ does not run “%@”, so it cannot be the package for %@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@에서 “%2$@” 실행을 지원하지 않으므로 %3$@ 버전이 될 수 없습니다."
+            "value" : "%1$@에서 “%2$@” 실행을 지원하지 않으므로 %3$@용 패키지가 될 수 없습니다."
           }
         }
       }
@@ -91,12 +91,12 @@
         }
       }
     },
-    "%@ has not checked “%@” yet, so it cannot be the %@ version." : {
+    "%@ has not checked “%@” yet, so it cannot be the package for %@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@에서 아직 “%2$@” 확인을 마치지 않아 %3$@ 버전이 될 수 없습니다."
+            "value" : "%1$@에서 아직 “%2$@” 확인을 마치지 않아 %3$@용 패키지가 될 수 없습니다."
           }
         }
       }
@@ -151,12 +151,12 @@
         }
       }
     },
-    "%@ runs no web extensions on this Mac, so no version can run on it." : {
+    "%@ runs no web extensions on this Mac, so no package can run on it." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Mac에서 %@ 엔진은 웹 확장 프로그램을 실행하지 않으므로 어떤 버전도 실행할 수 없습니다."
+            "value" : "이 Mac에서 %@ 엔진은 웹 확장 프로그램을 실행하지 않으므로 어떤 패키지도 실행할 수 없습니다."
           }
         }
       }
@@ -171,12 +171,12 @@
         }
       }
     },
-    "%@, which you installed from %@, has this package’s identifier, so as its %@ version the package takes over the data that %@ keeps on %@ tabs. Join only if both come from the same developer." : {
+    "%@, which you installed from %@, has this package’s identifier, so as its package for %@ this package takes over the data that %@ keeps on %@ tabs. Join only if both come from the same developer." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%2$@에서 설치한 %1$@의 식별자가 이 패키지와 같으므로, 이 패키지가 %3$@ 버전으로서 %4$@의 %5$@ 탭 데이터를 이어받습니다. 두 항목의 개발자가 같은 경우에만 합치세요."
+            "value" : "%2$@에서 설치한 %1$@의 식별자가 이 패키지와 같으므로, 이 패키지가 %3$@용 패키지로서 %4$@의 %5$@ 탭 데이터를 이어받습니다. 두 항목의 개발자가 같은 경우에만 합치세요."
           }
         }
       }
@@ -191,22 +191,22 @@
         }
       }
     },
+    "A package of an installed plugin has the identifier %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치된 플러그인의 한 패키지가 이미 %@ 식별자를 사용하고 있습니다."
+          }
+        }
+      }
+    },
     "A plugin built into Arch has the identifier %@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arch에 내장된 플러그인이 이미 %@ 식별자를 사용하고 있습니다."
-          }
-        }
-      }
-    },
-    "A version of an installed plugin has the identifier %@." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설치된 플러그인의 한 버전이 이미 %@ 식별자를 사용하고 있습니다."
           }
         }
       }
@@ -221,12 +221,12 @@
         }
       }
     },
-    "An installed plugin has the identifier this version would take." : {
+    "An installed plugin has the identifier this package would take." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 버전이 사용할 식별자를 설치된 플러그인이 이미 사용하고 있습니다."
+            "value" : "이 패키지가 사용할 식별자를 설치된 플러그인이 이미 사용하고 있습니다."
           }
         }
       }
@@ -311,12 +311,12 @@
         }
       }
     },
-    "Both versions of “%@” have one identifier, which each engine loads only once, so they stay one plugin. Remove a version instead." : {
+    "Both packages of “%@” have one identifier, which each engine loads only once, so they stay one plugin. Remove a package instead." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”의 두 버전은 식별자가 같고 각 엔진이 한 번만 불러오므로 하나의 플러그인으로 유지됩니다. 대신 한 버전을 제거하세요."
+            "value" : "“%@”의 두 패키지는 식별자가 같고 각 엔진이 한 번만 불러오므로 하나의 플러그인으로 유지됩니다. 대신 한 패키지를 제거하세요."
           }
         }
       }
@@ -371,12 +371,12 @@
         }
       }
     },
-    "Each engine needs one of the two versions." : {
+    "Each engine needs one of the two packages." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "각 엔진에 두 버전 중 하나가 필요합니다."
+            "value" : "각 엔진에 두 패키지 중 하나가 필요합니다."
           }
         }
       }
@@ -411,12 +411,12 @@
         }
       }
     },
-    "Only an installed web extension can have a version for %@." : {
+    "Only an installed web extension can have a package for %@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "설치된 웹 확장 프로그램만 %@용 버전을 가질 수 있습니다."
+            "value" : "설치된 웹 확장 프로그램만 %@용 패키지를 가질 수 있습니다."
           }
         }
       }
@@ -431,22 +431,22 @@
         }
       }
     },
-    "Only installed web extensions can be versions of one plugin." : {
+    "Only installed web extensions can be packages of one plugin." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "설치된 웹 확장 프로그램만 한 플러그인의 버전이 될 수 있습니다."
+            "value" : "설치된 웹 확장 프로그램만 한 플러그인의 패키지가 될 수 있습니다."
           }
         }
       }
     },
-    "Only the two versions of a pair install together." : {
+    "Only the two packages of a pair install together." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "한 쌍의 두 버전만 함께 설치할 수 있습니다."
+            "value" : "한 쌍의 두 패키지만 함께 설치할 수 있습니다."
           }
         }
       }
@@ -961,12 +961,12 @@
         }
       }
     },
-    "“%@” already has a version for each engine." : {
+    "“%@” already has a package for each engine." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”에는 이미 엔진별 버전이 있습니다."
+            "value" : "“%@”에는 이미 엔진별 패키지가 있습니다."
           }
         }
       }
@@ -991,22 +991,22 @@
         }
       }
     },
-    "“%@” is already one of two versions." : {
+    "“%@” is already one of two packages." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”: 이미 두 버전 중 하나입니다."
+            "value" : "“%@”: 이미 두 패키지 중 하나입니다."
           }
         }
       }
     },
-    "“%@” is installed in this Persona already. Remove it first to install both versions here." : {
+    "“%@” is installed in this Persona already. Remove it first to install both packages here." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”이(가) 이 Persona에 이미 설치되어 있습니다. 여기에 두 버전을 모두 설치하려면 먼저 제거하세요."
+            "value" : "“%@”이(가) 이 Persona에 이미 설치되어 있습니다. 여기에 두 패키지를 모두 설치하려면 먼저 제거하세요."
           }
         }
       }

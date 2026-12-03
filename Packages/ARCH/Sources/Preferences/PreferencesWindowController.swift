@@ -75,6 +75,8 @@ public final class PreferencesWindowController: NSWindowController {
     private let aiSection: NSTabViewItem
     /// Settings ▸ Plugins, while the app shell has set `session`.
     private var pluginsSection: NSTabViewItem?
+    /// Drops the Plugins requests still waiting when the window closes.
+    private var closeObserver: NSObjectProtocol?
 
     private init() {
         let sections = NSTabViewController()
@@ -99,6 +101,7 @@ public final class PreferencesWindowController: NSWindowController {
             let plugins = Self.section(localized("Plugins"), symbol: "puzzlepiece.extension", PluginsSection(session: session))
             pluginsSection = plugins
             sections.addTabViewItem(plugins)
+            PluginsRequests.shared.follow(session.$personas)
         }
         let navigation = AISettingsView.Navigation()
         aiNavigation = navigation
@@ -109,6 +112,10 @@ public final class PreferencesWindowController: NSWindowController {
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        // A review sheet keeps the window from closing, so closing it ends the reviews that wait, as Skip Remaining does; the user starts them again from the Web Store.
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+            MainActor.assumeIsolated { PluginsRequests.shared.skipQueued() }
+        }
     }
 
     /// A toolbar section whose hosting controller reports the form's size, so the window fits each section.
@@ -146,7 +153,7 @@ public final class PreferencesWindowController: NSWindowController {
         showAISection()
     }
 
-    /// Brings the Settings window to the front on Plugins at the plugin in the Persona, with the open panel for the plugin's version for the engine, for Install <Engine> Version… in the site settings popover. The review names the Persona with `space`, the tab's.
+    /// Brings the Settings window to the front on Plugins at the plugin in the Persona, with the open panel for the plugin's version for the engine, for Install Package for <Engine>… in the site settings popover. The review names the Persona with `space`, the tab's.
     public func showPlugin(_ plugin: PluginID, in persona: Persona.ID, space: Space.ID?, installingVersionFor engine: EngineKind) {
         showPlugins(PluginsRequest(persona: persona, space: space, action: .installVersion(plugin, engine)))
     }
@@ -156,8 +163,16 @@ public final class PreferencesWindowController: NSWindowController {
         showPlugins(PluginsRequest(persona: persona, space: space, action: .installFromWebStore(id)))
     }
 
+    /// Brings the Settings window to the front on Plugins with the store sheet started for each install, one after another: the next opens once the review before it closes, installed or not. For the extensions a browser import brings. Each review names its Persona with the install's space and checks its other Personas under Also Install In.
+    public func showWebStoreInstalls(_ installs: [WebStoreInstall]) {
+        guard !installs.isEmpty else { return }
+        PluginsRequests.shared.enqueue(installs.map { PluginsRequest(persona: $0.persona, space: $0.space, action: .installFromWebStore($0.storeID), alsoIn: $0.alsoIn) })
+        if let pluginsSection { pluginsSection.tabView?.selectTabViewItem(pluginsSection) }
+        show()
+    }
+
     private func showPlugins(_ request: PluginsRequest) {
-        PluginsRequests.shared.pending = request
+        PluginsRequests.shared.request(request)
         if let pluginsSection { pluginsSection.tabView?.selectTabViewItem(pluginsSection) }
         show()
     }

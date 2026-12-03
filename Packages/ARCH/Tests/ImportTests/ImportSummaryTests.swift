@@ -67,4 +67,10 @@ import Testing
         #expect(await importPages(entries, into: [persona, UUID()]).historyPages == 2)
         #expect(await importPages([], into: []).historyPages == 0)
     }
+
+    @Test func extensionsLeftOutOfTheAgentsPersonaHaveALine() {
+        var summary = ImportSummary()
+        summary.leftOutOfAgentsPersona = true
+        #expect(summary.lines == [catalogText("Extensions are not imported into the Agents Persona. Install them from its list in Settings \u{25B8} Plugins.")])
+    }
 }

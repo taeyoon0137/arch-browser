@@ -25,11 +25,11 @@ struct ImportedBrowser: Identifiable {
     static func read(_ source: BrowserSource) -> ImportedBrowser {
         switch source.layout {
         case .chromium(let userData, let sidebarFile): return readChromium(source, userData: userData, sidebarFile: sidebarFile)
-        case .webKit(let bookmarks, let history): return readWebKit(source, bookmarks: bookmarks, history: history)
+        case .webKit(let bookmarks, let history, let tabs, let cookies): return readWebKit(source, bookmarks: bookmarks, history: history, tabs: tabs, cookies: cookies)
         }
     }
 
-    /// The profiles that `Local State` lists, then a row for each profile folder that only the sidebar file names, such as a profile of another Mac that the browser synced. A profile's favorites come from the sidebar file and then its bookmarks bar.
+    /// The profiles that `Local State` lists, then a row for each profile folder that only the sidebar file names, such as a profile of another Mac that the browser synced. A profile's favorites come from the sidebar file and then its bookmarks bar. A browser with a sidebar file keeps its open tabs in its spaces there; any other keeps them in the profile's session file, by window.
     private static func readChromium(_ source: BrowserSource, userData: URL, sidebarFile: URL?) -> ImportedBrowser {
         let chromiumProfiles: [ChromiumProfile]
         do {
@@ -45,29 +45,38 @@ struct ImportedBrowser: Identifiable {
             let bookmarks = attempt { try chromiumProfile.bookmarks() }?.map { $0.split() }
             let searchKeywords = attempt { try chromiumProfile.searchKeywords() }
             if chromiumProfile.isLastUsed { defaultEngine = (try? searchKeywords?.get())?.defaultEngine }
+            let openTabs = sidebarFile == nil ? attempt { try chromiumProfile.openWindows() }?.map { ImportedWindow.spaces($0, browserName: source.name) }
+                : sidebarProfile?.map { $0?.openSpaces ?? [] }
             return ImportedProfile(id: SidebarImport.Profile(source: source.id, folder: folderName), name: chromiumProfile.name,
                                    favorites: joined(sidebarProfile?.map { $0?.favorites ?? [] }, bookmarks?.map { $0.barItems }),
-                                   spaces: sidebarProfile?.map { $0?.spaces ?? [] }, bookmarkFolders: bookmarks?.map { $0.folders },
-                                   history: attempt { try chromiumProfile.history() }, searchKeywords: searchKeywords)
+                                   spaces: sidebarProfile?.map { $0?.spaces ?? [] }, bookmarkFolders: bookmarks?.map { $0.folders }, openTabs: openTabs,
+                                   readingList: attempt { try chromiumProfile.readingList() },
+                                   history: attempt { try chromiumProfile.history() }, searchKeywords: searchKeywords,
+                                   cookies: source.safeStorage.flatMap { item in attempt { try chromiumProfile.cookies(keychainItem: item) } },
+                                   sitePermissions: attempt { try chromiumProfile.sitePermissions() }, zoomFactors: attempt { try chromiumProfile.zoomFactors() },
+                                   extensions: attempt { try ChromiumExtension.extensions(inProfile: chromiumProfile.folder) })
         }.filter(\.hasItems)
         if !profiles.isEmpty { profiles[0].isFirst = true }
         if case .success(let file)? = sidebar {
             let listedFolders = Set(chromiumProfiles.map(\.folder.lastPathComponent))
             for sidebarProfile in file.profiles where !listedFolders.contains(sidebarProfile.folderName) {
                 let profile = ImportedProfile(id: SidebarImport.Profile(source: source.id, folder: sidebarProfile.folderName), name: sidebarProfile.folderName,
-                                              favorites: .success(sidebarProfile.favorites), spaces: .success(sidebarProfile.spaces))
+                                              favorites: .success(sidebarProfile.favorites), spaces: .success(sidebarProfile.spaces), openTabs: .success(sidebarProfile.openSpaces))
                 if profile.hasItems { profiles.append(profile) }
             }
         }
         return ImportedBrowser(source: source, profiles: .success(profiles), defaultEngine: defaultEngine)
     }
 
-    /// The one profile of a WebKit-format browser, the default one, named after the browser: the bar's bookmarks as favorites, the other bookmarks as folders, and the history.
-    private static func readWebKit(_ source: BrowserSource, bookmarks: URL, history: URL) -> ImportedBrowser {
+    /// The one profile of a WebKit-format browser, the default one, named after the browser: the bar's bookmarks as favorites, the other bookmarks as folders, the reading list, the open tabs by window, the history, and the cookies.
+    private static func readWebKit(_ source: BrowserSource, bookmarks: URL, history: URL, tabs: URL, cookies: URL) -> ImportedBrowser {
         let tree = attempt { try FileAccess.parse(bookmarks, with: BookmarkFile.webKitTree(from:)) }?.map { $0.split() }
         var profile = ImportedProfile(id: SidebarImport.Profile(source: source.id, folder: "Default"), name: source.name,
                                       favorites: tree?.map { $0.barItems }, bookmarkFolders: tree?.map { $0.folders },
-                                      history: attempt { try FileAccess.read(history, with: HistoryDatabase.historyItemEntries(at:)) })
+                                      openTabs: attempt { try FileAccess.read(tabs, with: WebKitTabs.windows(at:)) }?.map { ImportedWindow.spaces($0, browserName: source.name) },
+                                      readingList: attempt { try FileAccess.parse(bookmarks, with: BookmarkFile.webKitReadingList(from:)) },
+                                      history: attempt { try FileAccess.read(history, with: HistoryDatabase.historyItemEntries(at:)) },
+                                      cookies: attempt { try BinaryCookies.jar(at: cookies) })
         profile.isFirst = true
         return ImportedBrowser(source: source, profiles: .success([profile].filter(\.hasItems)), defaultEngine: nil)
     }
@@ -107,34 +116,61 @@ struct ImportedProfile: Identifiable {
     let spaces: Result<[SidebarImport.SourceSpace], Error>?
     /// The bookmark folders, which go into a space named after the browser.
     let bookmarkFolders: Result<[SidebarImport.Folder], Error>?
+    /// The open tabs by space: the browser's spaces, or its windows as `ImportedWindow.spaces(_:browserName:)` makes them, each with its open tabs and tab groups, and a window's pinned tabs. A space without tabs is left out.
+    let openTabs: Result<[SidebarImport.SourceSpace], Error>?
+    /// The reading list's pages, which go into a pinned folder in the space named after the browser.
+    let readingList: Result<[SidebarImport.Item], Error>?
     let history: Result<[HistoryEntry], Error>?
     /// The search keywords, present only with shortcuts to bring.
     let searchKeywords: Result<SearchKeywords, Error>?
+    let cookies: Result<CookieJar, Error>?
+    let sitePermissions: Result<[ImportedPermission], Error>?
+    let zoomFactors: Result<[String: Double], Error>?
+    /// The extensions from the Web Store, which install through the Web Store's review one after another.
+    let extensions: Result<[ChromiumExtension], Error>?
+    /// The installed extensions that did not come from the Web Store, which Arch cannot install from there.
+    let otherExtensionCount: Int
 
     init(id: SidebarImport.Profile, name: String, favorites: Result<[SidebarImport.Item], Error>? = nil, spaces: Result<[SidebarImport.SourceSpace], Error>? = nil,
-         bookmarkFolders: Result<[SidebarImport.Folder], Error>? = nil, history: Result<[HistoryEntry], Error>? = nil, searchKeywords: Result<SearchKeywords, Error>? = nil) {
+         bookmarkFolders: Result<[SidebarImport.Folder], Error>? = nil, openTabs: Result<[SidebarImport.SourceSpace], Error>? = nil, readingList: Result<[SidebarImport.Item], Error>? = nil,
+         history: Result<[HistoryEntry], Error>? = nil, searchKeywords: Result<SearchKeywords, Error>? = nil, cookies: Result<CookieJar, Error>? = nil,
+         sitePermissions: Result<[ImportedPermission], Error>? = nil, zoomFactors: Result<[String: Double], Error>? = nil, extensions: Result<[ChromiumExtension], Error>? = nil) {
         self.id = id
         self.name = name
         self.favorites = Self.nonEmpty(favorites)
         self.spaces = Self.nonEmpty(spaces?.map { spaces in spaces.filter { !$0.pinnedItems.isEmpty || !$0.folders.isEmpty } })
         self.bookmarkFolders = Self.nonEmpty(bookmarkFolders)
+        self.openTabs = Self.nonEmpty(openTabs?.map { spaces in spaces.filter { !$0.pinnedItems.isEmpty || !$0.openItems.isEmpty || !$0.openFolders.isEmpty } })
+        self.readingList = Self.nonEmpty(readingList)
         self.history = Self.nonEmpty(history)
         self.searchKeywords = searchKeywords.flatMap { keywords in (try? keywords.get())?.shortcuts.isEmpty == true ? nil : keywords }
+        self.cookies = cookies.flatMap { jar in (try? jar.get())?.count == 0 ? nil : jar }
+        self.sitePermissions = Self.nonEmpty(sitePermissions)
+        self.zoomFactors = Self.nonEmpty(zoomFactors)
+        otherExtensionCount = (try? extensions?.get())?.filter { !$0.isFromWebStore }.count ?? 0
+        // An empty list stays when extensions not from the Web Store exist, so the sheet can say they are left out.
+        self.extensions = otherExtensionCount > 0 ? extensions?.map { $0.filter(\.isFromWebStore) } : Self.nonEmpty(extensions?.map { $0.filter(\.isFromWebStore) })
     }
 
     /// The items a row offers, in the order the sheet lists them.
     enum Part: CaseIterable {
-        case favorites, spaces, bookmarkFolders, history, searchShortcuts
+        case favorites, spaces, bookmarkFolders, openTabs, readingList, history, searchShortcuts, cookies, sitePermissions, zoomLevels, extensions
     }
 
-    /// How many items `part` holds, or why it cannot be read; nil when the profile lacks it.
+    /// How many items `part` holds, or why it cannot be read; nil when the profile lacks it. Open tabs count the tabs, pinned ones and those in groups among them.
     func count(of part: Part) -> Result<Int, Error>? {
         switch part {
         case .favorites: return favorites?.map(\.count)
         case .spaces: return spaces?.map(\.count)
         case .bookmarkFolders: return bookmarkFolders?.map(\.count)
+        case .openTabs: return openTabs?.map { $0.reduce(0) { $0 + $1.pinnedItems.count + $1.openItems.count + $1.openFolders.reduce(0) { $0 + $1.items.count } } }
+        case .readingList: return readingList?.map(\.count)
         case .history: return history?.map(\.count)
         case .searchShortcuts: return searchKeywords?.map(\.shortcuts.count)
+        case .cookies: return cookies?.map(\.count)
+        case .sitePermissions: return sitePermissions?.map(\.count)
+        case .zoomLevels: return zoomFactors?.map(\.count)
+        case .extensions: return extensions?.map(\.count)
         }
     }
 
@@ -145,19 +181,47 @@ struct ImportedProfile: Identifiable {
             return (try? spaces?.get())?.reduce(0) { total, space in total + space.pinnedItems.count + space.folders.reduce(0) { $0 + $1.items.count } } ?? 0
         case .bookmarkFolders:
             return (try? bookmarkFolders?.get())?.reduce(0) { $0 + $1.items.count } ?? 0
-        case .favorites, .history, .searchShortcuts:
+        case .favorites, .openTabs, .readingList, .history, .searchShortcuts, .cookies, .sitePermissions, .zoomLevels, .extensions:
             return 0
         }
     }
 
-    /// What the session adds for the checked parts: the favorites, the browser's spaces, and the bookmark folders in a space named `browserName`.
+    /// The parts that add to the sidebar or the history of the destination Persona, for which the sheet's Persona menu applies. Cookies and answers to permission requests go to the destination Persona too.
+    static let personaParts: Set<Part> = [.favorites, .spaces, .bookmarkFolders, .openTabs, .readingList, .history, .cookies, .sitePermissions, .extensions]
+
+    /// The folder that takes the reading list's pages.
+    static let readingListFolderID = "reading-list"
+
+    /// What the session adds for the checked parts: the favorites, the browser's spaces with their open tabs, and in a space named `browserName` the bookmark folders, the reading list's folder, and the first window's tabs, with each later window in a space of its own. Parts that go to one space are merged into it, in the order of the spaces' first parts.
     func sidebarImport(of parts: Set<Part>, browserName: String) -> SidebarImport {
         var spaces = parts.contains(.spaces) ? (try? self.spaces?.get()) ?? [] : []
-        if parts.contains(.bookmarkFolders), let folders = try? bookmarkFolders?.get() {
-            spaces.append(SidebarImport.SourceSpace(origin: .bookmarks, name: browserName, tint: nil, pinnedItems: [], folders: folders))
+        var browserFolders: [SidebarImport.Folder] = []
+        if parts.contains(.bookmarkFolders), let folders = try? bookmarkFolders?.get() { browserFolders += folders }
+        if parts.contains(.readingList), let items = try? readingList?.get() {
+            browserFolders.append(SidebarImport.Folder(sourceID: Self.readingListFolderID, name: localized("Reading List"), items: items))
         }
+        if !browserFolders.isEmpty {
+            spaces.append(SidebarImport.SourceSpace(origin: .bookmarks, name: browserName, tint: nil, pinnedItems: [], folders: browserFolders))
+        }
+        if parts.contains(.openTabs), let open = try? openTabs?.get() { spaces += open }
         let favorites = parts.contains(.favorites) ? (try? self.favorites?.get()) ?? [] : []
-        return SidebarImport(profile: id, profileName: name, favorites: favorites, spaces: spaces)
+        return SidebarImport(profile: id, profileName: name, favorites: favorites, spaces: Self.merged(spaces))
+    }
+
+    /// The spaces with those of one origin merged into the first of them.
+    static func merged(_ spaces: [SidebarImport.SourceSpace]) -> [SidebarImport.SourceSpace] {
+        var merged: [SidebarImport.SourceSpace] = []
+        for space in spaces {
+            guard let index = merged.firstIndex(where: { $0.origin == space.origin }) else {
+                merged.append(space)
+                continue
+            }
+            merged[index].pinnedItems += space.pinnedItems
+            merged[index].folders += space.folders
+            merged[index].openItems += space.openItems
+            merged[index].openFolders += space.openFolders
+        }
+        return merged
     }
 
     /// Whether the sheet shows the row: it has at least one part, readable or not.

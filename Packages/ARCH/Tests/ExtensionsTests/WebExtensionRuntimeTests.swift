@@ -125,7 +125,7 @@ struct WebExtensionRuntimeTests {
         #expect(WebExtensionAccessPrompt(requested: [.site("<all_urls>")], extensionName: "A").grant.confirmationReason(for: "A") != nil)
         #expect(WebExtensionAccessPrompt(requested: [.permission("cookies"), .site("https://example.com/*")], extensionName: "A").grant.confirmationReason(for: "A") == nil)
         #expect(WebExtensionAccessPrompt(requested: [.permission("cookies")], extensionName: "A", version: .chromium).question().keeps
-            == "Only the Chromium version gets this access. It keeps it until you quit Arch or switch the extension off.")
+            == "Only the package for Chromium gets this access. It keeps it until you quit Arch or switch the extension off.")
     }
 
     @Test func passesNativeMessagesOnlyWithTheGrant() async throws {

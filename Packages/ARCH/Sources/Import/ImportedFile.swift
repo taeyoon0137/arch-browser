@@ -54,6 +54,8 @@ enum ImportError: LocalizedError, Equatable {
     case notPermitted(URL)
     /// The profile keeps its bookmarks only in files encrypted with the browser's own key.
     case encryptedBookmarks
+    /// The Keychain did not give the key that the browser encrypts its cookies with, as when the user denied Arch access to it.
+    case cookieKeyUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -69,6 +71,8 @@ enum ImportError: LocalizedError, Equatable {
             return localized("Arch does not have permission to read \u{201C}\(url.lastPathComponent)\u{201D}.")
         case .encryptedBookmarks:
             return localized("The bookmarks are encrypted with the browser\u{2019}s own key.")
+        case .cookieKeyUnavailable:
+            return localized("The cookies could not be read because the Keychain did not give Arch the browser\u{2019}s key for them.")
         }
     }
 }

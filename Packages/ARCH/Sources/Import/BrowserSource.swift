@@ -10,6 +10,14 @@ public struct BrowserSource: Hashable, Identifiable, Sendable {
     let layout: Layout
     /// The setting that lets Arch read the browser's files when macOS privacy protection blocks them.
     let privacySetting: PrivacySetting
+    /// The Keychain item whose password encrypts a Chromium-format browser's cookies, or nil when it is not known, which leaves the cookies out.
+    var safeStorage: KeychainItem? = nil
+
+    /// A generic password item in the login keychain, by its service and account.
+    struct KeychainItem: Hashable, Sendable {
+        let service: String
+        let account: String
+    }
 
     public var id: String { bundleIdentifier }
 
@@ -33,15 +41,15 @@ public struct BrowserSource: Hashable, Identifiable, Sendable {
     enum Layout: Hashable, Sendable {
         /// Chromium-format profiles in a user data folder, and for a browser with spaces, its sidebar file.
         case chromium(userData: URL, sidebarFile: URL?)
-        /// WebKit-format bookmarks and a `history_items` database.
-        case webKit(bookmarks: URL, history: URL)
+        /// WebKit-format bookmarks with the reading list, a `history_items` database, the database of open tabs and tab groups, and the cookies file.
+        case webKit(bookmarks: URL, history: URL, tabs: URL, cookies: URL)
     }
 
     /// The file that shows the browser keeps data on this Mac: the sidebar file, `Local State`, or the bookmarks.
     var keyFile: URL {
         switch layout {
         case .chromium(let userData, let sidebarFile): return sidebarFile ?? ChromiumProfile.localStateFile(in: userData)
-        case .webKit(let bookmarks, _): return bookmarks
+        case .webKit(let bookmarks, _, _, _): return bookmarks
         }
     }
 
@@ -49,21 +57,34 @@ public struct BrowserSource: Hashable, Identifiable, Sendable {
     static let all: [BrowserSource] = {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let support = library.appendingPathComponent("Application Support")
+        let safariContainer = library.appendingPathComponent("Containers/com.apple.Safari/Data/Library")
         return [
             // macOS protects Chrome's folder as another app's data. Check 1 under Checks with the app in `docs/import-browsers.md` confirms which setting opens it; until then the sheet names Full Disk Access.
             BrowserSource(name: "Chrome", bundleIdentifier: "com.google.Chrome",
-                          layout: .chromium(userData: support.appendingPathComponent("Google/Chrome"), sidebarFile: nil), privacySetting: .fullDiskAccess),
-            // Not checked: Dia's bundle identifier and data location are assumed (see Dia in `docs/import-browsers.md`).
+                          layout: .chromium(userData: support.appendingPathComponent("Google/Chrome"), sidebarFile: nil), privacySetting: .fullDiskAccess,
+                          safeStorage: KeychainItem(service: "Chrome Safe Storage", account: "Chrome")),
+            // The user data folder, its `Local State`, and a `Default` profile were found, and the preferences domain named by the bundle identifier; reading a profile's bookmarks is not checked (see Edge in `docs/import-browsers.md`).
+            BrowserSource(name: "Edge", bundleIdentifier: "com.microsoft.edgemac",
+                          layout: .chromium(userData: support.appendingPathComponent("Microsoft Edge"), sidebarFile: nil), privacySetting: .fullDiskAccess,
+                          safeStorage: KeychainItem(service: "Microsoft Edge Safe Storage", account: "Microsoft Edge")),
+            // Not checked: Dia's bundle identifier and data location are assumed (see Dia in `docs/import-browsers.md`). Its Keychain item for cookies is not known, so its cookies stay out.
             BrowserSource(name: "Dia", bundleIdentifier: "company.thebrowser.dia",
                           layout: .chromium(userData: support.appendingPathComponent("Dia/User Data"), sidebarFile: nil), privacySetting: .fullDiskAccess),
             BrowserSource(name: "Arc", bundleIdentifier: "company.thebrowser.Browser",
                           layout: .chromium(userData: support.appendingPathComponent("Arc/User Data"), sidebarFile: support.appendingPathComponent("Arc/StorableSidebar.json")),
-                          privacySetting: .fullDiskAccess),
+                          privacySetting: .fullDiskAccess, safeStorage: KeychainItem(service: "Arc Safe Storage", account: "Arc")),
             BrowserSource(name: "Safari", bundleIdentifier: "com.apple.Safari",
-                          layout: .webKit(bookmarks: library.appendingPathComponent("Safari/Bookmarks.plist"), history: library.appendingPathComponent("Safari/History.db")),
+                          layout: .webKit(bookmarks: library.appendingPathComponent("Safari/Bookmarks.plist"), history: library.appendingPathComponent("Safari/History.db"),
+                                          tabs: safariContainer.appendingPathComponent("Safari/SafariTabs.db"), cookies: safariContainer.appendingPathComponent("Cookies/Cookies.binarycookies")),
                           privacySetting: .fullDiskAccess),
         ]
     }()
+
+    /// The names of the browsers the import reads, in the sheet's order, each with whether its data is on this Mac, for onboarding, which lists them from these definitions. It checks files with `access(2)` alone, so it shows no prompt.
+    public static func importSources() -> [(name: String, isOnThisMac: Bool)] {
+        let found = Set(detected().map(\.source.id))
+        return all.map { ($0.name, found.contains($0.id)) }
+    }
 
     /// The sources among `sources` that keep data on this Mac, each with its key file's access. A source without its data folder lacks the key file as well, so one check covers both.
     static func detected(among sources: [BrowserSource] = all) -> [(source: BrowserSource, access: FileAccess)] {

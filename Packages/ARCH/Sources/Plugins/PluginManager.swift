@@ -58,15 +58,15 @@ public struct InstalledPlugin: Identifiable, Hashable, Sendable {
         Set(engineChecks.filter(\.value).keys)
     }
 
-    /// Where the plugin runs, as Settings says it, such as "Runs on WebKit tabs.", once an engine has checked its package; for a version of a pair whose engine refuses its package, such as "Chromium does not run this version."; or "No engine on this Mac runs it." when every engine that checked it refuses it. Nil while it starts on none of the engines that run it, whose failures say why.
+    /// Where the plugin runs, as Settings says it, such as "Runs on WebKit tabs.", once an engine has checked its package; for a version of a pair whose engine refuses its package, such as "Chromium does not run this package."; or "No engine on this Mac runs it." when every engine that checked it refuses it. Nil while it starts on none of the engines that run it, whose failures say why.
     public var enginesNote: String? {
         guard !engineChecks.isEmpty else { return nil }
         if let note = PluginPackage.runsNote(on: engines) { return note }
-        if let pairEngine, engineChecks[pairEngine] == false { return localized("\(pairEngine.displayName) does not run this version.") }
+        if let pairEngine, engineChecks[pairEngine] == false { return localized("\(pairEngine.displayName) does not run this package.") }
         return engineChecks.values.contains(true) ? nil : localized("No engine on this Mac runs it.")
     }
 
-    /// The engines, in the order of `EngineKind`, for which Settings offers Install <Engine> Version…: each of the engines that a pair divides (`PluginEngineVersions.engines`) that is among `running`, the engines that run the kind on this Mac, and on which the plugin does not run, after a refusal, after a failure to start, or before the engine has checked its package, while it runs on another engine. None in a pair, and none for a plugin that runs on every such engine.
+    /// The engines, in the order of `EngineKind`, for which Settings offers Install Package for <Engine>…: each of the engines that a pair divides (`PluginEngineVersions.engines`) that is among `running`, the engines that run the kind on this Mac, and on which the plugin does not run, after a refusal, after a failure to start, or before the engine has checked its package, while it runs on another engine. None in a pair, and none for a plugin that runs on every such engine.
     public func versionEngines(among running: Set<EngineKind>) -> [EngineKind] {
         guard counterpart == nil else { return [] }
         return PluginEngineVersions.engines.filter { engine in running.contains(engine) && !engines.contains(engine) && engines.contains { $0 != engine } }
@@ -934,7 +934,7 @@ public final class PluginManager: ObservableObject {
             throw PluginError.invalidPackage(localized("An installed plugin of another kind has the identifier \(id.rawValue)."))
         }
         if packages.contains(where: { $0.key == id && $0.value.manifest.id != id }) {
-            throw PluginError.invalidPackage(localized("A version of an installed plugin has the identifier \(id.rawValue)."))
+            throw PluginError.invalidPackage(localized("A package of an installed plugin has the identifier \(id.rawValue)."))
         }
         let list = directory.appendingPathComponent(PluginListFile.name)
         let files = [list, PluginFile.unreadableURL(of: list)] + runtimes.keys.map { Self.runtimeFile(of: $0, in: directory) }
@@ -949,15 +949,25 @@ public final class PluginManager: ObservableObject {
         try? FileManager.default.removeItem(at: package.rootURL)
     }
 
-    /// The installed package that another Persona can stage for its own grant review, as from a folder (`stage(_:)` with a `PluginPackageCopy`). None for a plugin that AI wrote, whose review there would show a file install without its requests and sources.
+    /// The installed package that another Persona can stage with its origin and proof (`stage(_:)` with a `PluginPackageCopy`), for Install in Other Personas…, Also Install In, and Merge Persona Into…. None for a plugin that AI wrote, whose copy would lack its requests and sources.
     public func packageForCopy(of id: PluginID) -> PluginPackageCopy? {
-        guard !isClosed, let installed = plugins.first(where: { $0.id == id }),
-              installed.counterpart == nil, installed.kind == .script || installed.kind == .webExtension else { return nil }
+        guard let installed = plugins.first(where: { $0.id == id }), installed.counterpart == nil else { return nil }
+        return anyPackageForCopy(of: id)
+    }
+
+    /// The package of one engine's package in a pair, which another Persona joins to its own copy of the plugin (`BrowserSession.copyPluginPackage(_:from:to:)`), as `packageForCopy(of:)` gives a whole plugin's.
+    public func enginePackageForCopy(of id: PluginID) -> PluginPackageCopy? {
+        guard let installed = plugins.first(where: { $0.id == id }), installed.counterpart != nil, installed.kind == .webExtension else { return nil }
+        return anyPackageForCopy(of: id)
+    }
+
+    private func anyPackageForCopy(of id: PluginID) -> PluginPackageCopy? {
+        guard !isClosed, let installed = plugins.first(where: { $0.id == id }), installed.kind == .script || installed.kind == .webExtension else { return nil }
         switch installed.origin {
         case .bundled, .generated: return nil
         case .file, .webStore:
             guard let folder = packages[id]?.rootURL else { return nil }
-            return PluginPackageCopy(folder: folder, isCurrent: currentPackageCheck(of: id))
+            return PluginPackageCopy(folder: folder, origin: installed.origin, proof: installed.proof, isCurrent: currentPackageCheck(of: id))
         }
     }
 
@@ -978,11 +988,18 @@ public final class PluginManager: ObservableObject {
         return { [weak self] in self?.packageMarks[id] == mark }
     }
 
-    /// Stages a copy of another Persona's installed package for a review in this Persona, as `stage(_:)` stages a folder. The copy reads the files off the main thread while that Persona's manager can install or remove the plugin, so a package that changed there meanwhile is discarded and the stage throws `PluginError.invalidPackage`, for the user to copy it again.
+    /// Stages a copy of another Persona's installed package with the origin and proof its install recorded, as a pair's copy does, for Install in Other Personas…, Also Install In, and Merge Persona Into… (`BrowserSession.copyPlugin(_:from:to:)`): an extension from the Web Store stays one, with its updates, and no copy points at the other Persona's folder. The copy reads the files off the main thread while that Persona's manager can install or remove the plugin, so a package that changed there meanwhile is discarded and the stage throws `PluginError.invalidPackage`, for the user to copy it again.
     public func stage(_ copy: PluginPackageCopy) async throws -> PluginPackage {
+        let runtimes = Array(runtimes.values)
         let package: PluginPackage
         do {
-            package = try await stage(installedFolder: copy.folder)
+            if let origin = copy.origin {
+                package = try await stage { root in
+                    try PluginPackage.stage(copyOf: copy.folder, at: root, origin: origin, proof: copy.proof, runtimes: runtimes)
+                }
+            } else {
+                package = try await stage(installedFolder: copy.folder)
+            }
         } catch {
             guard copy.isCurrent() else { throw Self.changedDuringCopy }
             throw error
@@ -994,7 +1011,59 @@ public final class PluginManager: ObservableObject {
         return package
     }
 
-    /// Stages both versions of another Persona's pair for one review, as `stage(_:)` stages a package, each with its installed origin and proof, the leading version first, with the engine it is the version for. When the second cannot stage, the first goes too. As for one package's copy (`stage(_:)` with a `PluginPackageCopy`), both go and the stage throws `PluginError.invalidPackage` when that Persona installed or removed either version while they were read, which would leave a version's files, origin, and proof from different installs.
+    /// A copy of `copy`'s files in a temporary folder of their own, with the same origin and proof, so that every Persona that one install reaches gets the same files even if this Persona updates the plugin meanwhile. Throws `PluginError.invalidPackage` when the package changed while it was read. `removeSnapshot(_:)` deletes the folder.
+    public func snapshot(_ copy: PluginPackageCopy) async throws -> PluginPackageCopy {
+        let folder = try await Self.copyToSnapshot(copy.folder)
+        guard copy.isCurrent() else {
+            try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
+            throw Self.changedDuringCopy
+        }
+        return PluginPackageCopy(folder: folder, origin: copy.origin, proof: copy.proof, isCurrent: { true })
+    }
+
+    /// `snapshot(_:)` for both versions of a pair.
+    public func snapshot(_ copy: PluginPairCopy) async throws -> PluginPairCopy {
+        var versions: [PluginPairCopy.Version] = []
+        do {
+            for version in copy.versions {
+                let folder = try await Self.copyToSnapshot(version.folder)
+                versions.append(PluginPairCopy.Version(folder: folder, origin: version.origin, proof: version.proof, engine: version.engine, isCurrent: { true }))
+            }
+            guard copy.versions.allSatisfy({ $0.isCurrent() }) else { throw Self.changedDuringCopy }
+        } catch {
+            versions.forEach { try? FileManager.default.removeItem(at: $0.folder.deletingLastPathComponent()) }
+            throw error
+        }
+        return PluginPairCopy(versions: versions)
+    }
+
+    /// Deletes the temporary folder of a copy that `snapshot(_:)` made.
+    public static func removeSnapshot(_ copy: PluginPackageCopy) {
+        try? FileManager.default.removeItem(at: copy.folder.deletingLastPathComponent())
+    }
+
+    /// Deletes the temporary folders of a pair's copy that `snapshot(_:)` made.
+    public static func removeSnapshot(_ copy: PluginPairCopy) {
+        copy.versions.forEach { try? FileManager.default.removeItem(at: $0.folder.deletingLastPathComponent()) }
+    }
+
+    /// Copies `folder` off the main thread into a new temporary folder, keeping its name.
+    private static func copyToSnapshot(_ folder: URL) async throws -> URL {
+        try await Task.detached {
+            let parent = FileManager.default.temporaryDirectory.appendingPathComponent("ArchPluginCopy-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            let target = parent.appendingPathComponent(folder.lastPathComponent)
+            do {
+                try FileManager.default.copyItem(at: folder, to: target)
+            } catch {
+                try? FileManager.default.removeItem(at: parent)
+                throw error
+            }
+            return target
+        }.value
+    }
+
+    /// Stages both versions of another Persona's pair for an install in this Persona, as `stage(_:)` stages a package, each with its installed origin and proof, the leading version first, with the engine it is the version for. When the second cannot stage, the first goes too. As for one package's copy (`stage(_:)` with a `PluginPackageCopy`), both go and the stage throws `PluginError.invalidPackage` when that Persona installed or removed either version while they were read, which would leave a version's files, origin, and proof from different installs.
     public func stage(_ copy: PluginPairCopy) async throws -> [PluginStagedVersion] {
         let runtimes = Array(runtimes.values)
         var staged: [PluginStagedVersion] = []
@@ -1021,28 +1090,84 @@ public final class PluginManager: ObservableObject {
 
     /// Why the two staged versions of a pair cannot install together in this Persona: a plugin of either's identifier is installed here already, which the copy would update rather than add, or an engine that runs them does not run its version; nil otherwise.
     public func pairInstallRefusal(for versions: [PluginStagedVersion]) -> String? {
-        guard versions.count == 2, let lead = versions.first else { return localized("Only the two versions of a pair install together.") }
+        guard versions.count == 2, let lead = versions.first else { return localized("Only the two packages of a pair install together.") }
         if let installed = versions.lazy.compactMap({ version in self.plugins.first { $0.manifest.id == version.package.manifest.id || $0.id == version.package.manifest.id } }).first {
-            return localized("\u{201C}\(installed.manifest.name)\u{201D} is installed in this Persona already. Remove it first to install both versions here.")
+            return localized("\u{201C}\(installed.manifest.name)\u{201D} is installed in this Persona already. Remove it first to install both packages here.")
         }
         for version in versions where version.package.kind == .webExtension && !version.package.engineChecks.isEmpty {
             if case let .refused(reason)? = version.package.engineChecks[version.engine] { return reason }
         }
-        return lead.package.kind == .webExtension ? nil : localized("Only the two versions of a pair install together.")
+        return lead.package.kind == .webExtension ? nil : localized("Only the two packages of a pair install together.")
     }
 
     /// Installs both staged versions of a pair as one new plugin with the parts of `grant` that each manifest asks for: the first as a new plugin, then the second as its version for its engine (`install(_:grant:isEnabled:asVersionOf:for:)`). When the second fails, the first is removed again, and the second's package stays staged, so that the review can try again or discard both. Throws `PluginError.invalidPackage` with `pairInstallRefusal(for:)`'s reason, and as `install(_:grant:isEnabled:asVersionOf:for:)` throws.
     @discardableResult
     public func installPair(_ versions: [PluginStagedVersion], grant: PluginGrant, isEnabled: Bool) throws -> PluginID {
+        try installPair(versions, grants: [grant, grant], isEnabled: isEnabled)
+    }
+
+    /// `installPair(_:grant:isEnabled:)` with a grant for each version, in the versions' order, as a copy from another Persona brings them.
+    @discardableResult
+    public func installPair(_ versions: [PluginStagedVersion], grants: [PluginGrant], isEnabled: Bool) throws -> PluginID {
         if let refusal = pairInstallRefusal(for: versions) { throw PluginError.invalidPackage(refusal) }
-        let lead = try install(versions[0].package, grant: grant, isEnabled: isEnabled)
+        guard grants.count == versions.count else { throw PluginError.invalidPackage(localized("Only the two packages of a pair install together.")) }
+        let lead = try install(versions[0].package, grant: grants[0], isEnabled: isEnabled)
         do {
-            try install(versions[1].package, grant: grant, isEnabled: isEnabled, asVersionOf: lead, for: versions[1].engine)
+            try install(versions[1].package, grant: grants[1], isEnabled: isEnabled, asVersionOf: lead, for: versions[1].engine)
         } catch {
             try? remove(lead)
             throw error
         }
         return lead
+    }
+
+    /// Installs another Persona's plugin from `copy` (`snapshot(_:)`) with its grant and on or off choice: stages it with its origin and proof, then, unless `isPresent` says, after staging and with no wait before the install, that the plugin got here meanwhile, as from another copy at the same time, installs it. Returns false when it did not install; the staged package is discarded then and when the install throws.
+    public func installCopy(_ copy: PluginPackageCopy, grant: PluginGrant, isEnabled: Bool, unless isPresent: () -> Bool) async throws -> Bool {
+        let staged = try await stage(copy)
+        guard !isPresent() else {
+            discard(staged)
+            return false
+        }
+        do {
+            try install(staged, grant: grant, isEnabled: isEnabled)
+        } catch {
+            discard(staged)
+            throw error
+        }
+        return true
+    }
+
+    /// `installCopy(_:grant:isEnabled:unless:)` for both versions of a pair, each with its grant, the lead first (`installPair(_:grants:isEnabled:)`), so that a version that cannot join leaves neither installed.
+    public func installCopy(_ copy: PluginPairCopy, grants: [PluginGrant], isEnabled: Bool, unless isPresent: () -> Bool) async throws -> Bool {
+        let staged = try await stage(copy)
+        guard !isPresent() else {
+            staged.forEach { discard($0.package) }
+            return false
+        }
+        do {
+            try installPair(staged, grants: grants, isEnabled: isEnabled)
+        } catch {
+            staged.forEach { discard($0.package) }
+            throw error
+        }
+        return true
+    }
+
+    /// Joins another Persona's package for `engine` from `copy` (`snapshot(_:)` of `enginePackageForCopy(of:)`) to this Persona's plugin with the manifest identifier `manifestID` that has no package for another engine, with `grant`, as Install Package for \<Engine>… would. The plugin is looked for after staging, with no wait before the install. Returns false when there is none, as when it is gone or has joined another package meanwhile; the staged package is discarded then and when the join throws.
+    public func joinCopy(_ copy: PluginPackageCopy, toManifestID manifestID: String, for engine: EngineKind, grant: PluginGrant) async throws -> Bool {
+        let staged = try await stage(copy)
+        guard let joining = plugins.first(where: { $0.manifest.id.rawValue == manifestID && $0.counterpart == nil }) else {
+            discard(staged)
+            return false
+        }
+        do {
+            if let refusal = versionRefusal(for: staged, joining: joining.id, for: engine) { throw PluginError.invalidPackage(refusal) }
+            try install(staged, grant: grant, isEnabled: joining.isEnabled, asVersionOf: joining.id, for: engine)
+        } catch {
+            discard(staged)
+            throw error
+        }
+        return true
     }
 
     /// Installs a staged package in the Persona with the part of `grant` that its manifest asks for, enabled or not as `isEnabled` says, and returns the plugin's identifier. With `asVersionOf` and `engine`, the package joins that plugin as its version for the engine, on or off as the plugin is. Otherwise a package with an installed plugin's identifier updates `package.updates`, or the first plugin with the identifier: the new package replaces the old one, the plugin keeps its place, storage, secrets, pair, and dismissed notes, and its running instance stops, so that its next use starts the new code. A new plugin that could have joined its counterpart as a version has, as has the counterpart, the note asking for a version dismissed for the engines the other runs on. A new plugin takes nothing from an install entry or a pair record with its identifier that the list leaves out, as a removal whose write failed leaves them: its entry goes after the others without the old dismissed notes, and the records go, so that it joins a pair only as the user chooses. Throws `PluginError.invalidPackage` for a version that cannot join (see `versionJoin(_:joining:for:)`) and for an update that would leave a version of a pair on no engine (`updateRefusal(for:updating:)`), `PluginError.closed` once the manager is closed, as for a review whose Persona the user deleted while it asked for Touch ID, and the file system's error when the package cannot move or `plugins.json` cannot record the install, as on a full disk. In the last case the staged package goes back to staging, the package it replaced back to its place, and the lists back to how they were, so that the review can install it again or discard it.
@@ -1123,9 +1248,9 @@ public final class PluginManager: ObservableObject {
     private func versionJoin(_ package: PluginPackage, joining id: PluginID, for engine: EngineKind) throws -> (id: PluginID, pair: PluginEngineVersions, isEnabled: Bool) {
         guard let plugin = plugins.first(where: { $0.id == id }), plugin.kind == .webExtension, plugin.kind == package.kind, plugin.packageURL != nil,
               let other = PluginEngineVersions.other(than: engine) else {
-            throw PluginError.invalidPackage(localized("Only an installed web extension can have a version for \(engine.displayName)."))
+            throw PluginError.invalidPackage(localized("Only an installed web extension can have a package for \(engine.displayName)."))
         }
-        guard plugin.counterpart == nil else { throw PluginError.invalidPackage(localized("\u{201C}\(plugin.manifest.name)\u{201D} already has a version for each engine.")) }
+        guard plugin.counterpart == nil else { throw PluginError.invalidPackage(localized("\u{201C}\(plugin.manifest.name)\u{201D} already has a package for each engine.")) }
         switch package.engineChecks[engine] {
         case .runs?: break
         case let .refused(reason)?: throw PluginError.invalidPackage(reason)
@@ -1141,7 +1266,7 @@ public final class PluginManager: ObservableObject {
         }
         let candidates = plugin.manifest.id == manifestID ? [manifestID.version(for: engine), manifestID] : [manifestID]
         guard let entryID = candidates.compactMap({ $0 }).first(where: { candidate in !plugins.contains { $0.id == candidate } }) else {
-            throw PluginError.invalidPackage(localized("An installed plugin has the identifier this version would take."))
+            throw PluginError.invalidPackage(localized("An installed plugin has the identifier this package would take."))
         }
         return (entryID, PluginEngineVersions([engine: entryID, other: plugin.id]), plugin.isEnabled)
     }
@@ -1179,14 +1304,14 @@ public final class PluginManager: ObservableObject {
               case let .file(source) = plugin.origin, case let .file(packageSource) = package.origin,
               source.standardizedFileURL.path != packageSource.standardizedFileURL.path else { return nil }
         let name = "\u{201C}\(plugin.manifest.name)\u{201D}"
-        return localized("\(name), which you installed from \(source.lastPathComponent), has this package\u{2019}s identifier, so as its \(engine.displayName) version the package takes over the data that \(name) keeps on \(engine.displayName) tabs. Join only if both come from the same developer.")
+        return localized("\(name), which you installed from \(source.lastPathComponent), has this package\u{2019}s identifier, so as its package for \(engine.displayName) this package takes over the data that \(name) keeps on \(engine.displayName) tabs. Join only if both come from the same developer.")
     }
 
     /// Why the package cannot update the plugin `id`, or `package.updates`, while its pair lasts: its check refuses the engine that the pair's record gives that version, such as "WebKit cannot run this package, and the other version of “Reader” runs on Chromium tabs." Nil when it can.
     public func updateRefusal(for package: PluginPackage, updating id: PluginID? = nil) -> String? {
         guard let target = (id ?? package.updates).flatMap({ id in plugins.first { $0.id == id } }), let engine = target.pairEngine, case .refused? = package.engineChecks[engine],
               let counterpart = plugins.first(where: { $0.id == target.counterpart }), let otherEngine = counterpart.pairEngine, let name = leadVersion(of: target.id)?.manifest.name else { return nil }
-        return localized("\(engine.displayName) cannot run this package, and the other version of \u{201C}\(name)\u{201D} runs on \(otherEngine.displayName) tabs.")
+        return localized("\(engine.displayName) cannot run this package, and the other package of \u{201C}\(name)\u{201D} runs on \(otherEngine.displayName) tabs.")
     }
 
     // MARK: Engine versions
@@ -1204,7 +1329,7 @@ public final class PluginManager: ObservableObject {
         return plugin.missingEngine(among: Set(runtime.engines.keys))
     }
 
-    /// The engines for which the plugin's section in Settings offers Install <Engine> Version….
+    /// The engines for which the plugin's section in Settings offers Install Package for <Engine>….
     public func versionEngines(of id: PluginID) -> [EngineKind] {
         guard let plugin = plugins.first(where: { $0.id == id }), let runtime = runtimes[plugin.kind] else { return [] }
         return plugin.versionEngines(among: Set(runtime.engines.keys))
@@ -1227,7 +1352,7 @@ public final class PluginManager: ObservableObject {
         return plugins.filter { $0.id != id && unpaired($0) }
     }
 
-    /// The types the open panel of Install <Engine> Version… accepts for the plugin's version for the engine.
+    /// The types the open panel of Install Package for <Engine>… accepts for the plugin's version for the engine.
     public func packageTypes(forVersionOf id: PluginID, for engine: EngineKind) -> [UTType] {
         guard let plugin = plugins.first(where: { $0.id == id }), let runtime = runtimes[plugin.kind] else { return [] }
         return runtime.packageTypes(for: engine)
@@ -1262,12 +1387,12 @@ public final class PluginManager: ObservableObject {
 
     /// Makes the two plugins of `versions` one plugin with a version per engine, at the place of the version installed first, whose switch the pair takes. The join drops each record of the file that names one of its plugins, those it ignores among them. Throws `PluginError.invalidVersions` for a record that does not give each engine one of two plugins, a plugin that is not an installed web extension or is in a pair, an engine that runs no web extensions on this Mac, and a version whose current answer does not run its package on the engine the record gives it, as one that refuses it or has not checked it, since such a version would run nowhere.
     public func join(_ versions: PluginEngineVersions) throws {
-        guard versions.isComplete else { throw PluginError.invalidVersions(localized("Each engine needs one of the two versions.")) }
+        guard versions.isComplete else { throw PluginError.invalidVersions(localized("Each engine needs one of the two packages.")) }
         let members = try versions.plugins.map { id -> InstalledPlugin in
             guard let plugin = plugins.first(where: { $0.id == id }), plugin.kind == .webExtension, plugin.packageURL != nil else {
-                throw PluginError.invalidVersions(localized("Only installed web extensions can be versions of one plugin."))
+                throw PluginError.invalidVersions(localized("Only installed web extensions can be packages of one plugin."))
             }
-            guard plugin.counterpart == nil else { throw PluginError.invalidVersions(localized("\u{201C}\(plugin.manifest.name)\u{201D} is already one of two versions.")) }
+            guard plugin.counterpart == nil else { throw PluginError.invalidVersions(localized("\u{201C}\(plugin.manifest.name)\u{201D} is already one of two packages.")) }
             return plugin
         }
         if members.count == 2, let refusal = proofRefusal(joining: members[0].manifest, proof: members[0].proof, with: members[1]) {
@@ -1276,14 +1401,14 @@ public final class PluginManager: ObservableObject {
         let running = runtimes[.webExtension]?.engines ?? [:]
         for engine in PluginEngineVersions.engines {
             guard let plugin = members.first(where: { $0.id == versions.versions[engine] }) else { continue }
-            guard running[engine] != nil else { throw PluginError.invalidVersions(localized("\(engine.displayName) runs no web extensions on this Mac, so no version can run on it.")) }
+            guard running[engine] != nil else { throw PluginError.invalidVersions(localized("\(engine.displayName) runs no web extensions on this Mac, so no package can run on it.")) }
             switch plugin.engineChecks[engine] {
             case true?:
                 continue
             case false?:
-                throw PluginError.invalidVersions(localized("\(engine.displayName) does not run \u{201C}\(plugin.manifest.name)\u{201D}, so it cannot be the \(engine.displayName) version."))
+                throw PluginError.invalidVersions(localized("\(engine.displayName) does not run \u{201C}\(plugin.manifest.name)\u{201D}, so it cannot be the package for \(engine.displayName)."))
             case nil:
-                throw PluginError.invalidVersions(localized("\(engine.displayName) has not checked \u{201C}\(plugin.manifest.name)\u{201D} yet, so it cannot be the \(engine.displayName) version."))
+                throw PluginError.invalidVersions(localized("\(engine.displayName) has not checked \u{201C}\(plugin.manifest.name)\u{201D} yet, so it cannot be the package for \(engine.displayName)."))
             }
         }
         guard let lead = plugins.first(where: { versions.plugins.contains($0.id) }) else { return }
@@ -1311,7 +1436,7 @@ public final class PluginManager: ObservableObject {
     public func separate(_ id: PluginID) throws {
         guard let plugin = plugins.first(where: { $0.id == id }), let counterpart = plugins.first(where: { $0.id == plugin.counterpart }) else { return }
         guard plugin.manifest.id != counterpart.manifest.id else {
-            throw PluginError.invalidVersions(localized("Both versions of \u{201C}\(leadVersion(of: id)?.manifest.name ?? plugin.manifest.name)\u{201D} have one identifier, which each engine loads only once, so they stay one plugin. Remove a version instead."))
+            throw PluginError.invalidVersions(localized("Both packages of \u{201C}\(leadVersion(of: id)?.manifest.name ?? plugin.manifest.name)\u{201D} have one identifier, which each engine loads only once, so they stay one plugin. Remove a package instead."))
         }
         dropRecords(naming: [plugin.id, counterpart.id])
         for index in syncedItems.indices where syncedItems[index].id == plugin.id.rawValue || syncedItems[index].id == counterpart.id.rawValue {

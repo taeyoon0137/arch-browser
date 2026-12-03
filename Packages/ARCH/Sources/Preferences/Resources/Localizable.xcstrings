@@ -301,16 +301,6 @@
         }
       }
     },
-    "%@ version" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전"
-          }
-        }
-      }
-    },
     "%@ was stopped." : {
       "localizations" : {
         "ko" : {
@@ -1061,6 +1051,16 @@
         }
       }
     },
+    "All Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 Persona"
+          }
+        }
+      }
+    },
     "All Sites" : {
       "localizations" : {
         "ko" : {
@@ -1207,6 +1207,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Touch ID 또는 암호로 허용됨"
+          }
+        }
+      }
+    },
+    "Also Install In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 설치할 Persona"
           }
         }
       }
@@ -1541,12 +1551,12 @@
         }
       }
     },
-    "Arch shows the two as one plugin with a version for each engine, and each engine runs only its version. Each version keeps its own access and storage." : {
+    "Arch shows the two as one plugin with a package for each engine, and each engine runs only its package. Each package keeps its own access and storage." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arch가 두 항목을 엔진별 버전이 있는 하나의 플러그인으로 표시하며, 각 엔진은 자신의 버전만 실행합니다. 각 버전은 자체 접근 권한과 저장 공간을 유지합니다."
+            "value" : "Arch가 두 항목을 엔진별 패키지가 있는 하나의 플러그인으로 표시하며, 각 엔진은 자신용 패키지만 실행합니다. 각 패키지는 자체 접근 권한과 저장 공간을 유지합니다."
           }
         }
       }
@@ -1721,12 +1731,12 @@
         }
       }
     },
-    "Both versions’ files, storage, and saved secrets in this Persona are deleted." : {
+    "Both packages’ files, storage, and saved secrets in this Persona are deleted." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Persona에 있는 두 버전의 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
+            "value" : "이 Persona에 있는 두 패키지의 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
           }
         }
       }
@@ -2041,22 +2051,22 @@
         }
       }
     },
-    "Choose the %@ version of “%@”." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%2$@”의 %1$@ 버전을 선택하세요."
-          }
-        }
-      }
-    },
     "Choose the model for this hook." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 훅의 모델을 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose the package for %@ of “%@”." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”의 %1$@용 패키지를 선택하세요."
           }
         }
       }
@@ -2267,6 +2277,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "복사"
+          }
+        }
+      }
+    },
+    "Could not install in %@: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@에 설치하지 못했습니다: %2$@"
           }
         }
       }
@@ -2561,6 +2581,16 @@
         }
       }
     },
+    "Each checked Persona gets the same files with the access this Persona granted, without another review. Settings and website data stay separate in each Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "체크한 Persona마다 이 Persona에서 허용한 접근 권한으로 같은 파일을 다시 검토하지 않고 설치합니다. 설정과 웹사이트 데이터는 Persona마다 따로 유지됩니다."
+          }
+        }
+      }
+    },
     "Each line is a JSON object. Enter the dotted path of each field the tool prints; a number picks an array element. Lines that are not JSON are skipped, and the final text is used when no delta arrives." : {
       "localizations" : {
         "ko" : {
@@ -2761,6 +2791,136 @@
         }
       }
     },
+    "Install Package for %@…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@용 패키지 설치…"
+          }
+        }
+      }
+    },
+    "Install as the package for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@용 패키지로 설치"
+          }
+        }
+      }
+    },
+    "Install in Other Personas…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 Persona에도 설치…"
+          }
+        }
+      }
+    },
+    "Install the Package for %@ of “%@” from the Web Store" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어에서 “%2$@”의 %1$@용 패키지 설치"
+          }
+        }
+      }
+    },
+    "Install the Package for %@ of “%@”?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”의 %1$@용 패키지를 설치하겠습니까?"
+          }
+        }
+      }
+    },
+    "Install “%@” in Other Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 다른 Persona에 설치"
+          }
+        }
+      }
+    },
+    "Installed already" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 설치됨"
+          }
+        }
+      }
+    },
+    "Installed in %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 설치했습니다."
+          }
+        }
+      }
+    },
+    "Installing in the other Personas…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 Persona에 설치하는 중…"
+          }
+        }
+      }
+    },
+    "It runs on %@ tabs. Its developer may offer a separate package for %@; install it to use “%@” on %@ tabs too." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 탭에서 실행됩니다. 개발자가 %2$@용 별도 패키지를 제공할 수 있으며, 이를 설치하면 %4$@ 탭에서도 “%3$@” 플러그인을 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Its files, storage, and saved secrets in this Persona are deleted. The other package stays installed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다. 다른 패키지는 설치된 상태로 남습니다."
+          }
+        }
+      }
+    },
+    "Other Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 Persona"
+          }
+        }
+      }
+    },
+    "Package for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@용 패키지"
+          }
+        }
+      }
+    },
     "Pinned tabs per row" : {
       "localizations" : {
         "ko" : {
@@ -2847,16 +3007,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "파일"
-          }
-        }
-      }
-    },
-    "Files of the %@ Version" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전의 파일"
           }
         }
       }
@@ -3181,26 +3331,6 @@
         }
       }
     },
-    "Install %@ Version…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전 설치…"
-          }
-        }
-      }
-    },
-    "Install Both Versions of “%@”?" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”의 두 버전을 모두 설치하겠습니까?"
-          }
-        }
-      }
-    },
     "Install Command-Line Tools?" : {
       "localizations" : {
         "ko" : {
@@ -3251,16 +3381,6 @@
         }
       }
     },
-    "Install as the %@ version" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전으로 설치"
-          }
-        }
-      }
-    },
     "Install copies Arch's skill into the folder that Claude Code or Codex reads, so that their sessions in a terminal know how to use Arch; new sessions read it. Arch replaces and removes only its own copies that nobody changed. Codex also reads skills under CODEX_HOME, but lists a skill found in both folders twice, so Arch writes only to ~/.agents/skills, and not while a skill of that name is under CODEX_HOME." : {
       "localizations" : {
         "ko" : {
@@ -3291,16 +3411,6 @@
         }
       }
     },
-    "Install in Another Persona" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 Persona에 설치"
-          }
-        }
-      }
-    },
     "Install links both tools into a folder on your PATH inside your home folder, ~/.local/bin first, so that terminals and agents run them by name; Arch replaces and removes only links into Arch. Arch never edits Claude Code's or Codex's settings: run the Claude Code command in a terminal, or add the table to Codex's config.toml. Either reaches Arch only while Allow Outside Clients is on." : {
       "localizations" : {
         "ko" : {
@@ -3317,26 +3427,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "폴더, .zip 아카이브, .crx 파일 또는 웹 스토어에서 설치하세요."
-          }
-        }
-      }
-    },
-    "Install the %@ Version of “%@” from the Web Store" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹 스토어에서 “%2$@”의 %1$@ 버전 설치"
-          }
-        }
-      }
-    },
-    "Install the %@ Version of “%@”?" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%2$@”의 %1$@ 버전을 설치하겠습니까?"
           }
         }
       }
@@ -3421,16 +3511,6 @@
         }
       }
     },
-    "Installs the %@ versions together as one plugin." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전을 하나의 플러그인으로 함께 설치합니다."
-          }
-        }
-      }
-    },
     "Install…" : {
       "localizations" : {
         "ko" : {
@@ -3487,16 +3567,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다운로드만 열었을 때"
-          }
-        }
-      }
-    },
-    "It runs on %@ tabs. Its developer may offer a separate version for %@; install it to use “%@” on %@ tabs too." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 탭에서 실행됩니다. 개발자가 %2$@용 별도 버전을 제공할 수 있으며, 이를 설치하면 %4$@ 탭에서도 “%3$@” 플러그인을 사용할 수 있습니다."
           }
         }
       }
@@ -3567,16 +3637,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Persona에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다."
-          }
-        }
-      }
-    },
-    "Its files, storage, and saved secrets in this Persona are deleted. The other version stays installed." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 Persona에 있는 파일, 저장 공간, 저장된 비밀 정보가 삭제됩니다. 다른 버전은 설치된 상태로 남습니다."
           }
         }
       }
@@ -5241,6 +5301,26 @@
         }
       }
     },
+    "Remove Package" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 제거"
+          }
+        }
+      }
+    },
+    "Remove Package…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 제거…"
+          }
+        }
+      }
+    },
     "Remove Provider…" : {
       "localizations" : {
         "ko" : {
@@ -5271,26 +5351,6 @@
         }
       }
     },
-    "Remove Version" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "버전 제거"
-          }
-        }
-      }
-    },
-    "Remove Version…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "버전 제거…"
-          }
-        }
-      }
-    },
     "Remove row %lld" : {
       "localizations" : {
         "ko" : {
@@ -5301,12 +5361,12 @@
         }
       }
     },
-    "Remove the %@ Version of “%@”?" : {
+    "Remove the Package for %@ of “%@”?" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%2$@”의 %1$@ 버전을 제거하겠습니까?"
+            "value" : "“%2$@”의 %1$@용 패키지를 제거하겠습니까?"
           }
         }
       }
@@ -5821,12 +5881,12 @@
         }
       }
     },
-    "Separate Versions" : {
+    "Separate Packages" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "버전 분리"
+            "value" : "패키지 분리"
           }
         }
       }
@@ -6031,12 +6091,32 @@
         }
       }
     },
+    "Skip %lld Remaining" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 %lld개 건너뛰기"
+          }
+        }
+      }
+    },
     "Skipped" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "건너뜀"
+          }
+        }
+      }
+    },
+    "Skipped %@, which had it already." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에는 이미 있어 건너뛰었습니다."
           }
         }
       }
@@ -6351,22 +6431,22 @@
         }
       }
     },
-    "The %@ Version" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 버전"
-          }
-        }
-      }
-    },
     "The Keychain did not give the key of hooks.json, so no hook runs: %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "키체인이 hooks.json의 키를 제공하지 않아 훅이 실행되지 않습니다: %@"
+          }
+        }
+      }
+    },
+    "The Package for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@용 패키지"
           }
         }
       }
@@ -6387,6 +6467,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "arch-browser 스킬은 에이전트에게 Arch 사용법을 알려 주며, arch-cli 위치는 다음과 같습니다."
+          }
+        }
+      }
+    },
+    "The checked Personas get the same files with the access above, without asking again. Settings and website data stay separate in each Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "체크한 Persona에도 같은 파일을 위 접근 권한으로 다시 묻지 않고 설치합니다. 설정과 웹사이트 데이터는 Persona마다 따로 유지됩니다."
+          }
+        }
+      }
+    },
+    "The checked Personas get this package with the access above, added to their copy of the same plugin, without asking again. Settings and website data stay separate in each Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "체크한 Persona의 같은 플러그인에 이 패키지를 위 접근 권한으로 다시 묻지 않고 추가합니다. 설정과 웹사이트 데이터는 Persona마다 따로 유지됩니다."
           }
         }
       }
@@ -6621,12 +6721,12 @@
         }
       }
     },
-    "This may be the %@ version of “%@”, which runs on %@ tabs. Arch can show the two as one plugin." : {
+    "This may be the package for %@ of “%@”, which runs on %@ tabs. Arch can show the two as one plugin." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%3$@ 탭에서 실행되는 “%2$@”의 %1$@ 버전일 수 있습니다. Arch에서 두 항목을 하나의 플러그인으로 표시할 수 있습니다."
+            "value" : "%3$@ 탭에서 실행되는 “%2$@”의 %1$@용 패키지일 수 있습니다. Arch에서 두 항목을 하나의 플러그인으로 표시할 수 있습니다."
           }
         }
       }
@@ -6861,12 +6961,12 @@
         }
       }
     },
-    "Update the %@ Version of “%@”?" : {
+    "Update the Package for %@ of “%@”?" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%2$@”의 %1$@ 버전을 업데이트하겠습니까?"
+            "value" : "“%2$@”의 %1$@용 패키지를 업데이트하겠습니까?"
           }
         }
       }

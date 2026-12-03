@@ -46,6 +46,10 @@ final class EngineRuntime {
     public private(set) var needsFullSidebarSync: Bool
     /// The folder that holds every file the session keeps: `session.json`, Chromium's profiles in `Cache/Chromium`, the plugins, the browser import's record, and the files of `history`, `sitePermissions`, and `siteSearch`. WebKit keeps its website data where the system puts it for the app.
     public let userDataDirectory: URL
+    /// Whether the profile folder `directory` holds a saved session, read before a session starts there: false for a new profile, as at Arch's first launch.
+    nonisolated public static func hasSavedSession(in directory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: SessionStore.fileURL(in: directory).path)
+    }
     /// The pages visited in each Persona, apart. The tabs record their pages in their own Persona, and the palette, the History window, agents, plugins, and imports read and add pages of one Persona.
     public let history: HistoryStore
     /// The remembered answers to websites' permission requests, each Persona's own (Persona rule 6), which Settings ▸ Websites changes.
@@ -107,10 +111,14 @@ final class EngineRuntime {
     /// The app sets this to open the built-in terminal with a Claude Code or Codex provider's sign-in typed, for the agent panel's Sign In.
     public var signInToAgentTool: ((AIProviderID) -> Void)?
     public var showAgentModelSettings: ((AgentModelSettingsPage) -> Void)?
-    /// The app sets this to open Settings ▸ Plugins at a plugin in a Persona with the open panel for the plugin's version for an engine, for Install <Engine> Version… in the site settings popover, with the tab's space, which the review names with the Persona.
+    /// The app sets this to open Settings ▸ Plugins at a plugin in a Persona with the open panel for the plugin's version for an engine, for Install Package for <Engine>… in the site settings popover, with the tab's space, which the review names with the Persona.
     public var installEngineVersion: ((Persona.ID, Space.ID?, PluginID, EngineKind) -> Void)?
     /// The app sets this to open Settings ▸ Plugins at a Persona with the store sheet started for an extension identifier, for the Web Store's entry points in the site settings popover and the palette (`docs/web-store.md`, Entry points), with the space of the tab or the window, which the review names with the Persona.
     public var installFromWebStore: ((Persona.ID, Space.ID?, String) -> Void)?
+    /// The app sets this to open Settings ▸ Plugins with the store sheet started for each install in turn, the next once the review before it closes, for the extensions a browser import brings.
+    public var installAllFromWebStore: (([WebStoreInstall]) -> Void)?
+    /// Posted when the store sheet that `installFromWebStore` started closes, installed, cancelled, or failed, with the extension identifier under `storeID` and the Persona under `persona` in its user info.
+    public static let webStoreInstallDidEndNotification = Notification.Name("ARCHWebStoreInstallDidEnd")
     /// Downloads extensions from the Web Store and stages them in any Persona's plugins, and keeps each Persona's update check for the run (`docs/web-store.md`).
     public let webStore: WebStoreInstaller
     /// `NativeMessagingHosts/` in `userDataDirectory`, which every Persona's web extensions reach native apps through, with Arch's links to the host manifests that native app vendors install for other browsers, and the proof gate on them (`docs/password-managers.md`).
@@ -2877,7 +2885,7 @@ final class EngineRuntime {
 
     // MARK: Browser import
 
-    /// Adds what a profile of another browser brings to `destination`, leaving out what is there already (see `SidebarImport.Plan`): the Persona when it is new, the spaces, pinned folders, and favorites, and the pinned tabs, each in the default engine without its page until the user opens it, and saved at its imported address (bookmark rule 2). `record` then holds what the row brought in place of the profile's earlier entry, and no longer the IDs of items that are gone; the caller writes it once every row is in. Returns what the row added.
+    /// Adds what a profile of another browser brings to `destination`, leaving out what is there already (see `SidebarImport.Plan`): the Persona when it is new, the spaces, pinned folders, tab groups' folders, and favorites, the pinned tabs, each saved at its imported address (bookmark rule 2), and the open tabs, all in the default engine without their pages until the user opens them, as restored tabs wait. `record` then holds what the row brought in place of the profile's earlier entry, and no longer the IDs of items that are gone; the caller writes it once every row is in. Returns what the row added.
     public func addImport(_ row: SidebarImport, to destination: SidebarImport.Destination, record: inout SidebarImport.Record) -> SidebarImport.Counts {
         let plan = SidebarImport.Plan(row, to: destination, entry: record.entry(for: row.profile), in: importSidebar)
         if let persona = plan.newPersona {
@@ -2894,18 +2902,64 @@ final class EngineRuntime {
             tab.takeImport(pinned)
             return tab
         }
-        appendJoiningPins(importedTabs)
+        let openedTabs = plan.openTabs.map { open in
+            let page = UnloadedWebContents(url: open.url, title: open.title, engine: engine, state: nil)
+            let tab = makeTab(page, id: open.id, spaceID: spaceID(open.spaceID, orPreferredIn: plan.personaID), personaID: plan.personaID, pinned: false)
+            tab.folderID = open.folderID
+            return tab
+        }
+        appendJoiningPins(importedTabs + openedTabs)
         record.update(plan.entry)
         record.removeGoneItems(in: importSidebar)
         return plan.counts
     }
 
-    /// Appends pinned tabs that join at their saved pages, from browser import or sidebar sync. The hooks post no new tab for them: the event source passes over restored tabs as they join, which `tabs` reports before it changes. Their first load is then the user's, as a closed pinned tab's is: a visit, and a file downloads.
+    /// Appends pinned tabs that join at their saved pages, from browser import or sidebar sync, and the open tabs that browser import brings. The hooks post no new tab for them: the event source passes over restored tabs as they join, which `tabs` reports before it changes. Their first load is then the user's, as a closed pinned tab's is: a visit, and a file downloads.
     private func appendJoiningPins(_ joining: [Tab]) {
         guard !joining.isEmpty else { return }
         joining.forEach { $0.isRestored = true }
         tabs.append(contentsOf: joining)
         joining.forEach { $0.isRestored = false }
+    }
+
+    /// Adds imported cookies to the Persona's store in its default engine, which its cookie copies carry to its other engine: those whose name, domain, and path the store lacks, so that a sign-in the Persona has stays. Completes with how many it added, 0 when no engine starts for the Persona.
+    public func importCookies(_ cookies: [EngineCookie], into personaID: Persona.ID, completion: @escaping (Int) -> Void) {
+        guard !cookies.isEmpty, let runtime = runtime(for: defaultEngine, in: personaID) else { return completion(0) }
+        runtime.browser.allCookies { [weak self] held in
+            let heldKeys = Set(held.map(CookieSync.CookieKey.init))
+            var added: Set<CookieSync.CookieKey> = []
+            let adding = cookies.filter { added.insert(CookieSync.CookieKey($0)).inserted && !heldKeys.contains(CookieSync.CookieKey($0)) }
+            guard !adding.isEmpty else { return completion(0) }
+            runtime.browser.setCookies(adding) {
+                self?.personaEngines[personaID]?.cookieSync.scheduleCopy(from: runtime.kind)
+                completion(adding.count)
+            }
+        }
+    }
+
+    /// Adds imported answers to websites' permission requests to the Persona: each origin's answer for a type the Persona has not answered. Returns how many it added.
+    public func importPermissionAnswers(_ answers: [(origin: String, type: EnginePermissionType, decision: SitePermissionStore.Decision)], into personaID: Persona.ID) -> Int {
+        var added = 0
+        for answer in answers where SitePermissionStore.remembers(answer.type) && sitePermissions.decision(for: answer.type, origin: answer.origin, in: personaID) == nil {
+            sitePermissions.set(answer.decision, for: [answer.type], origin: answer.origin, in: personaID)
+            added += 1
+        }
+        return added
+    }
+
+    /// Remembers imported zoom factors for the hosts that have none, as zooming a page there would, and applies them to open tabs. Returns how many it added.
+    public func importZoomFactors(_ imported: [String: Double]) -> Int {
+        let defaults = UserDefaults.standard
+        var factors = defaults.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
+        var added = 0
+        for (host, factor) in imported where factors[host] == nil && abs(factor - 1) >= 0.001 && factor > 0 {
+            factors[host] = factor
+            added += 1
+        }
+        guard added > 0 else { return 0 }
+        defaults.set(factors, forKey: Self.zoomFactorsKey)
+        allTabs.forEach(applyZoom)
+        return added
     }
 
     /// The sidebar as the browser import's plan resolves a row against it.
@@ -3468,15 +3522,43 @@ extension BrowserSession {
     private func copyPlugins(from source: Persona.ID, to target: Persona.ID) async throws {
         let from = plugins(in: source), into = plugins(in: target)
         for plugin in from.plugins where !into.plugins.contains(where: { $0.manifest.id == plugin.manifest.id }) {
-            guard let copy = from.packageForCopy(of: plugin.id) else { continue }
-            let package = try await into.stage(copy)
-            do {
-                try into.install(package, grant: plugin.grant, isEnabled: plugin.isEnabled)
-            } catch {
-                into.discard(package)
-                throw error
-            }
+            try await copy(plugin, from: from, into: into)
         }
+    }
+
+    /// Installs `plugin` of `from` in `into` from its package, with its grant, its on or off choice, and the origin and proof its install recorded, so that an extension from the Web Store stays one, with its updates, and does not point at `from`'s folder. Returns false, installing nothing, for a plugin that cannot be copied from its package.
+    @discardableResult
+    private func copy(_ plugin: InstalledPlugin, from: PluginManager, into: PluginManager) async throws -> Bool {
+        guard let copy = from.packageForCopy(of: plugin.id) else { return false }
+        let package = try await into.stage(copy)
+        do {
+            try into.install(package, grant: plugin.grant, isEnabled: plugin.isEnabled)
+        } catch {
+            into.discard(package)
+            throw error
+        }
+        return true
+    }
+
+    /// The Personas that onboarding's Install in Every Persona copies a plugin to from `source`: every other Persona but the Agents Persona, in order.
+    public func pluginCopyTargets(from source: Persona.ID) -> [Persona] {
+        personas.filter { $0.id != source && $0.id != agentOnlyPersonaID }
+    }
+
+    /// Installs the Web Store extension `storeID` of `source`, a pair with both packages, in each of `pluginCopyTargets(from:)` through `copyPlugin(_:from:to:)`: with its grant and its on or off choice, without its storage or secrets. Returns what each Persona got, with the reason of each failure; nothing when `source` lacks the extension.
+    public func copyStoreExtension(_ storeID: String, from source: Persona.ID) async -> PluginCopyResult {
+        guard let plugin = WebStoreInstaller.installedPlugin(of: storeID, among: plugins(in: source).plugins) else { return PluginCopyResult() }
+        return await copyPlugin(plugin.id, from: source, to: pluginCopyTargets(from: source).map(\.id))
+    }
+
+    /// Whether the Persona has the Web Store extension `storeID`.
+    public func hasStoreExtension(_ storeID: String, in persona: Persona.ID) -> Bool {
+        WebStoreInstaller.installedPlugin(of: storeID, among: plugins(in: persona).plugins) != nil
+    }
+
+    /// The Personas among `pluginCopyTargets(from:)` that lack the Web Store extension `storeID`.
+    public func personasLacking(storeExtension storeID: String, besides source: Persona.ID) -> [Persona] {
+        pluginCopyTargets(from: source).filter { !hasStoreExtension(storeID, in: $0.id) }
     }
 
     /// Moves the pinned and open tabs and the folders of the space `sourceID`, except agents' folders and tabs and small windows' tabs, to `spaceID` of the Persona `personaID`, after its own, as other items: each folder takes a new ID with its tree, and each tab a new ID with a stand-in at its address in that Persona, which loads in the Persona's profile once a window shows it, so a tab's page and its back and forward list stay behind. A tab keeps its saved page, name, folder, and engine, and a window that selected it selects its new tab. A tab's Persona never changes (risk R11 of `docs/windows-personas.md`), and new IDs make the move a sync's new records and deletions.

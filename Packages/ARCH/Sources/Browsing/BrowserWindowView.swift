@@ -357,11 +357,15 @@ struct PageFrameShape: InsettableShape {
 }
 
 /// Shows the system's translucent window material, the one Apple's own sidebars use, under a wash of the current space's tint at the theme's strength.
-struct SpaceBackgroundView: View {
+public struct SpaceBackgroundView: View {
     var cornerRadius: CGFloat = 0
     @Environment(\.spaceTheme) private var theme
 
-    var body: some View {
+    public init(cornerRadius: CGFloat = 0) {
+        self.cornerRadius = cornerRadius
+    }
+
+    public var body: some View {
         ZStack {
             WindowMaterialView(cornerRadius: cornerRadius)
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
