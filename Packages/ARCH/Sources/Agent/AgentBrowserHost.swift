@@ -316,6 +316,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func hasPrivatePluginSession(_ id: UUID) -> Bool
     /// Shows the tab in a main window, without moving it out of its folder: for Take Over, `hand_to_user`, and the panel's steps.
     func showTab(_ tabID: UUID)
+    /// Shows the tab as `showTab` does, for `hand_to_user`, and returns what puts the window back on the tab and space it showed before, or nil when nothing moved. The restore does nothing once the window no longer shows the handed tab, as when the user went elsewhere meanwhile.
+    func showTabRestorably(_ tabID: UUID) -> (@MainActor () -> Void)?
+    /// For `hand_to_user` on an agent tab: shows the tab in a small window of its own or in the agent panel, leaving the main windows' selections as they are, and returns what gives it back to its folder, at its place there; nil for `.mainWindow` and any other tab, which `showTabRestorably` shows. The return does nothing once the user moved or closed the tab.
+    func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)?
     /// Keeps a finished hook run's remaining agent tabs as user tabs.
     func releaseAgentTabs(of ownerID: UUID)
     /// The downloads the owner's agent tabs started, which the user allowed.
@@ -375,6 +379,11 @@ public extension AgentBrowserHost {
     func privateTabs(in sessionID: UUID) -> [AgentTabInfo] { userTabs(in: sessionID) }
     func hasPrivatePluginSession(_ id: UUID) -> Bool { hasPrivateSession(id) }
     func releaseAgentTabs(of ownerID: UUID) {}
+    func showTabRestorably(_ tabID: UUID) -> (@MainActor () -> Void)? {
+        showTab(tabID)
+        return nil
+    }
+    func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? { nil }
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }

@@ -5,6 +5,7 @@
 // Leading-slash requests reach the model as ordinary task text, including requests to use a user skill.
 import AgentControl
 import AI
+import Controls
 import SwiftUI
 
 /// The settings page that can make a model available to a draft.
@@ -28,12 +29,19 @@ public struct AgentPanelActions {
     public var toggleConversations: (() -> Void)?
     /// The window's currently selected tab, including after the panel opened.
     public var currentTabID: (() -> UUID?)?
+    /// A tab's icon as the sidebar draws it, for the "@" list; nil, or nil for a tab, shows the sidebar's globe.
+    public var tabIcon: ((UUID) -> AnyView?)?
+    /// The live page of the tab with this ID while `hand_to_user` hands it to the user in this window's agent panel, drawn inside its hand-off card as an output block; nil, or nil for a tab, draws none.
+    public var handedPage: ((UUID) -> AnyView?)?
 
     public init(formatReply: @escaping (String) -> AttributedString, openLink: @escaping (URL) -> Void, showTab: @escaping (UUID) -> Void,
                 openAISettings: @escaping () -> Void, signIn: @escaping (AIProviderID) -> Void,
                 openModelSettings: ((AgentModelSettingsPage) -> Void)? = nil, showReadTab: ((UUID) -> Void)? = nil, newTask: (() -> Void)? = nil,
-                toggleConversations: (() -> Void)? = nil, currentTabID: (() -> UUID?)? = nil) {
+                toggleConversations: (() -> Void)? = nil, currentTabID: (() -> UUID?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil,
+                handedPage: ((UUID) -> AnyView?)? = nil) {
+        self.handedPage = handedPage
         self.currentTabID = currentTabID
+        self.tabIcon = tabIcon
         self.newTask = newTask
         self.toggleConversations = toggleConversations
         self.formatReply = formatReply
@@ -101,7 +109,7 @@ public struct AgentReaderExcerpt: Equatable {
     @Published public var text: String
     @Published public var mentionedTabs: [AgentTabInfo] = []
     public let mentionDraft = AgentMentionDraft()
-    public let greeting = AgentGreeting()
+    private var fixedGreeting: String?
     @Published public var attachesTab = true
     @Published var sharesExcerpt = false
     @Published var usesAgentsPersona = false
@@ -153,6 +161,22 @@ public struct AgentReaderExcerpt: Equatable {
         }
     }
 
+    /// The greeting this draft shows: the store's greeting the first time it is shown, kept while the panel stays open, also when the draft moves to another window or its composer is rebuilt.
+    public func greeting(from store: AgentGreeting = .shared) -> String {
+        if let fixedGreeting { return fixedGreeting }
+        let text = store.textForNewDraft()
+        fixedGreeting = text
+        return text
+    }
+
+    /// Whether the draft holds the greeting it showed.
+    public var keepsGreeting: Bool { fixedGreeting != nil }
+
+    /// Lets a draft the panel reopens take the store's current greeting, so that one written hours earlier never returns.
+    public func releaseGreeting() {
+        fixedGreeting = nil
+    }
+
     public func chooseModel(_ model: AIModelRef?) {
         hasChosenModel = true
         pendingDefaultModel = nil
@@ -197,7 +221,6 @@ public struct AgentComposer: View {
     private let permissionNote: String?
     let didStart: (AgentSession) -> Void
     @State private var isTaskFocused = false
-    @ObservedObject private var greeting: AgentGreeting
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let accessNamespace: Namespace.ID?
     @State private var suggestionsVisible = false
@@ -215,7 +238,6 @@ public struct AgentComposer: View {
         self.actions = actions
         self.permissionNote = permissionNote
         self.accessNamespace = accessNamespace
-        self.greeting = context.greeting
         self.didStart = didStart
         let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab(allowsAI: AIService.shared.settings.allowsAI(on:)) : nil
         _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab))
@@ -233,9 +255,9 @@ public struct AgentComposer: View {
             VStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if models.isEmpty {
-                    modelSetup
+                    modelSetupNote
                 } else {
-                    Text(greeting.text)
+                    Text(context.greeting())
                         .font(.title3.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .opacity(isLeaving ? 0 : 1)
@@ -247,24 +269,24 @@ public struct AgentComposer: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
-            if !models.isEmpty, context.text.isEmpty, !suggestions.isEmpty {
+            // The suggestions stay while the user types and leave with the greeting when the task is sent.
+            if models.isEmpty {
+                modelSetupAction
+            } else if !suggestions.isEmpty {
                 suggestionList
             }
             inputBox
         }
         .onAppear {
             isTaskFocused = true
-            suggestionsVisible = true
+            // Revealed on the next pass, so the rows are drawn hidden first and their staggered entrance plays.
+            DispatchQueue.main.async { suggestionsVisible = true }
         }
         .onChange(of: service.canChangeSettings) { _, _ in context.applyDefaults(from: service) }
         .task(id: settings.agentModelSources) {
             await AIService.shared.refreshAgentModels()
             guard !Task.isCancelled else { return }
             context.applyDefaults(from: service)
-            guard let model = selectedModel, let client = service.dependencies.titleClient else { return }
-            AIService.shared.register(AgentGreeting.feature)
-            await greeting.loadOnce(client: client, selectedModel: model, providers: settings.providers,
-                                    fastModels: settings.route(for: .tier(.fast)).models)
         }
         .task(id: suggestionSource) { await loadSuggestions() }
     }
@@ -305,8 +327,8 @@ public struct AgentComposer: View {
                         guard pickedSuggestion != nil else { return false }
                         pickedSuggestion = nil
                         return true
-                    })
-                HStack(spacing: 12) {
+                    }, skills: { AgentSkillChoices.choices(for: nil) }, tabIcon: actions.tabIcon)
+                HStack(spacing: 4) {
                     AgentAttachButton(draft: $context.text)
                     AgentModelControls(service: service, models: models, model: selectedModel, effort: context.effort,
                         chooseModel: { context.chooseModel($0) }, chooseEffort: { context.chooseEffort($0) },
@@ -321,7 +343,8 @@ public struct AgentComposer: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+            // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
+            .archFieldChrome(cornerRadius: 16, isFocused: false)
             .modifier(AgentDropTarget(draft: $context.text))
         }
         .padding(.horizontal, 16)
@@ -387,20 +410,17 @@ public struct AgentComposer: View {
                             .monospacedDigit()
                             .foregroundStyle(.tertiary)
                     }
-                    .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(pickedSuggestion == index ? Color(nsColor: .quaternarySystemFill) : .clear))
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                // A row of the panel's lists: the row fill under the pointer, and the selection fill on the suggestion the keys picked.
+                .buttonStyle(.archRow(.compact, isSelected: pickedSuggestion == index))
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.option, .command])
                 .disabled(selectedModel == nil)
                 .accessibilityLabel(task)
                 .accessibilityHint(localized("Starts this task"))
-                .opacity(suggestionsVisible ? 1 : 0)
-                .blur(radius: suggestionsVisible || reduceMotion ? 0 : 5)
-                .offset(y: suggestionsVisible || reduceMotion ? 0 : 10)
+                .opacity(suggestionsVisible && !isLeaving ? 1 : 0)
+                .blur(radius: isLeaving ? 4 : suggestionsVisible || reduceMotion ? 0 : 5)
+                .offset(y: isLeaving ? -8 : suggestionsVisible || reduceMotion ? 0 : 10)
                 .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.3).delay(Double(index) * 0.045), value: suggestionsVisible)
             }
         }
@@ -425,24 +445,30 @@ public struct AgentComposer: View {
         }
     }
 
-    private var modelSetup: some View {
+    /// With no agent model, the greeting's place says what is missing, in the greeting's type, centered.
+    private var modelSetupNote: some View {
         let isEnabled = settings.route(for: .agent).isEnabled
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(spacing: 6) {
             Text(isEnabled ? localized("Connect an agent model in Settings ▸ AI") : localized("Agent Tasks is turned off"))
-                .font(.system(size: AgentPanelMetrics.bodySize, weight: .medium))
+                .font(.title3.weight(.semibold))
             Text(isEnabled ? localized("Choose an API-key model with tool calling, or sign in to Claude Code or Codex in Arch’s terminal.") : localized("Turn on Agent Tasks in Settings ▸ AI ▸ Features to continue."))
                 .font(.system(size: AgentPanelMetrics.supportingSize))
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(isEnabled ? localized("Open Providers") : localized("Open Features")) {
-                actions.openModelSettings(isEnabled ? .providers : .features)
-            }
-            .controlSize(.small)
         }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-
-
+    /// The way to Settings takes the suggestions' place, drawn as a suggestion row.
+    private var modelSetupAction: some View {
+        let isEnabled = settings.route(for: .agent).isEnabled
+        return AgentSetupRow(symbol: "gearshape",
+                             title: isEnabled ? localized("Open Providers") : localized("Open Features")) {
+            actions.openModelSettings(isEnabled ? .providers : .features)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
 
     /// The mode the user picked, or Settings' mode until the user picks one.
     private var chosenMode: AgentAccessLevel {
@@ -507,6 +533,7 @@ public struct AgentComposer: View {
                                               usesAgentsPersona: context.usesAgentsPersona)
         start.tabRange = chosenTabRange
         start.privateSessionID = context.privateSessionID
+        start.viewedTabID = actions.currentTabID
         start.reviewedDocument = explicitTab
         start.reviewedDocuments = mentions
         if context.sharesExcerpt, let excerpt = context.readerExcerpt, attached.contains(excerpt.tabID) { start.readerExcerpt = excerpt }
@@ -573,7 +600,7 @@ struct AgentAttachmentLabel: View {
         Button { showsAddress = true } label: {
             Text(verbatim: tab.attachmentLabel).lineLimit(1).truncationMode(.middle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.arch(.quiet, size: .small))
         .help(localized("Review tab address"))
         .accessibilityLabel(localized("Review tab: \(tab.attachmentLabel)"))
         .popover(isPresented: $showsAddress) {
@@ -603,17 +630,37 @@ struct AgentTabChip: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(tab.attachmentAddress ?? tab.title)
-            Button(action: remove) {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help(localized("Don\u{2019}t Attach This Tab"))
-            .accessibilityLabel(localized("Don\u{2019}t Attach This Tab"))
+            // A small icon button, as a tab row's close button; it sets the chip's 22-point height.
+            ArchIconButton(symbol: "xmark", label: localized("Don\u{2019}t Attach This Tab"), size: .small, action: remove)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(Color(nsColor: .quaternarySystemFill)))
+        .padding(.leading, 8)
+        .frame(height: ArchButtonSize.small.height)
+        .archCapsuleBox()
+    }
+}
+
+/// A suggestion-shaped row for the composer's one action when no model is connected: symbol, label, and the suggestions' padding and corner, filled while the pointer is over it.
+private struct AgentSetupRow: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11))
+                    .frame(width: 18)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.callout)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.vertical, 7)
+        }
+        .buttonStyle(.archRow(.compact))
+        .accessibilityLabel(title)
     }
 }

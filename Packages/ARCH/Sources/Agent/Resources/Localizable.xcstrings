@@ -231,6 +231,96 @@
         }
       }
     },
+    "Agent Panel" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 패널"
+          }
+        }
+      }
+    },
+    "Choose with ↑↓ and Return, or 1" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "↑↓와 Return 또는 1로 선택"
+          }
+        }
+      }
+    },
+    "Choose with ↑↓ and Return, or 1–%lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "↑↓와 Return 또는 1–%lld로 선택"
+          }
+        }
+      }
+    },
+    "Enter payment details in the handed tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넘겨받은 탭에서 결제 정보를 입력해 주세요"
+          }
+        }
+      }
+    },
+    "Enter payment details on this page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 결제 정보를 입력해 주세요"
+          }
+        }
+      }
+    },
+    "Enter the verification code in the handed tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넘겨받은 탭에서 인증 코드를 입력해 주세요"
+          }
+        }
+      }
+    },
+    "Enter the verification code on this page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 인증 코드를 입력해 주세요"
+          }
+        }
+      }
+    },
+    "Finish the step in the handed tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넘겨받은 탭에서 남은 단계를 진행해 주세요"
+          }
+        }
+      }
+    },
+    "Finish the step on this page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 남은 단계를 진행해 주세요"
+          }
+        }
+      }
+    },
     "Late night" : {
       "localizations" : {
         "ko" : {
@@ -251,6 +341,16 @@
         }
       }
     },
+    "Main Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 창"
+          }
+        }
+      }
+    },
     "Move a pinned tab" : {
       "localizations" : {
         "ko" : {
@@ -267,6 +367,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "핀을 옮김"
+          }
+        }
+      }
+    },
+    "No matching skills" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 스킬이 없습니다"
+          }
+        }
+      }
+    },
+    "Offered answers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제시된 답"
           }
         }
       }
@@ -341,6 +461,26 @@
         }
       }
     },
+    "Return to send · Shift-Return for a new line" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return 보내기 · Shift-Return 줄 바꿈"
+          }
+        }
+      }
+    },
+    "Scroll to Bottom" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맨 아래로 스크롤"
+          }
+        }
+      }
+    },
     "See and organize your tabs, folders, spaces, and pinned tabs in %@" : {
       "localizations" : {
         "ko" : {
@@ -357,6 +497,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 사이드바의 탭, 폴더, 핀 보기"
+          }
+        }
+      }
+    },
+    "Sign in in the handed tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넘겨받은 탭에서 로그인해 주세요"
+          }
+        }
+      }
+    },
+    "Sign in on this page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 로그인해 주세요"
+          }
+        }
+      }
+    },
+    "Skills" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스킬"
+          }
+        }
+      }
+    },
+    "Small Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 윈도우"
           }
         }
       }
@@ -4297,6 +4477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "원본 페이지가 변경되었거나 더 이상 공유되지 않습니다. 계속하려면 ‘읽기 도우미 발췌 공유’를 끄세요."
+          }
+        }
+      }
+    },
+    "The step in “%@” finished when the page reached the expected state" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 페이지가 예상한 상태가 되어 단계를 마침"
           }
         }
       }

@@ -1133,11 +1133,12 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         try session.send(request)
         try await log.wait { $0.contains("finished:completed") }
         // The recorded skill folder session passes the start check with its folder.
-        // Its process received only the one message.
+        // Its process received only the one message. The model list's prompt-free `initialize`, which describes the reported skills, runs in a process of its own on the same fake tool, so its line is left out.
         #expect(log.events.first == "ready:claude-haiku-5-5")
         #expect(log.text(ofTurn: 0) == "MARTEN")
-        #expect(cli.text("stdin.log").split(separator: "\n").count == 1)
-        let sent = try #require(try JSONSerialization.jsonObject(with: Data(cli.text("stdin.log").utf8)) as? [String: Any])
+        let messages = cli.text("stdin.log").split(separator: "\n").filter { !$0.contains("\"request_id\":\"arch-models\"") }
+        #expect(messages.count == 1)
+        let sent = try #require(try JSONSerialization.jsonObject(with: Data((messages.first ?? "").utf8)) as? [String: Any])
         let content = try #require((sent["message"] as? [String: Any])?["content"] as? [[String: Any]])
         let text = try #require(content.first?["text"] as? String)
         #expect(!text.hasPrefix("/") && text.hasSuffix(request))

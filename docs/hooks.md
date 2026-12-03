@@ -242,7 +242,7 @@ public enum HookPageLoads: String, Codable, Hashable, Sendable {
 }
 
 public enum HookAddressChanges: String, Codable, Hashable, Sendable {
-    /// The default, so that a single-page site's own address changes start nothing.
+    /// The default, so that a single-page site's own address changes start nothing. A new site is another host as `SiteEquivalents` compares sites, so a move to another subdomain starts the hook.
     case newHost
     case any
 }
@@ -475,7 +475,7 @@ What VII.25 decided while building the registry:
 ```
 
 - Outcomes: `completed`, `failed` with a code, `timedOut`, `cancelled`, and `skipped` with `loop`, `dailyLimit`, or `budget`; `rateLimit` and `dropped` appear only in older logs. A hook past a limit logs one skip for it a minute, `budget`, or a day, `dailyLimit`.
-- Entries never hold page text, titles, assigned names, prompts, replies, script output, or an address's path or query. The site is the page's registrable domain, as in the agents' log (`AgentActivityEntry.site(of:)`).
+- Entries never hold page text, titles, assigned names, prompts, replies, script output, or an address's path or query. The site is the page's host in lowercase, without scheme, port, or credentials, as in the agents' log (`AgentActivityEntry.site(of:)`).
 - The hook's `record` decides: Keep the Session and Keep Activity Only log every run; Keep Nothing logs none. `lastRuns` keeps the last 20 runs in memory for Settings, from the log at the first two levels. For Keep Nothing it keeps only the day's run count, failure count, and the last run's or skip's time, outcome, code, and reason, with Arch's own failure sentence, never a script's or a model's words.
 - A run's entry carries the run's ID, which its kept agent runs name; a skip's entry has its own ID.
 - Events matching no hook's filter are not logged.

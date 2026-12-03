@@ -1,6 +1,7 @@
 // A dragged tab or favorite keeps one icon and backing as it changes between a row and a tile.
 import AppKit
 import ARCHEngine
+import Controls
 import SwiftUI
 
 struct SidebarTabDragPreview: View, Animatable {
@@ -15,6 +16,7 @@ struct SidebarTabDragPreview: View, Animatable {
     var scale: CGFloat = 1
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @State private var favoriteIcon: NSImage?
     @State private var iconURL: URL?
 
@@ -32,9 +34,9 @@ struct SidebarTabDragPreview: View, Animatable {
         return favorite.map { $0.id == windowModel.selectedFavoriteID } ?? false
     }
     private var rowFill: Color {
-        if isSelected { return SidebarFill.selected.color(in: colorScheme) }
+        if isSelected { return controlColors.rowSelectedFill(in: colorScheme) }
         if let tab, windowModel.isInSplitViewOnScreen(tab) {
-            return SidebarFill.selected.color(in: colorScheme).opacity(colorScheme == .dark ? 0.7 : 0.5)
+            return controlColors.rowSelectedFill(in: colorScheme).opacity(colorScheme == .dark ? 0.7 : 0.5)
         }
         return .clear
     }
@@ -51,10 +53,10 @@ struct SidebarTabDragPreview: View, Animatable {
         let shape = RoundedRectangle(cornerRadius: 12 - 2 * fraction, style: .continuous)
         shape.fill(.regularMaterial)
             .opacity(isLifted ? 1 : 0)
-            .overlay(shape.fill(SidebarFill.selected.color(in: colorScheme)).opacity(isLifted ? 1 - fraction : 0))
+            .overlay(shape.fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(isLifted ? 1 - fraction : 0))
             .overlay(shape.fill(rowFill).opacity(1 - fraction))
-            .overlay(shape.fill(SidebarFill.field.color(in: colorScheme)).opacity(fraction))
-            .overlay(shape.fill(SidebarFill.selected.color(in: colorScheme)).opacity(isSelected ? fraction : 0))
+            .overlay(shape.fill(controlColors.fieldFill(in: colorScheme)).opacity(fraction))
+            .overlay(shape.fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(isSelected ? fraction : 0))
             .shadow(color: .black.opacity(isSelected && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 0.5)
             .overlay {
                 if let tab {

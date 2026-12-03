@@ -145,11 +145,11 @@ import UserNotifications
         }
         if hasQuestions {
             // The oldest question is pinned above the message field, whole and with its buttons; the later ones wait their turn.
-            let fields = { descendants(host.view).compactMap { $0 as? NSTextField } }
-            try await waitUntil { fields().contains { $0.stringValue == "Draft 1" } }
-            let firstAnswer = try #require(fields().first { $0.stringValue == "Draft 1" })
+            let fields = { descendants(host.view).compactMap { $0 as? AgentAnswerTextView } }
+            try await waitUntil { fields().contains { $0.string == "Draft 1" } }
+            let firstAnswer = try #require(fields().first { $0.string == "Draft 1" }?.enclosingScrollView)
             #expect(isFullyShown(firstAnswer, in: host.view))
-            #expect(!fields().contains { $0.stringValue == "Draft 2" })
+            #expect(!fields().contains { $0.string == "Draft 2" })
             let buttons = descendants(host.view).compactMap { $0 as? NSButton }.filter { ["Cancel", "Answer"].contains($0.title) }
             #expect(buttons.count == 2 && buttons.allSatisfy { isFullyShown($0, in: host.view) })
         }

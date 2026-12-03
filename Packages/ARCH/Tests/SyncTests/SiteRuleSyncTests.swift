@@ -30,6 +30,44 @@ import Testing
         #expect(plan.sidebar.siteRules == [rule])
     }
 
+    @Test func anExactRuleNamesItsHostAndARuleWithoutTheFieldCoversSubdomains() throws {
+        let persona = Persona(id: Persona.defaultID, name: "Home"), space = Space(name: "Mail")
+        let exact = SiteRule(host: "app.slack.com", pathPrefix: "/client", spaceID: space.id, personaID: persona.id, modifiedAt: now)
+        let wide = SiteRule(host: "example.test", includesSubdomains: true, spaceID: space.id, personaID: persona.id, modifiedAt: now)
+        let rows = try records(persona: persona, space: space, rules: [exact, wide])
+        let exactRecord = try #require(rows.first { $0.recordName == exact.id.uuidString })
+        let wideRecord = try #require(rows.first { $0.recordName == wide.id.uuidString })
+        #expect(exactRecord[.exactHost] == .text("app.slack.com/client") && wideRecord[.exactHost] == nil)
+        #expect(SyncCloudKitRecords.ckRecord(from: exactRecord).encryptedValues["exactHost"] as? String == "app.slack.com/client")
+        let plan = try IncomingSidebarRecords.plan(records: rows, deleted: [:], foundAt: now, defaultEngine: .webKit)
+        #expect(plan.sidebar.siteRules.count == 2 && plan.sidebar.siteRules.allSatisfy { [exact, wide].contains($0) })
+        // An earlier build that changes the host keeps the old `exactHost`, which no longer names the host, so the rule covers subdomains as that build matches it.
+        var moved = exactRecord
+        moved[.host] = .text("slack.com")
+        #expect(IncomingSidebarRecords.heldOut(server: [moved], local: rows).isEmpty)
+        let movedPlan = try IncomingSidebarRecords.plan(records: rows.map { $0.recordName == moved.recordName ? moved : $0 }, deleted: [:], foundAt: now, defaultEngine: .webKit)
+        let movedRule = try #require(movedPlan.sidebar.siteRules.first { $0.id == exact.id })
+        #expect(movedRule.host == "slack.com" && movedRule.coversSubdomains)
+        // So does one that changes only the prefix.
+        var repathed = exactRecord
+        repathed[.pathPrefix] = .text("/other")
+        let repathedPlan = try IncomingSidebarRecords.plan(records: rows.map { $0.recordName == repathed.recordName ? repathed : $0 }, deleted: [:], foundAt: now, defaultEngine: .webKit)
+        let repathedRule = try #require(repathedPlan.sidebar.siteRules.first { $0.id == exact.id })
+        #expect(repathedRule.pathPrefix == "/other" && repathedRule.coversSubdomains)
+    }
+
+    @Test func addressAndLocalhostRulesWriteNoExactHost() throws {
+        let persona = Persona(id: Persona.defaultID, name: "Home"), space = Space(name: "Mail")
+        let rules = ["127.0.0.1", "localhost", "::1"].map { SiteRule(host: $0, spaceID: space.id, personaID: persona.id, modifiedAt: now) }
+        let rows = try records(persona: persona, space: space, rules: rules)
+        #expect(rows.filter { $0.recordType == .siteRule }.allSatisfy { $0[.exactHost] == nil })
+        // A rule from an earlier build reads back as it was, and still matches only its own address.
+        let plan = try IncomingSidebarRecords.plan(records: rows, deleted: [:], foundAt: now, defaultEngine: .webKit)
+        #expect(plan.sidebar.siteRules.count == 3 && plan.sidebar.siteRules.allSatisfy { $0.includesSubdomains && !$0.coversSubdomains })
+        let again = try records(persona: persona, space: space, rules: plan.sidebar.siteRules)
+        #expect(again.filter { $0.recordType == .siteRule }.allSatisfy { $0[.exactHost] == nil })
+    }
+
     @Test func siteAndDestinationMergeIndependentlyButTheirFieldsStayTogether() {
         let initial = SyncRecord(recordType: .siteRule, recordName: UUID().uuidString, fields: [
             "host": .text("example.test"), "pathPrefix": .text("/old"), "persona": .reference("default"),

@@ -5,6 +5,7 @@
 import AgentControl
 import AI
 import AppKit
+import Controls
 import CoreText
 import Foundation
 import SwiftUI
@@ -108,13 +109,11 @@ struct AgentActivityLine: View {
                 // The result Arch kept for display, such as a command's output, opens under the line.
                 if step.resultText != nil {
                     Button(showsResult ? localized("Hide Result") : localized("Show Result")) { showsResult.toggle() }
-                        .buttonStyle(.link)
-                        .font(.caption)
+                        .buttonStyle(.arch(.link, size: .small))
                 }
                 if let showTab, step.tabHandle != nil, let tabID = step.tabID {
                     Button(localized("Show Tab")) { showTab(tabID) }
-                        .buttonStyle(.link)
-                        .font(.caption)
+                        .buttonStyle(.arch(.link, size: .small))
                 }
             }
             .foregroundStyle(step.status == .ok ? Color.secondary : Color.orange)
@@ -384,7 +383,7 @@ struct AgentChangesCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+        .archBox(cornerRadius: 12)
     }
 }
 
@@ -476,16 +475,19 @@ struct AgentMarkdownText: View {
         return styled
     }
 
-    /// Addresses written without Markdown, as GitHub links them: http, https, and www. addresses outside code spans and links.
+    /// Addresses written without Markdown: http, https, and www. addresses outside code spans and links, ending where `AgentBareAddress` ends them.
     static func linkBareAddresses(in text: inout AttributedString) {
         let plain = String(text.characters)
         guard plain.contains("http") || plain.contains("www."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
         for match in detector.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
-            guard let url = match.url, ["http", "https"].contains(url.scheme ?? ""), let range = Range(match.range, in: plain),
-                  let lower = AttributedString.Index(range.lowerBound, within: text), let upper = AttributedString.Index(range.upperBound, within: text) else { continue }
+            // The address ends where `AgentBareAddress` ends it, not where the detector does.
+            guard let detected = match.url, ["http", "https"].contains(detected.scheme ?? ""), let matched = Range(match.range, in: plain),
+                  let bare = AgentBareAddress.link(in: String(plain[matched])) else { continue }
+            let range = matched.lowerBound ..< plain.index(matched.lowerBound, offsetBy: bare.address.count)
+            guard let lower = AttributedString.Index(range.lowerBound, within: text), let upper = AttributedString.Index(range.upperBound, within: text) else { continue }
             let found = text[lower ..< upper]
             guard found.runs.allSatisfy({ $0.link == nil && $0.backgroundColor == nil }) else { continue }
-            text[lower ..< upper].link = url
+            text[lower ..< upper].link = bare.url
         }
     }
 
@@ -894,13 +896,11 @@ struct AgentCodeBlock: View {
                 Text(language.isEmpty ? localized("Code") : Self.displayName(of: language))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                // Arch's small icon button, on while lines wrap.
                 Button { wraps.toggle() } label: {
                     Image(systemName: wraps ? "arrow.left.and.right.text.vertical" : "text.alignleft")
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(wraps ? Color.accentColor : Color.secondary)
+                .buttonStyle(.arch(.icon(isOn: wraps), size: .small))
                 .help(wraps ? localized("Don\u{2019}t Wrap Lines") : localized("Wrap Lines"))
                 .accessibilityLabel(wraps ? localized("Don\u{2019}t Wrap Lines") : localized("Wrap Lines"))
                 Button {
@@ -912,11 +912,9 @@ struct AgentCodeBlock: View {
                     Group {
                         if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
                     }
-                    .frame(minWidth: 24, minHeight: 24)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                // Arch's small icon button, which shows Copied as a small quiet text button for a moment.
+                .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
                 .help(localized("Copy"))
                 .accessibilityLabel(localized("Copy"))
             }
@@ -946,7 +944,7 @@ struct AgentCodeBlock: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+        .archBox(cornerRadius: 10)
     }
 
     /// The height of one line of 12-point system monospaced text.
@@ -1094,7 +1092,7 @@ struct AgentScrollingTable<Content: View>: View {
     var body: some View {
         ScrollView(.horizontal) {
             AgentTableLayout(columns: columns, available: available) { content }
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+                .archBox(cornerRadius: 10)
                 .padding(.leading, bleed.leading)
                 .padding(.trailing, bleed.trailing)
         }
@@ -1186,5 +1184,40 @@ struct AgentTableLayout: Layout {
                 return max(tallest, ceil(subviews[index].sizeThatFits(ProposedViewSize(width: widths[column], height: nil)).height))
             }
         }
+    }
+}
+
+/// Where an address written without Markdown ends in a reply. Markdown's own autolinking and the link detector both run the address into what follows it: a closing parenthesis and Korean particles, as in `(…, https://a.com/b)입니다`. Here the address ends before an unbalanced `)` (a balanced pair, as in `/wiki/Foo_(bar)`, stays), before closing punctuation, quotes, and brackets at its end, and before a non-ASCII letter that follows an ASCII character other than a path or query separator (`/wiki/서울` stays).
+public enum AgentBareAddress {
+    /// The address at the start of `shown`, as written, and the URL it opens; nil when what is left is no web address.
+    public static func link(in shown: String) -> (address: String, url: URL)? {
+        let characters = Array(shown)
+        var end = characters.count
+        for index in characters.indices.dropFirst() where !characters[index].isASCII {
+            let before = characters[index - 1]
+            if before.isASCII, !"/=#?&-_%+".contains(before) { end = index; break }
+        }
+        var depth = 0
+        for index in 0 ..< end {
+            if characters[index] == "(" { depth += 1 }
+            if characters[index] == ")" {
+                if depth == 0 { end = index; break }
+                depth -= 1
+            }
+        }
+        while end > 0, ".,;:!?'\"*_~]}>".contains(characters[end - 1]) { end -= 1 }
+        let address = String(characters[..<end])
+        let full = address.lowercased().hasPrefix("www.") ? "http://" + address : address
+        guard let url = URL(string: full), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false else { return nil }
+        return (address, url)
+    }
+
+    /// Whether a link's text is its own address, as Markdown's autolinking writes it: an http, https, or www. address, or an email address, whose link differs only by the scheme it adds and its percent encoding.
+    public static func isBare(_ shown: String, linkingTo link: URL) -> Bool {
+        let written = [link.absoluteString, link.absoluteString.removingPercentEncoding].compactMap { $0 }
+        if link.scheme?.lowercased() == "mailto" { return written.contains("mailto:" + shown) }
+        let lowered = shown.lowercased()
+        guard lowered.hasPrefix("http://") || lowered.hasPrefix("https://") || lowered.hasPrefix("www.") else { return false }
+        return written.contains(lowered.hasPrefix("www.") ? "http://" + shown : shown)
     }
 }

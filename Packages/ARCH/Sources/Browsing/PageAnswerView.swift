@@ -1,6 +1,8 @@
 // The page reader and question popover show a reply as text with inline Markdown, its model, tokens, and estimated cost.
 // They also show AI errors with one action each, plus a notice and switch when AI is off for a site.
+import Agent
 import AI
+import Controls
 import SwiftUI
 
 /// One question and its reply.
@@ -58,7 +60,7 @@ struct PageExchangeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 note(localized("Stopped."))
                 Button(localized("Retry"), action: retry)
-                    .controlSize(.small)
+                    .buttonStyle(.arch(.secondary, size: .small))
             }
         case .failed(let error):
             failure(error)
@@ -88,7 +90,7 @@ struct PageExchangeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let action = action(for: error) {
                 Button(action.title, action: action.perform)
-                    .controlSize(.small)
+                    .buttonStyle(.arch(.secondary, size: .small))
             }
         }
     }
@@ -143,7 +145,7 @@ struct PageAIOffNotice: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             Button(localized("Allow AI on This Site")) { settings.setAllowsAI(true, on: url) }
-                .controlSize(.small)
+                .buttonStyle(.arch(.secondary, size: .small))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -168,7 +170,7 @@ struct PageAISiteRow: View {
 
 /// How replies show. They render as text, never loading an image, and each link shows its full address, so a reply cannot hide where a link goes or send page data through an image's address.
 enum PageReply {
-    /// The reply with inline Markdown (emphasis, code, and links) and its line breaks kept. A link's address follows its text and is what opens it.
+    /// The reply with inline Markdown (emphasis, code, and links) and its line breaks kept. A link's address follows its text and is what opens it; an address written as it is shows once.
     static func text(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         guard var parsed = try? AttributedString(markdown: closingStrongEmphasis(literalTildes(markdown)), options: options) else { return AttributedString(markdown) }
@@ -177,7 +179,16 @@ enum PageReply {
         var reply = AttributedString()
         for (link, range) in parsed.runs[\.link] {
             var piece = AttributedString(parsed[range])
-            if let link, String(piece.characters) != link.absoluteString {
+            let shown = String(piece.characters)
+            if let link, AgentBareAddress.isBare(shown, linkingTo: link) {
+                // An address written without Markdown shows once, ending before the parenthesis, punctuation, or particle that follows it.
+                if link.scheme?.lowercased() != "mailto" {
+                    let found = AgentBareAddress.link(in: shown)
+                    let cut = piece.index(piece.startIndex, offsetByCharacters: found?.address.count ?? 0)
+                    piece[..<cut].link = found?.url
+                    piece[cut...].link = nil
+                }
+            } else if let link, shown != link.absoluteString {
                 piece.link = nil
                 var address = AttributedString(link.absoluteString)
                 address.link = link

@@ -1,5 +1,6 @@
 // Space themes. Each space takes a tint color of its own or Automatic, which follows the accent color chosen in System Settings. The window washes its material with the current space's tint at the strength chosen in Settings ▸ Appearance, resolved in the window's appearance. Where the wash leaves the sidebar's text short of contrast, the sidebar draws its text and icons in the other appearance.
 import AppKit
+import Controls
 import SwiftUI
 
 extension SpaceTint {
@@ -90,6 +91,10 @@ struct SpaceTheme: Equatable {
         static let buttonHover = Color.white.opacity(0.077)
         static let buttonOn = buttonHover
     }
+
+    /// A private window's palette for the shared controls: its field, row, button, and box fills.
+    static let privateControlColors = ArchControlColors(field: PrivatePalette.field.color, hover: PrivatePalette.buttonHover, on: PrivatePalette.buttonOn,
+                                                        rowHover: PrivatePalette.hover.color, rowSelected: PrivatePalette.selected.color, box: PrivatePalette.field.color)
 
     /// The sidebar keeps the window's appearance while its text reaches WCAG's 4.5:1 contrast for body text on the wash.
     static let minimumTextContrast = 4.5
@@ -202,6 +207,8 @@ struct SpaceThemeModifier: ViewModifier {
         _ = systemColorChanges
         return content
             .environment(\.spaceTheme, SpaceTheme(tint: tint, strength: strength, colorScheme: colorScheme, isPrivate: isPrivate))
+            // A private window's shared controls draw with its palette.
+            .environment(\.archControlColors, isPrivate ? SpaceTheme.privateControlColors : ArchControlColors())
             .onReceive(NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)) { _ in systemColorChanges += 1 }
     }
 }

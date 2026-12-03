@@ -155,6 +155,8 @@ enum AIAgentStreamEvent {
     case turnFailed(AIError)
     /// Claude Code's `can_use_tool` request: a call of one of the user's servers' tools, or nil for one Arch denies without asking.
     case permission(requestID: String, permission: AIAgentToolPermission?, input: [String: Any])
+    /// The `skills` of a Claude Code `init` that passed the start check, in a session with a skill folder.
+    case skills([String])
 }
 
 /// A control request's input, which goes back unchanged in an allow answer.
@@ -184,6 +186,12 @@ public final class AIAgentSession {
     public var processDidStart: ((pid_t) -> Void)?
     /// Answers a call of a tool on one of the user's own MCP servers (`AIAgentSessionRequest.usesToolServers`); without it, every such call is denied.
     public var toolPermission: ((AIAgentToolPermission) async -> AIAgentToolPermission.Answer)?
+    /// The skills the current Claude Code process reported in its `init`, with descriptions (`AIAgentSkillList`), for the panel's "/" list. Called again when a later `init` lists others.
+    public var skillsDidChange: (([AIAgentSkill]) -> Void)?
+    /// The last list given to `skillsDidChange`.
+    public private(set) var skills: [AIAgentSkill]?
+    /// The plugin folders and tool of the running Claude Code process, which describe the skills its `init` names.
+    private var skillSources: (plugins: [String: URL], tool: AICommandLineConfiguration)?
 
     /// How long the turn waits for output to start, and then to continue, before it checks its process; the latter pauses while a host tool call runs. A turn whose process is still alive keeps waiting (`idleTimedOut`).
     var firstOutputTimeout: Duration = .seconds(120)
@@ -666,6 +674,9 @@ public final class AIAgentSession {
         offeredTools = [currentTools]
         // The user's own skills join a session with Arch's skill folder. A folder that cannot be written leaves the session with Arch's skills alone.
         let userSkills = request.skills == nil ? nil : try? ClaudeCodeAgent.writeUserSkills(inSessionFolder: folder, environment: environment)
+        var pluginFolders = userSkills?.plugins ?? [:]
+        if let skills = request.skills { pluginFolders[skills.plugin] = skills.folder }
+        skillSources = (pluginFolders, tool)
         let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills, userPlugins: userSkills?.plugins ?? [:],
                                                                                usesToolServers: request.usesToolServers))
         claude = ClaudeCodeStreamDecoder(check: check, provider: candidate.provider.id)
@@ -812,6 +823,9 @@ public final class AIAgentSession {
             continuation.yield(.notice(text))
             return
         }
+        if case .skills(let names) = event {
+            return reportSkills(names)
+        }
         guard let turn else { return }
         switch event {
         case .started(let thread):
@@ -869,8 +883,23 @@ public final class AIAgentSession {
         case .turnFailed(let error):
             // A turn the user stopped ends as stopped, whatever the tool reports for the interrupted step.
             complete(turn.isStopping ? .finished(.stopped) : .failed(error))
-        case .permission, .modelSwitchRefused:
+        case .permission, .modelSwitchRefused, .skills:
             break
+        }
+    }
+
+    /// Describes the skills an `init` named and passes them to `skillsDidChange`. Bundled skills' descriptions come from the tool's catalog, which runs no prompt and is cached per tool.
+    private func reportSkills(_ names: [String]) {
+        guard let sources = skillSources else { return }
+        let run = processRun
+        Task { [weak self] in
+            let commands = (try? await AIAgentModelCatalogStore.shared.result(for: sources.tool))?.commands ?? [:]
+            // The plugin folders' front matter is read off the main thread.
+            let plugins = sources.plugins
+            let skills = await Task.detached { AIAgentSkillList.skills(named: names, pluginFolders: plugins, commands: commands) }.value
+            guard let self, run == self.processRun, skills != self.skills else { return }
+            self.skills = skills
+            self.skillsDidChange?(skills)
         }
     }
 

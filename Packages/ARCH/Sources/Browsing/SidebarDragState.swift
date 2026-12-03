@@ -1,6 +1,7 @@
 // A sidebar drag tracks the lifted item, its position, and the drop target. A layer draws a lifted tab or folder row over the sidebar and page.
 // `SpaceTabsView.swift` starts tab and folder drags and scrolls a row held near an edge through `DragAutoScroll.swift`.
 // `SidebarDragAndDrop.swift` starts favorite and space-symbol drags. `SplitView.swift` finds a dragged tab's place in the page area.
+import Controls
 import SwiftUI
 
 /// Confirms a destination only after it stays unchanged for 50 milliseconds.
@@ -734,6 +735,7 @@ struct TabDragLayer: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var sidebarDrag: SidebarDragState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
 
     var body: some View {
         switch sidebarDrag.item {
@@ -762,7 +764,7 @@ struct TabDragLayer: View {
     private func lifted(_ row: some View) -> some View {
         // Over the page the row needs a backing of its own.
         row
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SidebarFill.selected.color(in: colorScheme)).opacity(sidebarDrag.isLifted ? 1 : 0))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(sidebarDrag.isLifted ? 1 : 0))
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial).opacity(sidebarDrag.isLifted ? 1 : 0))
             .shadow(color: .black.opacity(sidebarDrag.isLifted ? 0.18 : 0), radius: 5, y: 2)
             // A row released over a space's symbol or the favorites shrinks into it.

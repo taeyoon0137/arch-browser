@@ -16,7 +16,7 @@ import Testing
         try withSites { sites, defaults in
             let added = sites.add(" https://EXAMPLE.org.:8443/path?query#fragment ")
             #expect(added)
-            let duplicate = sites.add("*.example.org")
+            let duplicate = sites.add("EXAMPLE.org")
             #expect(!duplicate)
             #expect(sites.hosts == ["example.org"])
             sites.save(in: defaults)
@@ -27,10 +27,27 @@ import Testing
         }
     }
 
+    @Test func aHostMatchesOnlyItselfAndItsListedGroup() throws {
+        try withSites { sites, _ in
+            for text in ["example.org", "app.slack.com"] {
+                let added = sites.add(text)
+                #expect(added)
+            }
+            for address in ["https://example.org", "https://www.example.org/a", "https://api.slack.com/apps", "https://app.slack.com/client"] {
+                #expect(sites.contains(URL(string: address)!))
+            }
+            for address in ["https://a.example.org", "https://b.example.org", "https://slack.com", "https://files.slack.com"] {
+                #expect(!sites.contains(URL(string: address)!))
+            }
+        }
+    }
+
     @Test func matchesSubdomainsAtHostBoundariesAndIgnoresPorts() throws {
         try withSites { sites, _ in
-            let added = sites.add("example.org")
+            let added = sites.add("*.example.org")
             #expect(added)
+            let alsoExact = sites.add("example.org")
+            #expect(alsoExact && sites.hosts == ["*.example.org", "example.org"])
             for address in ["https://example.org", "http://EXAMPLE.org.:8080/a", "https://one.two.example.org/path", "https://user:password@example.org/path"] {
                 #expect(sites.contains(URL(string: address)!))
             }
@@ -58,6 +75,23 @@ import Testing
         }
     }
 
+    @Test func listsFromEarlierBuildsKeepCoveringSubdomainsOnce() throws {
+        let suite = "ArchRegularWindowSites-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["example.org", "localhost", "127.0.0.1", "::1"], forKey: RegularWindowSites.defaultsKey)
+        let sites = RegularWindowSites(defaults: defaults)
+        #expect(sites.hosts == ["*.example.org", "localhost", "127.0.0.1", "::1"])
+        #expect(defaults.stringArray(forKey: RegularWindowSites.defaultsKey) == sites.hosts)
+        #expect(sites.contains(URL(string: "https://mail.example.org")!))
+        // Once rewritten, a host the user adds later stays exact.
+        var later = RegularWindowSites(defaults: defaults)
+        _ = later.add("example.net")
+        later.save(in: defaults)
+        #expect(RegularWindowSites(defaults: defaults).hosts == ["*.example.org", "localhost", "127.0.0.1", "::1", "example.net"])
+        #expect(!RegularWindowSites(defaults: defaults).contains(URL(string: "https://a.example.net")!))
+    }
+
     @Test(arguments: ["", " ", "https://", "https://user:secret@example.org", "file:///tmp/page", "ftp://example.org", "exam*ple.org", "example org"])
     func refusesInvalidOrCredentialedEntries(_ text: String) {
         #expect(RegularWindowSites.host(parsing: text) == nil)
@@ -65,7 +99,7 @@ import Testing
 
     @Test func aSiteRuleDestinationAndTheListBothOverrideSmallWindows() throws {
         try withSites { sites, _ in
-            let added = sites.add("example.org")
+            let added = sites.add("*.example.org")
             #expect(added)
             let listed = URL(string: "https://sub.example.org")!
             let other = URL(string: "https://example.net")!

@@ -38,6 +38,10 @@ import Foundation
     var approvalWindow = TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60)
     /// When an in-app session's call stops waiting for the user, from its arrival: its cards and its wait while the session is taken over share this time, which stays below the tool timeout of the user's CLI (docs/agents.md, Tools ▸ Limits).
     var callDeadline: Date?
+    /// The length of one of a watch's interval seconds, which `hand_to_user`'s page checks also count in; the service passes its own, and tests shorten it.
+    var watchSecond: Duration = .seconds(1)
+    /// Where `hand_to_user` shows a page the agent opened (`AgentSettings.handOffPlace`).
+    var handOffPlace = AgentHandOffPlace.smallWindow
     /// After an action, how long the host waits for a load it started, and the pause after it.
     var settleWait: TimeInterval = 3
     var settlePause: TimeInterval = 0.3
@@ -519,7 +523,7 @@ import Foundation
             var addressAsks = false
             if written, case .load(let url) = navigation, client.level == .askBeforeActing, case .asks = client.inAppSession?.scope.written(url) { addressAsks = true }
             let name = Self.pageName(tab.title, url: tab.url)
-            switch await userTabStep(tab, handle: handle, sentence: "Navigate \(handle): \(name)", shown: localized("Navigate the tab \u{201C}\(name)\u{201D}"),
+            switch await userTabStep(tab, handle: handle, sentence: "Navigate \(handle): \(name)", shown: localized("Navigate the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"),
                                      readOnly: "The session is Read Only, so agents do not navigate the user's tabs.", asksElsewhere: addressAsks, needsActing: true, client, state: state, box: box) {
             case .value(let answered): decision = answered
             case .outcome(let refusal): return refusal
@@ -766,7 +770,7 @@ import Foundation
         let name = Self.pageName(tab.title, url: tab.url)
         let sentence = "Close \(handle): \(name)"
         let decision: AgentActivityEntry.Decision?
-        switch await userTabStep(tab, handle: handle, sentence: sentence, shown: localized("Close the tab \u{201C}\(name)\u{201D}"),
+        switch await userTabStep(tab, handle: handle, sentence: sentence, shown: localized("Close the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"),
                                  readOnly: "The session is Read Only, so agents do not close tabs.", client, state: state, box: box) {
         case .value(let answered): decision = answered
         case .outcome(let refusal): return refusal
@@ -780,7 +784,7 @@ import Foundation
         // A private window's tab leaves no closed-tab record, so nothing reopens it.
         let text = tab.isPrivate ? "Closed \(handle)." : "Closed \(handle). The user can reopen it from the closed tabs."
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "closed": true]),
-                       site: tab.url.flatMap(AgentActivityEntry.site(of:)), step: sentence, shownStep: localized("Close the tab \u{201C}\(name)\u{201D}"), decision: decision)
+                       site: tab.url.flatMap(AgentActivityEntry.site(of:)), step: sentence, shownStep: localized("Close the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"), decision: decision)
     }
 
     // MARK: Reading
@@ -1422,9 +1426,14 @@ import Foundation
 
     /// A name a page gives, such as its title, a link's scheme, or a download's file name, as an untrusted block of at most `AgentLimits.pageNameCharacters` characters; a longer one is cut and ends with an ellipsis. Pages choose them freely, and WebKit does not cut titles.
     static func pageName(_ name: String, url: URL?) -> String {
+        return AgentUntrusted.wrap(shownPageName(name, url: url), url: url)
+    }
+
+    /// The same name for text the user sees, such as a card or a transcript step: cut as `pageName(_:url:)` cuts it, without the untrusted block, which is for the model.
+    static func shownPageName(_ name: String, url: URL?) -> String {
         let displayName = reducedName(name, url: url)
         let cut = displayName.prefix(AgentLimits.pageNameCharacters)
-        return AgentUntrusted.wrap(cut.endIndex < displayName.endIndex ? String(cut) + "\u{2026}" : displayName, url: url)
+        return cut.endIndex < displayName.endIndex ? String(cut) + "\u{2026}" : displayName
     }
 
     /// Some documents use their own address as the title. Reduce it wherever the browser reports that page name.
@@ -1788,13 +1797,14 @@ extension AgentToolHost {
     private func listTabs(shared: Bool, ofSession client: AgentToolClient, handles: inout AgentGrantHandles) -> AgentToolResult {
         let sharedIDs = Set(handles.sharedTabIDs)
         let tabs = shared ? sessionUserTabs(client).filter { sharedIDs.contains($0.id) } : host.agentTabs(of: client.id)
+        let viewedID = client.inAppSession?.viewedTabID?()
         var rows: [AgentJSON] = []
         var lines: [String] = []
         for tab in tabs {
             let handle = handles.tabs.handle(for: tab.id)
             let excluded = !AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI)
-            var row: [String: AgentJSON] = ["handle": .string(handle), "excluded": .bool(excluded)]
-            var line = handle
+            var row: [String: AgentJSON] = ["handle": .string(handle), "excluded": .bool(excluded), "viewed": .bool(tab.id == viewedID && !excluded)]
+            var line = handle + (tab.id == viewedID && !excluded ? "  viewed by the user" : "")
             if excluded {
                 line += "  (a page agents do not read)"
             } else {
@@ -1829,6 +1839,8 @@ extension AgentToolHost {
         let users = client.pluginLevel == nil ? reachableUserTabs(client) : userTabs(for: client)
         var seen: Set<UUID> = []
         let tabs = (users + host.agentTabs(of: client.id)).filter { isInScope($0, client) && seen.insert($0.id).inserted }
+        // The tab selected in the window the user last sent from, for "this page"; outside clients have none.
+        let viewedID = client.inAppSession?.viewedTabID?()
         var rows: [AgentJSON] = []
         var lines: [String] = []
         for tab in tabs {
@@ -1836,8 +1848,8 @@ extension AgentToolHost {
             let isUsers = tab.agentOwnerID == nil
             if isUsers { handles.listedUserTabIDs.insert(tab.id) }
             let excluded = !AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI)
-            var row: [String: AgentJSON] = ["handle": .string(handle), "owner": .string(isUsers ? "user" : "agent"), "excluded": .bool(excluded)]
-            var line = "\(handle)  \(isUsers ? "user" : "agent")"
+            var row: [String: AgentJSON] = ["handle": .string(handle), "owner": .string(isUsers ? "user" : "agent"), "excluded": .bool(excluded), "viewed": .bool(tab.id == viewedID && !excluded)]
+            var line = "\(handle)  \(isUsers ? "user" : "agent")\(tab.id == viewedID && !excluded ? "  viewed by the user" : "")"
             if excluded {
                 line += "  (a page agents do not read)"
             } else {

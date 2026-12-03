@@ -1,5 +1,6 @@
 // The app-wide site rules table, its editor, and the site controls shared by the sidebar and menu bar.
 import AppKit
+import Controls
 import SwiftUI
 
 /// Settings ▸ Websites places this group above its Persona-specific permissions.
@@ -22,7 +23,7 @@ public struct SiteRulesSection: View {
             } else {
                 Table(store.rules, selection: $selectedID) {
                     TableColumn(localized("Site")) { rule in
-                        Text(rule.host + rule.pathPrefix).lineLimit(1).help(rule.host + rule.pathPrefix)
+                        Text(rule.displayedSite).lineLimit(1).help(rule.displayedSite)
                     }
                     TableColumn(localized("Opens In")) { rule in
                         VStack(alignment: .leading, spacing: 2) {
@@ -30,7 +31,7 @@ public struct SiteRulesSection: View {
                                 .lineLimit(1)
                             if !session.spaces.contains(where: { $0.id == rule.spaceID }), session.siteRuleDestination(rule) != nil {
                                 Text("Space deleted", bundle: .module).font(.caption).foregroundStyle(.secondary)
-                                Button(localized("Choose Space…")) { editing = rule }.buttonStyle(.link)
+                                Button(localized("Choose Space…")) { editing = rule }.buttonStyle(.arch(.link, size: .small))
                             }
                         }
                     }
@@ -83,7 +84,7 @@ private struct SiteRuleEditor: View {
         self.session = session
         store = session.siteRules
         _id = State(initialValue: rule.id)
-        _site = State(initialValue: (rule.host.contains(":") ? "[\(rule.host)]" : rule.host) + rule.pathPrefix)
+        _site = State(initialValue: rule.host.isEmpty ? "" : rule.displayedSite)
         _destinationID = State(initialValue: rule.spaceID)
         _window = State(initialValue: rule.window)
     }
@@ -105,6 +106,8 @@ private struct SiteRuleEditor: View {
                     Text("Enter a host and optional path, without a username or password.", bundle: .module)
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                Text("A host matches only itself, with or without www. Write *. before it, as in *.example.com, to include its subdomains.", bundle: .module)
+                    .font(.callout).foregroundStyle(.secondary)
                 if let duplicate {
                     Text("A rule already uses this site and path.", bundle: .module).font(.callout).foregroundStyle(.secondary)
                     Button(localized("Edit Existing Rule…")) { id = duplicate.id }
@@ -132,7 +135,7 @@ private struct SiteRuleEditor: View {
     private func save() {
         guard let parsed, let destination else { return }
         do {
-            try store.save(SiteRule(id: id, host: parsed.host, pathPrefix: parsed.pathPrefix,
+            try store.save(SiteRule(id: id, host: parsed.host, includesSubdomains: parsed.includesSubdomains, pathPrefix: parsed.pathPrefix,
                                    spaceID: destination.id, personaID: destination.resolvedPersonaID, window: window))
             dismiss()
         } catch { self.error = error.localizedDescription }
@@ -157,10 +160,10 @@ extension BrowserSession {
     /// Quick controls edit the host rule. A more specific path can keep its destination, and removing one match can reveal another.
     func quickRuleNote(for url: URL, removing: Bool = false) -> String? {
         guard let matching = siteRule(for: url) else { return nil }
-        let site = matching.host + matching.pathPrefix
+        let site = matching.displayedSite
         if removing {
             guard let remaining = SiteRuleSet.match(url: url, rules: siteRules.rules.filter { $0.id != matching.id }) else { return nil }
-            let remainingSite = remaining.host + remaining.pathPrefix
+            let remainingSite = remaining.displayedSite
             return localized("Choosing Anywhere removes \(site); \(remainingSite) will still apply. Edit rules in Settings ▸ Websites.")
         }
         guard let host = url.host, let current = try? SiteRuleSite(host: host, pathPrefix: ""),
@@ -171,11 +174,8 @@ extension BrowserSession {
     func setSiteRuleFromMenu(for url: URL, destination: Space?) {
         do { try setSiteRule(for: url, destination: destination) }
         catch {
-            let alert = NSAlert()
-            alert.messageText = localized("Couldn’t Save Site Rule")
-            alert.informativeText = error.localizedDescription
-            alert.addButton(withTitle: localized("OK"))
-            if let window = activeWindow?.nsWindow { alert.beginSheetModal(for: window) }
+            guard let window = activeWindow?.nsWindow else { return }
+            WindowCards.show(.notice(title: localized("Couldn’t Save Site Rule"), message: error.localizedDescription), on: window) { _ in }
         }
     }
 }

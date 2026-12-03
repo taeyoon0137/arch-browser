@@ -1,6 +1,7 @@
 // The address pill below the sidebar's top row: the page's site, which opens the command palette, the Low Power Mode symbol while the mode is on, and the buttons that share the page and open the site settings popover.
 import AppKit
 import ARCHEngine
+import Controls
 import SwiftUI
 
 /// Shows the site's host. Clicking it opens the command palette with the full address, or for a new tab when no tab is open. The buttons at its end share the page and open the site settings. While the palette it opened is visible, the whole pill moves toward it and fades out.
@@ -11,7 +12,6 @@ struct AddressPillView: View {
     @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     /// `nil` when no tab is open.
     let tab: Tab?
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spaceTheme) private var theme
     @Environment(\.addressPillPull) private var pull
     @State private var isShowingSiteSettings = false
@@ -101,7 +101,8 @@ struct AddressPillView: View {
                     .environment(\.colorScheme, theme.colorScheme))
         }
         .font(.system(size: 14))
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(SidebarFill.field.color(in: colorScheme, isPrivate: theme.isPrivate)))
+        // Arch's large field, as the sidebar's search fields are. The pill opens the command bar instead of taking the focus, so it draws no ring.
+        .archFieldChrome(size: .large, isFocused: false)
         .offset(pull)
         .opacity(pull == .zero ? 1 : 0)
         // Outside the motion, so the frame stays where the pill rests.

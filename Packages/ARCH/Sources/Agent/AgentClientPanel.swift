@@ -4,6 +4,7 @@
 // While Arch is in the background, it posts a notification without content. In-app sessions use `AgentSessionPanel` in `AgentPanel.swift` instead.
 import AgentControl
 import AppKit
+import Controls
 import SwiftUI
 import UserNotifications
 
@@ -150,8 +151,14 @@ public struct AgentPanel: View {
     @ObservedObject var approvals: AgentApprovals
     let ownerID: UUID
     let close: () -> Void
+    /// The live page of a tab `hand_to_user` hands to the user in this window's agent panel (`AgentPanelActions.handedPage`), which its hand-off card shows.
+    let handedPage: ((UUID) -> AnyView?)?
+    /// A tab's icon as the sidebar draws it, for a hand-off card's page line (`AgentPanelActions.tabIcon`).
+    let tabIcon: ((UUID) -> AnyView?)?
 
-    public init(model: AgentPanelModel, ownerID: UUID, close: @escaping () -> Void) {
+    public init(model: AgentPanelModel, ownerID: UUID, close: @escaping () -> Void, handedPage: ((UUID) -> AnyView?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil) {
+        self.handedPage = handedPage
+        self.tabIcon = tabIcon
         self.model = model
         approvals = model.approvals
         self.ownerID = ownerID
@@ -159,6 +166,16 @@ public struct AgentPanel: View {
     }
 
     private var owner: AgentPanelOwner? { model.owners[ownerID] }
+
+    /// The first hand-off card of each tab, in the order the panel shows the cards: the one that shows the tab's page.
+    static func firstHandOffs(in cards: [AgentApproval]) -> Set<UUID> {
+        var tabs: Set<UUID> = [], firsts: Set<UUID> = []
+        for card in cards {
+            guard case .handToUser = card.kind, let tabID = card.tabID, tabs.insert(tabID).inserted else { continue }
+            firsts.insert(card.id)
+        }
+        return firsts
+    }
     private var steps: [AgentStepRecord] { model.steps[ownerID] ?? [] }
 
     public var body: some View {
@@ -180,12 +197,10 @@ public struct AgentPanel: View {
                 }
                 Spacer(minLength: 4)
                 Button(localized("Stop")) { model.stop(ownerID) }
-                    .controlSize(.small)
+                    .buttonStyle(.arch(.destructive, size: .small))
                     .help(localized("Disconnect this client and deny its waiting requests. Its access stays."))
-                Button(action: close) { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(localized("Close Agent Panel"))
-                    .help(localized("Close Agent Panel"))
+                // The panel title row's toolbar icon button, as in a session's header.
+                ArchIconButton(symbol: "xmark", label: localized("Close Agent Panel"), action: close)
             }
             .padding(.leading, 16)
             .padding(.trailing, 10)
@@ -213,10 +228,17 @@ public struct AgentPanel: View {
                             .font(.callout)
                             .transition(.opacity.combined(with: .offset(y: 4)))
                         }
-                        ForEach(Array(approvals.groups(of: ownerID).enumerated()), id: \.offset) { _, group in
+                        let groups = approvals.groups(of: ownerID)
+                        let pageCards = Self.firstHandOffs(in: groups.flatMap { $0 })
+                        // Each group by its first card, so that a card answered above leaves the others' views, and their focus, as they were.
+                        ForEach(groups, id: \.first?.id) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 ForEach(group) { approval in
-                                    AgentApprovalCard(approval: approval, approvals: approvals, tab: { model.tab($0) }) { if let tabID = approval.tabID { model.showTab(tabID) } }
+                                    // A hand-off card shows the page it hands to the user, as in a session's conversation; of several on one tab, only the first, since the page shows in one place (window rule 1).
+                                    let page: AnyView? = pageCards.contains(approval.id) ? approval.tabID.flatMap { handedPage?($0) } : nil
+                                    // Only the panel's first card may take the keyboard focus, so that cards never take it from one another.
+                                    AgentApprovalCard(approval: approval, approvals: approvals, tab: { model.tab($0) }, handedPage: page,
+                                                      tabIcon: approval.tabID.flatMap { tabIcon?($0) }, mayTakeFocus: approval.id == groups.first?.first?.id) { if let tabID = approval.tabID { model.showTab(tabID) } }
                                 }
                             }
                         }
@@ -227,7 +249,11 @@ public struct AgentPanel: View {
                     .animation(.easeOut(duration: 0.2), value: steps.count)
                 }
                 .clipped()
-                .onChange(of: approvals.pending.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: approvals.pending.count) {
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
+                    // With no card left and no message field here, a hand-off of the focus ends unused.
+                    if approvals.groups(of: ownerID).isEmpty { _ = approvals.takeFocusHandoff(for: ownerID) }
+                }
                 .onChange(of: steps.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             }
         }

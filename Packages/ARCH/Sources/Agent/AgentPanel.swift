@@ -7,6 +7,7 @@
 import AgentControl
 import AI
 import AppKit
+import Controls
 import SwiftUI
 
 /// Shows an in-app agent session, its decisions, transcript, and message field.
@@ -60,7 +61,7 @@ public struct AgentSessionPanel: View {
                     .frame(minHeight: pendingCards.isEmpty ? nil : Self.minimumTranscriptHeight)
                 if let card = pendingCards.first {
                     // A card takes its share of the room below the header and above the input, leaving a readable line of transcript.
-                    AgentHeightCap(maxHeight: pendingCardHeight) {
+                    AgentHeightCap(maxHeight: pendingCardHeight(for: card)) {
                         pendingDecision(card)
                     }
                     .layoutPriority(1)
@@ -131,20 +132,14 @@ public struct AgentSessionPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 if let toggle = actions.toggleConversations {
-                    Button(action: toggle) { Image(systemName: "sidebar.left").padding(6).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .modifier(AgentButtonHover())
-                        .padding(-6)
-                        .help(localized("Show Earlier Tasks"))
-                        .accessibilityLabel(localized("Show Earlier Tasks"))
+                    ArchIconButton(symbol: "sidebar.left", label: localized("Show Earlier Tasks"), action: toggle)
                 }
                 // The session's title can be renamed without changing the conversation.
                 if let edited = editedTitle {
                     TextField(localized("Task Name"), text: Binding(get: { edited }, set: { editedTitle = $0 }))
-                        .textFieldStyle(.plain)
-                        .font(.headline)
                         .focused($isTitleFocused)
+                        // Arch's field, reaching past the title so the title stays in place, as a tab's name does in its row.
+                        .archField(isFocused: isTitleFocused, isInline: true, weight: AgentPanelTitleBar.titleWeight)
                         .onSubmit(commitTitle)
                         .onExitCommand { editedTitle = nil }
                         .onChange(of: isTitleFocused) { _, focused in if !focused { commitTitle() } }
@@ -152,7 +147,7 @@ public struct AgentSessionPanel: View {
                 } else {
                     Button { editedTitle = session.title } label: {
                         Text(session.title)
-                            .font(.headline)
+                            .font(AgentPanelTitleBar.titleFont)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .contentShape(Rectangle())
@@ -164,14 +159,10 @@ public struct AgentSessionPanel: View {
                     .accessibilityValue(statusSentence)
                 }
                 Spacer(minLength: 4)
+                // The symbols touch, as the sidebar's top row's do.
+                HStack(spacing: ArchButtonSize.iconSpacing) {
                 if let newTask = actions.newTask {
-                    Button(action: newTask) { Image(systemName: "square.and.pencil").padding(6).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .modifier(AgentButtonHover())
-                        .padding(-6)
-                        .help(localized("New Agent Task"))
-                        .accessibilityLabel(localized("New Agent Task"))
+                    ArchIconButton(symbol: "square.and.pencil", label: localized("New Agent Task"), action: newTask)
                 }
                 Menu {
                     Button(localized("Session details")) { showsSharedTabs = false; showsDetails = true }
@@ -191,15 +182,10 @@ public struct AgentSessionPanel: View {
                     Divider()
                     Button(localized("Delete Session…"), role: .destructive) { deleting = session }
                 } label: {
-                    Image(systemName: "gearshape").foregroundStyle(.secondary).padding(6).contentShape(Rectangle())
+                    ArchMenuIcon(symbol: "gearshape")
                 }
-                // A plain button-style menu draws its label as styled, in the same secondary color as the header's other icons.
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .modifier(AgentButtonHover())
-                .padding(-6)
+                // The same toolbar icon button as the header's other symbols.
+                .archMenu()
                 .help(localized("Session \u{00B7} Take Over or Hand Back with ⌥⌘T"))
                 .accessibilityLabel(localized("Session actions"))
                 .popover(isPresented: Binding(get: { showsDetails || showsSharedTabs }, set: {
@@ -208,30 +194,25 @@ public struct AgentSessionPanel: View {
                     if showsSharedTabs { sharedTabs } else { detailsPopover }
                 }
                 if let close {
-                    Button(action: close) { Image(systemName: "xmark").padding(6).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .modifier(AgentButtonHover())
-                        .padding(-6)
-                        .help(localized("Close Agent Panel"))
-                        .accessibilityLabel(localized("Close Agent Panel"))
+                    ArchIconButton(symbol: "xmark", label: localized("Close Agent Panel"), action: close)
+                }
                 }
             }
-            .padding(.vertical, 12)
-            .frame(minHeight: 48)
+            .frame(minHeight: AgentPanelTitleBar.height)
             HStack(spacing: 12) {
                 if actions.toggleConversations != nil {
-                    Image(systemName: "sidebar.left").hidden().accessibilityHidden(true)
+                    // As wide as the sidebar button above, so the menus line up with the title.
+                    Color.clear.frame(width: ArchButtonSize.regular.iconWidth, height: 1).accessibilityHidden(true)
                 }
                 accessMenus
             }
-            // The title row's 48-point minimum and padding leave about 10 points under the title; pulling the menus up keeps the 8-point gap the draft's greeting has.
+            // The title row's 48 points leave about 10 points under the title; pulling the menus up keeps the 8-point gap the draft's greeting has.
             .padding(.top, -8)
             .padding(.bottom, 10)
         }
         .font(.body)
-        .padding(.leading, 16)
-        .padding(.trailing, 14)
+        .padding(.leading, AgentPanelTitleBar.leading)
+        .padding(.trailing, AgentPanelTitleBar.trailing)
     }
 
     private var accessMenus: some View {
@@ -334,7 +315,8 @@ public struct AgentSessionPanel: View {
     /// The decision to make now, the oldest waiting card, pinned above the message field. The card keeps its buttons in view and scrolls its own facts; the next card follows once it is answered.
     private func pendingDecision(_ card: AgentApproval) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            AgentApprovalCard(approval: card, approvals: approvals, tab: { service.host.tabs(withIDs: [$0]).first }, mode: session.mode) {
+            AgentApprovalCard(approval: card, approvals: approvals, tab: { service.host.tabs(withIDs: [$0]).first }, mode: session.mode,
+                              handedPage: handedPage(for: card), tabIcon: card.tabID.flatMap { actions.tabIcon?($0) }, mayTakeFocus: true) {
                 if let tabID = card.tabID { actions.showTab(tabID) }
             }
             // A card for each request, so each answer resets its own fields.
@@ -385,10 +367,18 @@ public struct AgentSessionPanel: View {
     /// Both faded edges plus one line in the transcript's font, so a waiting card cannot hide the conversation.
     private static let minimumTranscriptHeight = edgeFade * 2 + NSLayoutManager().defaultLineHeight(for: NSFont.systemFont(ofSize: AgentPanelMetrics.bodySize))
 
-    private var pendingCardHeight: CGFloat {
+    /// The page `hand_to_user` hands to the user, which its card shows: the window supplies it only while its agent panel holds the card's tab.
+    private func handedPage(for card: AgentApproval) -> AnyView? {
+        guard case .handToUser = card.kind, let tabID = card.tabID else { return nil }
+        return actions.handedPage?(tabID)
+    }
+
+    /// The room a waiting card may take: its share of the panel, or, for a hand-off card that shows its page, all but a readable line of transcript, which the page gives back by shrinking toward its least height.
+    private func pendingCardHeight(for card: AgentApproval) -> CGFloat {
+        let full = max(0, conversationHeight - Self.minimumTranscriptHeight)
+        if handedPage(for: card) != nil { return conversationHeight > 0 ? full : .infinity }
         guard conversationHeight > 0 else { return AgentPanelMetrics.pendingMinHeight }
-        return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * AgentPanelMetrics.pendingShare),
-                   max(0, conversationHeight - Self.minimumTranscriptHeight))
+        return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * AgentPanelMetrics.pendingShare), full)
     }
 
     /// How new items arrive: a short spring that settles without a visible bounce, or a plain fade with Reduce Motion.
@@ -449,9 +439,7 @@ public struct AgentSessionPanel: View {
                 Button { resend(text) } label: {
                     Label(localized("Retry"), systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.arch(.quiet, size: .small))
                 .help(localized("Send your last message again"))
                 .transition(.opacity)
             }
@@ -498,25 +486,21 @@ public struct AgentSessionPanel: View {
                             .font(.system(size: AgentPanelMetrics.supportingSize))
                             .lineLimit(3)
                             .multilineTextAlignment(.leading)
-                            .contentShape(Rectangle())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
                     }
-                    .buttonStyle(.plain)
+                    // The label brings its own text and inset; the quiet fills show it can be clicked, and the text stays in line with Queued.
+                    .buttonStyle(.arch(.label, size: .small))
+                    .padding(.leading, -6)
                     .help(localized("Edit in the message field"))
                     .contextMenu {
                         Button(localized("Copy")) { AgentPasteboard.copy(message) }
                         Button(localized("Edit")) { editQueued(at: index) }
                     }
                     Spacer()
-                    Button {
-                        session.sendQueuedMessageNow(at: index)
-                    } label: {
-                        Image(systemName: "arrow.up.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .help(localized("Send Now"))
-                    .accessibilityLabel(localized("Send Now"))
+                    ArchIconButton(symbol: "arrow.up.circle", label: localized("Send Now"), size: .small) { session.sendQueuedMessageNow(at: index) }
                     Button(localized("Remove")) { session.removeQueuedMessage(at: index) }
-                        .controlSize(.small)
+                        .buttonStyle(.arch(.secondary, size: .small))
                 }
             }
         }
@@ -539,14 +523,18 @@ public struct AgentSessionPanel: View {
                 AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
                     draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
                     placeholder: session.isTurnRunning ? localized("Queue a message") : localized("Message the agent"),
-                    onSubmit: send, onEmptyArrow: { direction in
+                    onSubmit: send, onSubmitNow: sendNow, onEmptyArrow: { direction in
                         guard direction < 0, session.messageDraft.isEmpty, let last = session.transcript.lastUserMessage else { return false }
                         session.messageDraft = last
                         return true
-                    })
+                    }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon)
                     .disabled(session.hasEnded)
                     .onAppear { isMessageFocused = !session.hasEnded }
-                HStack(spacing: 10) {
+                    // A question card answered while it held the focus gives it back here once no card waits.
+                    .onChange(of: pendingCards.isEmpty) {
+                        if pendingCards.isEmpty, approvals.takeFocusHandoff(for: session.id), !session.hasEnded { isMessageFocused = true }
+                    }
+                HStack(spacing: 4) {
                     AgentAttachButton(draft: $session.messageDraft, isEnabled: !session.hasEnded)
                     AgentModelControls(service: service, models: service.models(for: session), model: session.requestedModel ?? session.model,
                         labelModel: answeringModel, effort: session.effort, chooseModel: { ref in
@@ -572,7 +560,8 @@ public struct AgentSessionPanel: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+            // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
+            .archFieldChrome(cornerRadius: 16, isFocused: false)
             .modifier(AgentDropTarget(draft: $session.messageDraft, isEnabled: !session.hasEnded))
         }
         .padding(.horizontal, 16)
@@ -587,6 +576,13 @@ public struct AgentSessionPanel: View {
         return model
     }
 
+    /// Command-Return: the message goes now, as Send Now on a queued message does, stopping a running turn and keeping the rest of the queue.
+    private func sendNow() {
+        let queued = session.queuedMessages.count
+        send()
+        if session.queuedMessages.count == queued + 1 { session.sendQueuedMessageNow(at: queued) }
+    }
+
     /// A refused message or a changed mention stays in the field with its draft references.
     private func send() {
         guard !session.hasEnded, !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -594,6 +590,7 @@ public struct AgentSessionPanel: View {
             problem = localized("A mentioned tab changed or is no longer available. Choose it again with @.")
             return
         }
+        session.viewedTabID = actions.currentTabID
         do {
             try session.sendDraft()
             problem = nil
@@ -637,25 +634,19 @@ private struct AgentTranscriptRow: View {
                 .accessibilityLabel(localized("You: \(text)"))
                 .accessibilityAction(named: localized("Copy")) { copy(text) }
                 .accessibilityAction(named: localized("Edit and Resend")) { editAndResend?(text) }
-                HStack(spacing: 2) {
+                HStack(spacing: ArchButtonSize.iconSpacing) {
                     if let editAndResend {
-                        Button { editAndResend(text) } label: {
-                            Image(systemName: "pencil").frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
-                        }
-                        .help(localized("Edit and Resend"))
+                        Button { editAndResend(text) } label: { Image(systemName: "pencil") }
+                            .buttonStyle(.arch(.icon(), size: .small))
+                            .help(localized("Edit and Resend"))
                     }
+                    // Copied shows as quiet text in the button's place for a moment.
                     Button { copy(text) } label: {
-                        Group {
-                            if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
-                        }
-                        .frame(minWidth: 24, minHeight: 24)
-                        .contentShape(Rectangle())
+                        if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
                     }
+                    .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
                     .help(localized("Copy"))
                 }
-                .buttonStyle(.plain)
-                .font(.caption)
-                .foregroundStyle(.secondary)
                 .opacity(hovering || copied ? 1 : 0)
                 .accessibilityHidden(true)
             }
@@ -701,7 +692,7 @@ private struct AgentTranscriptRow: View {
                     .agentCopyMenu(text)
                 if let action {
                     button(for: action)
-                        .controlSize(.small)
+                        .buttonStyle(.arch(.secondary, size: .small))
                 }
             }
         case .turnFooter(let model, let usage):
@@ -738,15 +729,10 @@ private struct AgentTranscriptRow: View {
             copied = true
             Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
         } label: {
-            Group {
-                if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
-            }
-            .frame(minWidth: 24, minHeight: 24)
-            .contentShape(Rectangle())
+            if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
         }
-        .buttonStyle(.plain)
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        // Copied shows as quiet text in the button's place for a moment.
+        .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
         .opacity(hovering || copied ? 1 : 0)
         .help(localized("Copy Reply"))
         .accessibilityLabel(localized("Copy Reply"))
@@ -770,8 +756,7 @@ private struct AgentTranscriptRow: View {
                 Button(row.label) {
                     if let current = readTab(row.page) { actions.showReadTab(current.id) }
                 }
-                .buttonStyle(.link)
-                .font(.system(size: AgentPanelMetrics.detailSize))
+                .buttonStyle(.arch(.link, size: .small))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(row.label)
@@ -827,18 +812,79 @@ extension View {
     }
 }
 
-/// Keeps the transcript's bottom in view. From macOS 15 the scroll view holds its bottom as content grows; earlier, a new or changed last item scrolls there without animation, so scrolls never stack up while a reply streams.
+/// Keeps the transcript's bottom in view while the user is there. From macOS 15 a growing reply, a new item, or the user's own message scrolls to the bottom only while the user was at it when their last scroll ended; scrolling away stops that and shows a button that goes back. Earlier, a new or changed last item scrolls there without animation, so scrolls never stack up while a reply streams.
 private struct AgentBottomAnchor: ViewModifier {
     let proxy: ScrollViewProxy
     let bottomID: String
     let count: Int
     let last: AgentTranscriptItem?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Whether the transcript follows its bottom: until the user scrolls away, and again once they scroll back or send a message.
+    @State private var follows = true
+    @State private var isScrolling = false
+    /// Set while Scroll to Bottom animates, so that its passing positions do not stop following.
+    @State private var seeksBottom = false
+
+    /// How far above the bottom a scroll may end and still count as at the bottom.
+    private static let slack: CGFloat = 24
+
+    private struct Extent: Equatable {
+        var height: CGFloat
+        var visibleHeight: CGFloat
+        var distance: CGFloat
+    }
 
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
             content
-                .defaultScrollAnchor(.bottom, for: .sizeChanges)
-                .onChange(of: count) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                .onScrollGeometryChange(for: Extent.self) { geometry in
+                    Extent(height: geometry.contentSize.height, visibleHeight: geometry.visibleRect.height, distance: geometry.contentSize.height - geometry.visibleRect.maxY)
+                } action: { old, new in
+                    if new.distance <= Self.slack { seeksBottom = false }
+                    if isScrolling {
+                        follows = new.distance <= Self.slack
+                    } else if new.height == old.height, new.visibleHeight == old.visibleHeight {
+                        // The content and the panel stayed and the position moved: the scroller, the keyboard, or assistive technology moved it, which counts as the user's scroll unless the button is on its way down.
+                        if !seeksBottom { follows = new.distance <= Self.slack }
+                    } else if follows {
+                        proxy.scrollTo(bottomID, anchor: .bottom)
+                    }
+                }
+                .onScrollPhaseChange { _, phase, context in
+                    isScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+                    if phase == .idle { follows = context.geometry.contentSize.height - context.geometry.visibleRect.maxY <= Self.slack }
+                }
+                .onChange(of: count) {
+                    if case .user? = last?.kind { follows = true }
+                    if follows { proxy.scrollTo(bottomID, anchor: .bottom) }
+                }
+                .overlay(alignment: .bottom) {
+                    ZStack {
+                        if !follows {
+                            Button {
+                                follows = true
+                                seeksBottom = true
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { proxy.scrollTo(bottomID, anchor: .bottom) }
+                            } label: {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 28, height: 28)
+                                    .background(.regularMaterial, in: Circle())
+                                    .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
+                                    .shadow(color: .black.opacity(0.08), radius: 4, y: 1)
+                                    .contentShape(Circle())
+                            }
+                            // An exception to Arch's roles: a round material button floating over the transcript, which no role draws.
+                            .buttonStyle(.plain)
+                            .padding(.bottom, 10)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
+                            .help(localized("Scroll to Bottom"))
+                            .accessibilityLabel(localized("Scroll to Bottom"))
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.15), value: follows)
+                }
         } else {
             content.onChange(of: last) { proxy.scrollTo(bottomID, anchor: .bottom) }
         }

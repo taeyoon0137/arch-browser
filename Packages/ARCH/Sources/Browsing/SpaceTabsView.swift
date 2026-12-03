@@ -1,5 +1,6 @@
 // Each sidebar page holds its space header and pinned tabs in place below the Persona's shared favorites, and below them the open tabs, nested folders, and the new tab row, which scroll. A tab or folder row's drag starts and ends here (`SidebarDragState.swift`), and scrolls the pinned or open area while it is held near the area's top or bottom (`DragAutoScroll.swift`).
 import AppKit
+import Controls
 import SwiftUI
 
 /// Collects the shared favorites grid's frame or the current space's empty-grid drop target in the window, by space ID.
@@ -948,9 +949,7 @@ struct SpaceHeaderView: View {
     let space: Space
     @State private var draftName = ""
     @FocusState private var isNameFocused: Bool
-    @State private var isMenuHovering = false
     @Environment(\.spaceTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         nameRow
@@ -988,18 +987,9 @@ struct SpaceHeaderView: View {
             Menu {
                 SpaceMenuItems(session: session, space: space)
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 26, height: 22)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isMenuHovering ? SidebarFill.buttonHover.color(in: colorScheme) : .clear))
-                    .contentShape(Rectangle())
+                ArchMenuIcon(symbol: "ellipsis", size: .small)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .foregroundStyle(.secondary)
-            .onHover { isMenuHovering = $0 }
+            .archMenu(size: .small)
             .help(localized("Space Options"))
             .accessibilityLabel(localized("Space Options"))
         }
@@ -1016,9 +1006,8 @@ struct SpaceHeaderView: View {
                 .hidden()
                 .overlay(alignment: .leading) {
                     TextField(localized("Space Name"), text: $draftName)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold))
                         .focused($isNameFocused)
+                        .archField(.small, isFocused: isNameFocused, isInline: true, weight: .semibold)
                         .onSubmit { windowModel.renameSpace(space.id, to: draftName) }
                         .onExitCommand { windowModel.renamingSpaceID = nil }
                         .onChange(of: isNameFocused) { _, focused in

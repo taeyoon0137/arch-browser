@@ -2,6 +2,7 @@
 // Its top bar holds Persona / Space / page title and the page controls. Below, the page sits over material tinted by the tab's space.
 // The window shows one tab. Find, prompt cards, page fullscreen, docked developer tools, reader, agent panel, and address palette work there. Sidebar commands go to the main window.
 import ARCHEngine
+import Controls
 import SwiftUI
 
 /// The contents of a small window; `BrowserWindowController` hosts it.
@@ -44,7 +45,7 @@ struct SmallWindowView: View {
         .environmentObject(windowModel)
         .environmentObject(windowModel.selectedTabChanges)
         .background(SpaceBackgroundView())
-        .modifier(SpaceThemeModifier(tint: windowModel.currentSpace.tint))
+        .modifier(SpaceThemeModifier(tint: windowModel.isPrivate ? .gray : windowModel.currentSpace.tint, isPrivate: windowModel.isPrivate))
         .background(WindowButtonsReader { windowButtons = $0 })
         .ignoresSafeArea()
         .frame(minWidth: BrowserWindowKind.small.minimumContentSize.width, minHeight: BrowserWindowKind.small.minimumContentSize.height)
@@ -58,8 +59,6 @@ private struct SmallWindowTopRow: View {
     /// Observed so that the controls follow navigation within the page.
     @ObservedObject var tab: Tab
     let windowButtons: WindowButtonMetrics
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var isHoveringSite = false
     @State private var pageMenuAnchor = SmallWindowMenuAnchor()
 
     /// The name of the web extension whose page the tab shows (`AddressPillView.extensionName(ofPageAt:in:session:)`), unless an internal page covers it.
@@ -106,13 +105,10 @@ private struct SmallWindowTopRow: View {
                         .frame(minWidth: 32, maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 6)
-                .frame(height: 28)
-                // The row's buttons show the same fill under the pointer.
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHoveringSite ? SidebarFill.buttonHover.color(in: colorScheme) : .clear))
-                .contentShape(Rectangle())
+                .frame(height: ArchButtonSize.regular.height)
             }
-            .buttonStyle(.plain)
-            .onHover { isHoveringSite = $0 }
+            // The row's buttons show the same fill under the pointer.
+            .buttonStyle(.arch(.label))
             .help(windowModel.internalPage?.address ?? tab.url?.absoluteString ?? "")
             .accessibilityLabel(pageTitle)
             if !compact, !windowModel.isSelectedPageCovered {
@@ -167,12 +163,9 @@ private struct SmallWindowTopRow: View {
             pageMenuAnchor.show(menu)
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 28)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // The top row's toolbar icon button, as its back and forward buttons are.
+        .buttonStyle(.arch(.icon()))
         .background(SmallWindowMenuAnchorView(anchor: pageMenuAnchor))
         .help(localized("Page Actions"))
         .accessibilityLabel(localized("Page Actions"))
@@ -206,9 +199,7 @@ private struct SmallWindowPlaceMenu: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @ObservedObject var tab: Tab
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spaceTheme) private var theme
-    @State private var isHovering = false
     @State private var menuAnchor = SmallWindowMenuAnchor()
 
     var body: some View {
@@ -243,12 +234,9 @@ private struct SmallWindowPlaceMenu: View {
             }
             .padding(.horizontal, 6)
             .frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovering ? SidebarFill.buttonHover.color(in: colorScheme) : .clear))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.arch(.label))
         .background(SmallWindowMenuAnchorView(anchor: menuAnchor))
-        .onHover { isHovering = $0 }
         .help(identity.label)
         .accessibilityLabel(identity.label)
     }

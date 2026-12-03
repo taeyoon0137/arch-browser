@@ -1,11 +1,13 @@
 // Cards in the agent panel show the host's facts before the agent's own words (docs/agents.md, Approval interface).
 // The facts name the step, tab, site, marked viewport element, and exact text, address, or tab name to send.
 // A card warns first when the agent's words name a secret. The P19 card explains what Allow for This Tab permits.
-// No card has a default button, so Return and Space answer none.
+// No card has a default button, so Return and Space answer none; the hand-off card's Done only takes the accent color, since Return goes to the page it shows.
+// A question card is the exception: Return in its field sends the answer, and on its rows chooses one (`AgentQuestionKeys`); none of its answers needs a pointer click.
 // Sensitive Allow, Share, and Done require a pointer click on their button that no other program posted (`AgentPointerCheck`).
 // For outside clients, sensitive Allow and Share also require Touch ID or the login password (`AgentApprovals.answer(_:with:)`).
 import AgentControl
 import AppKit
+import Controls
 import Darwin
 import Security
 import SwiftUI
@@ -18,6 +20,12 @@ struct AgentApprovalCard: View {
     var tab: ((UUID) -> AgentTabInfo?)? = nil
     /// The in-app session's mode, which decides whether a card warns about a secret its words name; nil for an outside client, whose cards always warn.
     var mode: AgentAccessLevel? = nil
+    /// The live page `hand_to_user` hands to the user while this window's agent panel holds its tab, which the hand-off card shows between its words and its answers.
+    var handedPage: AnyView? = nil
+    /// The handed tab's icon as the sidebar draws it, on the hand-off card's page line.
+    var tabIcon: AnyView? = nil
+    /// Whether a question card may take the keyboard focus as it appears: only the one card that a panel shows first.
+    var mayTakeFocus = false
     let showTab: () -> Void
     @State private var reply = ""
     @State private var isReplying = false
@@ -26,20 +34,363 @@ struct AgentApprovalCard: View {
     /// Kept here, since the facts are drawn twice: as they are, and in a scroll view.
     @State private var showsRules = false
     @State private var showsLargeCapture = false
+    /// The offered answer that Return chooses, which ↑ and ↓ move.
+    @State private var highlightedChoice: Int?
+    @State private var hoveredChoice: Int?
+    @FocusState private var questionFocus: QuestionFocus?
+    private enum QuestionFocus: Hashable { case choices }
+    /// Raised to put the keyboard focus in the answer field, an AppKit text view that SwiftUI's focus does not reach.
+    @State private var fieldFocusRequest = 0
+    /// Whether the answer field holds the focus, which draws its ring.
+    @State private var isAnswerFieldFocused = false
+    /// The card's SwiftUI text field that holds the focus, which draws its ring.
+    @FocusState private var focusedTextField: CardTextField?
+    @State private var choiceRowsHeight: CGFloat = 0
+    /// The answer as typed, kept here so that typing redraws only this card; each change also goes to `approvals` as the draft, which publishes nothing (`AgentApprovals.setDraftAnswer(_:to:)`), so a closing window loses none.
+    @State private var answerText = ""
+    private var answerBinding: Binding<String> {
+        Binding(get: { answerText }, set: { text in
+            answerText = text
+            approvals.setDraftAnswer(text, to: approval.id)
+        })
+    }
+    @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        AgentSectionBox {
-            VStack(alignment: .leading, spacing: 8) {
-                // Facts that do not fit scroll inside the card, so the decision below always stays in view.
-                ViewThatFits(in: .vertical) {
-                    facts
-                    ScrollView { facts }
+        Group {
+            if case .handToUser(let reason) = approval.kind {
+                handOff(reason)
+            } else if case .question(let choices) = approval.kind {
+                question(choices)
+            } else {
+                AgentSectionBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        // Facts that do not fit scroll inside the card, so the decision below always stays in view.
+                        ViewThatFits(in: .vertical) {
+                            facts
+                            ScrollView { facts }
+                        }
+                        decision
+                    }
                 }
-                decision
             }
         }
         // Only a sensitive card carries an outline, in orange.
         .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).strokeBorder(approval.isSensitive ? Color.orange.opacity(0.6) : Color.clear))
+    }
+
+    /// `hand_to_user`'s card: a headline that says what to do, the agent's words as body text, the page's name and site with Show Tab, the page itself while the panel holds it, then the note and the answers, with the hint beside them. Only an outside client's card names who asks, in a footer.
+    /// The answers always stay in view: in a short panel the page gives up height first, down to its least, and then the words scroll (`AgentHandOffLayout`).
+    private func handOff(_ reason: String) -> some View {
+        AgentHandOffLayout(spacing: 10) {
+            ViewThatFits(in: .vertical) {
+                handOffWords(reason)
+                ScrollView { handOffWords(reason) }
+            }
+            handedPageGroup
+            handOffAnswers
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .archBox(cornerRadius: AgentPanelMetrics.boxRadius)
+    }
+
+    /// `ask_user`'s card, top down: the question in bold, the offered answers as one column of rows, then the answer field, one hint, and Cancel and Answer, Answer in the accent color. Only an outside client's card names who asks, in a footer. The field and the buttons always stay in view; in a short panel the rows give up height first and scroll, and then the question scrolls.
+    /// Keys: in the field, Return sends and Shift-Return adds a line, and Return that ends an input method's composition only ends it; on the rows, the first ↑ or ↓ highlights one and moves the highlight after, Return chooses the highlighted row, and 1 to 9 choose a row (`AgentQuestionKeys`). With `mayTakeFocus`, the card takes the focus as it appears only while its window is key and no view there, or only the panel's empty message field, has the focus (`AgentQuestionKeys.focusTarget(from:windowIsKey:)`).
+    private func question(_ choices: [String]) -> some View {
+        AgentHandOffLayout(spacing: 10) {
+            ViewThatFits(in: .vertical) {
+                questionWords
+                ScrollView { questionWords }
+            }
+            // The rows are made once, so that their focus stays when the question starts or stops scrolling.
+            if !choices.isEmpty {
+                ScrollViewReader { proxy in
+                    ScrollView { choiceRows(choices).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { choiceRowsHeight = $0 } }
+                        .scrollBounceBehavior(.basedOnSize)
+                        // The highlighted row comes into view when the rows scroll.
+                        .onChange(of: highlightedChoice) { if let highlightedChoice { proxy.scrollTo(highlightedChoice) } }
+                }
+                    .frame(minHeight: min(choiceRowsHeight, 72), idealHeight: choiceRowsHeight, maxHeight: choiceRowsHeight)
+            }
+            questionAnswers(choices)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .archBox(cornerRadius: AgentPanelMetrics.boxRadius)
+        .onAppear {
+            answerText = approvals.draftAnswer(to: approval.id)
+            takeFocus(choices)
+        }
+        // A client panel's next card is on screen already when the card above it is answered, and becomes the first.
+        .onChange(of: mayTakeFocus) { takeFocus(choices) }
+    }
+
+    /// Takes the keyboard focus where `AgentQuestionKeys.focusTarget(from:windowIsKey:panelHeldFocus:)` says, as the card becomes its panel's first.
+    private func takeFocus(_ choices: [String]) {
+        guard mayTakeFocus else { return }
+        DispatchQueue.main.async {
+            let held = approvals.takeFocusHandoff(for: approval.ownerID, cardID: approval.id)
+            switch AgentQuestionKeys.focusTarget(from: NSApp.keyWindow?.firstResponder, windowIsKey: controlActiveState == .key, panelHeldFocus: held) {
+            case .none: return
+            case .answerField: fieldFocusRequest += 1
+            case .card: if choices.isEmpty { fieldFocusRequest += 1 } else { questionFocus = .choices }
+            }
+        }
+    }
+
+    private var questionWords: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
+                Text(AgentCardText.policy(AgentPolicy.secretWarning))
+                    .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let says = approval.agentSays?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            Text(says.isEmpty ? approval.shownAction : says)
+                .font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold))
+                .lineSpacing(2)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The offered answers as rows in the composer's suggestion style: the row's number, its answer, and the fill under the highlight or the pointer.
+    private func choiceRows(_ choices: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
+                Button { answerQuestion(.answer(choice)) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: index < 9 ? "\(index + 1)" : "")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18)
+                            .accessibilityHidden(true)
+                        Text(choice)
+                            .font(.callout)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    // The panel's row fill under the keys' highlight or the pointer, as the composer's suggestions take.
+                    .archRowFill(isHovering: highlightedChoice == index && questionFocus == .choices || hoveredChoice == index)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveredChoice = $0 ? index : (hoveredChoice == index ? nil : hoveredChoice) }
+                .id(index)
+                .accessibilityLabel(choice)
+                .accessibilityAddTraits(highlightedChoice == index ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(localized("Offered answers"))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($questionFocus, equals: .choices)
+        .onKeyPress(phases: .down) { press in
+            let key: AgentQuestionKeys.ChoiceKey
+            switch press.key {
+            case .upArrow: key = .up
+            case .downArrow: key = .down
+            case .return: key = .choose
+            default:
+                guard let digit = press.characters.first?.wholeNumberValue else { return .ignored }
+                key = .digit(digit)
+            }
+            guard AgentQuestionKeys.choiceAccepts(press.modifiers) else { return .ignored }
+            switch AgentQuestionKeys.choice(key, highlighted: highlightedChoice, count: choices.count) {
+            case .pass: return .ignored
+            case .highlight(let index): highlightedChoice = index
+            case .choose(let index): answerQuestion(.answer(choices[index]))
+            }
+            return .handled
+        }
+    }
+
+    private func questionAnswers(_ choices: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                AgentAnswerField(text: answerBinding, cardID: approval.id, placeholder: localized("Your answer"), focusRequest: fieldFocusRequest,
+                                 onFocusChange: { isAnswerFieldFocused = $0 }) { submitFromField(choices) }
+                    .modifier(AgentCardField(isFocused: isAnswerFieldFocused))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        questionHint(choices).lineLimit(1)
+                        Spacer(minLength: 8)
+                        questionButtons
+                    }
+                    VStack(alignment: .trailing, spacing: 6) {
+                        questionHint(choices)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 6) { questionButtons }
+                    }
+                }
+                .controlSize(.small)
+            }
+            if approval.isOutsideClient {
+                AgentDetailRow(title: localized("Requested by")) {
+                    Text(approval.clientName).lineLimit(1).truncationMode(.tail).help(approval.clientName)
+                }
+                .font(.system(size: AgentPanelMetrics.detailSize))
+            }
+        }
+    }
+
+    /// The card's one hint: how the keys choose a row, with the digits its rows take, or how they send the answer.
+    private func questionHint(_ choices: [String]) -> some View {
+        let digits = min(9, choices.count)
+        return Text(choices.isEmpty ? localized("Return to send \u{00B7} Shift-Return for a new line")
+                    : digits == 1 ? localized("Choose with \u{2191}\u{2193} and Return, or 1") : localized("Choose with \u{2191}\u{2193} and Return, or 1\u{2013}\(digits)"))
+            .font(.system(size: AgentPanelMetrics.detailSize))
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var questionButtons: some View {
+        AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answerQuestion(.cancel("")) }
+        AgentPointerButton(title: localized("Answer"), requiresPointer: false, isProminent: true) { sendQuestionAnswer() }
+            .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    /// Sends the typed answer without the spaces and line breaks around it, such as a line break an input method leaves.
+    private func sendQuestionAnswer() {
+        let text = answerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        answerQuestion(.answer(text))
+    }
+
+    /// Return in the answer field: an empty field on a card that offers answers moves the focus to the rows and highlights the first, and sends nothing; otherwise it sends.
+    private func submitFromField(_ choices: [String]) {
+        if answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !choices.isEmpty {
+            highlightedChoice = 0
+            questionFocus = .choices
+            return
+        }
+        sendQuestionAnswer()
+    }
+
+    /// Answers the question card, noting first whether it held the keyboard focus, so that the panel's next card, or its message field, takes it back.
+    private func answerQuestion(_ given: AgentApprovalAnswer) {
+        if questionFocus != nil || (NSApp.keyWindow?.firstResponder as? AgentAnswerTextView)?.cardID == approval.id {
+            approvals.noteFocusHandoff(from: approval.id, ownerID: approval.ownerID)
+        }
+        answer(given)
+    }
+
+    /// The hand-off card's headline and the agent's words, after a secret warning when one applies. The headline speaks of the page the card shows, or of the tab elsewhere.
+    private func handOffWords(_ reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
+                Text(AgentCardText.policy(AgentPolicy.secretWarning))
+                    .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(AgentCardText.handOffHeadline(reason, showsPage: handedPage != nil))
+                .font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if let says = approval.agentSays, !says.isEmpty {
+                Text(says)
+                    .font(.system(size: AgentPanelMetrics.bodySize))
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The handed tab's line, and the page below it while the panel holds it.
+    private var handedPageGroup: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            handedPageLine
+            if let handedPage {
+                // At its full height while the panel has room, and lower, down to its least, in a short panel.
+                handedPage
+                    .frame(minHeight: AgentPanelMetrics.handedPageMinHeight, idealHeight: AgentPanelMetrics.handedPageHeight, maxHeight: AgentPanelMetrics.handedPageHeight)
+                    .modifier(AgentOutputBlock())
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// The note, the hint and the answers, and an outside client's footer.
+    private var handOffAnswers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField(localized("A note for the agent (optional)"), text: $written, axis: .vertical)
+                    .focused($focusedTextField, equals: .note)
+                    .modifier(AgentCardField(isFocused: focusedTextField == .note))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        handOffHint.lineLimit(1)
+                        Spacer(minLength: 8)
+                        handOffButtons
+                    }
+                    VStack(alignment: .trailing, spacing: 6) {
+                        handOffHint
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 6) { handOffButtons }
+                    }
+                }
+                .controlSize(.small)
+            }
+            if approval.isOutsideClient {
+                AgentDetailRow(title: localized("Requested by")) {
+                    Text(approval.clientName).lineLimit(1).truncationMode(.tail).help(approval.clientName)
+                }
+                .font(.system(size: AgentPanelMetrics.detailSize))
+            }
+        }
+    }
+
+    /// The handed tab's icon, title, and site on one line, with Show Tab at its end.
+    private var handedPageLine: some View {
+        let info = approval.tabID.flatMap { tab?($0) }
+        let title = info?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let site = approval.site ?? info?.url?.host?.lowercased()
+        return HStack(spacing: 6) {
+            if let tabIcon {
+                tabIcon.frame(width: 16, height: 16)
+            }
+            // Never the handle agents use: the title, the site, the address, or the word Tab.
+            Text(verbatim: title.isEmpty ? (site ?? info?.url?.absoluteString ?? localized("Tab")) : title)
+                .font(.system(size: AgentPanelMetrics.supportingSize, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(title)
+            if let site, !title.isEmpty, site != title {
+                Text(verbatim: site)
+                    .font(.system(size: AgentPanelMetrics.supportingSize))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+            }
+            Spacer(minLength: 6)
+            if approval.tabID != nil {
+                Button(localized("Show Tab"), action: showTab)
+                    .buttonStyle(.arch(.link, size: .small))
+            }
+        }
+    }
+
+    private var handOffHint: some View {
+        Text("Do the step in the tab, then choose Done.", bundle: .module)
+            .font(.system(size: AgentPanelMetrics.detailSize))
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var handOffButtons: some View {
+        AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answer(.cancel(written)) }
+        AgentPointerButton(title: localized("Done"), requiresPointer: true, isProminent: true) { answer(.done(written)) }
     }
 
     /// The host's facts, then the agent's own words.
@@ -59,7 +410,7 @@ struct AgentApprovalCard: View {
                 AgentDetailRow(title: localized("Requested by")) {
                     Text(approval.clientName).lineLimit(1).truncationMode(.tail).help(approval.clientName)
                     if approval.tabHandle != nil, approval.tabID != nil {
-                        Button(localized("Show Tab"), action: showTab).buttonStyle(.link)
+                        Button(localized("Show Tab"), action: showTab).buttonStyle(.arch(.link, size: .small))
                     }
                 }
             }
@@ -103,7 +454,7 @@ struct AgentApprovalCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(AgentPanelFill.exactText))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(colors.quoteFill(in: colorScheme)))
             }
             if let note = approval.displayExactTextNote ?? approval.exactTextNote {
                 Text(note)
@@ -116,23 +467,6 @@ struct AgentApprovalCard: View {
                     .font(.body)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            if case .question(let choices) = approval.kind, !choices.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(choices, id: \.self) { choice in
-                        Button { answer(.answer(choice)) } label: {
-                            Text(choice)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,22 +492,8 @@ struct AgentApprovalCard: View {
         return Text(address)
     }
 
-    private var questionAnswer: Binding<String> {
-        Binding(get: { approvals.draftAnswer(to: approval.id) }, set: { approvals.setDraftAnswer($0, to: approval.id) })
-    }
-
     @ViewBuilder private var inputs: some View {
         switch approval.kind {
-        case .question:
-            // The offered answers sit with the facts above, which scroll when they are many.
-            TextField(localized("Your answer"), text: questionAnswer, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-        case .handToUser:
-            Text("Do the step in the tab, then choose Done.", bundle: .module)
-                .font(.system(size: AgentPanelMetrics.detailSize))
-                .foregroundStyle(.secondary)
-            TextField(localized("A note for the agent (optional)"), text: $written, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
         case .organizeSidebar:
             Text(verbatim: localized("Allow for This Session lets \(approval.clientName) list and organize these tabs and folders until the session ends, as you would by hand."))
                 .font(.system(size: AgentPanelMetrics.detailSize))
@@ -205,7 +525,7 @@ struct AgentApprovalCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(AgentPanelFill.exactText))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(colors.quoteFill(in: colorScheme)))
                 }
             }
         default:
@@ -213,7 +533,8 @@ struct AgentApprovalCard: View {
         }
         if isReplying {
             TextField(localized("Tell the agent what to do instead"), text: $reply, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
+                .focused($focusedTextField, equals: .reply)
+                .modifier(AgentCardField(isFocused: focusedTextField == .reply))
         }
     }
 
@@ -283,13 +604,6 @@ struct AgentApprovalCard: View {
 
     @ViewBuilder private var buttonList: some View {
         switch approval.kind {
-        case .question:
-            AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answer(.cancel("")) }
-            AgentPointerButton(title: localized("Answer"), requiresPointer: false) { answer(.answer(questionAnswer.wrappedValue)) }
-                .disabled(questionAnswer.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        case .handToUser:
-            AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answer(.cancel(written)) }
-            AgentPointerButton(title: localized("Done"), requiresPointer: true) { answer(.done(written)) }
         case .shareSessionTab, .requestTab:
             AgentPointerButton(title: localized("Don\u{2019}t Share"), requiresPointer: false) { answer(.deny) }
             AgentPointerButton(title: localized("Share"), requiresPointer: true) { if let chosenTab { answer(.tab(chosenTab)) } }
@@ -310,6 +624,266 @@ struct AgentApprovalCard: View {
     /// Answers in the card's window, where a file chooser's Allow opens Arch's panel (P7).
     private func answer(_ answer: AgentApprovalAnswer, in window: NSWindow? = nil) {
         Task { await approvals.answer(approval.id, with: answer, in: window) }
+    }
+}
+
+/// The hand-off card's words, page group, and answers, top down, or a question card's words and answers. The answers keep their height; in a short panel the page group gives up height first, down to its least, and the words then take what is left, which their view fills by scrolling.
+private struct AgentHandOffLayout: Layout {
+    var spacing: CGFloat
+
+    private func heights(_ subviews: Subviews, width: CGFloat?, height: CGFloat?) -> [CGFloat] {
+        // Without a page group, as on a question card: the words and the answers.
+        if subviews.count == 2 {
+            let words = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            let answers = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            guard let height else { return [words, answers] }
+            return [min(words, max(0, height - answers - spacing)), answers]
+        }
+        guard subviews.count == 3 else { return subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height } }
+        let words = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        let pageLeast = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: 0)).height
+        let pageMost = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: .infinity)).height
+        let answers = subviews[2].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        guard let height else { return [words, pageMost, answers] }
+        let room = max(0, height - answers - spacing * 2)
+        let page = min(pageMost, max(pageLeast, room - words))
+        return [min(words, max(0, room - page)), page, answers]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let heights = heights(subviews, width: proposal.width, height: proposal.height)
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let heights = heights(subviews, width: bounds.width, height: bounds.height)
+        var y = bounds.minY
+        for (subview, height) in zip(subviews, heights) {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height + spacing
+        }
+    }
+}
+
+/// What a question card's keys do, apart from the views that read them.
+enum AgentQuestionKeys {
+    enum FieldAction: Equatable {
+        /// The field handles the key itself, as Return with Option, Control, or Command.
+        case pass
+        case newline
+        case send
+    }
+
+    /// The modifiers that change what a key does; Caps Lock, the numeric pad, and the function key, which arrows and Return can carry, do not.
+    static let deciding: NSEvent.ModifierFlags = [.shift, .control, .option, .command]
+
+    /// Return in the answer field, which the field asks only once an input method has handled the key (`AgentAnswerTextView.doCommand(by:)`): Shift adds a line, no deciding modifier sends, and others are the field's own.
+    static func field(returnWith modifiers: NSEvent.ModifierFlags) -> FieldAction {
+        let deciding = modifiers.intersection(Self.deciding)
+        if deciding.isEmpty { return .send }
+        return deciding == .shift ? .newline : .pass
+    }
+
+    /// Whether the rows take a key: one without Shift, Control, Option, or Command.
+    static func choiceAccepts(_ modifiers: EventModifiers) -> Bool {
+        modifiers.intersection([.shift, .control, .option, .command]).isEmpty
+    }
+
+    enum ChoiceKey: Equatable {
+        case up, down, choose
+        case digit(Int)
+    }
+
+    enum ChoiceAction: Equatable {
+        case pass
+        case highlight(Int)
+        case choose(Int)
+    }
+
+    /// A key on the rows of offered answers: ↑ and ↓ move the highlight within the rows, Return chooses the highlighted row or, with none, highlights the first, and 1 to 9 choose that row.
+    static func choice(_ key: ChoiceKey, highlighted: Int?, count: Int) -> ChoiceAction {
+        guard count > 0 else { return .pass }
+        switch key {
+        case .up: return .highlight(max(0, (highlighted ?? 0) - 1))
+        case .down: return .highlight(highlighted.map { min(count - 1, $0 + 1) } ?? 0)
+        // Before an arrow highlights a row, Return only highlights the first.
+        case .choose: return highlighted.map { $0 < count ? .choose($0) : .pass } ?? .highlight(0)
+        case .digit(let digit): return (1...min(9, count)).contains(digit) ? .choose(digit - 1) : .pass
+        }
+    }
+
+    enum FocusTarget: Equatable {
+        /// The focus stays where it is.
+        case none
+        /// The rows when the card offers answers, the answer field otherwise.
+        case card
+        /// The answer field, whatever the card offers, so that keys typed on go into it as text and a digit never chooses a row.
+        case answerField
+    }
+
+    /// Where a question card puts the keyboard focus as it appears, which happens only while its window is key. With no view focused there, the card takes it. From the agent panel's own message field, the window's one, while it is empty and no input method composes in it, as right after a message was sent, the answer field takes it, so that Return answers and keys typed on, such as "1번으로 해줘", go in as text. With `panelHeldFocus`, the panel's card before this one was answered while it held the focus, and the window's SwiftUI view, its content view, which held the rows' focus, gives it to this card; a page or any other view does not. A field with text, any other text field or text view, such as the address field the user just clicked, a page, or any other view keeps it.
+    static func focusTarget(from responder: NSResponder?, windowIsKey: Bool, panelHeldFocus: Bool = false) -> FocusTarget {
+        guard windowIsKey else { return .none }
+        if responder == nil || responder is NSWindow { return .card }
+        if let field = responder as? AgentMentionTextView, field.string.isEmpty, !field.hasMarkedText() { return .answerField }
+        // The window's own SwiftUI view, its content view, holds SwiftUI's focus; a page or another AppKit view in it is no such view.
+        if panelHeldFocus, let view = responder as? NSView, view.window?.contentView === view { return .card }
+        return .none
+    }
+}
+
+/// A question card's answer field: plain text in an AppKit text view, so that Return reaches Arch only after an input method has seen it (`AgentAnswerTextView`), up to six lines high and scrolling after.
+struct AgentAnswerField: NSViewRepresentable {
+    @Binding var text: String
+    /// The card whose answer the field holds, which tells its field from another card's.
+    let cardID: UUID
+    let placeholder: String
+    /// A change puts the keyboard focus in the field.
+    let focusRequest: Int
+    /// Reports whether the field holds the keyboard focus.
+    var onFocusChange: (Bool) -> Void = { _ in }
+    let onSubmit: () -> Void
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        let view = AgentAnswerTextView()
+        view.isRichText = false
+        view.allowsUndo = true
+        view.drawsBackground = false
+        view.font = .systemFont(ofSize: AgentPanelMetrics.bodySize)
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.delegate = context.coordinator
+        view.setAccessibilityPlaceholderValue(placeholder)
+        view.setAccessibilityLabel(placeholder)
+        scroll.documentView = view
+        context.coordinator.view = view
+        updateNSView(scroll, context: context)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let view = context.coordinator.view else { return }
+        view.placeholder = placeholder
+        view.cardID = cardID
+        view.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.parent.onFocusChange($0) }
+        view.onReturn = { [weak view, weak coordinator = context.coordinator] modifiers in
+            switch AgentQuestionKeys.field(returnWith: modifiers) {
+            case .pass: return false
+            case .newline: view?.insertNewlineIgnoringFieldEditor(nil)
+            case .send: coordinator?.parent.onSubmit()
+            }
+            return true
+        }
+        if view.string != text, !view.hasMarkedText() {
+            view.string = text
+            // The placeholder shows again when the text is cleared from outside.
+            view.needsDisplay = true
+        }
+        if context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            DispatchQueue.main.async { [weak view] in
+                guard let view, let window = view.window else { return }
+                window.makeFirstResponder(view)
+            }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
+        guard let view = context.coordinator.view, let container = view.textContainer, let layout = view.layoutManager else { return nil }
+        let width = proposal.width ?? 200
+        container.containerSize = CGSize(width: width, height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        let line = layout.defaultLineHeight(for: view.font ?? .systemFont(ofSize: AgentPanelMetrics.bodySize))
+        let used = layout.usedRect(for: container).height
+        return CGSize(width: width, height: min(max(line, ceil(used)), line * 6))
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: AgentAnswerField
+        weak var view: AgentAnswerTextView?
+        var focusRequest = 0
+
+        init(parent: AgentAnswerField) {
+            self.parent = parent
+            focusRequest = parent.focusRequest
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let view else { return }
+            parent.text = view.string
+            view.invalidateIntrinsicContentSize()
+        }
+    }
+}
+
+/// The answer field's text view: Return reaches the field's handler as the `insertNewline:` command, which the text system sends only after an input method has handled the key, so a Return that only ends a composition never sends, and a line break that an input method sends along with its committed text sends rather than staying in the field. The placeholder draws while the field is empty.
+final class AgentAnswerTextView: NSTextView {
+    var cardID: UUID?
+    var onReturn: ((NSEvent.ModifierFlags) -> Bool)?
+    var placeholder = "" { didSet { needsDisplay = true } }
+    /// Reports when the view takes or gives up the keyboard focus.
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { DispatchQueue.main.async { [weak self] in self?.onFocusChange?(true) } }
+        return took
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let gave = super.resignFirstResponder()
+        if gave { DispatchQueue.main.async { [weak self] in self?.onFocusChange?(false) } }
+        return gave
+    }
+
+    override func doCommand(by selector: Selector) {
+        if selector == #selector(NSResponder.insertNewline(_:)), !hasMarkedText(), onReturn?(NSApp.currentEvent?.modifierFlags ?? []) == true { return }
+        super.doCommand(by: selector)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !hasMarkedText() else { return }
+        (placeholder as NSString).draw(at: .zero, withAttributes: [.font: font ?? .systemFont(ofSize: AgentPanelMetrics.bodySize), .foregroundColor: NSColor.placeholderTextColor])
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        needsDisplay = true
+    }
+}
+
+/// The card's SwiftUI text fields.
+private enum CardTextField: Hashable {
+    case note, reply
+}
+
+/// A card's text field: plain text without a bezel or the system's focus ring, with Arch's ring while it holds the focus, in Arch's field fill and edge at the regular field's corners (`ArchFieldSize.regular`). It keeps its own padding, since an answer can wrap to several lines.
+private struct AgentCardField: ViewModifier {
+    let isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(.system(size: AgentPanelMetrics.bodySize))
+            .focusEffectDisabled()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .archFieldChrome(size: .regular, isFocused: isFocused)
     }
 }
 
@@ -334,30 +908,37 @@ struct AgentPointerButton: NSViewRepresentable {
     let requiresPointer: Bool
     /// Stretches to the width SwiftUI offers, as the buttons of a permission card do, instead of hugging its title.
     var fillsWidth = false
+    /// Takes the accent color, as a default button does, without Return as its key equivalent.
+    var isProminent = false
     /// Explains a rejected approval attempt without changing which clicks are accepted.
     let onRejected: () -> Void
     /// What the press does, with the window of the pressed button.
     let action: (NSWindow?) -> Void
 
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
-        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, fillsWidth: fillsWidth, onRejected: onRejected, inWindow: { _ in action() })
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, isProminent: Bool = false, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
+        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, fillsWidth: fillsWidth, isProminent: isProminent, onRejected: onRejected, inWindow: { _ in action() })
     }
 
     /// A button whose action receives the window it was pressed in.
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, isProminent: Bool = false, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.requiresPointer = requiresPointer
         self.fillsWidth = fillsWidth
+        self.isProminent = isProminent
         self.onRejected = onRejected
         self.action = action
     }
 
     func makeNSView(context: Context) -> NSButton {
         let button = AgentPointerNSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press(_:)))
-        button.bezelStyle = .push
+        // Drawn as Arch's text button (`ArchButtonStyle`), not a system push button: `AgentPointerNSButton` paints the fill.
+        button.isBordered = false
         button.refusesFirstResponder = true
         button.setContentHuggingPriority(fillsWidth ? .defaultLow : .required, for: .horizontal)
+        // A borderless button would take any height SwiftUI offers; it keeps the text button's.
+        button.setContentHuggingPriority(.required, for: .vertical)
+        button.setContentCompressionResistancePriority(.required, for: .vertical)
         // A long title shortens in the middle rather than widening the card.
         button.lineBreakMode = .byTruncatingMiddle
         button.setContentCompressionResistancePriority(fillsWidth ? .defaultLow : .required, for: .horizontal)
@@ -368,9 +949,15 @@ struct AgentPointerButton: NSViewRepresentable {
     func updateNSView(_ button: NSButton, context: Context) {
         button.title = title
         button.isEnabled = context.environment.isEnabled
-        // A native push button with Return as its key equivalent uses the system's accent/default style.
         button.keyEquivalent = context.environment.keyboardShortcut == .defaultAction ? "\r" : keyEquivalent
         button.keyEquivalentModifierMask = []
+        // Return's button takes the prominent look, as a default button does. A card's buttons take the small button's 22 points, the height of the system's push button they replaced, so a card leaves the transcript its room; a large control size takes the regular button's 28.
+        let look = button as? AgentPointerNSButton
+        // A private window's palette (`archControlColors`) reaches the AppKit button as its own fills; unset roles keep the standard ones.
+        let colors = context.environment.archControlColors
+        let scheme = context.environment.colorScheme
+        look?.setPalette(hover: colors.hover.map { _ in NSColor(colors.hoverFill(in: scheme)) }, on: colors.on.map { _ in NSColor(colors.onFill(in: scheme)) })
+        look?.setLook(isProminent: isProminent || button.keyEquivalent == "\r", isSmall: context.environment.controlSize != .large && context.environment.controlSize != .extraLarge)
         context.coordinator.parent = self
     }
 
@@ -395,16 +982,121 @@ struct AgentPointerButton: NSViewRepresentable {
     }
 }
 
-/// Tracks input only during AppKit's mouse or key-equivalent dispatch. An accessibility press or `performClick` outside that dispatch cannot reuse the app's last event.
+/// Tracks input only during AppKit's mouse or key-equivalent dispatch. An accessibility press or `performClick` outside that dispatch cannot reuse the app's last event. It draws as Arch's secondary or prominent text button (`ArchButtonStyle`) at the regular or small size: the hover fill at rest, the on fill under the pointer, and more while pressed, or the accent fill with white text.
 final class AgentPointerNSButton: NSButton {
     private var trackedMouseDown: NSEvent?
     private var trackedKeyEquivalent: NSEvent?
+    private var isProminent = false
+    private var isSmall = false
+    private var isHovering = false { didSet { updateFill() } }
+    /// Whether a mouse-down is being tracked. The cell highlights itself during tracking without calling the control's `isHighlighted` setter, so the button sets this around `super.mouseDown`, whose tracking loop runs until the mouse-up.
+    private var isTrackingPress = false { didSet { updateFill() } }
+    private var hoverArea: NSTrackingArea?
+    private var paletteHover: NSColor?
+    private var paletteOn: NSColor?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     override var acceptsFirstResponder: Bool { false }
 
+    /// Repaints when the accent or other system colors change, and when Increase Contrast turns on or off: the layer holds resolved colors.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        for (center, observer) in observers { center.removeObserver(observer) }
+        observers = []
+        guard window != nil else { return }
+        let repaint: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.updateFill() } }
+        observers = [
+            (NotificationCenter.default, NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main, using: repaint)),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main, using: repaint)),
+        ]
+        updateFill()
+    }
+
+    /// The palette's hover and on fills, or nil for the standard roles.
+    func setPalette(hover: NSColor?, on: NSColor?) {
+        guard paletteHover != hover || paletteOn != on else { return }
+        paletteHover = hover
+        paletteOn = on
+        updateFill()
+    }
+
+    /// Sets the role and size the button draws in.
+    func setLook(isProminent: Bool, isSmall: Bool) {
+        guard self.isProminent != isProminent || self.isSmall != isSmall || layer == nil else { return updateFill() }
+        self.isProminent = isProminent
+        self.isSmall = isSmall
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = isSmall ? 6 : 8
+        invalidateIntrinsicContentSize()
+        updateFill()
+    }
+
+    /// The title with the text button's inset and height: 12 points each side and 28 high, or 8 and 22 when small.
+    override var intrinsicContentSize: NSSize {
+        let title = super.intrinsicContentSize
+        return NSSize(width: ceil(title.width) + (isSmall ? 16 : 24), height: isSmall ? 22 : 28)
+    }
+
+    override var isHighlighted: Bool { didSet { updateFill() } }
+    override var isEnabled: Bool { didSet { updateFill() } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateFill()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovering = true }
+    override func mouseExited(with event: NSEvent) { isHovering = false }
+
+    private func updateFill() {
+        let appearance = effectiveAppearance
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let isPressed = (isHighlighted || isTrackingPress) && isEnabled
+        var fill = NSColor.clear
+        appearance.performAsCurrentDrawingAppearance {
+            if isProminent {
+                fill = isPressed ? NSColor.controlAccentColor.withAlphaComponent(0.8) : .controlAccentColor
+            } else if isPressed {
+                // The pressed role (`pressedFill`): the primary color at 16%.
+                fill = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.16)
+            } else if isHovering && isEnabled {
+                fill = paletteOn ?? ArchControlColors.nsOnFill(for: appearance)
+            } else {
+                fill = paletteHover ?? ArchControlColors.nsHoverFill(for: appearance)
+            }
+            layer?.backgroundColor = fill.cgColor
+            // Increase Contrast draws the edge Arch's buttons draw (`ArchControlColors.edge`): the primary color at 50%.
+            let edge = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            layer?.borderWidth = edge ? 1 : 0
+            layer?.borderColor = edge ? NSColor.labelColor.withAlphaComponent(0.5).cgColor : nil
+        }
+        alphaValue = isEnabled ? 1 : 0.4
+        let font = NSFont.systemFont(ofSize: isSmall ? 12 : 13, weight: .medium)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = lineBreakMode
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: font, .foregroundColor: isProminent ? NSColor.white : NSColor.labelColor, .paragraphStyle: paragraph,
+        ])
+    }
+
     override func mouseDown(with event: NSEvent) {
         trackedMouseDown = event
-        defer { trackedMouseDown = nil }
+        isTrackingPress = true
+        defer {
+            trackedMouseDown = nil
+            isTrackingPress = false
+        }
         super.mouseDown(with: event)
     }
 

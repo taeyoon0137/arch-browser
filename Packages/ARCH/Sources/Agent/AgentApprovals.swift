@@ -232,7 +232,44 @@ public struct AgentApproval: Identifiable {
 
     func wasAutomaticallyApproved(_ id: UUID) -> Bool { automaticApprovals.contains(id) }
 
-    @Published private var questionDrafts: [UUID: String] = [:]
+    /// Question cards' unsent answers, which a card reads as it appears and saves as it leaves, so typing redraws no panel.
+    private var questionDrafts: [UUID: String] = [:]
+    /// A question card the user answered while it held the keyboard focus, which hands the focus on to its owner's next card or message field (`takeFocusHandoff(for:cardID:)`).
+    private struct FocusHandoff {
+        let ownerID: UUID
+        let answeredID: UUID
+        /// Set once the answered card finishes.
+        var isReady = false
+        /// The owner's card that opened after that, which alone takes the focus.
+        var nextCardID: UUID?
+    }
+    private var focusHandoff: FocusHandoff?
+
+    /// The user answered the card while it held the keyboard focus. The hand-off counts once the card finishes.
+    func noteFocusHandoff(from cardID: UUID, ownerID: UUID) { focusHandoff = FocusHandoff(ownerID: ownerID, answeredID: cardID) }
+
+    /// Whether the owner's card that the user answered with the focus hands it on, once: to `cardID`, a card of the owner's that waits or opened right after it, or, with no card, to the owner's message field, while no card opened since. Another owner's takes nothing and leaves it.
+    func takeFocusHandoff(for ownerID: UUID, cardID: UUID? = nil) -> Bool {
+        guard let handoff = focusHandoff, handoff.ownerID == ownerID else { return false }
+        focusHandoff = nil
+        return handoff.isReady && (handoff.nextCardID == nil || handoff.nextCardID == cardID)
+    }
+
+    /// A card of the owner's opens: right after the answered card finished, it is the one card that takes the focus; any other opening of the owner's ends the hand-off, so a later card never takes it.
+    private func focusHandoffSees(opened approval: AgentApproval) {
+        guard var handoff = focusHandoff, handoff.ownerID == approval.ownerID else { return }
+        guard handoff.isReady, handoff.nextCardID == nil else { focusHandoff = nil; return }
+        handoff.nextCardID = approval.id
+        focusHandoff = handoff
+    }
+
+    /// A card of the owner's finishes: the answered one readies the hand-off, and any other ends it.
+    private func focusHandoffSees(finished id: UUID, ownerID: UUID?) {
+        guard var handoff = focusHandoff, handoff.ownerID == ownerID else { return }
+        guard handoff.answeredID == id, !handoff.isReady else { focusHandoff = nil; return }
+        handoff.isReady = true
+        focusHandoff = handoff
+    }
     private var completions: [UUID: (AgentApprovalAnswer, NSWindow?) -> Void] = [:]
     /// The waiting cards by ID; a card leaves once it ends, with its capture.
     private var cards: [UUID: AgentApproval] = [:]
@@ -267,6 +304,7 @@ public struct AgentApproval: Identifiable {
             approval.offers.insert(.alwaysAllow, at: first + 1)
         }
         let id = approval.id
+        focusHandoffSees(opened: approval)
         guard pluginApprovalIsCurrent?(approval) != false else { return onAnswer(.ended("The plugin's grant ended."), nil) }
         if let answer = pluginAnswer?(approval) {
             automaticApprovals.append(id)
@@ -399,6 +437,7 @@ public struct AgentApproval: Identifiable {
         guard waiting.remove(id) != nil else { return }
         pending.removeAll { $0.id == id }
         let ownerID = cards[id]?.ownerID
+        focusHandoffSees(finished: id, ownerID: ownerID)
         cards[id] = nil
         if questionDrafts[id] != nil { questionDrafts[id] = nil }
         outcomes[id] = answer

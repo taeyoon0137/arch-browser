@@ -105,6 +105,8 @@ extension AgentAPISession: AgentSessionRunning {
     /// Unsent text shared by the windows showing this conversation, held only for the session's lifetime.
     @Published var messageDraft = ""
     @Published var messageMentionedTabs: [AgentTabInfo] = []
+    /// The skills the running Claude Code process reported, for the message field's "/" list; nil until one does (`AgentSkillChoices`).
+    @Published private(set) var skills: [AIAgentSkill]?
     let messageMentionDraft = AgentMentionDraft()
     /// Messages submitted during a turn, which go in order when it ends.
     @Published public private(set) var queuedMessages: [String] = []
@@ -118,6 +120,10 @@ extension AgentAPISession: AgentSessionRunning {
     @Published public private(set) var siteScope: [String] = []
 
     var ticket: AgentSessionTicket?
+    /// The tab selected in the window the user last sent from, which the panel or composer sets; nil when no window named one.
+    var viewedTabID: (() -> UUID?)?
+    /// The handle of a tab the session reaches and agents may read, which the service gives (`AgentService.configure(_:)`); nil for any other tab.
+    var viewedTabHandle: ((UUID) -> String?)?
     var scope: AgentSiteScope {
         didSet { siteScope = scope.sites }
     }
@@ -302,6 +308,13 @@ extension AgentAPISession: AgentSessionRunning {
         commandLineRunner?.processDidStart = { [weak self] processID in
             self?.spawnedProcess = processRecord(processID)
             self?.ready.close()
+        }
+        if let reporting = runner as? AIAgentSession {
+            reporting.skillsDidChange = { [weak self, weak reporting] skills in
+                guard let self, let reporting, reporting === self.runner else { return }
+                self.skills = skills
+                AgentSkillChoices.lastReported = skills
+            }
         }
         let events = runner.events
         Task { [weak self] in
@@ -514,6 +527,10 @@ extension AgentAPISession: AgentSessionRunning {
         callsThisTurn = 0
         callEpoch += 1
         var message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
+        // The user's own message says which tab they are looking at, by handle only, so "this page" has a referent; Arch's own turns and outside clients' do not.
+        if notice == nil, !isFromOutsideClient, let tabID = viewedTabID?(), let handle = viewedTabHandle?(tabID) {
+            message = AgentSessionPreamble.viewedTab(handle) + message
+        }
         let earlier = earlierConversation
         if let earlier {
             message = earlier + message

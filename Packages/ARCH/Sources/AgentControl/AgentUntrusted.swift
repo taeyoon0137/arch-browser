@@ -13,6 +13,14 @@ public enum AgentUntrusted {
         return "<\(tag)\(attributes)>\(escaped)</\(tag)>"
     }
 
+    /// The text as the user reads it in the panel: the blocks' tags removed and their escaped closing tags restored. The agent still receives the marked text.
+    public static func unwrapped(_ text: String) -> String {
+        guard text.range(of: "<\(tag)", options: .caseInsensitive) != nil else { return text }
+        return text.replacingOccurrences(of: #"<\#(tag)(?:\s+[a-z]+="[^"]*")*>"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "</\(tag)>", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "<\\/\(tag)", with: "</\(tag)", options: .caseInsensitive)
+    }
+
     /// Escapes characters that could change the opening tag's address attribute.
     private static func escapedAttribute(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;")

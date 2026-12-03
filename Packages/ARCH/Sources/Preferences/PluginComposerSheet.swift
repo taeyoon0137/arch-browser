@@ -1,5 +1,6 @@
 // New Feature with AI in Settings ▸ Plugins: the user describes a feature, the composer has AI write a plugin for it, and the review sheet shows the plugin, from which the user can ask for changes, install it, or discard it. Nothing of the plugin runs before the user installs and enables it.
 import AI
+import Controls
 import Plugins
 import SwiftUI
 
@@ -16,6 +17,7 @@ struct PluginComposerSheet: View {
     @State private var isReviewing = false
     /// The request, or the change the user asks for.
     @State private var text = ""
+    @FocusState private var isTextFocused: Bool
     @State private var writing: Task<Void, Never>?
     /// Why the last request failed.
     @State private var failure: Error?
@@ -55,7 +57,8 @@ struct PluginComposerSheet: View {
             }
             TextField(draft == nil ? localized("Feature") : localized("Change"), text: $text, axis: .vertical)
                 .lineLimit(4...10)
-                .textFieldStyle(.roundedBorder)
+                .focused($isTextFocused)
+                .archField(isFocused: isTextFocused)
                 .disabled(writing != nil)
             if writing != nil {
                 HStack(spacing: 8) {

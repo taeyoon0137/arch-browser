@@ -1,5 +1,7 @@
 // Settings ▸ Shortcuts: the global shortcut and every menu bar command, plugin commands among them, each with a button that records a new shortcut and one that restores the default.
 import AppKit
+import Browsing
+import Controls
 import SwiftUI
 
 /// Clicking a shortcut records the next key pressed with its modifiers: Escape cancels and Delete removes the shortcut. A shortcut that another command uses, recorded or restored as a default, moves only after the user confirms.
@@ -36,14 +38,13 @@ struct ShortcutsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
             if let window = recordingWindow, notification.object as? NSWindow === window { stopRecording() }
         }
-        .alert(conflict.map { localized("\($0.shortcut.displayName) is already used by \($0.owner.title).") } ?? "", isPresented: isShowingConflict, presenting: conflict) { conflict in
-            Button(localized("Replace")) {
-                shortcuts.setShortcut(nil, for: conflict.owner)
-                shortcuts.setShortcut(conflict.shortcut, for: conflict.command)
-            }
-            Button(localized("Cancel"), role: .cancel) {}
-        } message: { conflict in
-            Text("Replacing it leaves \(conflict.owner.title) without a shortcut.", bundle: .module)
+        .windowCard(item: $conflict, card: { conflict in
+            .confirm(title: localized("\(conflict.shortcut.displayName) is already used by \(conflict.owner.title)."),
+                     message: localized("Replacing it leaves \(conflict.owner.title) without a shortcut."), action: localized("Replace"), symbol: "keyboard")
+        }) { conflict, answer in
+            guard answer?.isAction == true else { return }
+            shortcuts.setShortcut(nil, for: conflict.owner)
+            shortcuts.setShortcut(conflict.shortcut, for: conflict.command)
         }
     }
 
@@ -60,7 +61,7 @@ struct ShortcutsSection: View {
                         Label(localized("Restore Default"), systemImage: "arrow.uturn.backward")
                             .labelStyle(.iconOnly)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.arch(.icon(), size: .small))
                     .help(localized("Restore Default"))
                 }
                 Button { startRecording(command) } label: {
@@ -94,10 +95,6 @@ struct ShortcutsSection: View {
             }
         }
         return groups
-    }
-
-    private var isShowingConflict: Binding<Bool> {
-        Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } })
     }
 
     // MARK: Recording

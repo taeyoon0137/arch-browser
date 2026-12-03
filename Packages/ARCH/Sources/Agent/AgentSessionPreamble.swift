@@ -18,4 +18,9 @@ enum AgentSessionPreamble {
             \(words)
             """
     }
+
+    /// The line before a user's message that names the tab selected in their window when they sent it. It names the handle alone, as the preamble does.
+    static func viewedTab(_ handle: String) -> String {
+        "<arch-context>The user is looking at the tab \(handle) as they send this; list_tabs with scope all lists it.</arch-context>\n\n"
+    }
 }

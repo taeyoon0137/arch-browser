@@ -40,7 +40,7 @@ struct PromptCard: View {
                     middle
                 }
                 PromptButtonRow(buttons: content.buttons, defaultID: PromptKeys.returnButton(in: content), cancelID: PromptKeys.escapeButton(in: content),
-                                isActive: isActive, isArmed: isArmed, layout: layout, focus: $focus, answer: press)
+                                isActive: isActive, isArmed: isArmed, fieldValues: state.fieldValues, layout: layout, focus: $focus, answer: press)
                     .padding(.top, layout.spacing(18))
             }
             .padding(layout == .compact ? EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12) : EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18))
@@ -140,8 +140,9 @@ struct PromptCard: View {
         if let title = content.title {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
+                .lineLimit(content.wrapsTitle ? nil : 1)
                 .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: content.wrapsTitle)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($isVoiceOverOnHeading)
         }
@@ -192,9 +193,9 @@ struct PromptCard: View {
         DispatchQueue.main.async { isVoiceOverOnHeading = true }
     }
 
-    /// Reports the button the user chose, once, unless it waits to arm.
+    /// Reports the button the user chose, once, unless it waits to arm or for its field's text.
     private func press(_ id: PromptButton.ID?) {
-        guard let id, !hasAnswered, let button = content.buttons.first(where: { $0.id == id }), !button.needsArming || isArmed else { return }
+        guard let id, !hasAnswered, PromptKeys.canPress(id, in: content, fieldValues: state.fieldValues, isArmed: isArmed) else { return }
         hasAnswered = true
         onAnswer(PromptAnswer(buttonID: id, fieldValues: state.fieldValues))
     }

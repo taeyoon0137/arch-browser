@@ -137,8 +137,8 @@ public enum IncomingSidebarRecords {
             guard item[.url] == nil || (address(.url) != nil && text(.title) != nil) else { return false }
             return item[.customTitle] == nil || text(.customTitle) != nil
         case .siteRule:
-            guard let host = text(.host), let prefix = text(.pathPrefix),
-                  let site = try? SiteRuleSite(host: host, pathPrefix: prefix), site.host == host, site.pathPrefix == prefix,
+            guard let host = text(.host), let prefix = text(.pathPrefix), item[.exactHost] == nil || text(.exactHost) != nil,
+                  let site = try? SiteRuleSite(host: host, includesSubdomains: text(.exactHost) != host + prefix, pathPrefix: prefix), site.host == host, site.pathPrefix == prefix,
                   text(.window).flatMap(SiteRule.Window.init(rawValue:)) != nil,
                   case .reference(let space) = item[.space], (try? identifier(space, type: .space)) != nil else { return false }
             return true
@@ -376,7 +376,10 @@ public enum IncomingSidebarRecords {
         }
         let siteRules = try all.values.filter { $0.recordType == .siteRule }.sorted { $0.recordName < $1.recordName }.map { item in
             guard let window = try SiteRule.Window(rawValue: text(item, .window)) else { throw InvalidGraph.malformedRecord(item.recordName) }
-            return try SiteRule(id: identifier(item.recordName, type: .siteRule), host: text(item, .host), pathPrefix: text(item, .pathPrefix),
+            let host = try text(item, .host), prefix = try text(item, .pathPrefix)
+            // `exactHost` counts only while it names the rule's host and prefix: an earlier build that changed either kept the old value, and its rule covers subdomains.
+            let isExact = item[.exactHost] == .text(host + prefix)
+            return try SiteRule(id: identifier(item.recordName, type: .siteRule), host: host, includesSubdomains: !isExact, pathPrefix: prefix,
                 spaceID: identifier(reference(item, .space), type: .space), personaID: owner(item), window: window, modifiedAt: item.modifiedAt)
         }
         return SidebarSyncState(personas: people, spaces: spaceRows, folders: folderRows, favorites: favorites, pinnedTabs: tabs, siteRules: siteRules)

@@ -1,6 +1,7 @@
 // The page reader: a panel beside the page that summarizes the selected tab's page and answers follow-up questions about it, with Continue as Agent Task beside its Ask. Each tab keeps its own conversation, also while the panel is closed or another tab is selected.
 import Agent
 import AI
+import Controls
 import SwiftUI
 
 /// Places the reader beside the page while it is open, a provider can serve it, and no internal page covers the tab. The page narrows to make room.
@@ -64,6 +65,7 @@ private struct PageReaderTabView: View {
     @ObservedObject var conversation: PageConversation
     @ObservedObject private var settings = AIService.shared.settings
     @State private var draft = ""
+    @FocusState private var isDraftFocused: Bool
 
     var body: some View {
         if let url = tab.url, PageAssistant.canRead(url) {
@@ -109,16 +111,16 @@ private struct PageReaderTabView: View {
     private var questionField: some View {
         HStack(alignment: .bottom, spacing: 4) {
             TextField(localized("Ask a question about this page"), text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
                 .lineLimit(1...5)
+                .focused($isDraftFocused)
                 .onSubmit(send)
-                .padding(.vertical, 6)
+                .archField(isFocused: isDraftFocused)
             ContinueAsAgentTaskButton(source: .init(tab: tab, documentID: tab.documentID), draft: draft, exchanges: conversation.exchanges)
             if conversation.isAnswering {
-                SidebarIconButton(symbol: "stop.circle", label: localized("Stop Answering"), action: conversation.cancel)
+                // Send and Stop are the round button, as in the agent panel.
+                ArchIconButton(symbol: "stop.fill", label: localized("Stop Answering"), size: .small, isRound: true, action: conversation.cancel)
             } else {
-                SidebarIconButton(symbol: "arrow.up.circle", label: localized("Ask"), action: send)
+                ArchIconButton(symbol: "arrow.up", label: localized("Ask"), size: .small, isRound: true, action: send)
                     .disabled(question.isEmpty)
             }
         }

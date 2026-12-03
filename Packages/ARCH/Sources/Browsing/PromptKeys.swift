@@ -16,6 +16,18 @@ enum PromptKeys {
         return content.buttons.count == 1 ? content.buttons.first?.id : nil
     }
 
+    /// Whether a button can act now: it is one of the prompt's, it does not wait to arm, and the field it needs holds more than spaces.
+    static func canPress(_ id: PromptButton.ID, in content: PromptContent, fieldValues: [String: String], isArmed: Bool) -> Bool {
+        guard let button = content.buttons.first(where: { $0.id == id }), !button.needsArming || isArmed else { return false }
+        return !lacksRequiredText(button, fieldValues: fieldValues)
+    }
+
+    /// Whether the field that `button` needs holds nothing but spaces, which keeps the button dimmed.
+    static func lacksRequiredText(_ button: PromptButton, fieldValues: [String: String]) -> Bool {
+        guard let field = button.requiredFieldID else { return false }
+        return (fieldValues[field] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// Whether Escape waits, as on a card with a button that grants something until the card arms: its cancel answer is remembered too, as a permission's Don't Allow or Cancel for another app is, so a key meant for the page answers neither way. A click on the cancel button still answers.
     static func escapeWaits(for buttons: [PromptButton], isArmed: Bool) -> Bool {
         !isArmed && buttons.contains(where: \.needsArming)

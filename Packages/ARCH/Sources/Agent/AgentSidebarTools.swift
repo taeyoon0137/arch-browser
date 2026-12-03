@@ -225,7 +225,7 @@ extension AgentToolHost {
         case "close_sidebar_tab":
             guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return nil }
             let name = Self.pageName(tab.info.title, url: tab.info.url)
-            return ("Close \(arguments["tab"]?.stringValue ?? ""): \(name)", localized("Close the tab \u{201C}\(name)\u{201D}"))
+            return ("Close \(arguments["tab"]?.stringValue ?? ""): \(name)", localized("Close the tab \u{201C}\(Self.shownPageName(tab.info.title, url: tab.info.url))\u{201D}"))
         case "add_favorite": return ("Add a tab to your pinned tabs", localized("Add a tab to your pinned tabs"))
         case "remove_favorite": return ("Remove a pinned tab", localized("Remove a pinned tab"))
         case "move_favorite": return ("Move a pinned tab", localized("Move a pinned tab"))

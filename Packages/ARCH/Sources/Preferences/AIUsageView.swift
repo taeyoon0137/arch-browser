@@ -1,5 +1,6 @@
 // Settings ▸ AI ▸ Usage and Activity: the month's totals by feature and by model with estimated costs, the spending and daily limits, and the requests made since launch.
 import AI
+import Controls
 import SwiftUI
 
 /// Settings ▸ AI ▸ Usage: a month's requests, errors, tokens, and costs by feature and by model.
@@ -119,7 +120,7 @@ struct AIActivityPage: View {
                         Button(shownContent.contains(entry.id) ? localized("Hide Content") : localized("Show Content")) {
                             if shownContent.contains(entry.id) { shownContent.remove(entry.id) } else { shownContent.insert(entry.id) }
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.arch(.link, size: .small))
                         .font(.subheadline)
                     }
                     if shownContent.contains(entry.id), !entry.content.isEmpty {

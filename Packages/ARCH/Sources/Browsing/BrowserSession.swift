@@ -639,7 +639,7 @@ final class EngineRuntime {
 
     /// The window that shows the tab, as its selected tab or a pane of its split view, or nil while no window shows it.
     func window(showing tab: Tab) -> BrowserWindowModel? {
-        windows.first { $0.shows(tab) }
+        windows.first { $0.shows(tab) || $0.showsInAgentPanel(tab) }
     }
 
     /// The browser window whose AppKit window is `nsWindow`, or nil for any other window, such as Settings or the developer tools.
@@ -651,7 +651,7 @@ final class EngineRuntime {
     /// Window rule 2: before `window` shows the tab it selected, every other window that shows the tab gives it up (`BrowserWindowModel.giveUp(_:)`). Then every window updates its panes: `window` shows the tab, and the panes that no window shows any longer, the ones `window` left among them, show again in the windows whose split views or selections have them (window rule 1).
     func release(_ tab: Tab?, except window: BrowserWindowModel) {
         if let tab {
-            for other in windows where other !== window && other.shows(tab) { other.giveUp(tab) }
+            for other in windows where other !== window && (other.shows(tab) || other.showsInAgentPanel(tab)) { other.giveUp(tab) }
         }
         // `window` first, so that a window that gave the tab up and keeps it selected does not take it straight back.
         window.updateShownTabs()
@@ -830,6 +830,65 @@ final class EngineRuntime {
         }
         target.nsWindow?.makeKeyAndOrderFront(nil)
         target.focusPage()
+    }
+
+    /// `hand_to_user` on an agent tab: the tab shows in a small window of its own, made key and ordered front, without loading again and without changing what a main window selects. It keeps its space, Persona, and folder, and its place among the folder's tabs, so the folder stays while the tab is away, and the agent still reaches it. Returns the window, or nil for a tab that is not an agent tab of a space, already in a small window, or private.
+    /// `sourceFrame`, a frame on the screen, is where the window grows from instead of the pointer, as for the agent panel's Open in Small Window, and `snapshot`, the page's last look there, covers the page while the window grows, since the growing image cannot draw the engine's pixels. Without a snapshot the window fades in with its live page instead of growing.
+    func showAgentTabInSmallWindow(_ tab: Tab, growingFrom sourceFrame: CGRect? = nil, snapshot: NSImage? = nil) -> BrowserWindowModel? {
+        guard canShowInSmallWindow(tab), let spaceID = tab.spaceID else { return nil }
+        tab.isInSmallWindow = true
+        let window = makeWindow(from: SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: spaceID, selectedTabID: nil, isSidebarVisible: false), kind: .small)
+        window.selectTab(tab.id)
+        if let controller = windowControllers.first(where: { $0.model === window }) {
+            controller.isInitialSmallPresentation = snapshot != nil
+            controller.presentationSourceFrame = sourceFrame
+            controller.presentationPageImage = snapshot
+            controller.showWindow(nil)
+        }
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+        window.focusPage()
+        return window
+    }
+
+    /// Whether `showAgentTabInSmallWindow(_:growingFrom:snapshot:)` shows the tab: an agent tab of a space of this session, not private and not in a small window already.
+    private func canShowInSmallWindow(_ tab: Tab) -> Bool {
+        tab.agentOwnerID != nil && !tab.isPrivate && !tab.isInSmallWindow && tab.spaceID != nil && tabs.contains(where: { $0 === tab })
+    }
+
+    /// `hand_to_user` in the agent panel: `window`'s panel holds the agent tab (`BrowserWindowModel.holdInAgentPanel(_:)`), which keeps its folder and place there. False for a tab that is not an agent tab of a space, is in a small window, or is private, or for a window that is not a main window of a Persona.
+    func showAgentTabInAgentPanel(_ tab: Tab, in window: BrowserWindowModel) -> Bool {
+        guard tab.agentOwnerID != nil, !tab.isPrivate, !tab.isInSmallWindow, tab.spaceID != nil, window.kind == .main, !window.isPrivate,
+              windows.contains(where: { $0 === window }), tabs.contains(where: { $0 === tab }) else { return false }
+        window.holdInAgentPanel(tab)
+        return true
+    }
+
+    /// The agent tabs that the agent panel's Open in Small Window moved into a small window while `hand_to_user`'s step goes on, which the step's end puts back in their folders as the Small Window host does (`BrowserAgentHost.handAgentTab(_:to:)`).
+    private(set) var agentTabsMovedFromPanel: Set<UUID> = []
+
+    /// The agent panel's Open in Small Window: `window`'s panel lets go of the tab it holds for `hand_to_user`, and the tab shows in a small window of its own (`showAgentTabInSmallWindow(_:growingFrom:)`), which grows from `sourceFrame` on the screen showing `snapshot` over its page. The page leaves the panel before the small window shows it (window rule 1). Nil, leaving the panel as it is, for a tab the panel does not hold or show, as after an explicit selection elsewhere, or one a small window cannot show.
+    @discardableResult
+    func moveAgentPanelTabToSmallWindow(_ tab: Tab, from window: BrowserWindowModel, growingFrom sourceFrame: CGRect? = nil, snapshot: NSImage? = nil) -> BrowserWindowModel? {
+        guard window.agentPanelTabID == tab.id, window.showsInAgentPanel(tab), windows.contains(where: { $0 === window }), canShowInSmallWindow(tab) else { return nil }
+        window.releaseAgentPanelTab(tab.id)
+        guard let small = showAgentTabInSmallWindow(tab, growingFrom: sourceFrame, snapshot: snapshot) else { return nil }
+        agentTabsMovedFromPanel.insert(tab.id)
+        return small
+    }
+
+    /// Ends `hand_to_user`'s hold for the Agent Panel host once the step ends: the panel's hold ends, and a tab that Open in Small Window moved goes back to its folder from the small window, as `returnAgentTab(_:from:folderID:spaceID:)` does.
+    func endAgentPanelHandOff(of tab: Tab, in window: BrowserWindowModel?, folderID: UUID?, spaceID: UUID?) {
+        window?.releaseAgentPanelTab(tab.id)
+        guard agentTabsMovedFromPanel.remove(tab.id) != nil, let small = windows.first(where: { $0.kind == .small && $0.shows(tab) }) else { return }
+        returnAgentTab(tab, from: small, folderID: folderID, spaceID: spaceID)
+    }
+
+    /// Puts a tab that `showAgentTabInSmallWindow(_:)` showed back in its folder, at the place it kept, and closes the small window, which then shows nothing. A tab the user moved meanwhile, to a main window or another space, or closed with its window, stays where it is.
+    func returnAgentTab(_ tab: Tab, from window: BrowserWindowModel, folderID: UUID?, spaceID: UUID?) {
+        guard tab.isInSmallWindow, tab.folderID == folderID, tab.spaceID == spaceID, window.kind == .small, window.selectedTabID == tab.id,
+              windows.contains(where: { $0 === window }), tabs.contains(where: { $0 === tab }) else { return }
+        tab.isInSmallWindow = false
+        window.close()
     }
 
     /// The space a small window's tab moves to when the window switches to the Persona `personaID` (open decision 6): the current space of the Persona's front main window, or the Persona's first space.
@@ -1396,13 +1455,15 @@ final class EngineRuntime {
         Self.sidebarOrder(favoriteTabs: openFavoriteTabs, spaces: spaces, folders: folders, tabs: tabs)
     }
 
-    /// Orders favorite tabs before each space's pinned and unpinned tabs.
+    /// Orders favorite tabs before each space's pinned and unpinned tabs, then the small windows' tabs that no list holds.
     static func sidebarOrder(favoriteTabs: [Tab], spaces: [Space], folders: [TabFolder], tabs: [Tab]) -> [Tab] {
         let tree = FolderTree(folders: folders, tabs: tabs)
         let spaceTabs = spaces.flatMap { space in
             tree.tabs(in: space.id, pinned: true) + tree.tabs(in: space.id, pinned: false)
         }
-        return favoriteTabs + spaceTabs + tabs.filter(\.isInSmallWindow)
+        // A folder's tab that a small window shows, as `hand_to_user` puts an agent tab there, keeps its place in the folder's order and comes once.
+        let listed = Set(spaceTabs.map(ObjectIdentifier.init))
+        return favoriteTabs + spaceTabs + tabs.filter { $0.isInSmallWindow && !listed.contains(ObjectIdentifier($0)) }
     }
 
     /// Opens a tab in `engine`, or in the default engine when no engine is given, in the space `spaceID` or the sidebar target's current space. `select` selects it in the sidebar target. Views and menus that act on a window open tabs through `BrowserWindowModel` instead.
@@ -1809,7 +1870,8 @@ final class EngineRuntime {
         guard tab.spaceID != nil else { return }
         whenPageAgreesToLeave(tab) { [weak self] tab in
             guard let self, self.perform(.close(remember: true), on: tab, reason: .user) else { return }
-            self.undoableCloseCount += 1
+            // As with Close Tab, a private tab is never reopened, so ⌘Z forgets the closes before it rather than reaching past it.
+            if !tab.isPrivate { self.undoableCloseCount += 1 } else { self.forgetUndoableCloses() }
         }
     }
 
@@ -1877,6 +1939,7 @@ final class EngineRuntime {
             agentMonitor?.agentTabDidClose(tab, owner: owner)
             removeEmptyAgentFolders()
         }
+        windows.forEach { $0.tabDidClose(tab.id) }
         moveSelections(awayFrom: tab, reason: reason)
         return true
     }
@@ -2286,28 +2349,41 @@ final class EngineRuntime {
 
     // MARK: Zoom
 
-    /// Each host's zoom factor other than 1, as a `UserDefaults` dictionary keyed by host.
+    /// Each site's zoom factor other than 1, as a `UserDefaults` dictionary keyed by the site's host as `SiteEquivalents.canonicalSite(for:)` names it. A key written before sites were named so is a page's exact host, which a page of that host still reads while its site has no key of its own.
     private static let zoomFactorsKey = "ARCHZoomFactorsByHost"
 
-    /// Sets a tab's zoom and remembers it for the page's host, so that the host's other open tabs follow. A page without a host keeps the factor until its next load.
+    /// The remembered factor for a page of `host`: its site's, else its exact host's from before sites were named, else nil.
+    nonisolated static func zoomFactor(forHost host: String, in factors: [String: Double]) -> Double? {
+        factors[SiteEquivalents.canonicalSite(for: host)] ?? factors[host]
+    }
+
+    /// `factors` after remembering `factor` for `host`'s site: the site's key holds it, or nothing at 1, and every older key of the same site goes, so none of them can apply later.
+    nonisolated static func zoomFactors(_ factors: [String: Double], setting factor: Double, forHost host: String) -> [String: Double] {
+        let site = SiteEquivalents.canonicalSite(for: host)
+        var factors = factors.filter { $0.key == site || SiteEquivalents.canonicalSite(for: $0.key) != site }
+        factors[site] = abs(factor - 1) < 0.001 ? nil : factor
+        return factors
+    }
+
+    /// Sets a tab's zoom and remembers it for the page's site, so that the site's other open tabs follow: the same host, or a host of the same `SiteEquivalents` group, but not another subdomain. A page without a host keeps the factor until its next load.
     func setZoom(_ factor: Double, of tab: Tab) {
         if tab.isPrivate { tab.webContents.zoomFactor = factor; return }
-        guard let host = tab.webContents.url?.host else {
+        guard let host = tab.webContents.url?.host, !host.isEmpty else {
             tab.webContents.zoomFactor = factor
             return
         }
+        let site = SiteEquivalents.canonicalSite(for: host)
         let defaults = UserDefaults.standard
-        var factors = defaults.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
-        factors[host] = abs(factor - 1) < 0.001 ? nil : factor
-        defaults.set(factors, forKey: Self.zoomFactorsKey)
-        for tab in allTabs where tab.webContents.url?.host == host { applyZoom(to: tab) }
+        let factors = defaults.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
+        defaults.set(Self.zoomFactors(factors, setting: factor, forHost: host), forKey: Self.zoomFactorsKey)
+        for tab in allTabs where tab.webContents.url?.host.map(SiteEquivalents.canonicalSite(for:)) == site { applyZoom(to: tab) }
     }
 
-    /// Gives a tab its host's remembered zoom factor, or 1 for a host without one.
+    /// Gives a tab its site's remembered zoom factor, then its host's from before sites were named, or 1 for neither.
     private func applyZoom(to tab: Tab) {
         guard !tab.isPrivate else { return }
-        let factors = UserDefaults.standard.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double]
-        let factor = tab.webContents.url?.host.flatMap { factors?[$0] } ?? 1
+        let factors = UserDefaults.standard.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
+        let factor = tab.webContents.url?.host.flatMap { Self.zoomFactor(forHost: $0, in: factors) } ?? 1
         if abs(tab.webContents.zoomFactor - factor) > 0.001 { tab.webContents.zoomFactor = factor }
     }
 

@@ -5,6 +5,7 @@
 // If this engine runs extensions but none of a plugin's versions, the row says where it runs and can offer Install <Engine> Version… and Dismiss.
 // Those two commands sit beside each other or stack when they do not fit.
 import ARCHEngine
+import Controls
 import Extensions
 import Plugins
 import SwiftUI
@@ -95,7 +96,7 @@ struct WebExtensionActionsSection: View {
                             close()
                             webExtensions.grantSiteAccess(of: item.id, for: tab.webContents)
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.arch(.secondary, size: .small))
                     }
                     if let runsNote {
                         VStack(alignment: .leading, spacing: 4) {
@@ -119,7 +120,7 @@ struct WebExtensionActionsSection: View {
                                     HStack { install; dismiss }
                                     VStack(alignment: .leading, spacing: 6) { install; dismiss }
                                 }
-                                .controlSize(.small)
+                                .buttonStyle(.arch(.secondary, size: .small))
                             }
                         }
                     }

@@ -86,18 +86,20 @@ let package = Package(
         // `Events` gives script plugins their events (`docs/hooks.md`, Plugins).
         .target(name: "Plugins", dependencies: ["ARCHEngine", "AI", "Events"], path: "Packages/ARCH/Sources/Plugins", resources: [.process("Resources")]),
         .target(name: "Extensions", dependencies: ["ARCHEngine", "Plugins"], path: "Packages/ARCH/Sources/Extensions", resources: [.process("Resources")]),
-        .target(name: "Browsing", dependencies: ["ARCHEngine", "ARCHPrivateAPI", "History", "Plugins", "Extensions", "AI", "Agent", "Events", "Hooks"], path: "Packages/ARCH/Sources/Browsing", resources: [.process("Resources")]),
+        .target(name: "Browsing", dependencies: ["ARCHEngine", "ARCHPrivateAPI", "History", "Plugins", "Extensions", "AI", "Agent", "Events", "Hooks", "Controls"], path: "Packages/ARCH/Sources/Browsing", resources: [.process("Resources")]),
         .target(name: "AI", path: "Packages/ARCH/Sources/AI", resources: [.process("Resources")]),
+        // Arch's shared controls: text fields, buttons, and their color roles, which every module with UI uses, so it depends on none of them.
+        .target(name: "Controls", path: "Packages/ARCH/Sources/Controls"),
         .target(name: "Terminal", path: "Packages/ARCH/Sources/Terminal", resources: [.process("Resources")]),
         .target(name: "Sync", dependencies: ["Browsing", "ARCHEngine", "Plugins"], path: "Packages/ARCH/Sources/Sync", resources: [.process("Resources")]),
         // libbsm reads process IDs from audit tokens.
         .target(name: "AgentControl", path: "Packages/ARCH/Sources/AgentControl", linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),
-        .target(name: "Agent", dependencies: ["ARCHEngine", "ARCHPrivateAPI", "AI", "AgentControl", "Events", .product(name: "SwiftMath", package: "SwiftMath")], path: "Packages/ARCH/Sources/Agent", resources: [.process("Resources")]),
+        .target(name: "Agent", dependencies: ["ARCHEngine", "ARCHPrivateAPI", "AI", "AgentControl", "Events", "Controls", .product(name: "SwiftMath", package: "SwiftMath")], path: "Packages/ARCH/Sources/Agent", resources: [.process("Resources")]),
         // `AI` gives site patterns and `AgentControl` the agent channel's address reduction and untrusted blocks, which the outside view uses.
         .target(name: "Events", dependencies: ["ARCHEngine", "AI", "AgentControl"], path: "Packages/ARCH/Sources/Events"),
         // `Agent` gives the agent run's values and the sealed file, `AgentControl` the JSON values that keep a later build's members of `hooks.json`, and `Plugins` the script runtime that JavaScript hooks run in.
         .target(name: "Hooks", dependencies: ["Events", "AI", "Plugins", "Agent", "AgentControl"], path: "Packages/ARCH/Sources/Hooks", resources: [.process("Resources")]),
-        .target(name: "Preferences", dependencies: ["ARCHEngine", "Browsing", "AI", "Plugins", "Extensions", "Agent", "AgentControl", "Events", "Hooks", "Sync"], path: "Packages/ARCH/Sources/Preferences", resources: [.process("Resources")]),
+        .target(name: "Preferences", dependencies: ["ARCHEngine", "Browsing", "AI", "Plugins", "Extensions", "Agent", "AgentControl", "Events", "Hooks", "Sync", "Controls"], path: "Packages/ARCH/Sources/Preferences", resources: [.process("Resources")]),
         .target(name: "Import", dependencies: ["Browsing", "History"], path: "Packages/ARCH/Sources/Import", resources: [.process("Resources")], linkerSettings: [.linkedLibrary("sqlite3")]),
         // `scripts/bundle_app.sh` copies the scripting definition into the bundle and embeds Sparkle's framework.
         .executableTarget(name: "Arch", dependencies: ["ARCHEngine", "Browsing", "Preferences", "History", "Import", "Plugins", "Terminal", "Agent", "Hooks", "Sync", "ARCHEngineWebKit", "ARCHEngineChromium", "CEFBridge", .product(name: "Sparkle", package: "Sparkle")], path: "Packages/ARCHApp/Sources/Arch", exclude: ["Arch.sdef"], resources: [.process("Resources")]),
@@ -117,7 +119,7 @@ let package = Package(
         // `Fixtures` holds the pages the snapshot and action scripts run on in WebKit.
         .testTarget(name: "AgentTests", dependencies: ["Agent", "ARCHEngineWebKit", "Events"], path: "Packages/ARCH/Tests/AgentTests", resources: [.copy("Fixtures")]),
         // Reads store pages from hosts that stand in for the Web Store's through `Extensions`.
-        .testTarget(name: "BrowsingTests", dependencies: ["Browsing", "Extensions", "Import"], path: "Packages/ARCH/Tests/BrowsingTests"),
+        .testTarget(name: "BrowsingTests", dependencies: ["Browsing", "Extensions", "Import", "Controls"], path: "Packages/ARCH/Tests/BrowsingTests"),
         .testTarget(name: "EventsTests", dependencies: ["Events"], path: "Packages/ARCH/Tests/EventsTests"),
         // `Fixtures` holds a sample web extension that the tests load into WebKit.
         .testTarget(name: "ExtensionsTests", dependencies: ["Extensions", "ARCHEngineWebKit"], path: "Packages/ARCH/Tests/ExtensionsTests", resources: [.copy("Fixtures")]),

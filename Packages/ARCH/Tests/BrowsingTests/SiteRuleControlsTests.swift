@@ -50,13 +50,21 @@ import Testing
             #expect(session.siteRules.rules.count == 1)
             let rule = try #require(session.siteRules.rules.first)
             #expect(rule.id == id && rule.host == "example.com" && rule.pathPrefix.isEmpty && rule.spaceID == later.id)
+            // The quick controls make a rule for the page's host alone; another subdomain is another site.
+            #expect(!rule.includesSubdomains && session.siteRule(for: URL(string: "https://mail.example.com")!) == nil)
+            // The `www.` page and a host of the same group edit that rule rather than adding one beside it.
+            try session.setSiteRule(for: URL(string: "https://www.example.com/")!, destination: first)
+            #expect(session.siteRules.rules.count == 1 && session.siteRules.rules.first?.host == "example.com" && session.siteRules.rules.first?.spaceID == first.id)
+            try session.setSiteRule(for: URL(string: "https://app.slack.com/")!, destination: first)
+            try session.setSiteRule(for: URL(string: "https://api.slack.com/apps")!, destination: later)
+            #expect(session.siteRules.rules.count == 2 && session.siteRules.rules.last?.host == "app.slack.com" && session.siteRules.rules.last?.spaceID == later.id)
         }
     }
 
     @Test func anywhereRemovesTheRuleTheMenuShows() throws {
         try withSession { session in
             let first = try #require(session.spaces.first)
-            try session.setSiteRule(for: URL(string: "https://example.com")!, destination: first)
+            try session.siteRules.save(SiteRule(host: "example.com", includesSubdomains: true, spaceID: first.id, personaID: first.resolvedPersonaID))
             let child = URL(string: "https://mail.example.com/inbox")!
             #expect(session.siteRule(for: child) != nil)
             try session.setSiteRule(for: child, destination: nil)
@@ -83,7 +91,7 @@ import Testing
     @Test func anywhereExplainsTheRemainingMatchWithoutRemovingIt() throws {
         try withSession { session in
             let first = try #require(session.spaces.first)
-            let inherited = SiteRule(host: "example.com", spaceID: first.id, personaID: first.resolvedPersonaID)
+            let inherited = SiteRule(host: "example.com", includesSubdomains: true, spaceID: first.id, personaID: first.resolvedPersonaID)
             let specific = SiteRule(host: "mail.example.com", pathPrefix: "/work", spaceID: first.id, personaID: first.resolvedPersonaID)
             try session.siteRules.save(inherited)
             try session.siteRules.save(specific)

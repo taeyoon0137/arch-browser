@@ -3,6 +3,7 @@
 // Arch ships no model or provider account. Until the user connects one, this is the only section that mentions AI, apart from New Agent Task and Show Agent Panel, which open Settings ▸ AI ▸ Providers.
 import Agent
 import AI
+import Controls
 import Hooks
 import SwiftUI
 
@@ -328,7 +329,7 @@ private struct AISitesPage: View {
                     } label: {
                         Image(systemName: "minus.circle")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.arch(.icon(), size: .small))
                     .help(localized("Allow AI on this site"))
                     .accessibilityLabel(localized("Allow AI on this site"))
                 }

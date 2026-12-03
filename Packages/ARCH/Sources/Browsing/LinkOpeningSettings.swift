@@ -1,3 +1,4 @@
+import Controls
 import SwiftUI
 
 /// Link-opening controls shared with Settings, using Browsing's string catalog.
@@ -23,7 +24,7 @@ public struct LinkOpeningSettings: View {
                     } label: {
                         Image(systemName: "minus.circle")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.arch(.icon(), size: .small))
                     .help(localized("Remove"))
                     .accessibilityLabel(String(format: localized("Remove %@"), host))
                 }
@@ -37,7 +38,7 @@ public struct LinkOpeningSettings: View {
         } header: {
             Text(localized("Open in a Regular Window"))
         } footer: {
-            Text(localized("Links from other apps open in a regular window for these sites and their subdomains."))
+            Text(localized("Links from other apps open in a regular window for these sites. A site matches only its own host, with or without www.; write *. before it, as in *.example.com, to include its subdomains."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

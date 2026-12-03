@@ -1,5 +1,6 @@
 // Each tab wraps an engine web contents instance. It publishes the state shown in the sidebar and command bar. A tab in an agent folder is an agent's (docs/agents.md, In the browser ▸ Agent folders): it records no visits, and it applies the rules of agent tabs to its page's requests and reports what they did.
 import Agent
+import AI
 import AppKit
 import ARCHEngine
 import Combine
@@ -139,7 +140,7 @@ import Foundation
     var didChangeFullscreen: ((Bool) -> Void)?
     /// Set while a card asks to open a link in another app, so that a page cannot queue more of them.
     private var isOfferingExternalApp = false
-    /// The site whose own request to open another app the user declined: its host, or its scheme for a page without one, such as a file. The page asks no more until the tab moves to another site, so changing its own address or reloading does not bring the question back. A link the user clicks or an address the user types still asks.
+    /// The site whose own request to open another app the user declined: its host as `SiteEquivalents` compares sites, or its scheme for a page without one, such as a file. The page asks no more until the tab moves to another site, so changing its own address or reloading does not bring the question back. A link the user clicks or an address the user types still asks.
     private var declinedExternalAppSite: String?
     /// The last page recorded in history, so it counts only once until the tab moves to another page. Restored tabs use their saved page as the initial value.
     var recordedURL: URL?
@@ -368,7 +369,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if agentOwnerID == nil, url != previous { agentMonitor?.userTabAddressDidChange(id) }
         if let originalEngineState, let url, originalEngineState.url != url { self.originalEngineState = nil }
         reportToAgent(.addressChanged(url))
-        if Self.site(of: url) != declinedExternalAppSite { declinedExternalAppSite = nil }
+        if Self.declineSite(of: url) != declinedExternalAppSite { declinedExternalAppSite = nil }
         if !webContents.isLoading { commit(url) }
         if isPinned, savedPage == nil, let url { savedPage = SavedPage(url: url, title: "") }
     }
@@ -729,20 +730,27 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         declinedExternalAppSite = nil
     }
 
+    /// The site the download gate compares: the exact host, or the scheme for a page without one.
     private static func site(of url: URL?) -> String? {
         guard let url else { return nil }
         return url.host ?? "\(url.scheme ?? ""):"
     }
 
+    /// The site a declined request to open another app holds for: the host as `SiteEquivalents` compares sites, or the scheme for a page without one.
+    private static func declineSite(of url: URL?) -> String? {
+        guard let url else { return nil }
+        return SiteEquivalents.canonicalSite(of: url) ?? "\(url.scheme ?? ""):"
+    }
+
     /// Asks before a page hands a link to another app, with the app's name and icon, then opens the link there. Nothing happens without an app for the link. One question shows at a time, and a site the user said no to asks no more.
     private func offerExternalApp(for url: URL) {
-        guard !isOfferingExternalApp, declinedExternalAppSite == nil || declinedExternalAppSite != Self.site(of: self.url),
+        guard !isOfferingExternalApp, declinedExternalAppSite == nil || declinedExternalAppSite != Self.declineSite(of: self.url),
               let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
         isOfferingExternalApp = true
         let appName = FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: "")
         let content = TabPromptContent.openInApp(appName: appName, appIcon: NSWorkspace.shared.icon(forFile: appURL.path),
                                                  hasHost: self.url?.host?.isEmpty == false, identity: pageIdentity)
-        let pageSite = Self.site(of: self.url)
+        let pageSite = Self.declineSite(of: self.url)
         showPrompt(content) { [weak self] response in
             self?.isOfferingExternalApp = false
             switch TabPromptContent.openInAppResult(response) {
@@ -750,7 +758,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
                 NSWorkspace.shared.open(url)
             case .decline:
                 // Only Cancel, clicked or through Escape, counts as an answer; a card that ended without the user, as for an engine switch, does not.
-                if let self, Self.site(of: self.url) == pageSite { self.declinedExternalAppSite = pageSite }
+                if let self, Self.declineSite(of: self.url) == pageSite { self.declinedExternalAppSite = pageSite }
             case .none:
                 break
             }

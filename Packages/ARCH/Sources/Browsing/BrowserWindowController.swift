@@ -14,6 +14,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private var smallPresentationCompletion: DispatchWorkItem?
     /// Consumed by the next show; only the URL-creation path has a new page without existing pixels to preserve.
     var isInitialSmallPresentation = false
+    /// A frame on the screen that the next show grows the small window from, in place of the pointer, as for the agent panel's handed page; consumed by that show.
+    var presentationSourceFrame: CGRect?
+    /// The page's last look, which covers the page in the growing image of the next show, since caching the window's display omits the engine's pixels; consumed by that show.
+    var presentationPageImage: NSImage?
     /// Set from the start of the transition into full screen until the window is back, while its frame is not the one to keep.
     private var isInFullScreen = false
     /// Posted with the window when it cannot enter full screen, for which AppKit posts no notification of its own.
@@ -105,6 +109,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     override func showWindow(_ sender: Any?) {
         let isInitialPresentation = isInitialSmallPresentation
         isInitialSmallPresentation = false
+        let sourceFrame = presentationSourceFrame
+        presentationSourceFrame = nil
+        let pageImage = presentationPageImage
+        presentationPageImage = nil
         guard model.kind == .small, let window, !window.isVisible,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             super.showWindow(sender)
@@ -120,7 +128,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             if let bitmap = presentationView.bitmapImageRepForCachingDisplay(in: presentationView.bounds) {
                 presentationView.cacheDisplay(in: presentationView.bounds, to: bitmap)
                 if let image = bitmap.cgImage {
-                    animateSmallWindow(image: image, in: window)
+                    // The page's frame in the window, or the content area below the toolbar while the page has no superview yet.
+                    let pageView = model.selectedTab?.webContents.view
+                    let pageFrame = pageView.flatMap { $0.window === window ? $0.convert($0.bounds, to: nil) : nil } ?? window.contentLayoutRect
+                    animateSmallWindow(image: image, in: window, from: sourceFrame, page: pageImage.map { ($0, pageFrame) })
                     return
                 }
             }
@@ -135,12 +146,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func animateSmallWindow(image: CGImage, in window: NSWindow) {
+    /// Grows the window's image from a 20-point sliver at the pointer, or from `sourceFrame`, a frame on the screen, to the window's frame. `page`, an image and a frame in the window, fills that frame from its top over the window's image, and the image fades out at the end to reveal the live page.
+    private func animateSmallWindow(image: CGImage, in window: NSWindow, from sourceFrame: CGRect? = nil, page: (image: NSImage, frame: CGRect)? = nil) {
         let destination = window.frame
-        let source = smallPresentationSourcePoint
+        let source = sourceFrame.map { CGPoint(x: $0.midX, y: $0.midY) } ?? smallPresentationSourcePoint
         let scale = 20 / destination.width
-        let sourceRect = CGRect(x: source.x - 10, y: source.y - destination.height * scale / 2,
-                                width: 20, height: destination.height * scale)
+        let scaleX = sourceFrame.map { $0.width / destination.width } ?? scale
+        let scaleY = sourceFrame.map { $0.height / destination.height } ?? scale
+        let sourceRect = sourceFrame ?? CGRect(x: source.x - 10, y: source.y - destination.height * scale / 2,
+                                               width: 20, height: destination.height * scale)
         // Leave enough transparent surface for the full-bleed shadow's blur and downward offset.
         let shadowRadius: CGFloat = 22
         let shadowOffset: CGFloat = 14
@@ -171,10 +185,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         content.contentsScale = window.backingScaleFactor
         content.cornerRadius = 10
         content.masksToBounds = true
+        if let page {
+            // Window coordinates and the layer's share their origin at the bottom leading corner.
+            let pageLayer = CALayer()
+            pageLayer.frame = page.frame
+            pageLayer.masksToBounds = true
+            let size = page.image.size
+            let fill = size.width > 0 && size.height > 0 ? max(page.frame.width / size.width, page.frame.height / size.height) : 1
+            let imageLayer = CALayer()
+            imageLayer.frame = CGRect(x: (page.frame.width - size.width * fill) / 2, y: page.frame.height - size.height * fill,
+                                      width: size.width * fill, height: size.height * fill)
+            imageLayer.contents = page.image
+            imageLayer.contentsGravity = .resize
+            pageLayer.addSublayer(imageLayer)
+            content.addSublayer(pageLayer)
+        }
         layer.addSublayer(content)
         surface.layer?.addSublayer(layer)
         var initial = CATransform3DMakeTranslation(source.x - destination.midX, source.y - destination.midY, 0)
-        initial = CATransform3DScale(initial, scale, scale, 1)
+        initial = CATransform3DScale(initial, scaleX, scaleY, 1)
         let spring = CASpringAnimation(keyPath: "transform")
         let frequency = 2 * Double.pi / 0.18
         spring.mass = 1
@@ -197,29 +226,39 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         panel.orderFront(nil)
         let completion = DispatchWorkItem { [weak self, weak panel] in
             guard let self, let panel, self.smallPresentation === panel else { return }
-            self.finishSmallPresentation()
+            self.finishSmallPresentation(fadingOut: page != nil)
         }
         smallPresentationCompletion = completion
         DispatchQueue.main.asyncAfter(deadline: .now() + spring.duration, execute: completion)
     }
 
-    private func finishSmallPresentation(restoringWindow: Bool = true) {
+    /// Removes the presentation panel, at once or, with `fadingOut`, after a short fade that crossfades its page image into the live page below.
+    private func finishSmallPresentation(restoringWindow: Bool = true, fadingOut: Bool = false) {
         smallPresentationCompletion?.cancel()
         smallPresentationCompletion = nil
         guard let panel = smallPresentation else { return }
         smallPresentation = nil
         if restoringWindow { window?.alphaValue = 1 }
-        window?.removeChildWindow(panel)
-        panel.orderOut(nil)
-        panel.close()
+        let remove = { [weak self] in
+            self?.window?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            panel.close()
+        }
+        guard fadingOut else { return remove() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 0
+        } completionHandler: { remove() }
     }
 
-    /// The window's content: the main window's sidebar and page, or the small window's row and page.
+    /// The window's content: the main window's sidebar and page, or the small window's row and page, under the window's cards, which cover the whole window (`WindowCardContainerController`).
     private static func contentViewController(for model: BrowserWindowModel) -> NSViewController {
-        switch model.kind {
+        let content = switch model.kind {
         case .main: hostingController(BrowserWindowView(session: model.session, window: model))
         case .small: hostingController(SmallWindowView(session: model.session, window: model))
         }
+        return WindowCardContainerController(content: content, queue: model.windowCards)
     }
 
     private static func hostingController(_ rootView: some View) -> NSViewController {
@@ -278,9 +317,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         model.session.windowDidBecomeMain(model)
     }
 
-    /// A small window closes with its tab, which goes to the closed list once its page agrees, so that a page can ask to stay. The session closes the window when the tab closes.
+    /// A small window closes with its tab, which goes to the closed list once its page agrees, so that a page can ask to stay. The session closes the window when the tab closes. A small window that shows an agent tab handed to the user keeps the tab: it goes back to its place in the agent folder, and the step waits on its card.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // A question about the window waits for its answer; the window's close button and Close Window wait with it.
+        guard !WindowCards.isShowing(on: sender) else { return false }
         guard model.kind == .small, let tab = model.selectedTab else { return true }
+        if tab.agentOwnerID != nil, tab.folderID != nil {
+            tab.isInSmallWindow = false
+            return true
+        }
         model.session.requestCloseTab(tab)
         return false
     }

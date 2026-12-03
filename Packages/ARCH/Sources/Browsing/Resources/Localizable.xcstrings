@@ -21,6 +21,16 @@
         }
       }
     },
+    "Bring Back" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 가져오기"
+          }
+        }
+      }
+    },
     "Close Player" : {
       "localizations" : {
         "ko" : {
@@ -61,6 +71,16 @@
         }
       }
     },
+    "Merge Into" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "합칠 곳"
+          }
+        }
+      }
+    },
     "No Archived Tasks" : {
       "localizations" : {
         "ko" : {
@@ -77,6 +97,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업 없음"
+          }
+        }
+      }
+    },
+    "Page Zoom" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 확대/축소"
           }
         }
       }
@@ -111,6 +141,16 @@
         }
       }
     },
+    "Question" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문"
+          }
+        }
+      }
+    },
     "Rename Task" : {
       "localizations" : {
         "ko" : {
@@ -127,6 +167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이름 변경…"
+          }
+        }
+      }
+    },
+    "Reset Zoom to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확대/축소를 %@로 재설정"
           }
         }
       }
@@ -2271,6 +2321,16 @@
         }
       }
     },
+    "A host matches only itself, with or without www. Write *. before it, as in *.example.com, to include its subdomains." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호스트는 그 호스트(www. 포함)에만 해당합니다. *.example.com처럼 앞에 *.를 붙이면 하위 도메인도 포함합니다."
+          }
+        }
+      }
+    },
     "Enter a host and optional path, without a username or password." : {
       "localizations" : {
         "ko" : {
@@ -2281,12 +2341,12 @@
         }
       }
     },
-    "Enter a host or web address without a username, password, or wildcard." : {
+    "Enter a host or web address without a username or password. Only a leading *. may use a wildcard." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용자 이름, 암호 또는 와일드카드가 없는 호스트나 웹 주소를 입력하세요."
+            "value" : "사용자 이름이나 암호 없이 호스트나 웹 주소를 입력하세요. 와일드카드는 맨 앞의 *.만 쓸 수 있습니다."
           }
         }
       }
@@ -2687,6 +2747,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 윈도우에서 사용 중"
+          }
+        }
+      }
+    },
+    "In use in the agent panel" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 패널에서 사용 중"
+          }
+        }
+      }
+    },
+    "In use in this window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 윈도우에서 사용 중"
           }
         }
       }
@@ -3781,6 +3861,16 @@
         }
       }
     },
+    "Open in Small Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 윈도우로 열기"
+          }
+        }
+      }
+    },
     "Open in Split View" : {
       "localizations" : {
         "ko" : {
@@ -4751,32 +4841,12 @@
         }
       }
     },
-    "Show Here" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "여기에 보기"
-          }
-        }
-      }
-    },
     "Show Library" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "보관함 보기"
-          }
-        }
-      }
-    },
-    "Show Other Window" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 윈도우 보기"
           }
         }
       }
@@ -5077,6 +5147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭으로 전환"
+          }
+        }
+      }
+    },
+    "Switch to Tab in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 탭으로 전환"
           }
         }
       }
@@ -5507,16 +5587,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 세션은 삭제되었습니다."
-          }
-        }
-      }
-    },
-    "This tab is shown in another window." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 탭은 다른 윈도우에 표시되어 있습니다."
           }
         }
       }
@@ -6431,12 +6501,12 @@
         }
       }
     },
-    "Links from other apps open in a regular window for these sites and their subdomains." : {
+    "Links from other apps open in a regular window for these sites. A site matches only its own host, with or without www.; write *. before it, as in *.example.com, to include its subdomains." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 앱에서 보낸 링크가 이 사이트 또는 하위 도메인에 해당하면 일반 창에서 엽니다."
+            "value" : "다른 앱에서 보낸 링크가 이 사이트에 해당하면 일반 창에서 엽니다. 사이트는 그 호스트(www. 포함)에만 해당하며, *.example.com처럼 앞에 *.를 붙이면 하위 도메인도 포함합니다."
           }
         }
       }

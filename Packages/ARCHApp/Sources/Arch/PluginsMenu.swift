@@ -84,8 +84,8 @@ final class PluginsMenu: NSObject, NSMenuItemValidation {
         session.activeWindow?.runPluginCommand(command, source: isShortcut ? .shortcut : .menu)
     }
 
-    /// Plugin commands need a browser window.
+    /// Plugin commands need a browser window, and wait while a window card asks about it.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        session.activeWindow != nil
+        session.activeWindow != nil && !WindowCards.isShowing(on: session.activeWindow?.nsWindow)
     }
 }

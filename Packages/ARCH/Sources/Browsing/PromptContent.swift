@@ -6,6 +6,8 @@ enum PromptKind: Equatable {
     case sitePermission, pageAlert, pageConfirm, pageTextInput, leavePage, signIn, openInApp, extensionAccess, extensionReload, clearSiteData, pageDownloads, notice
     /// A page's file chooser, which waits in the tab's queue as the others do, and which Arch's open or save panel answers as a sheet on the window instead of a card (`PromptState.panel`).
     case fileChooser
+    /// A question Arch asks about a whole window, or with no window, which a `WindowCard` shows over the window or in a small panel of its own.
+    case windowQuestion
 
     /// A page's own `alert`, `confirm`, or `prompt`, which the engine cancels when a navigation the user starts goes ahead.
     var isPageDialog: Bool {
@@ -32,6 +34,7 @@ enum PromptKind: Equatable {
         case .pageDownloads: localized("Multiple Downloads")
         case .notice: localized("Notice")
         case .fileChooser: localized("Choose Files")
+        case .windowQuestion: localized("Question")
         }
     }
 }
@@ -100,6 +103,8 @@ struct PromptField: Equatable, Identifiable {
     /// The kind of field, which picks a plain or secure text field and the content type that password managers read.
     enum Kind: Equatable {
         case text, userName, password
+        /// A pop-up button with these options, whose value is the chosen option's index as text.
+        case choice([String])
     }
 
     var id: String
@@ -108,6 +113,8 @@ struct PromptField: Equatable, Identifiable {
     var label: String
     /// The text the field starts with, which AppKit selects as the field takes the focus, so that typing replaces it.
     var initialValue: String
+    /// Shows `label` above the field, for a field whose text starts filled in, so its placeholder would not show, or a pop-up button.
+    var showsLabel = false
 }
 
 /// One button of a prompt card; the prompt's answer names it by `id`.
@@ -120,6 +127,8 @@ struct PromptButton: Equatable, Identifiable {
     var needsArming = false
     /// Does something other than answer the question, such as Open System Settings, so the card sets it apart at the leading edge.
     var isAlternative = false
+    /// The field that must hold more than spaces for the button to act, as Create needs a Persona's name; it stays dimmed until then.
+    var requiredFieldID: String? = nil
 }
 
 /// One prompt as a card shows it. Buttons go left to right, the default one last; an alternative one goes first.
@@ -147,6 +156,8 @@ struct PromptContent: Equatable {
     var cancelButtonID: String?
     /// Shakes once as it shows, as after a failed login.
     var shakesOnArrival = false
+    /// Whether the title wraps to more lines, as a window card's question does, where a page's prompt keeps one line.
+    var wrapsTitle = false
 
     /// The content with one field, note, and button for each identifier, the first of each. The card lists its parts by identifier and an answer names its button and fields by identifier, so two parts with one identifier would draw as one, share their text, or answer for each other.
     func keepingFirstOfEachID() -> PromptContent {

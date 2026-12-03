@@ -149,6 +149,8 @@ public final class PluginManager: ObservableObject {
     private var secretOverlays: [PluginID: PluginSecretOverlay] = [:]
     /// `Plugins/<persona id>/` in the app's Application Support folder, with `plugins.json`, a folder for each plugin named by its identifier, `Staging/` for packages under review, and each runtime's own file.
     private let directory: URL
+    /// Arch's data folder, which holds `Plugins/`: a package the user chooses must neither be it, hold it, nor lie in `Plugins/` (`checkSource(_:dataDirectory:)`).
+    private let dataDirectory: URL
     /// The built-in plugins in the order the app listed them, then the installed plugins in the order the user installed them, where the remaining version of a pair takes the place of the pair. Each version of a pair has its counterpart and its engine.
     @Published public private(set) var plugins: [InstalledPlugin] {
         didSet {
@@ -280,6 +282,7 @@ public final class PluginManager: ObservableObject {
         self.browserHost = browserHost
         self.ai = ai
         self.directory = Self.folder(ofPersona: persona, in: directory)
+        dataDirectory = directory
         self.runtimes = Dictionary(runtimes.map { ($0.kind, $0) }) { first, _ in first }
         self.secretStore = secretStore
         self.scriptLimits = scriptLimits
@@ -344,6 +347,7 @@ public final class PluginManager: ObservableObject {
         self.browserHost = browserHost
         ai = origin.ai
         directory = origin.directory
+        dataDirectory = origin.dataDirectory
         self.runtimes = Dictionary(runtimes.map { ($0.kind, $0) }) { first, _ in first }
         secretStore = origin.secretStore
         scriptLimits = origin.scriptLimits
@@ -807,9 +811,25 @@ public final class PluginManager: ObservableObject {
     }
 
     /// Copies a folder, `.zip` archive, or `.crx` file the user chose into the staging folder and reads its package there for the install sheet, without running any of it: a script plugin's, or one of a kind that a runtime reads. A `.crx` file's signatures must hold and give the package its proof (`CRXArchive`). The engines that run the kind on this Mac check the package, and the installed plugins it could update or join as a version, in the engines that have no current answer for them; the package then names what the review offers (see `PluginPackage`). Throws `PluginError.invalidPackage` or `.unsupportedAPIVersion` for a package Arch cannot install, for one whose identifier `checkInstallable(_:of:)` refuses, and, with the first engine's reason, for one that every engine refuses. A staged package ends with `install(_:grant:isEnabled:asVersionOf:for:)` or `discard(_:)`.
+    /// Throws `PluginError.invalidPackage`, before any copy, for Arch's data folder, a folder that holds it, or a place in its `Plugins/` folder (`checkSource(_:dataDirectory:)`).
     public func stage(_ url: URL) async throws -> PluginPackage {
+        try Self.checkSource(url, dataDirectory: dataDirectory)
+        return try await stage(installedFolder: url)
+    }
+
+    /// Stages `url` as `stage(_:)` does, without its check of the source, for an installed package's folder, which lies in Arch's data folder.
+    private func stage(installedFolder url: URL) async throws -> PluginPackage {
         let (runtimes, digest) = (Array(runtimes.values), publisherKeyDigest)
         return try await stage { root in try PluginPackage.stage(url, at: root, runtimes: runtimes, publisherKeyDigest: digest) }
+    }
+
+    /// Refuses a source that is Arch's data folder or holds it, as a home folder does, whose copy would reach the staging folder inside it, and one that lies in its `Plugins/` folder, among the installed and staged packages.
+    nonisolated static func checkSource(_ url: URL, dataDirectory: URL) throws {
+        let source = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let data = dataDirectory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let plugins = data + ["Plugins"]
+        guard data.starts(with: source) || source.starts(with: plugins) else { return }
+        throw PluginError.invalidPackage(localized("\u{201C}\(url.lastPathComponent)\u{201D} is Arch\u{2019}s data folder, holds it, or lies in its plugin folder, so Arch does not install it. Choose the plugin\u{2019}s own folder, .zip archive, or .crx file."))
     }
 
     /// Stages a `.crx` file that Arch downloaded with its origin, `file` for the place it stands for or `webStore` for the Web Store, as `stage(_:)` stages a file the user chose. With the origin `webStore`, it refuses a package without the store's proof, one whose identifier differs from the origin's, and a theme. The downloaded file stays where it is, for the caller to delete. Throws `PluginError.invalidPackage` for another origin, which no download has.
@@ -962,7 +982,7 @@ public final class PluginManager: ObservableObject {
     public func stage(_ copy: PluginPackageCopy) async throws -> PluginPackage {
         let package: PluginPackage
         do {
-            package = try await stage(copy.folder)
+            package = try await stage(installedFolder: copy.folder)
         } catch {
             guard copy.isCurrent() else { throw Self.changedDuringCopy }
             throw error

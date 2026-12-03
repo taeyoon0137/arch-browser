@@ -3,6 +3,7 @@
 // For the Claude Code and Codex presets, Arch builds the arguments and reads the output. The sheet shows the version and sign-in status, with Sign In (`docs/agents.md`, Connecting a subscription).
 import AI
 import AppKit
+import Controls
 import SwiftUI
 
 /// A command-line tool being added or edited. Nothing reaches `ai.json` until the user saves.
@@ -338,7 +339,7 @@ struct AICommandLineEditor: View {
                     } label: {
                         Image(systemName: "minus.circle")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.arch(.icon(), size: .small))
                     .help(localized("Remove Argument"))
                     .accessibilityLabel(localized("Remove Argument"))
                 }

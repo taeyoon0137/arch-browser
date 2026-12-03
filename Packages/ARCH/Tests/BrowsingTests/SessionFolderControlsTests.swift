@@ -334,6 +334,29 @@ import Testing
         #expect(remaining !== afterStart && remaining.text.isEmpty)
     }
 
+    /// A draft keeps its greeting while the panel stays open or the draft moves to another window, and takes the current one when the panel reopens it.
+    @Test func aReopenedDraftTakesTheCurrentGreetingAndAMovedOneKeepsIts() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (browser, _, service) = try fixture(in: directory, client: WaitingFolderClient())
+        defer { service.stop() }
+        let space = try #require(browser.spaces.first)
+        let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true)
+        let window = BrowserWindowModel(session: browser, record: record, kind: .main)
+        window.showAgentComposer(text: "Summarize the week")
+        guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected a draft"); return }
+        _ = draft.greeting()
+        window.hideAgentPanel()
+        window.toggleAgentPanel()
+        guard case .composer(let reopened) = window.agentPanel else { Issue.record("Expected the draft to reopen"); return }
+        #expect(reopened === draft && !draft.keepsGreeting)
+        _ = draft.greeting()
+        let other = BrowserWindowModel(session: browser, record: record, kind: .main)
+        other.receiveAgentDraft(draft, showing: true)
+        guard case .composer(let moved) = other.agentPanel else { Issue.record("Expected the moved draft"); return }
+        #expect(moved === draft && draft.keepsGreeting)
+    }
+
     @Test func folderCommandsFollowOnlyTheReviewedSessionAndKeepUserTabs() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchFolderTests-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }

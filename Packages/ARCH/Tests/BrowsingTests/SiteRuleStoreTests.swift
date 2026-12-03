@@ -59,6 +59,26 @@ import Testing
         #expect(SiteRuleStore(directory: folder.url).rules == [second])
     }
 
+    @Test func rulesSavedBeforeTheSubdomainChoiceKeepCoveringSubdomains() throws {
+        let folder = try SiteRuleTestFolder()
+        let space = UUID(), persona = UUID()
+        let file = """
+        {"version":1,"rules":[
+        {"id":"\(UUID().uuidString)","host":"example.com","pathPrefix":"","spaceID":"\(space.uuidString)","personaID":"\(persona.uuidString)","window":"space","modifiedAt":0},
+        {"id":"\(UUID().uuidString)","host":"::1","pathPrefix":"","spaceID":"\(space.uuidString)","personaID":"\(persona.uuidString)","window":"space","modifiedAt":0}]}
+        """
+        try Data(file.utf8).write(to: folder.file)
+        let store = SiteRuleStore(directory: folder.url)
+        // An address keeps what its row says, as its sync record does, and matches only itself.
+        #expect(store.rules.map(\.includesSubdomains) == [true, true] && store.rules.map(\.coversSubdomains) == [true, false])
+        #expect(SiteRuleSet.match(url: try #require(URL(string: "https://mail.example.com")), rules: store.rules)?.host == "example.com")
+        // A rule saved now keeps its choice on disk.
+        try store.save(rule("other.example"))
+        let reread = SiteRuleStore(directory: folder.url)
+        #expect(reread.rules.map(\.includesSubdomains) == [true, true, false])
+        #expect(SiteRuleSet.match(url: try #require(URL(string: "https://a.other.example")), rules: reread.rules) == nil)
+    }
+
     @Test func aLaterVersionCannotBeReplacedEvenIfItsRowsDoNotDecode() throws {
         let folder = try SiteRuleTestFolder()
         let bytes = Data(#"{"version":2,"rules":{"newLayout":"preserved"}}"#.utf8)

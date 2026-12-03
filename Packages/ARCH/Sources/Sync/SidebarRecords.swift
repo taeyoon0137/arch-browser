@@ -53,9 +53,12 @@ public enum SidebarRecords {
             append(.tab, tab.id.uuidString, fields)
         }
         for rule in state.siteRules where state.canSyncSiteRules {
-            append(.siteRule, rule.id.uuidString, ["host": .text(rule.host), "pathPrefix": .text(rule.pathPrefix),
+            var fields: [String: SyncValue] = ["host": .text(rule.host), "pathPrefix": .text(rule.pathPrefix),
                 "persona": .reference(personaName(rule.personaID)), "space": .reference(rule.spaceID.uuidString),
-                "window": .text(rule.window.rawValue)])
+                "window": .text(rule.window.rawValue)]
+            // An IP address or `localhost` matches only itself either way, so its record keeps whatever an earlier build wrote.
+            if !rule.includesSubdomains, !rule.isAddressOrLocalhost { fields["exactHost"] = .text(rule.host + rule.pathPrefix) }
+            append(.siteRule, rule.id.uuidString, fields)
         }
         return records
     }

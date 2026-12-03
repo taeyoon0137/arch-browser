@@ -1,8 +1,9 @@
 // Either window kind shows its selected tab or the split view containing it. A split view has two to four panes, each with one tab.
 // The selected tab is the focused pane for the address pill, find bar, and menus. Clicking another pane selects its tab.
-// A pane shown in another window becomes a placeholder. Each pane can remove its tab, and a sidebar drag onto a pane opens beside it.
+// A pane whose page another window or an agent panel shows becomes a placeholder with the page's last look and Bring Back. Each pane can remove its tab, and a sidebar drag onto a pane opens beside it.
 // `BrowserSession` keeps each space's split view.
 import Agent
+import Controls
 import SwiftUI
 
 /// The page area of either kind of window: the window's panes, or the empty page frame with no tab open, at `margins` from the window's edges and controls, with the preview panel over it and room beside it for docked developer tools. While the selected page fills the window in fullscreen, only its pane shows, without margins, and the window enters full screen with it. A pane whose page another window shows holds a placeholder, because a page's view has one superview (window rule 1).
@@ -144,7 +145,7 @@ struct PageAreaView: View {
                                 if windowModel.shows(tab) {
                                     PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen)
                                 } else {
-                                    ShownElsewherePaneView(tab: tab, isSplit: panes.count > 1)
+                                    ShownElsewhereView(tab: tab, closePane: panes.count > 1 ? { windowModel.closePane(tab) } : nil)
                                 }
                             }
                             .frame(width: widths[index])
@@ -224,7 +225,7 @@ private struct PagePaneView: View {
                 }
             }
             .overlay(frameBorder.allowsHitTesting(false))
-            // The find bar and the question popover act on the selected tab, so they float over that pane's top trailing corner, the popover below the bar. In a narrow pane they keep clear of its leading edge and of a split view pane's close control. A region capture hides them without closing them, so that their fields do not take the focus again when it ends, and so does a prompt card, under which they wait, going and coming back with its dimming.
+            // The find bar, the zoom indicator, and the question popover act on the selected tab, so they float over that pane's top trailing corner in that order. In a narrow pane they keep clear of its leading edge and of a split view pane's close control. A region capture hides them without closing them, so that their fields do not take the focus again when it ends, and so does a prompt card, under which they wait, going and coming back with its dimming.
             .overlay(alignment: .topTrailing) {
                 if isSelected {
                     let hidesPanels = isCapturingRegion || showsCard
@@ -232,6 +233,7 @@ private struct PagePaneView: View {
                         if windowModel.isFindBarVisible {
                             FindBarView()
                         }
+                        PageZoomIndicatorView(indicator: windowModel.zoomIndicator)
                         PageQuestionLayer(session: session)
                     }
                     .padding(.top, 12)
@@ -271,44 +273,59 @@ private struct PagePaneView: View {
     }
 }
 
-/// Stands in for a pane whose tab another window shows, the selected tab's among them once another window took it (open decision 5). Show Other Window brings that window forward; Show Here selects the tab, which takes its page back to this window (window rule 2); a click elsewhere in the pane leaves it where it is. In a split view, the pane keeps its close control.
-private struct ShownElsewherePaneView: View {
+/// Stands in for a page that another place shows: a pane whose tab another window or an agent panel shows, the selected tab's among them once another window took it (open decision 5), and the agent panel's page once an explicit selection took it elsewhere. Only the place in use shows the live page (window rule 1); here the page's last look, dimmed under a light blur, or the page background before any look was kept, carries a short notice and Bring Back at the bottom. Bring Back, a click anywhere on the placeholder, and the tab's sidebar row take the page back here at once with keyboard focus (window rule 2). Reduce Transparency dims without the blur. In a split view, the pane keeps its close control.
+struct ShownElsewhereView: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var tab: Tab
-    let isSplit: Bool
+    /// The pane's close control in a split view, or nil.
+    var closePane: (() -> Void)?
+    /// Whether the agent panel shows the placeholder, whose Bring Back takes the page back into the panel.
+    var inAgentPanel = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "macwindow.on.rectangle")
-                .font(.system(size: 30))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(tab.shownTitle)
-                .font(.system(size: 15, weight: .semibold))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Text("This tab is shown in another window.", bundle: .module)
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Button(localized("Show Other Window")) { windowModel.showWindowShowing(tab) }
-                Button(localized("Show Here")) { windowModel.selectTab(tab.id) }
+        ZStack(alignment: .bottom) {
+            PageBackgroundView(isEmpty: false)
+            if let image = windowModel.shownElsewhereImages[tab.id] {
+                // The image fills the pane from its top without growing it: an image that fills by its own size would widen the stack past the page frame.
+                Color.clear
+                    .overlay(alignment: .top) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
+                    .clipped()
+                    .blur(radius: reduceTransparency ? 0 : 6, opaque: true)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
             }
-            .controlSize(.large)
-            .padding(.top, 6)
+            Color.black.opacity(reduceTransparency ? 0.55 : 0.35)
+                .accessibilityHidden(true)
+            VStack(spacing: 10) {
+                Text(windowModel.shownElsewhereNotice(for: tab))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
+                    .controlSize(.large)
+            }
+            .padding(20)
+            // The notice sits on the dark dim in either appearance, so its button takes the dark appearance's colors to stay legible.
+            .environment(\.colorScheme, .dark)
         }
-        // A narrow pane wraps the line, centered like the rest.
-        .multilineTextAlignment(.center)
-        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PageBackgroundView(isEmpty: true))
+        .clipShape(PageFrameShape())
+        .contentShape(PageFrameShape())
+        .onTapGesture { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
         .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
         .overlay(alignment: .topLeading) {
-            if isSplit {
-                PaneCloseButton { windowModel.closePane(tab) }
+            if let closePane {
+                PaneCloseButton(action: closePane)
                     .padding(PaneCloseButton.inset)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tab.shownTitle)
     }
 }
 
@@ -324,35 +341,18 @@ private struct InternalPageOverlay: View {
     }
 }
 
-/// Takes a pane's tab out of the split view. The tab stays open in the sidebar.
+/// Takes a pane's tab out of the split view. The tab stays open in the sidebar. The page corner's button (`ArchPageCornerButton`), with the room it takes.
 private struct PaneCloseButton: View {
-    /// The control's distance from the pane's top leading corner.
-    static let inset: CGFloat = 6
-    static let diameter: CGFloat = 20
+    static let inset = ArchPageCornerButton.inset
     /// How far the control reaches from the pane's leading edge.
-    static var reach: CGFloat { inset + diameter }
+    static var reach: CGFloat { inset + ArchPageCornerButton.diameter }
     /// The room that a prompt card and the find bar leave at the pane's leading edge: the control's reach and, past it, the gap the control keeps from the edge, so that neither touches the control or its shadow.
     static var clearance: CGFloat { reach + inset }
 
     let action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.system(size: 9, weight: .bold))
-                .frame(width: Self.diameter, height: Self.diameter)
-                // A solid background: a material over the engine's view cannot sample it.
-                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
-                .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor)))
-                .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(isHovering ? .primary : .secondary)
-        .onHover { isHovering = $0 }
-        .help(localized("Remove from Split View"))
-        .accessibilityLabel(localized("Remove from Split View"))
+        ArchPageCornerButton(symbol: "xmark", label: localized("Remove from Split View"), action: action)
     }
 }
 

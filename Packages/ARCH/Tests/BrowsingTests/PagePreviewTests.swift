@@ -134,12 +134,20 @@ import Testing
         #expect(PeekPolicy.automaticPeekByDefault)
         #expect(peeks("https://other.example/path"))
         #expect(peeks("https://other.example/path", disposition: .newBackgroundTab))
-        // One site never peeks, in the tab or in a new one: another port, `www.`, or another subdomain of the same registrable domain.
+        // One site never peeks, in the tab or in a new one: another port, `www.`, or another host of one `SiteEquivalents` group.
         #expect(!peeks("http://example.com:8080/next"))
         #expect(!peeks("http://example.com:8080/next", disposition: .currentTab))
         #expect(!peeks("https://www.example.com/next"))
-        #expect(!PeekPolicy.shouldPeek(from: URL(string: "https://api.slack.com/apps"), to: URL(string: "https://app.slack.com/client"), isPinnedOrFavorite: true,
-                                       disposition: .currentTab, isUserInitiatedLink: true, enabled: true))
+        func peeks(from source: String, to destination: String) -> Bool {
+            PeekPolicy.shouldPeek(from: URL(string: source), to: URL(string: destination), isPinnedOrFavorite: true,
+                                  disposition: .currentTab, isUserInitiatedLink: true, enabled: true)
+        }
+        #expect(!peeks(from: "https://api.slack.com/apps", to: "https://app.slack.com/client"))
+        #expect(!peeks(from: "https://app.slack.com/client", to: "https://api.slack.com/apps"))
+        // Another subdomain is another site.
+        #expect(peeks("https://docs.example.com/next"))
+        #expect(peeks(from: "https://a.example.com/", to: "https://b.example.com/"))
+        #expect(peeks(from: "https://slack.com/", to: "https://app.slack.com/client"))
         #expect(peeks("https://example.org/next"))
         #expect(!peeks("https://other.example/path", pinned: false))
         #expect(!peeks("https://other.example/path", enabled: false))

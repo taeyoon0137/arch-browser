@@ -1,10 +1,11 @@
 // The command palette floats over a window. Its mode edits the current tab's address or opens a new tab.
 // It lists a Web Store install for recognized extension text, Ask Agent for two or more words, sessions to show, matching plugin commands, Ask About This Page when its name matches, and Move Tab to Space for each space whose row's title the text begins.
-// On a Web Store page it lists Install Extension from This Page. It also finds open tabs and history pages.
+// On a Web Store page it lists Install Extension from This Page. It also finds open tabs, those whose address or title the text begins above the primary row, and history pages.
 // Text starting with a site-search keyword and a space searches that site.
 import Agent
 import AI
 import AppKit
+import Controls
 import Extensions
 import History
 import Plugins
@@ -43,15 +44,10 @@ struct CommandPaletteView: View {
         return Array(windowModel.plugins.contributions.paletteCommands(matching: text).prefix(5))
     }
 
-    /// The listed tabs of the window's Persona to switch to. A small window shows only its own tab, so its palette offers none.
-    private var matchingTabs: [Tab] {
-        let query = text.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty, windowModel.kind == .main else { return [] }
-        let tabs = windowModel.isPrivate ? windowModel.privateTabs : session.allTabs.filter { !$0.isPrivate && $0.isListedInSidebar && $0.personaID == windowModel.personaID }
-        return Array(tabs.filter { tab in
-            tab.id != windowModel.selectedTabID &&
-                (tab.shownTitle.lowercased().contains(query) || tab.url?.absoluteString.lowercased().contains(query) == true)
-        }.prefix(5))
+    /// The space a tab row names, when the tab is in another space of the window's Persona than the window's current one.
+    private func otherSpaceName(of tab: Tab) -> String? {
+        guard !windowModel.isPrivate, let id = tab.spaceID, id != windowModel.currentSpaceID else { return nil }
+        return session.spaces.first { $0.id == id }?.name
     }
 
     /// Pages that share a title and site, such as the steps of a sign-in flow, appear once. The site is the one the row shows, so a page with `www.` and one without it count as one. Typing more cancels the read, and the result of a cancelled read is dropped, so the list always belongs to the latest text.
@@ -152,8 +148,11 @@ struct CommandPaletteView: View {
     /// The results panel's rows in the order it lists them, the order Up and Down move through.
     private var rows: [PaletteItem] {
         let storeRows = webStoreRows
-        var items: [PaletteItem] = [.primary]
+        let tabs = windowModel.paletteTabs(matching: text)
+        // An open tab whose address or title the text begins comes first, so Return switches to it instead of opening its page again.
+        var items: [PaletteItem] = tabs.leading.map(PaletteItem.tab) + [.primary]
         if let id = storeRows.typedExtension { items.append(.typedStore(id)) }
+        items += tabs.others.map(PaletteItem.tab)
         if let offer = askAgentOffer { items.append(.askAgent(offer)) }
         items += matchingAgentSessions.map(PaletteItem.agentSession)
         items += pluginCommands.map(PaletteItem.command)
@@ -161,7 +160,6 @@ struct CommandPaletteView: View {
         items += spaceMoveCommands.map(PaletteItem.moveTab)
         items += siteRuleCommands.map(PaletteItem.siteRule)
         if let id = storeRows.pageExtension { items.append(.pageStore(id)) }
-        items += matchingTabs.map(PaletteItem.tab)
         items += historySuggestions.map(PaletteItem.history)
         return items
     }
@@ -227,8 +225,12 @@ struct CommandPaletteView: View {
             if let url { session.setSiteRuleFromMenu(for: url, destination: command.space) }
         case .pageStore(let id):
             installFromWebStore(id, fromPage: true)
-        case .tab(let tab):
+        case .tab(.tab(let tab)):
             windowModel.selectTab(tab.id)
+            windowModel.dismissCommandPalette()
+        case .tab(.favorite(let favorite)):
+            // As a click on its Pinned Tab in the sidebar: the favorite's tab opens if needed and the window selects it.
+            windowModel.openFavorite(favorite)
             windowModel.dismissCommandPalette()
         case .history(let entry):
             windowModel.submitCommandPalette(entry.url.absoluteString, bypassSiteRules: bypassSiteRules)
@@ -256,8 +258,17 @@ struct CommandPaletteView: View {
                        subtitle: windowModel.selectedTab?.url.flatMap { session.quickRuleNote(for: $0) }, isSelected: isSelected)
         case .pageStore:
             PaletteRow(symbol: "puzzlepiece.extension", title: PaletteWebStoreRows.pageTitle, isSelected: isSelected)
-        case .tab(let tab):
-            PaletteTabRow(tab: tab, isSelected: isSelected)
+        case .tab(.tab(let tab)):
+            PaletteTabRow(tab: tab, spaceName: otherSpaceName(of: tab), isSelected: isSelected)
+        case .tab(.favorite(let favorite)):
+            if let tab = session.favoriteTabs[favorite.id] {
+                PaletteTabRow(tab: tab, isSelected: isSelected)
+            } else {
+                // A Pinned Tab not open yet draws as an open tab's row, with its saved title and site icon.
+                PaletteRow(symbol: "globe", icon: session.siteIcons.icon(for: favorite.url, in: windowModel.personaID),
+                           title: favorite.title.isEmpty ? favorite.url.absoluteString : favorite.title,
+                           detail: localized("Switch to Tab"), isSelected: isSelected)
+            }
         case .history(let entry):
             // The site follows the title in the rows' trailing column, as a command's plugin does.
             PaletteRow(symbol: "clock", icon: session.siteIcons.icon(for: entry.url, in: windowModel.personaID),
@@ -311,7 +322,7 @@ struct CommandPaletteView: View {
                         Text(argumentCommand.item.title)
                             .font(.system(size: 13, weight: .medium))
                             .padding(6)
-                            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                            .archBox(cornerRadius: ArchButtonSize.small.cornerRadius)
                     }
                     TextField(argumentCommand == nil ? (mode == .newTab ? localized("Search or enter address for a new tab") : localized("Search or enter address")) : localized("Command argument"), text: $text)
                         .textFieldStyle(.plain)
@@ -366,7 +377,7 @@ struct CommandPaletteView: View {
     case moveTab(SpaceMoveCommand)
     case siteRule(SiteRuleCommand)
     case pageStore(String)
-    case tab(Tab)
+    case tab(PaletteTabMatch)
     case history(HistoryEntry)
 
     /// Unique among the rows: each kind of row shows once at most, except commands, space moves, tabs, and history pages, which each have their own identity.
@@ -381,9 +392,88 @@ struct CommandPaletteView: View {
         case .moveTab(let command): return "moveTab-" + command.space.id.uuidString
         case .siteRule(let command): return "siteRule-" + command.space.id.uuidString
         case .pageStore: return "pageStore"
-        case .tab(let tab): return tab.id
+        case .tab(let match): return match.id
         case .history(let entry): return entry.id
         }
+    }
+}
+
+/// A tab the palette offers to switch to: a space's tab, or a favorite of the sidebar's top grid, open or not.
+enum PaletteTabMatch: Identifiable {
+    case tab(Tab)
+    /// Choosing it does what a click on its tile does: the favorite's tab opens if needed and the window selects it.
+    case favorite(Favorite)
+
+    /// The tab's ID, or the favorite's.
+    var id: UUID {
+        switch self {
+        case .tab(let tab): return tab.id
+        case .favorite(let favorite): return favorite.id
+        }
+    }
+}
+
+/// The open tabs and favorites the palette offers to switch to for its text (`BrowserWindowModel.paletteTabs(matching:)`).
+struct PaletteTabMatches {
+    /// Tabs and favorites whose address, without its scheme and `www.`, or title the text begins, most recently selected first. They come before the primary row, so the first of them has the highlight and Return selects it.
+    var leading: [PaletteTabMatch] = []
+    /// Other tabs and favorites whose title or address contains the text, right after the primary row and its Web Store row.
+    var others: [PaletteTabMatch] = []
+}
+
+extension BrowserWindowModel {
+    /// The listed tabs of the window's Persona, in every space, and its favorites in the sidebar's top grid, open or not, or the tabs of its private session, that the palette's text matches, five at most; never the selected tab. A favorite's open tab shows once, as its favorite. A small window shows only its own tab, so its palette offers none. While the text is the selected tab's own address, as ⌘L starts, nothing leads, so Return loads that address again in the tab.
+    func paletteTabs(matching text: String) -> PaletteTabMatches {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let query = trimmed.lowercased()
+        guard !query.isEmpty, kind == .main else { return PaletteTabMatches() }
+        var candidates: [(match: PaletteTabMatch, titles: [String], urls: [URL], lastActivatedAt: Date)] = []
+        if isPrivate {
+            candidates = privateTabs.map { (.tab($0), [$0.shownTitle], $0.url.map { [$0] } ?? [], $0.lastActivatedAt) }
+        } else {
+            let favoriteTabIDs = Set(session.favoriteTabs.values.map(\.id))
+            for tab in session.tabs where !tab.isPrivate && tab.isListedInSidebar && tab.personaID == personaID && !favoriteTabIDs.contains(tab.id) {
+                candidates.append((.tab(tab), [tab.shownTitle], tab.url.map { [$0] } ?? [], tab.lastActivatedAt))
+            }
+            // A favorite matches by its saved title and address, and by its open tab's, whose page may have moved on.
+            for favorite in session.favorites where favorite.resolvedPersonaID == personaID {
+                let tab = session.favoriteTabs[favorite.id]
+                candidates.append((.favorite(favorite), [favorite.title] + (tab.map { [$0.shownTitle] } ?? []),
+                                   [favorite.url] + (tab?.url.map { [$0] } ?? []), tab?.lastActivatedAt ?? .distantPast))
+            }
+        }
+        let mayLead = trimmed != selectedTab?.url?.absoluteString
+        var matches = PaletteTabMatches()
+        var leadingDates: [UUID: Date] = [:]
+        for candidate in candidates {
+            if case .favorite(let favorite) = candidate.match, let tab = session.favoriteTabs[favorite.id], tab.id == selectedTabID { continue }
+            if case .tab(let tab) = candidate.match, tab.id == selectedTabID { continue }
+            let titles = candidate.titles.map { $0.lowercased() }
+            if mayLead, titles.contains(where: { $0.hasPrefix(query) }) || candidate.urls.contains(where: { Self.textBegins(tabTitle: "", url: $0, query: query) }) {
+                matches.leading.append(candidate.match)
+                leadingDates[candidate.match.id] = candidate.lastActivatedAt
+            } else if titles.contains(where: { $0.contains(query) }) || candidate.urls.contains(where: { $0.absoluteString.lowercased().contains(query) }) {
+                matches.others.append(candidate.match)
+            }
+        }
+        matches.leading = Array(matches.leading.sorted { leadingDates[$0.id] ?? .distantPast > leadingDates[$1.id] ?? .distantPast }.prefix(5))
+        matches.others = Array(matches.others.prefix(5 - matches.leading.count))
+        return matches
+    }
+
+    /// Whether the lowercased text begins the lowercased title, or the address once both drop their `http` or `https` scheme and `www.`, so `git`, `github.com/a`, and `https://www.github.com` begin `https://github.com/a`.
+    static func textBegins(tabTitle: String, url: URL?, query: String) -> Bool {
+        if tabTitle.hasPrefix(query) { return true }
+        let typed = bareAddress(query)
+        guard !typed.isEmpty, let url else { return false }
+        return bareAddress(url.absoluteString.lowercased()).hasPrefix(typed)
+    }
+
+    private static func bareAddress(_ address: String) -> Substring {
+        var address = Substring(address)
+        for scheme in ["https://", "http://"] where address.hasPrefix(scheme) { address = address.dropFirst(scheme.count) }
+        if address.hasPrefix("www.") { address = address.dropFirst(4) }
+        return address
     }
 }
 
@@ -704,9 +794,10 @@ struct PaletteRow: View {
     }
 }
 
-/// A command palette row for an open tab: its icon and title.
+/// A command palette row for an open tab: its icon, its title, and Switch to Tab, which names the tab's space when it is not the window's current one.
 struct PaletteTabRow: View {
     @ObservedObject var tab: Tab
+    var spaceName: String?
     var isSelected = false
 
     var body: some View {
@@ -720,7 +811,7 @@ struct PaletteTabRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 0)
-            Text("Switch to Tab", bundle: .module)
+            Text(spaceName.map { localized("Switch to Tab in \($0)") } ?? localized("Switch to Tab"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -752,11 +843,14 @@ struct PaletteRowHighlight: ViewModifier {
 
     var isSelected = false
     @State private var isHovering = false
+    @Environment(\.archControlColors) private var controlColors
+    @Environment(\.colorScheme) private var colorScheme
 
+    // The keyboard's row keeps the accent, since the palette's surface is a material the row selection fill would vanish on; the pointer's row takes the shared row hover fill.
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: Self.panelRadius - Self.panelInset, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(isHovering ? 0.24 : Self.selectedOpacity) : Color.primary.opacity(isHovering ? 0.07 : 0)))
+                .fill(isSelected ? Color.accentColor.opacity(isHovering ? 0.24 : Self.selectedOpacity) : isHovering ? controlColors.rowHoverFill(in: colorScheme) : .clear))
             .onHover { isHovering = $0 }
     }
 }

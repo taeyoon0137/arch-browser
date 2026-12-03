@@ -4,6 +4,7 @@
 // `Agent` owns the views. This file supplies the reader's reply rendering and the window's link and tab actions.
 import Agent
 import AI
+import Controls
 import SwiftUI
 
 /// What the agent panel shows.
@@ -19,18 +20,12 @@ struct AgentPanelColumn: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.spaceTheme) private var theme
 
-    var body: some View {
-        panel
-            // The panel's small buttons take the sidebar's highlight under the pointer.
-            .environment(\.agentButtonHoverFill, SidebarFill.buttonHover.color(in: colorScheme, isPrivate: theme.isPrivate))
-    }
-
-    @ViewBuilder private var panel: some View {
+    // The panel's buttons are Arch's shared controls, which take a private window's palette from the window (`SpaceThemeModifier`).
+    @ViewBuilder var body: some View {
         if case .client(let ownerID) = windowModel.agentPanel, let agents = session.agents {
-            AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel)
+            AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel, handedPage: handedPage,
+                       tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } })
                 .frame(width: PageReaderColumn.width)
                 .background(PageFrameShape().fill(AgentPanelColumn.fill))
                 .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
@@ -62,7 +57,103 @@ struct AgentPanelColumn: View {
                           newTask: { [windowModel] in windowModel.showAgentComposer() },
                           toggleConversations: { [windowModel] in
                               withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { windowModel.showsAgentConversations.toggle() }
-                          }, currentTabID: { [windowModel] in windowModel.selectedTabID })
+                          }, currentTabID: { [windowModel] in windowModel.selectedTabID },
+                          tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } },
+                          handedPage: handedPage)
+    }
+
+    /// `hand_to_user`'s page while this window's agent panel holds the tab, for the conversation or client panel whose card hands it over.
+    private var handedPage: (UUID) -> AnyView? {
+        { [windowModel, session] id in
+            guard windowModel.agentPanelTabID == id, let tab = session.tabs.first(where: { $0.id == id }) else { return nil }
+            return AnyView(AgentPanelPage(tab: tab, session: session))
+        }
+    }
+}
+
+/// `hand_to_user`'s page inside its hand-off card in the agent panel, as an output block: the live page while the panel shows it, where it takes clicks, keys, and its own scrolling as in a pane, or the placeholder with Bring Back once an explicit selection took it elsewhere (window rule 2). The card's note, Cancel, and Done stay below it. Open in Small Window moves the tab into a small window of its own, which grows from the block, and the step goes on there as with the Small Window host.
+private struct AgentPanelPage: View {
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var tab: Tab
+    let session: BrowserSession
+    /// The block's frame in the window's content view, from its top leading corner, where the small window starts to grow.
+    @State private var frameInWindow: CGRect = .zero
+    /// The page's last look, taken as Open in Small Window starts, which stands in for the page once it leaves the block, while the block fades away and the small window grows.
+    @State private var departingImage: NSImage?
+    @State private var isMoving = false
+
+    var body: some View {
+        Group {
+            if windowModel.showsInAgentPanel(tab) {
+                WebContentsHostView(contentView: tab.webContents.view, cornerRadius: AgentOutputBlock.cornerRadius)
+                    .accessibilityLabel(tab.shownTitle)
+                    .overlay { departingImageView }
+                    .overlay(alignment: .topTrailing) {
+                        ArchPageCornerButton(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Open in Small Window"), action: moveToSmallWindow)
+                            .padding(ArchPageCornerButton.inset)
+                    }
+            } else if windowModel.agentPanelTabID == tab.id {
+                ShownElsewhereView(tab: tab, inAgentPanel: true)
+            } else {
+                // The page has left the panel, as for a small window, and the block fades away with its last look in its place (window rule 1).
+                departingImageView
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameInWindow = $0 }
+    }
+
+    /// The page's last look, filling the block from its top as the placeholder's image does, or nothing before one is taken.
+    @ViewBuilder private var departingImageView: some View {
+        if let departingImage {
+            Color.clear
+                .overlay(alignment: .top) {
+                    Image(nsImage: departingImage)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            Color.clear.allowsHitTesting(false)
+        }
+    }
+
+    /// Takes the page's last look, shows it over the page, then lets the page leave the conversation and shows it in a small window that grows from the block's frame on the screen with that look over its page, or, with Reduce Motion, appears without growing. A capture that does not arrive within a short time does not hold the move back, and a page the panel no longer shows by then stays where it is.
+    private func moveToSmallWindow() {
+        guard !isMoving else { return }
+        isMoving = true
+        var hasMoved = false
+        let move = { (image: NSImage?) in
+            guard !hasMoved else { return }
+            hasMoved = true
+            // A selection elsewhere while the capture was on its way took the page: the panel keeps its placeholder, and no small window takes the page back from there.
+            guard windowModel.showsInAgentPanel(tab) else { isMoving = false; return }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { departingImage = image }
+            // The image draws over the page before the page leaves the block.
+            DispatchQueue.main.async {
+                let source = reduceMotion ? nil : screenFrame
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.25)) {
+                    if session.moveAgentPanelTabToSmallWindow(tab, from: windowModel, growingFrom: source, snapshot: image) == nil {
+                        departingImage = nil
+                        isMoving = false
+                    }
+                }
+            }
+        }
+        tab.webContents.captureViewport { move($0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { move(nil) }
+    }
+
+    /// The block's frame in screen coordinates, or nil while it has none.
+    private var screenFrame: CGRect? {
+        guard let window = windowModel.nsWindow, let content = window.contentView, !frameInWindow.isEmpty else { return nil }
+        let local = content.isFlipped ? frameInWindow
+            : CGRect(x: frameInWindow.minX, y: content.bounds.height - frameInWindow.maxY, width: frameInWindow.width, height: frameInWindow.height)
+        return window.convertToScreen(content.convert(local, to: nil))
     }
 }
 
@@ -136,30 +227,18 @@ private struct AgentPanelFrame: View {
     private var titleBar: some View {
         HStack(spacing: 12) {
             if let toggle = actions.toggleConversations {
-                Button(action: toggle) { Image(systemName: "sidebar.left").padding(6).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .modifier(AgentButtonHover())
-                    .padding(-6)
-                    .help(localized("Show Earlier Tasks"))
-                    .accessibilityLabel(localized("Show Earlier Tasks"))
+                ArchIconButton(symbol: "sidebar.left", label: localized("Show Earlier Tasks"), action: toggle)
             }
             Text(isComposer ? localized("New Agent Task") : localized("Agent"))
-                .font(.headline)
+                .font(AgentPanelTitleBar.titleFont)
+                .lineLimit(1)
+                .truncationMode(.tail)
             Spacer(minLength: 4)
-            Button(action: windowModel.hideAgentPanel) { Image(systemName: "xmark").padding(6).contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .modifier(AgentButtonHover())
-                .padding(-6)
-                .help(localized("Close Agent Panel"))
-                .accessibilityLabel(localized("Close Agent Panel"))
+            ArchIconButton(symbol: "xmark", label: localized("Close Agent Panel"), action: windowModel.hideAgentPanel)
         }
-        .font(.body)
-        .padding(.leading, 16)
-        .padding(.trailing, 14)
-        .padding(.vertical, 12)
-        .frame(minHeight: 48)
+        .padding(.leading, AgentPanelTitleBar.leading)
+        .padding(.trailing, AgentPanelTitleBar.trailing)
+        .frame(height: AgentPanelTitleBar.height)
     }
 
     private var isComposer: Bool {
@@ -212,7 +291,6 @@ private struct ConnectedAgentRow: View {
     let agents: AgentService
     let grant: AgentGrant
     @EnvironmentObject private var windowModel: BrowserWindowModel
-    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovering = false
 
     var body: some View {
@@ -238,17 +316,13 @@ private struct ConnectedAgentRow: View {
             .help("\(name)\n\(access)")
             .accessibilityLabel(localized("Show \(name)"))
             .accessibilityValue(access)
-            Button { agents.stopClient(grant.id) } label: {
-                Image(systemName: "xmark.circle")
-            }
-            .buttonStyle(.borderless)
-            .help(localized("Disconnect \(name)"))
-            .accessibilityLabel(localized("Disconnect \(name)"))
+            TabRowButton(symbol: "xmark", label: localized("Disconnect \(name)"), help: localized("Disconnect \(name)")) { agents.stopClient(grant.id) }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 10)
-        .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering ? SidebarFill.hover.color(in: colorScheme) : .clear))
+        // A two-line row's measures; its Disconnect button sits beside the row's own button, so the row draws its fill itself.
+        .padding(.leading, ArchRowSize.twoLine.leadingPadding)
+        .padding(.trailing, ArchRowSize.twoLine.trailingPadding)
+        .frame(height: ArchRowSize.twoLine.height)
+        .archRowFill(isHovering: isHovering)
         .onHover { isHovering = $0 }
     }
 }
@@ -294,13 +368,11 @@ private struct AgentsIndicatorMenu: View {
                 Divider()
                 Button(localized("Stop All Agents"), action: agents.stopAllAgents)
             } label: {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 11))
+                ArchMenuIcon(symbol: "sparkles", size: .small)
                     .symbolEffect(.pulse, isActive: !reduceMotion)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            // A small icon menu, as a Space's options.
+            .archMenu(size: .small)
             .help(approvals.pending.isEmpty ? localized("Agents are working") : localized("An agent is waiting for you"))
             .accessibilityLabel(localized("Agents"))
         }

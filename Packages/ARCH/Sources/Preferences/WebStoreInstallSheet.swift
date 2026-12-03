@@ -1,5 +1,6 @@
 // The store sheet (`docs/web-store.md`, Entry points and Updates): a field for a Web Store address or an extension identifier, whose Continue asks the store for the extension's current package and stages it, with progress while it runs and the install flow's failures, after which the package's review takes the sheet's place. `PluginInstallSheet` shows it as its first step for Install from the Web Store… and From the Web Store… in Settings ▸ Plugins, for a start from a store page or the palette, which fills in the identifier and asks at once, and, without the field, for a plugin's Review Update…, which downloads the update at once. Cancel, closing the sheet, and deleting the Persona cancel the install, which then leaves nothing staged.
 import ARCHEngine
+import Controls
 import Extensions
 import Plugins
 import SwiftUI
@@ -24,6 +25,7 @@ struct WebStoreInstallSheet: View {
     /// Puts the staged package's review in the sheet's place.
     let review: (PluginReview) -> Void
     @State private var text: String
+    @FocusState private var isTextFocused: Bool
     /// The install under way, whose task Cancel cancels.
     @State private var install: Task<Void, Never>?
     @State private var hasStarted = false
@@ -54,7 +56,8 @@ struct WebStoreInstallSheet: View {
             }
             if start.update == nil {
                 TextField(localized("Web Store address or extension identifier"), text: $text)
-                    .textFieldStyle(.roundedBorder)
+                    .focused($isTextFocused)
+                    .archField(isFocused: isTextFocused)
                     .disabled(install != nil)
                     .onSubmit(begin)
             }

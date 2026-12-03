@@ -1,5 +1,6 @@
 // Settings ▸ AI ▸ Agents ▸ Instructions (docs/agents.md, Instructions): the user's text for every in-app agent task, and texts for pages whose address a glob or a regular expression matches. Each change saves to `agent.json` once typing pauses.
 import Agent
+import Controls
 import SwiftUI
 
 struct AgentInstructionsSection: View {
@@ -25,7 +26,7 @@ struct AgentInstructionsSection: View {
                         TextField(localized("Pattern"), text: $rule.pattern, prompt: Text(rule.kind == .glob ? "*.example.com/docs/*" : "^https://example\\.com/(a|b)/"))
                             .font(.system(.body, design: .monospaced))
                         Button(role: .destructive) { rules.removeAll { $0.id == rule.id } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.arch(.icon(), size: .small))
                             .help(localized("Remove"))
                             .accessibilityLabel(localized("Remove"))
                     }

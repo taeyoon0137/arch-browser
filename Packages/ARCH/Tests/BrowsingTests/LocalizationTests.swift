@@ -28,6 +28,9 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(strings["Show Tabs from Other Macs"], "다른 Mac의 탭 보기")
         XCTAssertEqual(strings["Hide Tabs from Other Macs"], "다른 Mac의 탭 가리기")
         XCTAssertEqual(strings["%@'s Tabs"], "%@의 탭")
+        // The window card's VoiceOver kind and the merge cards' pop-up button.
+        XCTAssertEqual(strings["Question"], "질문")
+        XCTAssertEqual(strings["Merge Into"], "합칠 곳")
     }
 
     func testLibraryHistoryHasKoreanForTabsSearchAndDeletion() throws {
