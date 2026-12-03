@@ -331,16 +331,6 @@
         }
       }
     },
-    "Claude Code started with tools Arch did not ask for: %@." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Claude Code가 Arch에서 요청하지 않은 도구로 시작되었습니다: %@."
-          }
-        }
-      }
-    },
     "Claude Code would run this message as one of its built-in commands, without the agent, so Arch does not send it. A message that starts with \"/\" and a skill's name, such as /user:<name>, runs that skill." : {
       "localizations" : {
         "ko" : {
@@ -357,26 +347,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code%1$@에서 %2$@ 항목을 지원하지 않습니다. 터미널에서 Claude Code를 업데이트하세요."
-          }
-        }
-      }
-    },
-    "Codex called a tool of the server %@, which Arch did not ask for." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex가 Arch에서 요청하지 않은 서버 %@의 도구를 호출했습니다."
-          }
-        }
-      }
-    },
-    "Codex changed a file." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex가 파일을 변경했습니다."
           }
         }
       }
@@ -407,36 +377,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Codex가 오류와 함께 턴을 종료했습니다."
-          }
-        }
-      }
-    },
-    "Codex ran a command." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex가 명령을 실행했습니다."
-          }
-        }
-      }
-    },
-    "Codex searched the web." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex가 웹을 검색했습니다."
-          }
-        }
-      }
-    },
-    "Codex used %@, which Arch did not ask for." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex가 Arch에서 요청하지 않은 %@ 기능을 사용했습니다."
           }
         }
       }
@@ -901,16 +841,6 @@
         }
       }
     },
-    "an unknown permission mode" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "알 수 없는 권한 모드"
-          }
-        }
-      }
-    },
     "default model" : {
       "localizations" : {
         "ko" : {
@@ -951,92 +881,12 @@
         }
       }
     },
-    "its memory" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메모리"
-          }
-        }
-      }
-    },
-    "its telemetry" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "원격 측정"
-          }
-        }
-      }
-    },
     "selected text" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "선택한 텍스트"
-          }
-        }
-      }
-    },
-    "the agent type %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트 유형 %@"
-          }
-        }
-      }
-    },
-    "the command /%@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "명령 /%@"
-          }
-        }
-      }
-    },
-    "the permission mode %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "권한 모드 %@"
-          }
-        }
-      }
-    },
-    "the plugin %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "플러그인 %@"
-          }
-        }
-      }
-    },
-    "the server %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "서버 %@"
-          }
-        }
-      }
-    },
-    "the skill %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "스킬 %@"
           }
         }
       }

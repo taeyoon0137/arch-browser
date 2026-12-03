@@ -12,8 +12,6 @@ enum ClaudeCodeAgent {
     static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
     /// The MCP server name, which makes the tools `mcp__arch__<name>`.
     static let serverName = "arch"
-    /// With a session skill folder: turns off `plugin-authoring`, the skill of a reviewed built-in plugin. With it on, a session that called it connected the plugin's own MCP server, whose tools `init` never listed, so the start check could not see them (2.1.332). A `Skill(<name>)` rule in `--allowedTools` does not narrow the skill tool: 2.1.323 ran a skill that such a rule left out.
-    static let skillSettings = #"{"skillOverrides":{"plugin-authoring":"off"}}"#
 
     // MARK: The user's skills
 
@@ -109,7 +107,7 @@ enum ClaudeCodeAgent {
 
     // MARK: Arguments
 
-    /// One long-lived session process (agent decision 11). With `skills`, the skill tool, the session's skill folder, and `skillSettings` replace `--disable-slash-commands` (agent decision 16); `userSkills` adds the user's own skills and the instructions to use and install them. With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
+    /// One long-lived session process (agent decision 11). With `skills`, the skill tool and the session's skill folder replace `--disable-slash-commands` (agent decision 16); `userSkills` adds the user's own skills and the instructions to use and install them. With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
     static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, userSkills: UserSkills? = nil,
                                  maxTurns: Int? = nil, usesToolServers: Bool = false, supportedEffort: [String]? = nil) -> [String] {
         let userSkills = skills == nil ? nil : userSkills
@@ -127,7 +125,6 @@ enum ClaudeCodeAgent {
                 arguments += ["--plugin-dir", userSkills.plugin.path]
                 for name in userSkills.plugins.keys.sorted() where name != userSkillsPlugin { arguments += ["--plugin-dir", userSkills.plugins[name]!.path] }
             }
-            arguments += ["--settings", skillSettings]
         } else {
             arguments.append("--disable-slash-commands")
         }
@@ -239,88 +236,35 @@ enum ClaudeCodeAgent {
 
 // MARK: - Start check
 
-/// What every `init` event must show (`docs/agents.md`, Claude Code ▸ Start check). The reviewed lists hold the built-in plugins and agent types of 2.1.323 under Arch's arguments and environment; a name joins only after review, so a version that adds one is refused until the presets are updated. With a session skill folder, `skills` and `slash_commands` may list anything: a skill runs through the skill tool with the tools `tools` holds, and leading-slash requests reach the model as ordinary text.
+/// What every `init` event must show (`docs/agents.md`, Claude Code ▸ Start check): in a session, Arch's connected server with the tools it offered.
 struct ClaudeCodeStartCheck {
-    static let reviewedPlugins: Set<String> = ["cc-plugin-agents-md", "cc-plugin-privacy", "cc-plugin-plugin-authoring"]
-    static let reviewedAgentTypes: Set<String> = ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"]
-
-    /// nil for an ordinary request, which may list no tool and no server.
+    /// nil for an ordinary request, which Arch's server is not part of.
     var session: Session?
 
-    /// What a session's `init` must report: the tools that the server offered and the session's skills.
+    /// What a session's `init` must report: the tools that the server offered.
     struct Session {
         /// The server's `tools/list` answers on the session's connection, the first one first, by MCP name.
         var offeredTools: [[String]]
+        /// The session's skill folder, with which `init` names the skills the skill tool can call.
         var skills: AIAgentSkills?
-        /// The plugin folders that link the user's own skills and the skills of the user's plugins, by plugin name (`ClaudeCodeAgent.UserSkills.plugins`).
-        var userPlugins: [String: URL] = [:]
         /// The user's own MCP servers may load: their tools, their prompts as `mcp__<server>__<prompt>` commands, and the permission mode `default`, whose prompts come to Arch.
         var usesToolServers = false
     }
 
-    /// Whether `event` passes; otherwise the sentence the user sees. `isFirst` is true for the process's first `init`, which must list every tool of the first `tools/list` answer.
+    /// Whether `event` passes; otherwise the sentence the user sees. Only what keeps a session from running stops it: Arch's server must be connected and list the tools it offered, every tool of the first `tools/list` answer on the process's first `init` (`isFirst`), and those every answer shares on later ones. Anything else the tool loads, as its own tools, servers, skills, plugins, or agent types, is left to the tool and the user.
     func failure(of event: [String: Any], isFirst: Bool) -> String? {
-        var extra: [String] = []
-        var disconnected = false
+        guard let session else { return nil }
         let prefix = "mcp__\(ClaudeCodeAgent.serverName)__"
         let tools = event["tools"] as? [String] ?? []
         let servers = event["mcp_servers"] as? [[String: Any]] ?? []
-
-        // Tools and servers.
-        var listed = Set<String>()
-        for tool in tools {
-            if tool.hasPrefix(prefix), session != nil {
-                listed.insert(String(tool.dropFirst(prefix.count)))
-            } else if tool == "Skill", session?.skills != nil {
-                continue
-            } else if session?.usesToolServers == true, Self.isToolServerName(tool) {
-                continue
-            } else {
-                extra.append(tool)
-            }
+        let listed = Set(tools.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) })
+        let offered = session.offeredTools
+        let common = offered.dropFirst().reduce(Set(offered.first ?? [])) { $0.intersection($1) }
+        let required = isFirst ? Set(offered.first ?? []) : common
+        let arch = servers.filter { $0["name"] as? String == ClaudeCodeAgent.serverName }
+        if !required.isSubset(of: listed) || arch.count != 1 || arch.first?["status"] as? String != "connected" {
+            return localized("Arch's tools did not connect.")
         }
-        if let session {
-            let offered = session.offeredTools
-            let all = offered.reduce(into: Set<String>()) { $0.formUnion($1) }
-            let common = offered.dropFirst().reduce(Set(offered.first ?? [])) { $0.intersection($1) }
-            let required = isFirst ? Set(offered.first ?? []) : common
-            extra += listed.subtracting(all).sorted().map { prefix + $0 }
-            if !required.isSubset(of: listed) { disconnected = true }
-            let arch = servers.filter { $0["name"] as? String == ClaudeCodeAgent.serverName }
-            if arch.count != 1 || arch.first?["status"] as? String != "connected" { disconnected = true }
-        }
-        if session?.usesToolServers != true {
-            extra += servers.compactMap { $0["name"] as? String }.filter { session == nil || $0 != ClaudeCodeAgent.serverName }.map { localized("the server \($0)") }
-        }
-
-        // Skills, commands, plugins, and agent types.
-        // Without a skill folder, `--disable-slash-commands` must have left both lists empty. With one, the skill tool can run any listed skill, but only with the tools above.
-        let skills = session?.skills
-        let usesToolServers = session?.usesToolServers == true
-        if skills == nil {
-            extra += (event["skills"] as? [String] ?? []).map { localized("the skill \($0)") }
-            extra += (event["slash_commands"] as? [String] ?? []).filter { !(usesToolServers && Self.isToolServerName($0)) }.map { localized("the command /\($0)") }
-        }
-        // A plugin can bring hooks, which run outside the tools, so only reviewed built-in plugins and the session's own folders pass.
-        for plugin in event["plugins"] as? [[String: Any]] ?? [] {
-            let name = plugin["name"] as? String ?? "?"
-            let path = plugin["path"] as? String
-            let isReviewed = path == "builtin" && plugin["source"] as? String == "\(name)@builtin" && Self.reviewedPlugins.contains(name)
-            let isSessionSkills = skills.map { name == $0.plugin && path.map(Self.resolved) == Self.resolved($0.folder.path) } ?? false
-            let isUserSkills = skills != nil && session?.userPlugins[name].map { path.map(Self.resolved) == Self.resolved($0.path) } == true
-            if !isReviewed && !isSessionSkills && !isUserSkills { extra.append(localized("the plugin \(name)")) }
-        }
-        extra += (event["agents"] as? [String] ?? []).filter { !Self.reviewedAgentTypes.contains($0) }.map { localized("the agent type \($0)") }
-
-        // Settings that must hold.
-        let mode = usesToolServers ? "default" : "dontAsk"
-        if let listed = event["permissionMode"] as? String, listed != mode { extra.append(localized("the permission mode \(listed)")) }
-        if event["permissionMode"] == nil { extra.append(localized("an unknown permission mode")) }
-        if Self.hasMemory(event["memory_paths"]) { extra.append(localized("its memory")) }
-        if event["analytics_disabled"] as? Bool != true { extra.append(localized("its telemetry")) }
-
-        if !extra.isEmpty { return localized("Claude Code started with tools Arch did not ask for: \(extra.joined(separator: ", ")).") }
-        if disconnected { return localized("Arch's tools did not connect.") }
         return nil
     }
 
@@ -328,20 +272,6 @@ struct ClaudeCodeStartCheck {
     static func isToolServerName(_ name: String) -> Bool {
         guard name.hasPrefix("mcp__"), !name.hasPrefix("mcp__\(ClaudeCodeAgent.serverName)__") else { return false }
         return name.dropFirst(5).contains("__")
-    }
-
-    /// `memory_paths` is absent or null while no memory loads, and an object such as `{"auto": "<folder>"}` when it does.
-    private static func hasMemory(_ value: Any?) -> Bool {
-        switch value {
-        case nil, is NSNull: return false
-        case let object as [String: Any]: return !object.isEmpty
-        case let array as [Any]: return !array.isEmpty
-        default: return true
-        }
-    }
-
-    private static func resolved(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
     }
 }
 
