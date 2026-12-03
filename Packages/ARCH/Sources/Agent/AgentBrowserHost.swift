@@ -152,6 +152,8 @@ public enum AgentDialogKind: String, Equatable, Sendable {
     case signInForAgent
     case leavePage
     case signIn
+    /// A page's passkey request, which only the user can answer.
+    case passkey
 }
 
 /// A download an agent tab started, as `list_downloads` shows it: no path.

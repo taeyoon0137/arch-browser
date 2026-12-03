@@ -92,7 +92,7 @@ The destination is `/Applications`, or `ARCH_INSTALL_DIR` for checks. With `ARCH
 
 Either path makes macOS start the helper for Arch; Settings ▸ Plugins then says "Arch is among them on this Mac."
 
-1. The passkey entitlement: not pursued. On November 23 the user decided to keep the individual team and the bundle identifier `xyz.taeyoon.arch`, and only an organization's Account Holder can request `com.apple.developer.web-browser.public-key-credential`, so passkeys stay limited to what each engine offers without it, and iCloud Passwords goes through Apple's list.
+1. The passkey entitlement: not pursued. On November 23 the user decided to keep the individual team and the bundle identifier `xyz.taeyoon.arch`, and only an organization's Account Holder can request `com.apple.developer.web-browser.public-key-credential`, so passkeys stay limited to what each engine offers without it, and iCloud Passwords goes through Apple's list. On Chromium, Arch's prompt card shows the steps of the engine's own passkey requests, such as a security key or a phone's QR code, through Arch's engine (II.35).
 2. Apple's list (IV.24):
    1. Decide whether to publish Arch with an official website and a download link for a copy signed for distribution, as the pull request template requires.
    2. If so, fork `apple/password-manager-resources` and add this entry to `web_browsers` in `quirks/web-browser-extension-distribution-information.json`, with the team identifier from `codesign -d -vvvv` of the downloadable copy in place of the placeholder, and check its identifier against the entry's. The optional install path is omitted because Arch keeps extensions in each Persona's plugin folder.

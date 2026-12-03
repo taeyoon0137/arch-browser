@@ -1008,6 +1008,86 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
             completion(credential?.user, credential?.password)
         }
     }
+    /// Shows a passkey step in Arch's card instead of Chromium's dialog. Without a UI delegate, or when the delegate declines the step, Chromium's dialog shows it and the rest of the request.
+    public func cefBrowserShowPasskeyStep(_ step: ARCHCEFPasskeyStep) -> Bool {
+        guard let uiDelegate else { return false }
+        return uiDelegate.webContents(self, showPasskeyStep: Self.passkeyStep(step)) { answer in
+            switch answer {
+            case let .select(index): step.selectChoice(at: index)
+            case let .pin(pin): step.submitPIN(pin)
+            case .startOver: step.startOver()
+            case .cancel: step.cancel()
+            }
+        }
+    }
+
+    public func cefBrowserDidEndPasskeyRequest() {
+        uiDelegate?.webContentsDidEndPasskeyRequest(self)
+    }
+
+    static func passkeyStep(_ step: ARCHCEFPasskeyStep) -> EnginePasskeyStep {
+        let kind: EnginePasskeyStep.Kind = switch step.kind {
+        case .selectAccount: .selectAccount
+        case .selectMechanism: .selectMechanism
+        case .securityKey: .securityKey
+        case .touchAgain: .touchAgain
+        case .qrCode: .qrCode
+        case .deviceConnecting: .deviceConnecting
+        case .deviceConnected: .deviceConnected
+        case .pinEntry: .pinEntry
+        case .pinSetup: .pinSetup
+        case .waiting: .waiting
+        default: .error(passkeyFailure(step.failure))
+        }
+        let pinError: EnginePasskeyStep.PINError? = switch step.pinError {
+        case .internalVerificationLocked: .internalVerificationLocked
+        case .wrongPIN: .wrongPIN
+        case .tooShort: .tooShort
+        case .invalidCharacters: .invalidCharacters
+        case .sameAsCurrent: .sameAsCurrent
+        default: nil
+        }
+        let choices = step.choices.map { choice in
+            let kind = passkeyChoiceKind(choice.kind)
+            let store = kind == .passkey && choice.store != .other ? passkeyChoiceKind(choice.store) : nil
+            return EnginePasskeyStep.Choice(name: choice.name, detail: choice.detail, kind: kind, store: store)
+        }
+        return EnginePasskeyStep(kind: kind, isRegistration: step.isRegistration, relyingPartyID: step.relyingPartyID, choices: choices,
+                                 qrCode: step.qrCode.isEmpty ? nil : step.qrCode, acceptsSecurityKey: step.acceptsSecurityKey,
+                                 attemptsLeft: step.attemptsLeft < 0 ? nil : step.attemptsLeft, minimumPINLength: step.minimumPINLength,
+                                 pinError: pinError, canStartOver: step.canStartOver)
+    }
+
+    private static func passkeyChoiceKind(_ kind: ARCHCEFPasskeyChoiceKind) -> EnginePasskeyStep.Choice.Kind {
+        switch kind {
+        case .passkey: .passkey
+        case .securityKey: .securityKey
+        case .device: .device
+        case .browserProfile: .browserProfile
+        case .iCloudKeychain: .iCloudKeychain
+        case .cloudService: .cloudService
+        case .password: .password
+        default: .other
+        }
+    }
+
+    private static func passkeyFailure(_ failure: ARCHCEFPasskeyFailure) -> EnginePasskeyStep.Failure {
+        switch failure {
+        case .noPasskeys: .noPasskeys
+        case .noTransports: .noTransports
+        case .timedOut: .timedOut
+        case .keyNotRegistered: .keyNotRegistered
+        case .keyAlreadyRegistered: .keyAlreadyRegistered
+        case .missingCapability: .missingCapability
+        case .storageFull: .storageFull
+        case .pinSoftBlocked: .pinSoftBlocked
+        case .pinHardBlocked: .pinHardBlocked
+        case .keyRemoved: .keyRemoved
+        case .deviceFailed: .deviceFailed
+        default: .unrecognized
+        }
+    }
+
     public func cefBrowserDevToolsDidOpen(_ view: NSView) {
         (devTools as? ChromiumDevTools)?.setView(view)
     }

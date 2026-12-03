@@ -41,7 +41,7 @@ struct PromptFieldStack: View {
     @ViewBuilder private func input(for field: PromptField) -> some View {
         let text = Binding(get: { values[field.id] ?? "" }, set: { values[field.id] = $0 })
         switch field.kind {
-        case .password:
+        case .password, .pin:
             SecureField(field.label, text: text)
                 .archField(isFocused: focus.wrappedValue == .field(field.id))
         case let .choice(options):
@@ -60,7 +60,7 @@ struct PromptFieldStack: View {
         switch field.kind {
         case .userName: .username
         case .password: .password
-        case .text, .choice: nil
+        case .text, .choice, .pin: nil
         }
     }
 }

@@ -28,6 +28,14 @@
 #include "include/cef_values.h"
 #include "CEFBridgeAudioSpectrum.h"
 
+// A distribution with Arch's passkey handler (`cef_webauthn_handler.h`) shows passkey steps through the app; an older one keeps Chromium's dialog.
+#if __has_include("include/cef_webauthn_handler.h")
+#include "include/cef_webauthn_handler.h"
+#define ARCH_CEF_HAS_WEBAUTHN_HANDLER 1
+#else
+#define ARCH_CEF_HAS_WEBAUTHN_HANDLER 0
+#endif
+
 using namespace cef_bridge;
 
 namespace {
@@ -313,6 +321,103 @@ CefRefPtr<CefListValue> PageScriptList(NSArray<ARCHCEFPageScript *> *scripts) {
 
 }  // namespace
 
+#pragma mark - Passkeys
+
+@interface ARCHCEFPasskeyChoice ()
+- (instancetype)initWithName:(NSString *)name detail:(NSString *)detail kind:(ARCHCEFPasskeyChoiceKind)kind store:(ARCHCEFPasskeyChoiceKind)store;
+@end
+
+@implementation ARCHCEFPasskeyChoice
+
+- (instancetype)initWithName:(NSString *)name detail:(NSString *)detail kind:(ARCHCEFPasskeyChoiceKind)kind store:(ARCHCEFPasskeyChoiceKind)store {
+    self = [super init];
+    if (self) {
+        _name = [name copy];
+        _detail = [detail copy];
+        _kind = kind;
+        _store = store;
+    }
+    return self;
+}
+
+@end
+
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+@interface ARCHCEFPasskeyStep ()
+- (instancetype)initWithRequest:(CefRefPtr<CefWebAuthnRequest>)request;
+@end
+#endif
+
+@implementation ARCHCEFPasskeyStep {
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    CefRefPtr<CefWebAuthnRequest> _request;
+#endif
+}
+
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+// Takes what the request shows now. CEF's enumerations and the bridge's share their order.
+- (instancetype)initWithRequest:(CefRefPtr<CefWebAuthnRequest>)request {
+    self = [super init];
+    if (self) {
+        _request = request;
+        _kind = static_cast<ARCHCEFPasskeyStepKind>(request->GetStep());
+        _isRegistration = request->IsRegistration();
+        _relyingPartyID = ToNSString(request->GetRelyingPartyId());
+        NSMutableArray<ARCHCEFPasskeyChoice *> *choices = [NSMutableArray array];
+        const size_t count = request->GetChoiceCount();
+        for (size_t index = 0; index < count; ++index) {
+            [choices addObject:[[ARCHCEFPasskeyChoice alloc] initWithName:ToNSString(request->GetChoiceName(index))
+                                                                    detail:ToNSString(request->GetChoiceDetail(index))
+                                                                      kind:static_cast<ARCHCEFPasskeyChoiceKind>(request->GetChoiceType(index))
+                                                                     store:static_cast<ARCHCEFPasskeyChoiceKind>(request->GetChoiceStore(index))]];
+        }
+        _choices = [choices copy];
+        _qrCode = ToNSString(request->GetQRCode());
+        _acceptsSecurityKey = request->AcceptsSecurityKey();
+        _attemptsLeft = request->GetAttemptsLeft();
+        _minimumPINLength = request->GetMinimumPinLength();
+        _pinError = static_cast<ARCHCEFPasskeyPINError>(request->GetPinError());
+        _failure = static_cast<ARCHCEFPasskeyFailure>(request->GetError());
+        _canStartOver = request->CanStartOver();
+    }
+    return self;
+}
+#endif
+
+- (void)selectChoiceAtIndex:(NSInteger)index {
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    if (_request && index >= 0) {
+        _request->Select(static_cast<size_t>(index));
+    }
+#endif
+}
+
+- (void)submitPIN:(NSString *)pin {
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    if (_request) {
+        _request->SubmitPin(CefString(pin.UTF8String));
+    }
+#endif
+}
+
+- (void)startOver {
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    if (_request) {
+        _request->StartOver();
+    }
+#endif
+}
+
+- (void)cancel {
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    if (_request) {
+        _request->Cancel();
+    }
+#endif
+}
+
+@end
+
 #pragma mark - Browser
 
 @interface ARCHCEFBrowser ()
@@ -488,7 +593,11 @@ class BridgeClient : public CefClient,
                      public CefRequestHandler,
                      public CefContextMenuHandler,
                      public CefFrameHandler,
-                     public CefPictureInPictureHandler {
+                     public CefPictureInPictureHandler
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+                   , public CefWebAuthnHandler
+#endif
+{
 public:
     explicit BridgeClient(ARCHCEFBrowser *owner) : owner_(owner) {}
 
@@ -512,6 +621,9 @@ public:
     CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
     // The app shows a video in picture in picture in the system's window, so Chromium's own window never opens for these browsers.
     CefRefPtr<CefPictureInPictureHandler> GetPictureInPictureHandler() override { return this; }
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    CefRefPtr<CefWebAuthnHandler> GetWebAuthnHandler() override { return this; }
+#endif
 
     void OnFrameCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) override { [owner_ handleFrameCreated:frame]; }
 
@@ -873,6 +985,19 @@ public:
 
     // Arch's engine ends a closing browser's picture in picture before `OnBeforeClose`, so the delegate learns of the end before the close.
     void OnPictureInPictureStop(CefRefPtr<CefBrowser> browser) override { [owner_.delegate cefBrowserDidStopPictureInPicture]; }
+
+#if ARCH_CEF_HAS_WEBAUTHN_HANDLER
+    // CEF asks on the UI thread, which is the main thread. Chromium's dialog shows the step when there is no delegate or the delegate declines it.
+    bool OnWebAuthnStep(CefRefPtr<CefBrowser> browser, CefRefPtr<CefWebAuthnRequest> request) override {
+        id<ARCHCEFBrowserDelegate> delegate = owner_.delegate;
+        if (!delegate) {
+            return false;
+        }
+        return [delegate cefBrowserShowPasskeyStep:[[ARCHCEFPasskeyStep alloc] initWithRequest:request]];
+    }
+
+    void OnWebAuthnDismissed(CefRefPtr<CefBrowser> browser) override { [owner_.delegate cefBrowserDidEndPasskeyRequest]; }
+#endif
 
 private:
     bool TakeLinkActivation(CefRefPtr<CefFrame> frame, const CefString &url) {

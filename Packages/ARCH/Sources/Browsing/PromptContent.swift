@@ -4,6 +4,8 @@ import AppKit
 /// What a prompt asks. VoiceOver names the card by it.
 enum PromptKind: Equatable {
     case sitePermission, pageAlert, pageConfirm, pageTextInput, leavePage, signIn, openInApp, extensionAccess, extensionReload, clearSiteData, pageDownloads, notice
+    /// A step of a page's passkey request on the Chromium engine, which the engine's next step or the request's end replaces (`Tab.webContents(_:showPasskeyStep:answer:)`).
+    case passkey
     /// A page's file chooser, which waits in the tab's queue as the others do, and which Arch's open or save panel answers as a sheet on the window instead of a card (`PromptState.panel`).
     case fileChooser
     /// A question Arch asks about a whole window, or with no window, which a `WindowCard` shows over the window or in a small panel of its own.
@@ -33,6 +35,7 @@ enum PromptKind: Equatable {
         case .clearSiteData: localized("Clear Site Data")
         case .pageDownloads: localized("Multiple Downloads")
         case .notice: localized("Notice")
+        case .passkey: localized("Passkey")
         case .fileChooser: localized("Choose Files")
         case .windowQuestion: localized("Question")
         }
@@ -100,9 +103,9 @@ struct PromptNote: Equatable, Identifiable {
 
 /// A text field the user fills in before answering.
 struct PromptField: Equatable, Identifiable {
-    /// The kind of field, which picks a plain or secure text field and the content type that password managers read.
+    /// The kind of field, which picks a plain or secure text field and the content type that password managers read. A security key's PIN is secure without a content type, so that no password manager offers a password for it.
     enum Kind: Equatable {
-        case text, userName, password
+        case text, userName, password, pin
         /// A pop-up button with these options, whose value is the chosen option's index as text.
         case choice([String])
     }
@@ -115,6 +118,22 @@ struct PromptField: Equatable, Identifiable {
     var initialValue: String
     /// Shows `label` above the field, for a field whose text starts filled in, so its placeholder would not show, or a pop-up button.
     var showsLabel = false
+}
+
+/// One of the choices a prompt lists, such as the accounts that hold a passkey for a site. Picking it answers the prompt with its `id` as the button.
+struct PromptChoice: Equatable, Identifiable {
+    var id: String
+    var symbol: String
+    var title: String
+    /// A second line, such as an account's display name.
+    var detail: String?
+}
+
+/// A picture the user acts on, such as a QR code to scan with a phone, drawn at its size below the message.
+struct PromptPicture: Equatable {
+    var image: NSImage
+    /// What VoiceOver reads for the picture.
+    var label: String
 }
 
 /// One button of a prompt card; the prompt's answer names it by `id`.
@@ -147,6 +166,9 @@ struct PromptContent: Equatable {
     var messageStyle = MessageStyle.text
     var pageText: PageAuthoredText?
     var items: [String] = []
+    var picture: PromptPicture?
+    /// Rows the user picks one of as the answer, between the message and the fields.
+    var choices: [PromptChoice] = []
     var fields: [PromptField] = []
     /// The field that takes focus when the card does, or nil for the card itself, from which the user clicks or tabs into a field.
     var focusedFieldID: String?
@@ -159,9 +181,10 @@ struct PromptContent: Equatable {
     /// Whether the title wraps to more lines, as a window card's question does, where a page's prompt keeps one line.
     var wrapsTitle = false
 
-    /// The content with one field, note, and button for each identifier, the first of each. The card lists its parts by identifier and an answer names its button and fields by identifier, so two parts with one identifier would draw as one, share their text, or answer for each other.
+    /// The content with one choice, field, note, and button for each identifier, the first of each. The card lists its parts by identifier and an answer names its button or choice and its fields by identifier, so two parts with one identifier would draw as one, share their text, or answer for each other.
     func keepingFirstOfEachID() -> PromptContent {
         var content = self
+        content.choices = Self.firstOfEachID(choices)
         content.fields = Self.firstOfEachID(fields)
         content.notes = Self.firstOfEachID(notes)
         content.buttons = Self.firstOfEachID(buttons)

@@ -29,6 +29,11 @@ final class PromptState: ObservableObject, Identifiable {
         arming = PromptArming(shownAt: now)
     }
 
+    /// Empties the PIN fields once the card has answered, so a PIN stays only in the answer that carries it.
+    func clearPINs() {
+        for field in content.fields where field.kind == .pin { fieldValues[field.id] = "" }
+    }
+
     /// Takes the content as `makeContent` makes it now, as a card shows the prompt or as what it follows changes while the card shows. The fields keep what the user typed.
     func remake() {
         guard let makeContent else { return }

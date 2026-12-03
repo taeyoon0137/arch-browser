@@ -1622,6 +1622,10 @@ final class EngineRuntime {
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id, matching: \.isPageDialog)
         }
+        tab.endPasskeyPrompts = { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            self.prompts.dismiss(tabID: tab.id) { $0 == .passkey }
+        }
         // A leave-page card shows over its page. The window that shows the tab makes it the focused pane, or leaves the internal page over it when it is selected already, and another window selects a tab that no window shows.
         tab.requestSelection = { [weak self, weak tab] in
             guard let self, let tab else { return }
@@ -3170,6 +3174,8 @@ extension BrowserSession {
             guard let local = tabs.first(where: { $0.id == old }), local.isLoaded, let remote = tabs.first(where: { $0.id == new }) else { continue }
             let page = local.webContents
             let synced = remote.preferredEngine
+            // The page's passkey request ends with its card, which belongs to the tab that closes.
+            prompts.dismiss(tabID: local.id) { $0 == .passkey }
             local.replaceWebContents(with: UnloadedWebContents(url: local.savedPage?.url, title: local.title, engine: local.engineKind, state: nil))
             replaceWebContents(of: remote, with: page)
             remote.webContentsDidChangeTitle(page)
@@ -3335,6 +3341,8 @@ extension BrowserSession {
         let pinIDs = Set(state.pinnedTabs.map(\.id)).subtracting(current.pinnedTabs.map(\.id))
         for old in allTabs where pinIDs.contains(old.id) && !old.isPrivate && !old.isPinned && old.agentOwnerID == nil {
             let page = old.webContents
+            // The page's passkey request ends with its card, which belongs to the tab that stays behind.
+            prompts.dismiss(tabID: old.id) { $0 == .passkey }
             old.replaceWebContents(with: UnloadedWebContents(url: old.url, title: old.title, engine: old.engineKind, state: nil))
             let copy = makeTab(page, id: UUID(), spaceID: old.spaceID, personaID: old.personaID, pinned: false)
             copy.webContentsDidChangeFavicon(page)

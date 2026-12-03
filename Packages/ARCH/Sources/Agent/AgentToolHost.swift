@@ -1305,7 +1305,7 @@ import Foundation
             json["kind"] = "dialogDismissed"
             json["rule"] = "P9"
             json["dialog"] = .string(kind.rawValue)
-            let text = kind == .signIn || kind == .signInForAgent ? nil : dialogText(message, frame: frame)
+            let text = kind == .signIn || kind == .signInForAgent || kind == .passkey ? nil : dialogText(message, frame: frame)
             if let text { json["message"] = .string(text) }
             line = kind == .leavePage
                 ? "\(handle) asked whether to leave its page, and Arch left it without asking, since the session is Read Only (P9)."
@@ -1322,6 +1322,7 @@ import Foundation
             case .signInForAgent: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""). Answer it with answer_sign_in, or the user answers in Arch (P9)."
             case .leavePage: line = "\(handle) asks whether to leave its page, which waits for the user in Arch (P9)."
             case .signIn: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""), which the user answers in Arch (P9)."
+            case .passkey: line = "\(handle) asks for a passkey, which only the user can use in Arch (P9)."
             }
         case .report(.alertDismissed(let message, let frame)):
             json["kind"] = "alertDismissed"
