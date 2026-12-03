@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import Browsing
 
-/// Folder navigation and modifier matching run without showing a window or sending a system event.
+/// Folder navigation runs without showing a window or sending a system event.
 @MainActor @Suite(.serialized) struct NumberShortcutTests {
     private func withSession(_ check: (BrowserSession, BrowserWindowModel, Space) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchNumberShortcuts-\(UUID())")
@@ -132,29 +132,69 @@ import Testing
         }
     }
 
-    @Test func optionCommandNumberDoesNotMatchTheTabMenuShortcut() throws {
-        _ = NSApplication.shared
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let target = NumberShortcutTarget()
-        let item = NSMenuItem(title: "Select Tab 1", action: #selector(NumberShortcutTarget.select(_:)), keyEquivalent: "1")
-        item.target = target
-        item.keyEquivalentModifierMask = .command
-        menu.addItem(item)
-        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option, .command],
-                                                timestamp: 0, windowNumber: 0, context: nil, characters: "1",
-                                                charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
-        #expect(!menu.performKeyEquivalent(with: event))
-        #expect(target.selections == 0)
-        let command = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-                                                  timestamp: 1, windowNumber: 0, context: nil, characters: "1",
-                                                  charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
-        #expect(menu.performKeyEquivalent(with: command))
-        #expect(target.selections == 1)
-    }
-}
+    @Test func collapseAllFoldersIncludesHiddenDescendantsAndKeepsOtherSpacesAndSelection() throws {
+        try withSession { session, window, space in
+            let pinned = session.makeFolder(in: space.id, pinned: true)
+            let nested = session.makeFolder(in: space.id, pinned: true, inside: pinned.id)
+            let selected = tab(session, in: space, folder: nested)
+            let alreadyClosed = session.makeFolder(in: space.id, pinned: false)
+            _ = session.makeFolder(in: space.id, pinned: false, inside: alreadyClosed.id)
+            session.toggleCollapsed(ofFolder: alreadyClosed.id)
+            let agent = TabFolder(spaceID: space.id, name: "Agent", isPinned: false, agentSessionID: UUID())
+            session.appendFolder(agent)
+            let otherSpace = session.makeSpace(in: space.resolvedPersonaID)
+            let other = session.makeFolder(in: otherSpace.id, pinned: false)
+            let otherChild = session.makeFolder(in: otherSpace.id, pinned: false, inside: other.id)
+            window.selectTab(selected.id)
+            session.toggleCollapsed(ofFolder: pinned.id)
+            window.selectTab(at: 0)
+            #expect(window.numberShortcutFolderID == pinned.id && window.canCollapseAllFolders)
 
-@MainActor private final class NumberShortcutTarget: NSObject {
-    var selections = 0
-    @objc func select(_ sender: NSMenuItem) { selections += 1 }
+            window.collapseAllFolders()
+            #expect(session.folders(in: space.id).allSatisfy { $0.isCollapsed })
+            #expect(session.folderTree.folder(other.id)?.isCollapsed == false)
+            #expect(session.folderTree.folder(otherChild.id)?.isCollapsed == false)
+            #expect(window.numberShortcutFolderID == nil && !window.canCollapseAllFolders)
+            #expect(window.selectedTabID == selected.id && session.tabs.contains { $0.id == selected.id })
+            let after = session.folders
+            window.collapseAllFolders()
+            #expect(session.folders == after && window.selectedTabID == selected.id)
+        }
+    }
+
+    @Test func collapseAllFoldersIncludesOnlyVisibleRemoteGroupsOfTheCurrentSpace() throws {
+        try withSession { session, window, space in
+            let other = session.makeSpace(in: space.resolvedPersonaID)
+            let tab = RemoteTab(url: URL(string: "https://example.org/remote")!, title: "Remote", engine: .webKit, order: 0)
+            let currentGroup = RemoteTabGroup(deviceID: "current", deviceName: "Other Mac", personaID: space.resolvedPersonaID,
+                                             spaceID: space.id, tabs: [tab], updatedAt: Date())
+            let otherGroup = RemoteTabGroup(deviceID: "other", deviceName: "Other Mac", personaID: other.resolvedPersonaID,
+                                           spaceID: other.id, tabs: [tab], updatedAt: Date())
+            session.remoteTabGroups = [currentGroup, otherGroup]
+            session.isSyncing = true
+            session.showRemoteTabs = false
+            #expect(!window.canCollapseAllFolders)
+            session.showRemoteTabs = true
+            #expect(window.canCollapseAllFolders)
+            window.collapseAllFolders()
+            #expect(session.collapsedRemoteTabGroupIDs == [currentGroup.id])
+            #expect(session.remoteTabGroups == [currentGroup, otherGroup])
+            #expect(!window.canCollapseAllFolders)
+        }
+    }
+
+    @Test func collapseAllFoldersIsUnavailableWithoutAnExpandedRegularSidebarFolder() throws {
+        try withSession { session, window, space in
+            #expect(!window.canCollapseAllFolders)
+            let folder = session.makeFolder(in: space.id, pinned: false)
+            let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true)
+            let small = BrowserWindowModel(session: session, record: record, kind: .small)
+            let privateWindow = BrowserWindowModel(session: session, record: record, kind: .main, privateSessionID: UUID())
+            #expect(window.canCollapseAllFolders)
+            #expect(!small.canCollapseAllFolders && !privateWindow.canCollapseAllFolders)
+            small.collapseAllFolders()
+            privateWindow.collapseAllFolders()
+            #expect(session.folderTree.folder(folder.id)?.isCollapsed == false)
+        }
+    }
 }

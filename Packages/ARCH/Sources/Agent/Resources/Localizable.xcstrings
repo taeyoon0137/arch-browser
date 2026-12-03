@@ -191,12 +191,82 @@
         }
       }
     },
+    "Add a tab to your pinned tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 핀에 추가"
+          }
+        }
+      }
+    },
+    "Added %lld pinned tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 %lld개 추가"
+          }
+        }
+      }
+    },
+    "Added 1 pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 1개 추가"
+          }
+        }
+      }
+    },
+    "Added a pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀에 추가함"
+          }
+        }
+      }
+    },
+    "Late night" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "늦은 밤이에요"
+          }
+        }
+      }
+    },
     "Let this agent run rename the tabs it reaches" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 에이전트 실행이 접근할 수 있는 탭의 이름을 바꾸도록 허용"
+          }
+        }
+      }
+    },
+    "Move a pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 이동"
+          }
+        }
+      }
+    },
+    "Moved a pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀을 옮김"
           }
         }
       }
@@ -221,12 +291,72 @@
         }
       }
     },
+    "Remove a pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 제거"
+          }
+        }
+      }
+    },
     "Remove the hook “%@”" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "훅 “%@” 제거"
+          }
+        }
+      }
+    },
+    "Removed %lld pinned tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 %lld개 뺌"
+          }
+        }
+      }
+    },
+    "Removed 1 pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 1개 뺌"
+          }
+        }
+      }
+    },
+    "Removed a pinned tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀에서 뺌"
+          }
+        }
+      }
+    },
+    "See and organize your tabs, folders, spaces, and pinned tabs in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 탭, 폴더, Space, 핀 보기와 정리"
+          }
+        }
+      }
+    },
+    "See the tabs, folders, and pinned tabs of your sidebar in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 사이드바의 탭, 폴더, 핀 보기"
           }
         }
       }
@@ -591,52 +721,12 @@
         }
       }
     },
-    "Add a tab to your favorites" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "탭을 즐겨찾기에 추가"
-          }
-        }
-      }
-    },
     "Add to the file %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "파일에 덧붙이기: %@"
-          }
-        }
-      }
-    },
-    "Added %lld favorites" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기 %lld개 추가"
-          }
-        }
-      }
-    },
-    "Added 1 favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기 1개 추가"
-          }
-        }
-      }
-    },
-    "Added a favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기에 추가함"
           }
         }
       }
@@ -1856,7 +1946,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "노력 수준"
+            "value" : "추론 수준"
           }
         }
       }
@@ -2341,16 +2431,6 @@
         }
       }
     },
-    "Move a favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기 이동"
-          }
-        }
-      }
-    },
     "Move a tab in your sidebar" : {
       "localizations" : {
         "ko" : {
@@ -2387,16 +2467,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1개 옮김"
-          }
-        }
-      }
-    },
-    "Moved a favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기를 옮김"
           }
         }
       }
@@ -2941,46 +3011,6 @@
         }
       }
     },
-    "Remove a favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기 제거"
-          }
-        }
-      }
-    },
-    "Removed %lld favorites" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기 %lld개 뺌"
-          }
-        }
-      }
-    },
-    "Removed 1 favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기 1개 뺌"
-          }
-        }
-      }
-    },
-    "Removed a favorite" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "즐겨찾기에서 뺌"
-          }
-        }
-      }
-    },
     "Rename Task" : {
       "localizations" : {
         "ko" : {
@@ -3277,26 +3307,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "오늘 주요 뉴스를 찾아 요약해 줘"
-          }
-        }
-      }
-    },
-    "See and organize your tabs, folders, spaces, and favorites in %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@의 탭, 폴더, Space, 즐겨찾기 보기와 정리"
-          }
-        }
-      }
-    },
-    "See the tabs, folders, and favorites of your sidebar in %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 사이드바의 탭, 폴더, 즐겨찾기 보기"
           }
         }
       }
@@ -5297,6 +5307,256 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "내 Space"
+          }
+        }
+      }
+    },
+    "Agent Greeting" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 인사말"
+          }
+        }
+      }
+    },
+    "All Personas" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 Persona"
+          }
+        }
+      }
+    },
+    "Always Use This Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 이 모델 사용"
+          }
+        }
+      }
+    },
+    "Always Use This Reasoning Level" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 이 추론 수준 사용"
+          }
+        }
+      }
+    },
+    "Current Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 탭"
+          }
+        }
+      }
+    },
+    "Default" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        }
+      }
+    },
+    "Describe the task. Use @ to add a tab." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맡길 일을 적어 주세요. @로 탭을 추가할 수 있어요."
+          }
+        }
+      }
+    },
+    "Extra High" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extra High"
+          }
+        }
+      }
+    },
+    "Good afternoon" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좋은 오후예요"
+          }
+        }
+      }
+    },
+    "Good evening" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좋은 저녁이에요"
+          }
+        }
+      }
+    },
+    "Good morning" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좋은 아침이에요"
+          }
+        }
+      }
+    },
+    "High" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        }
+      }
+    },
+    "Low" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        }
+      }
+    },
+    "Max" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max"
+          }
+        }
+      }
+    },
+    "Medium" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
+    },
+    "Minimal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimal"
+          }
+        }
+      }
+    },
+    "No matching tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 탭이 없습니다"
+          }
+        }
+      }
+    },
+    "None" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        }
+      }
+    },
+    "Press Tab to Attach Current Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab을 눌러 현재 탭 추가"
+          }
+        }
+      }
+    },
+    "Tabs to Attach" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부할 탭"
+          }
+        }
+      }
+    },
+    "Task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업"
+          }
+        }
+      }
+    },
+    "The selected model is no longer available. Choose another model to continue." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 모델을 사용할 수 없습니다. 다른 모델을 선택해 주세요."
+          }
+        }
+      }
+    },
+    "Writes a short greeting from the date, time, and language, using a connected lightweight model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 가벼운 모델이 날짜·시간·언어에 맞는 짧은 인사말을 만듭니다."
+          }
+        }
+      }
+    },
+    "This session cannot change its reasoning level." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션의 추론 수준을 변경할 수 없습니다."
+          }
+        }
+      }
+    },
+    "A mentioned tab changed or is no longer available. Choose it again with @." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멘션한 탭이 변경되었거나 닫혔습니다. @로 다시 선택해 주세요."
           }
         }
       }

@@ -41,22 +41,22 @@
         }
       }
     },
-    "%@ favorite" : {
+    "%@ pinned tab" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 %@개"
+            "value" : "핀 %@개"
           }
         }
       }
     },
-    "%@ favorites" : {
+    "%@ pinned tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 %@개"
+            "value" : "핀 %@개"
           }
         }
       }
@@ -81,22 +81,22 @@
         }
       }
     },
-    "%@ pinned tab" : {
+    "%@ favorite tab" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정된 탭 %@개"
+            "value" : "즐겨찾기 탭 %@개"
           }
         }
       }
     },
-    "%@ pinned tabs" : {
+    "%@ favorite tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정된 탭 %@개"
+            "value" : "즐겨찾기 탭 %@개"
           }
         }
       }
@@ -141,22 +141,22 @@
         }
       }
     },
-    "%@ was already in favorites." : {
+    "%@ was already in pinned tabs." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@개는 이미 즐겨찾기에 있었습니다."
+            "value" : "%@개는 이미 핀에 있었습니다."
           }
         }
       }
     },
-    "%@ were already in favorites." : {
+    "%@ were already in pinned tabs." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@개는 이미 즐겨찾기에 있었습니다."
+            "value" : "%@개는 이미 핀에 있었습니다."
           }
         }
       }
@@ -311,12 +311,12 @@
         }
       }
     },
-    "Each bookmark becomes a pinned tab. It loads when you open it." : {
+    "Each bookmark becomes a favorite tab. It loads when you open it." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "각 북마크는 고정된 탭이 됩니다. 탭을 열 때 로드됩니다."
+            "value" : "각 북마크는 즐겨찾기 탭이 됩니다. 탭을 열 때 로드됩니다."
           }
         }
       }
@@ -531,12 +531,12 @@
         }
       }
     },
-    "Pinned tabs load when you open them." : {
+    "Favorite tabs load when you open them." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정된 탭은 열 때 로드됩니다."
+            "value" : "즐겨찾기 탭은 열 때 로드됩니다."
           }
         }
       }

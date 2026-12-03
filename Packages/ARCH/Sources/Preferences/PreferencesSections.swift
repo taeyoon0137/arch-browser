@@ -256,21 +256,21 @@ struct SidebarSection: View {
                 }
                 .disabled(!favoriteRows.contains { $0 > 1 })
             } header: {
-                Text("Favorites per row", bundle: .module)
+                Text("Pinned tabs per row", bundle: .module)
             }
 
             Section {
                 // In both pickers a saved delay outside the choices, such as 5, stays listed and selected. 0 or less archives or unloads nothing.
-                Picker(localized("Archive unpinned tabs"), selection: Binding(get: { max(archiveAfterHours, 0) }, set: { archiveAfterHours = $0 })) {
+                Picker(localized("Archive open tabs"), selection: Binding(get: { max(archiveAfterHours, 0) }, set: { archiveAfterHours = $0 })) {
                     ForEach(Set([0, 1, 12, 24, 168, max(archiveAfterHours, 0)]).sorted(), id: \.self) { hours in
                         Text(Self.title(for: hours)).tag(hours)
                     }
                 }
             } footer: {
-                formFootnote(localized("Unpinned tabs not selected for this long move to the closed list."))
+                formFootnote(localized("Open tabs not selected for this long move to the closed list."))
             }
             Section {
-                Picker(localized("Unload pinned tabs and favorites"), selection: Binding(get: { max(unloadAfterHours, 0) }, set: { unloadAfterHours = $0 })) {
+                Picker(localized("Unload favorite tabs and pinned tabs"), selection: Binding(get: { max(unloadAfterHours, 0) }, set: { unloadAfterHours = $0 })) {
                     ForEach(Set([0, 1, 12, 24, 168, max(unloadAfterHours, 0)]).sorted(), id: \.self) { hours in
                         Text(Self.title(for: hours)).tag(hours)
                     }
@@ -280,7 +280,7 @@ struct SidebarSection: View {
                 if unloadAfterHours <= 0 {
                     formFootnote(localized("Tabs keep their pages until you close them, also when the Mac runs low on memory."))
                 } else {
-                    formFootnote(localized("Pinned tabs and favorites not shown for this long close their pages and keep their places. When the Mac runs low on memory, every tab not shown does. Tabs that play audio or video with sound, show a video in picture in picture, use the camera or microphone, hold text you typed, or may post notifications stay loaded; sound that a page makes in other ways, as many games do, does not keep it loaded."))
+                    formFootnote(localized("Favorite tabs and pinned tabs not shown for this long close their pages and keep their places. When the Mac runs low on memory, every tab not shown does. Tabs that play audio or video with sound, show a video in picture in picture, use the camera or microphone, hold text you typed, or may post notifications stay loaded; sound that a page makes in other ways, as many games do, does not keep it loaded."))
                 }
             }
         }

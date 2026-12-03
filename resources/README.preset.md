@@ -42,7 +42,7 @@ We also recommend [Dia](https://www.diabrowser.com), the new browser from the te
 
 ## 🧭 Role
 
-Arch is a sidebar-first macOS browser with its own implementation: Personas with their own spaces, pinned tabs, split view, a command bar, plugins, media controls, and your own agents working with your tabs.
+Arch is a sidebar-first macOS browser with its own implementation: Personas with their own spaces, favorite tabs, split view, a command bar, plugins, media controls, and your own agents working with your tabs.
 
 The core goals are:
 
@@ -87,7 +87,7 @@ git config core.hooksPath .githooks
 
 ### Start a task from a tab
 
-1. Right-click an open web tab or favorite in the sidebar, choose **Ask Agent About This Tab…**, and type your question. The tab you were reading stays selected. For a question from the command palette, the **Ask Agent** row shows which page it will share. If you close the panel during setup, return to the same space and choose **View ▸ Show Agent Panel** to resume your draft.
+1. Right-click an open web tab or pinned tab in the sidebar, choose **Ask Agent About This Tab…**, and type your question. The tab you were reading stays selected. For a question from the command palette, the **Ask Agent** row shows which page it will share. If you close the panel during setup, return to the same space and choose **View ▸ Show Agent Panel** to resume your draft.
 2. If the draft shows **Open Providers**, add an HTTP model with tool calling or a Claude Code or Codex preset. For a preset, sign in through Arch’s terminal. Return to the draft, review the tab and model, and choose **Start**. If the agent asks a question, choose a suggested answer, enter your own, or cancel.
 3. Open **Shared Tabs** in the session to add or remove a tab. If the agent requests a tab, review the address in the panel before choosing **Share**. To continue a question from the page reader, choose **Continue as Agent Task**. The reader excerpt is shared unless you turn it off; you can preview it before starting.
 
@@ -108,7 +108,7 @@ git config core.hooksPath .githooks
 - [`docs/hooks.md`](../docs/hooks.md): the hooks design (browser events, the shared hook scheduler, model tiers, the hook registry, JavaScript and shell hook scripts, bounded API-key and CLI agent runs, the guided editor, and the Tidy Tab Names preset are built): browser events, hooks that run scripts, agent runs with model tiers and record levels, the agent hook editor with the Tidy Tab Names preset, and events and hooks for outside programs.
 - [`docs/live-sources.md`](../docs/live-sources.md): the live sources design, awaiting the user's approval: sidebar folders filled by a scheduled hook from feeds, GitHub searches, and granted addresses, and the reusable parts it adds to hooks.
 - [`docs/site-rules.md`](../docs/site-rules.md): site rules (phase 1 built): matching, destination routing, Settings and menus, toast and Undo, storage, and sync; Production schema deployment and checks in the app are pending.
-- [`docs/import-browsers.md`](../docs/import-browsers.md): browser import: formats read, mapping to Personas, spaces, and favorites, permissions, and the import sheet.
+- [`docs/import-browsers.md`](../docs/import-browsers.md): browser import: formats read, mapping to Personas, spaces, and pinned tabs, permissions, and the import sheet.
 - [`docs/web-store.md`](../docs/web-store.md): installing web extensions from the Web Store: package proof for `.crx` files, the client that downloads and stages store packages, the entry points, Chromium's store button, and updates (built), with the store's page addresses waiting for the user's step.
 - [`docs/password-managers.md`](../docs/password-managers.md): the 1Password and iCloud Passwords plugins: finding native apps, the proof gate, installing Arch in `/Applications`, and the status in Settings (built), and the user's steps.
 - [`docs/bookmarks.md`](../docs/bookmarks.md): the bookmarks design (saved pages, unloading, nested folders with their dragging, and the Bookmarks menu built): saved pages, unloading, nested folders, the Bookmarks menu, and the removed live folders.
@@ -133,7 +133,7 @@ git config core.hooksPath .githooks
 | `./scripts/post_release_notice.py` | Saves the release notice, only the build number and version, in the public database of Arch's CloudKit container with a server-to-server key, so running copies check for the update right away. The release workflow runs it after publishing; without `CLOUDKIT_KEY_ID` and `CLOUDKIT_PRIVATE_KEY` it skips. `--dry-run` prints the request (`docs/updates.md`, Release notice). |
 | `./scripts/set_release_secrets.sh` | Sets the repository secrets of the release pipeline with the GitHub CLI: the Developer ID identity from the Keychain with a random password, the Developer ID provisioning profile, the Sparkle key, the App Store Connect API key, and the engine token. It prints no value (`docs/updates.md`, Release pipeline). |
 | `./scripts/check_page_reads.py` | Checks Chromium's visible text and editable-field exclusion on a local fixture page with a temporary profile. `swift test` covers WebKit (`WebKitReadableContentTests`). Run after assembling the debug bundle. |
-| `./scripts/check_engine_restore/run.py` | Checks that one pinned tab keeps its Chromium choice through a temporary WebKit fallback and a third launch. Run after assembling the debug bundle. It uses a disposable profile and a local page. |
+| `./scripts/check_engine_restore/run.py` | Checks that one favorite tab keeps its Chromium choice through a temporary WebKit fallback and a third launch. Run after assembling the debug bundle. It uses a disposable profile and a local page. |
 | `./scripts/provision_app.sh` | Gets the development and Developer ID provisioning profiles for `xyz.taeyoon.arch` through Xcode's automatic signing of a stand-in project in a temporary folder, signed in with the Xcode account or an App Store Connect API key (`ARCH_ASC_KEY_ID`, `ARCH_ASC_ISSUER_ID`, `ARCH_ASC_KEY_PATH`), and reports each profile without the team. `--dry-run` prints the steps and the installed profiles. |
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
 | `./scripts/readme_update.sh` | Regenerates `README.md` and `resources/readme-hero.svg` from `resources/README.preset.md` and `resources/readme-hero.preset.svg`. |

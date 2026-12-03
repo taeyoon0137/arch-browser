@@ -25,6 +25,40 @@ import Testing
         #expect(Self.offer(text: "compare these two plans", canRunSession: false) == nil)
     }
 
+    @Test func aNewTaskKeepsItsTabAsADetachedCandidateAndDismissesCoveringSurfaces() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchAgentEntry-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let browser = try BrowserSession(testRegistry: registry, directory: directory)
+        let space = try #require(browser.spaces.first)
+        let window = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: space.id,
+                                                                      selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let tab = browser.openTab(url: Self.page, in: space.id, select: false)
+        _ = browser.openTab(url: Self.page.appendingPathComponent("other"), in: space.id, select: false)
+        window.selectTab(tab.id)
+        window.isLibraryVisible = true
+        window.showsAgentConversations = true
+        window.showCommandPalette(.editCurrent)
+        window.showTabSwitcher(backward: false)
+        let outsideClient = UUID()
+        window.showAgentPanel(for: outsideClient)
+        #expect(window.agentPanel == .client(outsideClient) && window.isLibraryVisible)
+        #expect(window.commandPaletteMode == .editCurrent && window.isTabSwitcherVisible)
+        window.showAgentComposer(text: "Compare the reviewed sources")
+        guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected a new task draft"); return }
+        #expect(!window.isLibraryVisible && !window.showsAgentConversations && window.commandPaletteMode == nil && !window.isTabSwitcherVisible)
+        #expect(window.selectedTab === tab)
+        #expect(!draft.attachesTab && draft.tab?.id == tab.id && draft.tab?.documentID == tab.documentID)
+
+        // The explicit history command still opens its sidebar even when it must create the first draft.
+        let emptyWindow = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: space.id,
+                                                                           selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        emptyWindow.toggleAgentConversations()
+        #expect(emptyWindow.agentPanel != nil && emptyWindow.showsAgentConversations)
+    }
+
     @Test func theWindowsPlaceNamesThePersonaAndSpaceAndLeavesOutACoveredPage() {
         let work = Persona(name: "Work")
         let research = Space(name: "Research", personaID: work.id)

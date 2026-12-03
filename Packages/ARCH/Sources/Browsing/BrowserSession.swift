@@ -2639,6 +2639,22 @@ final class EngineRuntime {
         updateFolder(id) { $0.isCollapsed.toggle() }
     }
 
+    /// Collapses the local outline and visible remote folders of one space, including hidden descendants.
+    func collapseFolders(in spaceID: UUID) {
+        if folders.contains(where: { $0.spaceID == spaceID && !$0.isCollapsed }) {
+            folders = folders.map { folder in
+                var folder = folder
+                if folder.spaceID == spaceID { folder.isCollapsed = true }
+                return folder
+            }
+        }
+        if let space = spaces.first(where: { $0.id == spaceID }) {
+            let remoteIDs = Set(remoteTabs(in: space).map(\.id))
+            if !remoteIDs.isSubset(of: collapsedRemoteTabGroupIDs) { collapsedRemoteTabGroupIDs.formUnion(remoteIDs) }
+        }
+        for window in windows where window.currentSpaceID == spaceID { window.resetNumberShortcutScope() }
+    }
+
     /// The folder menu's Color: one of the space tints, or `nil` for none.
     public func setTint(_ tint: SpaceTint?, ofFolder id: UUID) {
         updateFolder(id) { $0.tint = tint }

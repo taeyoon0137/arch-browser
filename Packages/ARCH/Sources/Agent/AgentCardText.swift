@@ -159,6 +159,6 @@ import Foundation
     /// The sidebar's card for an outside client.
     static func sidebar(readOnly: Bool, spaces: [String]) -> String {
         let place = spaces.isEmpty ? localized("your spaces") : spaces.joined(separator: ", ")
-        return readOnly ? localized("See the tabs, folders, and favorites of your sidebar in \(place)") : localized("See and organize your tabs, folders, spaces, and favorites in \(place)")
+        return readOnly ? localized("See the tabs, folders, and pinned tabs of your sidebar in \(place)") : localized("See and organize your tabs, folders, spaces, and pinned tabs in \(place)")
     }
 }

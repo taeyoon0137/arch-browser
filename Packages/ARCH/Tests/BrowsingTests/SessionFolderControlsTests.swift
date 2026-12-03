@@ -43,8 +43,10 @@ import Testing
         func offer() throws -> AskAgentOffer { try #require(window.askAgentOffer(for: task, settings: settings)) }
         func expectDraft(_ reviewed: AskAgentOffer) {
             let count = service.sessions.count
+            window.isLibraryVisible = true
             window.askAgent(reviewed, settings: settings)
             guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected an unsent draft"); return }
+            #expect(!window.isLibraryVisible)
             #expect(service.sessions.count == count && draft.text == task && draft.tab == nil && draft.problem != nil)
             #expect(draft.spaceID == window.currentSpaceID && draft.personaID == window.personaID)
         }
@@ -60,8 +62,10 @@ import Testing
         guard case .composer(let setup) = window.agentPanel else { Issue.record("Expected local model setup"); return }
         #expect(service.sessions.isEmpty && setup.text == task && setup.tab?.documentID == page.documentID)
         models = [QuestionClient.model]
+        window.isLibraryVisible = true
         window.askAgent(reviewed, settings: settings)
         let attached = try #require(service.sessions.first)
+        #expect(!window.isLibraryVisible)
         #expect(attached.handles.sharedTabIDs == [page.id] && window.agentPanel == .session(attached.id))
 
         settings.setAllowsAI(false, on: address)
@@ -126,6 +130,7 @@ import Testing
         window.askAgentAboutSidebarTab(requested, reviewed: reviewed, settings: settings)
         guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected a local task draft"); return }
         #expect(draft.text.isEmpty && draft.tab?.id == requested.id && draft.tab?.documentID == reviewed.tab?.documentID)
+        #expect(draft.attachesTab)
         #expect(window.selectedTab === selected && service.sessions.isEmpty)
         #expect(window.canToggleAgentPanel)
         draft.text = "Compare these notes"

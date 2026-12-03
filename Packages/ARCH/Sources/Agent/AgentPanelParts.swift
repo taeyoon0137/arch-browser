@@ -2,6 +2,33 @@
 import AgentControl
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The fill behind a small borderless panel button under the pointer. The browser gives its sidebar's, so the panel's buttons answer the pointer as the sidebar's do; with no host it stays clear.
+    @Entry public var agentButtonHoverFill: Color = .clear
+}
+
+/// A small borderless symbol button or menu in the panel: a soft rounded highlight behind it while the pointer is over it, in `agentButtonHoverFill`. It draws behind the button's own frame, so the layout does not change.
+public struct AgentButtonHover: ViewModifier {
+    @Environment(\.agentButtonHoverFill) private var fill
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+    /// A text menu's label is as wide as its words, so its highlight takes the label's width, slop included, at the same 22-point height.
+    private let fitsLabel: Bool
+
+    public init() { fitsLabel = false }
+
+    init(fitsLabel: Bool) { self.fitsLabel = fitsLabel }
+
+    public func body(content: Content) -> some View {
+        content
+            // The highlight is the sidebar menu button's 26-by-22 shape, centered on the symbol; the button's own hit area stays as it was.
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovering && isEnabled ? fill : .clear).frame(width: fitsLabel ? nil : 26, height: 22))
+            .onHover { isHovering = $0 }
+            // A menu takes the pointer while it tracks, so the exit is never reported; clearing on close keeps the highlight from staying behind.
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in isHovering = false }
+    }
+}
+
 /// The panel's sizes, as docs/agent-panel-design.md names them.
 enum AgentPanelMetrics {
     /// The column's horizontal content inset.
@@ -299,8 +326,12 @@ struct AgentAttachButton: View {
         Button(action: choose) {
             Image(systemName: "paperclip")
                 .font(.callout)
+                .padding(10)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(AgentButtonHover())
+        .padding(-10) // Expand the button's hit bounds without changing its original layout size.
         .foregroundStyle(.secondary)
         .disabled(!isEnabled)
         .help(localized("Attach Files or Folders"))
@@ -355,8 +386,11 @@ struct AgentRoundButton: View {
                 .foregroundStyle(.white)
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(isEnabled ? Color.accentColor : Color(nsColor: .tertiaryLabelColor)))
+                .padding(4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(-4)
         .disabled(!isEnabled)
     }
 }

@@ -18,21 +18,30 @@ public enum AgentPanelContent: Equatable {
 struct AgentPanelColumn: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.spaceTheme) private var theme
 
     var body: some View {
+        panel
+            // The panel's small buttons take the sidebar's highlight under the pointer.
+            .environment(\.agentButtonHoverFill, SidebarFill.buttonHover.color(in: colorScheme, isPrivate: theme.isPrivate))
+    }
+
+    @ViewBuilder private var panel: some View {
         if case .client(let ownerID) = windowModel.agentPanel, let agents = session.agents {
             AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel)
                 .frame(width: PageReaderColumn.width)
                 .background(PageFrameShape().fill(AgentPanelColumn.fill))
                 .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
-                .transition(.move(edge: .trailing))
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
         } else if let content = windowModel.agentPanel, let agents = session.agents {
             AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
                 .frame(width: PageReaderColumn.width)
                 // The page's own margin separates it from the panel.
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
-                .transition(.move(edge: .trailing))
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
         }
     }
 
@@ -53,7 +62,7 @@ struct AgentPanelColumn: View {
                           newTask: { [windowModel] in windowModel.showAgentComposer() },
                           toggleConversations: { [windowModel] in
                               withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { windowModel.showsAgentConversations.toggle() }
-                          })
+                          }, currentTabID: { [windowModel] in windowModel.selectedTabID })
     }
 }
 
@@ -66,6 +75,7 @@ private struct AgentPanelFrame: View {
     let actions: AgentPanelActions
     let keepTabs: (() -> Void)?
     @State private var swipeReveal: CGFloat?
+    @Namespace private var accessNamespace
 
     var body: some View {
         // The sidebar of earlier conversations slides in from the leading edge and pushes the panel's content aside, which keeps its width.
@@ -126,16 +136,22 @@ private struct AgentPanelFrame: View {
     private var titleBar: some View {
         HStack(spacing: 12) {
             if let toggle = actions.toggleConversations {
-                Button(action: toggle) { Image(systemName: "sidebar.left") }
-                    .buttonStyle(.borderless)
+                Button(action: toggle) { Image(systemName: "sidebar.left").padding(6).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .modifier(AgentButtonHover())
+                    .padding(-6)
                     .help(localized("Show Earlier Tasks"))
                     .accessibilityLabel(localized("Show Earlier Tasks"))
             }
             Text(isComposer ? localized("New Agent Task") : localized("Agent"))
                 .font(.headline)
             Spacer(minLength: 4)
-            Button(action: windowModel.hideAgentPanel) { Image(systemName: "xmark") }
-                .buttonStyle(.borderless)
+            Button(action: windowModel.hideAgentPanel) { Image(systemName: "xmark").padding(6).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .modifier(AgentButtonHover())
+                .padding(-6)
                 .help(localized("Close Agent Panel"))
                 .accessibilityLabel(localized("Close Agent Panel"))
         }
@@ -155,7 +171,7 @@ private struct AgentPanelFrame: View {
             switch content {
             case .composer(let context):
                 let note = permissions.agentPermissionNote(for: context.personaID, agentOnlyPersonaID: windowModel.session.agentOnlyPersonaID)
-                AgentComposer(service: agents, context: context, actions: actions, permissionNote: note) {
+                AgentComposer(service: agents, context: context, actions: actions, permissionNote: note, accessNamespace: accessNamespace) {
                     windowModel.agentTaskDidStart($0.id, from: context)
                 }
                 // A new context, as from New Agent Task with another tab selected, starts a new draft.
@@ -165,7 +181,7 @@ private struct AgentPanelFrame: View {
                 EmptyView()
             case .session(let id):
                 if let session = agents.session(withID: id) {
-                    AgentSessionPanel(service: agents, session: session, actions: actions, keepTabs: keepTabs, close: windowModel.hideAgentPanel)
+                    AgentSessionPanel(service: agents, session: session, actions: actions, keepTabs: keepTabs, accessNamespace: accessNamespace, close: windowModel.hideAgentPanel)
                         .id(id)
                 } else {
                     Text("This session was deleted.", bundle: .module)

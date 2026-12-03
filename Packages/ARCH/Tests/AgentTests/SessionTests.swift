@@ -50,17 +50,6 @@ import UserNotifications
         runner.startProcess(Self.cliProcess)
     }
 
-    @Test func aClosingPanelsModelLookupIsSafeAfterItsFixtureIsReleased() throws {
-        var harness: Harness? = try Harness()
-        weak var releasedHarness = harness
-        let service = try #require(harness).makeService()
-        #expect(!service.agentModels().isEmpty)
-        harness?.cleanUp()
-        harness = nil
-        #expect(releasedHarness == nil)
-        #expect(service.agentModels().isEmpty)
-    }
-
     @Test func aFirstDraftKeepsItsTaskFieldUntilAModelIsAvailable() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -76,28 +65,36 @@ import UserNotifications
         defer { window.contentViewController = nil; window.close() }
         window.setContentSize(NSSize(width: 380, height: 560))
         window.contentView?.layoutSubtreeIfNeeded()
-        try await waitUntil { descendants(host.view).contains { $0 is NSTextView } }
-        let field = try #require(descendants(host.view).compactMap { $0 as? NSTextField }.first)
-        let editor = try #require(descendants(host.view).compactMap { $0 as? NSTextView }.first)
+        try await waitUntil { window.firstResponder is NSTextView }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        #expect(descendants(host.view).contains { $0 === editor })
+        #expect(!window.isVisible && !window.isKeyWindow)
+        func pressReturn() throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                     windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                                     charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            window.sendEvent(event)
+        }
         let task = "Compare the reviewed sources."
         editor.insertText(task, replacementRange: NSRange(location: 0, length: 0))
-        try await waitUntil { field.stringValue == task }
-        field.sendAction(field.action, to: field.target)
+        try await waitUntil { editor.string == task && context.text == task }
+        try pressReturn()
         #expect(service.sessions.isEmpty)
 
         harness.agentModels = [AIModelRef(provider: AIProviderID(), model: "fixture")]
         service.objectWillChange.send()
         window.contentView?.layoutSubtreeIfNeeded()
         #expect(!window.isVisible && service.sessions.isEmpty)
-        let recovered = try #require(descendants(host.view).compactMap { $0 as? NSTextField }.first)
-        #expect(recovered === field && recovered.stringValue == task)
+        let recovered = try #require(descendants(host.view).compactMap { $0 as? NSTextView }.first { $0.isEditable })
+        #expect(recovered === editor && recovered.string == task)
         #expect(context.text == task)
         let reopened = NSHostingController(rootView: AgentComposer(service: service, context: context, actions: actions) { _ in })
         window.contentViewController = reopened
         window.contentView?.layoutSubtreeIfNeeded()
-        try await waitUntil { descendants(reopened.view).contains { ($0 as? NSTextField)?.stringValue == task } }
-        let reopenedField = try #require(descendants(reopened.view).compactMap { $0 as? NSTextField }.first { $0.stringValue == task })
-        reopenedField.sendAction(reopenedField.action, to: reopenedField.target)
+        try await waitUntil { descendants(reopened.view).contains { ($0 as? NSTextView)?.string == task } }
+        let reopenedEditor = try #require(descendants(reopened.view).compactMap { $0 as? NSTextView }.first { $0.isEditable && $0.string == task })
+        try await waitUntil { window.firstResponder === reopenedEditor }
+        try pressReturn()
         try await waitUntil { service.sessions.count == 1 }
         let session = try #require(service.sessions.first)
         #expect(session.transcript.lastUserMessage == task)

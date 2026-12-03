@@ -227,15 +227,15 @@ struct ImportSummary {
             lines.append(localized("Created \(Self.count(personas, { localized("\($0) Persona") }, { localized("\($0) Personas") }))."))
         }
         let addedSpaces = spaces > 0 ? Self.count(spaces, { localized("\($0) space") }, { localized("\($0) spaces") }) : nil
-        let addedTabs = pinnedTabs > 0 ? Self.count(pinnedTabs, { localized("\($0) pinned tab") }, { localized("\($0) pinned tabs") }) : nil
+        let addedTabs = pinnedTabs > 0 ? Self.count(pinnedTabs, { localized("\($0) favorite tab") }, { localized("\($0) favorite tabs") }) : nil
         if let addedSpaces, let addedTabs {
             lines.append(localized("Added \(addedSpaces) and \(addedTabs)."))
         } else if let added = addedSpaces ?? addedTabs {
             lines.append(localized("Added \(added)."))
         }
         if favorites + presentFavorites > 0 {
-            let added = localized("Added \(Self.count(favorites, { localized("\($0) favorite") }, { localized("\($0) favorites") })).")
-            lines.append(presentFavorites > 0 ? added + " " + Self.count(presentFavorites, { localized("\($0) was already in favorites.") }, { localized("\($0) were already in favorites.") }) : added)
+            let added = localized("Added \(Self.count(favorites, { localized("\($0) pinned tab") }, { localized("\($0) pinned tabs") })).")
+            lines.append(presentFavorites > 0 ? added + " " + Self.count(presentFavorites, { localized("\($0) was already in pinned tabs.") }, { localized("\($0) were already in pinned tabs.") }) : added)
         }
         if historyPages > 0 {
             lines.append(localized("Imported \(Self.count(historyPages, { localized("\($0) page") }, { localized("\($0) pages") })) into history."))

@@ -1,6 +1,7 @@
 // `agent.json` holds Settings ▸ AI ▸ Agents, grants that outlive a launch, and the Agents Persona's ID (docs/agents.md, Storage).
 // Grants that last only until Arch quits remain in memory. The file holds no secrets and is sealed by `AgentSettingsFile`.
 import AgentControl
+import AI
 import Foundation
 
 /// The agent settings and persistent grants stored in `agent.json`.
@@ -35,6 +36,14 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var newSessionMode = AgentAccessLevel.askBeforeActing
     /// The tabs a new in-app session reaches; the panel changes it for one session.
     public var newSessionTabRange = AgentTabRange.persona
+    /// Nil follows the Agent Tasks route; an unavailable saved model also falls back to that route.
+    public var newSessionModel: AIModelRef?
+    /// Nil leaves effort to the selected model's default. Unsupported levels are left out of a request.
+    public var newSessionEffort: String?
+    /// An explicit saved choice is distinct from the factory value, including the model's default effort.
+    public var hasNewSessionModeDefault = false
+    public var hasNewSessionTabRangeDefault = false
+    public var hasNewSessionEffortDefault = false
     /// Let In-App Agents Search History: whether in-app sessions may call `search_history`, over the history of the session's Persona.
     public var inAppAgentsSearchHistory = false
     /// Keep Codex's Copy of Agent Conversations: deleting a session then leaves its thread in Codex's folder.
@@ -58,8 +67,9 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
+        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, newSessionModel, newSessionEffort, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
         case outsideApprovalMinutes, inAppApprovalMinutes, callAnswerSeconds, toolServerStartSeconds, grantsAskForTouchID
+        case hasNewSessionModeDefault, hasNewSessionTabRangeDefault, hasNewSessionEffortDefault
     }
 
     /// A field that a hand-written file or an earlier build lacks takes its default.
@@ -74,6 +84,11 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         agentsPersonaID = try container.decodeIfPresent(UUID.self, forKey: .agentsPersonaID)
         newSessionMode = try container.decodeIfPresent(AgentAccessLevel.self, forKey: .newSessionMode) ?? .askBeforeActing
         newSessionTabRange = try container.decodeIfPresent(AgentTabRange.self, forKey: .newSessionTabRange) ?? .persona
+        newSessionModel = try container.decodeIfPresent(AIModelRef.self, forKey: .newSessionModel)
+        newSessionEffort = try container.decodeIfPresent(String.self, forKey: .newSessionEffort)
+        hasNewSessionModeDefault = try container.decodeIfPresent(Bool.self, forKey: .hasNewSessionModeDefault) ?? container.contains(.newSessionMode)
+        hasNewSessionTabRangeDefault = try container.decodeIfPresent(Bool.self, forKey: .hasNewSessionTabRangeDefault) ?? container.contains(.newSessionTabRange)
+        hasNewSessionEffortDefault = try container.decodeIfPresent(Bool.self, forKey: .hasNewSessionEffortDefault) ?? container.contains(.newSessionEffort)
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
@@ -96,6 +111,11 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encodeIfPresent(agentsPersonaID, forKey: .agentsPersonaID)
         try container.encode(newSessionMode, forKey: .newSessionMode)
         try container.encode(newSessionTabRange, forKey: .newSessionTabRange)
+        try container.encodeIfPresent(newSessionModel, forKey: .newSessionModel)
+        try container.encodeIfPresent(newSessionEffort, forKey: .newSessionEffort)
+        try container.encode(hasNewSessionModeDefault, forKey: .hasNewSessionModeDefault)
+        try container.encode(hasNewSessionTabRangeDefault, forKey: .hasNewSessionTabRangeDefault)
+        try container.encode(hasNewSessionEffortDefault, forKey: .hasNewSessionEffortDefault)
         try container.encode(inAppAgentsSearchHistory, forKey: .inAppAgentsSearchHistory)
         try container.encode(keepsCodexCopy, forKey: .keepsCodexCopy)
         try container.encode(inAppAgentsUseToolServers, forKey: .inAppAgentsUseToolServers)

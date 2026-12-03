@@ -10,7 +10,7 @@ public struct LinkOpeningSettings: View {
 
     public var body: some View {
         Section {
-            Toggle(localized("Automatically open links from pinned tabs and favorites in Peek"), isOn: $automaticPeek)
+            Toggle(localized("Automatically open links from favorite tabs and pinned tabs in Peek"), isOn: $automaticPeek)
         }
         Section {
             ForEach(sites.hosts, id: \.self) { host in

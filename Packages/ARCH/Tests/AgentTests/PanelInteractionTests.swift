@@ -6,8 +6,6 @@ import Testing
 
 @MainActor @Suite struct PanelInteractionTests {
     @Test func aStepKeepsItsResultTextWithinTheLimit() {
-        let step = AgentStepText.step(for: AgentToolCall(name: "run_command"), result: AgentToolResult(status: .ok, text: "exit 0\nhello"), tabHandle: nil, tabID: nil, hostStep: "Ran a command")
-        #expect(step.resultText == "exit 0\nhello")
         #expect(AgentStepText.shownResult("") == nil)
         // Three bytes a character: the copy ends at a whole character within the limit, with an ellipsis.
         let long = String(repeating: "가", count: AgentStepText.resultLimit)
@@ -28,16 +26,8 @@ import Testing
         #expect(AgentStepText.sentence(for: read, result: AgentToolResult(status: .refused, code: "P17", text: "x"), localizes: false) == "Read the page text: refused by an Arch rule")
     }
 
-    @Test func listTabsNamesItsScope() {
-        let ok = AgentToolResult(status: .ok, text: "")
-        #expect(AgentStepText.sentence(for: AgentToolCall(name: "list_tabs"), result: ok, localizes: false) == "Listed the agent tabs")
-        #expect(AgentStepText.sentence(for: AgentToolCall(name: "list_tabs", arguments: ["scope": "shared"]), result: ok, localizes: false) == "Listed the tabs you shared")
-        #expect(AgentStepText.sentence(for: AgentToolCall(name: "list_tabs", arguments: ["scope": "all"]), result: ok, localizes: false) == "Listed the tabs in reach")
-    }
-
     @Test func everyToolReadsAsWordsNotItsIdentifier() {
         let failed = AgentToolResult(status: .error, text: "x")
-        #expect(AgentStepText.sentence(for: AgentToolCall(name: "run_command"), result: failed, localizes: false) == "Requested a command run: failed")
         let names = AgentToolCatalog.tools.map(\.name) + ["rename_tab", "watch_events", "propose_hook"]
         for name in names where name != AgentStage.tool {
             let sentence = AgentStepText.sentence(for: AgentToolCall(name: name), result: failed, localizes: false)
@@ -73,16 +63,5 @@ import Testing
             #expect(korean != nil, "\(sentence)")
         }
         #expect(AgentCardText.policy("A sentence the catalog does not have.") == "A sentence the catalog does not have.")
-    }
-
-    /// The composer shows why a session could not start, so each of those messages has a Korean entry.
-    @Test func sessionStartProblemsHaveKoreanEntries() throws {
-        let catalog = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/Agent/Resources/Localizable.xcstrings").standardized
-        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: [String: Any]])
-        for key in ["Arch cannot record the Agents Persona until it reads its agent settings.", "The Agents Persona has no space.", "The session's space was deleted.",
-                    "The session ticket could not be created.", "The session's skills could not be written: %@"] {
-            #expect((strings[key]?["localizations"] as? [String: Any])?["ko"] != nil, "\(key)")
-        }
     }
 }

@@ -98,7 +98,7 @@ extension AgentService {
         }
         func reopened(model: AIModelRef?) throws -> (AgentSession, any AgentSessionRunning) {
             let session = AgentSession(id: saved.id, title: saved.title, personaID: saved.personaID, spaceID: spaceID, origin: .app, mode: saved.mode,
-                                       model: model, effort: nil, scope: AgentSiteScope(searchResults: host.searchResultsAddress), attachedTabIDs: [], tools: [])
+                                       model: model, effort: saved.effort, scope: AgentSiteScope(searchResults: host.searchResultsAddress), attachedTabIDs: [], tools: [])
             session.tabRange = settings.newSessionTabRange
             session.restore(saved)
             session.reportedTools = listedTools(for: session)

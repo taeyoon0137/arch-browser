@@ -355,12 +355,12 @@ struct AgentChangesCard: View {
         if folders > 0 { lines.append(("folder", folders == 1 ? localized("Made 1 folder") : localized("Made \(folders) folders"))) }
         if moved > 0 { lines.append(("arrow.up.arrow.down", moved == 1 ? localized("Moved 1 item") : localized("Moved \(moved) items"))) }
         if opened > 0 { lines.append(("plus.square.on.square", opened == 1 ? localized("Opened 1 tab") : localized("Opened \(opened) tabs"))) }
-        if favorites > 0 { lines.append(("star", favorites == 1 ? localized("Added 1 favorite") : localized("Added \(favorites) favorites"))) }
+        if favorites > 0 { lines.append(("star", favorites == 1 ? localized("Added 1 pinned tab") : localized("Added \(favorites) pinned tabs"))) }
         if closed > 0 { lines.append(("xmark.square", closed == 1 ? localized("Closed 1 tab") : localized("Closed \(closed) tabs"))) }
         if renamed > 0 { lines.append(("pencil", renamed == 1 ? localized("Renamed 1 item") : localized("Renamed \(renamed) items"))) }
         if deletedFolders > 0 { lines.append(("folder.badge.minus", deletedFolders == 1 ? localized("Deleted 1 folder") : localized("Deleted \(deletedFolders) folders"))) }
         if deletedSpaces > 0 { lines.append(("minus.square", deletedSpaces == 1 ? localized("Deleted 1 space") : localized("Deleted \(deletedSpaces) spaces"))) }
-        if removedFavorites > 0 { lines.append(("star.slash", removedFavorites == 1 ? localized("Removed 1 favorite") : localized("Removed \(removedFavorites) favorites"))) }
+        if removedFavorites > 0 { lines.append(("star.slash", removedFavorites == 1 ? localized("Removed 1 pinned tab") : localized("Removed \(removedFavorites) pinned tabs"))) }
         return lines
     }
 

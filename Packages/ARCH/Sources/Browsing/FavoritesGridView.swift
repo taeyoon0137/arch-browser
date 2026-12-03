@@ -425,13 +425,13 @@ struct FavoritesGridView: View {
                 } else {
                     Button(localized("Use Current Page as Saved Page")) {}.disabled(true)
                 }
-                Button(localized("Edit Favorite\u{2026}")) { windowModel.promptToEditFavorite(favorite) }
+                Button(localized("Edit Pinned Tab\u{2026}")) { windowModel.promptToEditFavorite(favorite) }
                 Button(localized("Copy Address")) { Tab.copyToPasteboard(favorite.url) }
                 Divider()
                 Button(localized("Close Tab")) { session.closeFavorite(favorite) }
                     .disabled(!session.hasTab(favorite))
                 Divider()
-                Button(localized("Remove from Favorites")) { session.removeFavorite(favorite) }
+                Button(localized("Remove from Pinned Tabs")) { session.removeFavorite(favorite) }
             }
             .modifier(SidebarItemDrag(item: .favorite(favorite.id), cornerRadius: 10, showsSlot: !collapsed, release: {
                 sidebarDrag.dropFavoriteTile(favorite, in: spaceID, session: session)

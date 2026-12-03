@@ -829,8 +829,8 @@ struct ScriptHookSheet: View {
                 Text(EngineKind.chromium.displayName).tag(ScriptHookDraft.EngineChoice.chromium)
             }
             tabKindToggle(localized("Open tabs"), .open)
-            tabKindToggle(localized("Pinned tabs"), .pinned)
-            tabKindToggle(localized("Favorites' tabs"), .favorite)
+            tabKindToggle(localized("Favorite tabs"), .pinned)
+            tabKindToggle(localized("Pinned tabs"), .favorite)
             tabKindToggle(localized("Small windows' tabs"), .smallWindow)
             tabKindToggle(localized("Agent tabs"), .agent)
         }

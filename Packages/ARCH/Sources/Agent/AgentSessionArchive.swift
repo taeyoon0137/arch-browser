@@ -14,6 +14,8 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
     /// The tabs the session reached; nil in a conversation an earlier build kept, which reopens with Settings' range.
     public var tabRange: AgentTabRange? = nil
     public var model: AIModelRef?
+    /// Nil in older conversations and when the model's default effort was selected.
+    public var effort: String? = nil
     public var createdAt: Date
     public var updatedAt: Date
     /// When the user archived the conversation; nil while it is in the list of conversations.

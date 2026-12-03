@@ -142,8 +142,8 @@ struct TabRowView: View {
             windowModel.renamingTabID = tab.id
         }
         if !tab.isPrivate {
-            Button(tab.isPinned ? localized("Unpin Tab") : localized("Pin Tab")) { session.togglePinned(tab) }
-            Button(localized("Add to Favorites")) { session.addFavorite(tab) }.disabled(!session.canAddFavorite(tab))
+            Button(tab.isPinned ? localized("Remove from Favorite Tabs") : localized("Add to Favorite Tabs")) { session.togglePinned(tab) }
+            Button(localized("Add to Pinned Tabs")) { session.addFavorite(tab) }.disabled(!session.canAddFavorite(tab))
             Button(localized("Open in Split View")) { windowModel.openInSplitView(tab) }.disabled(!windowModel.canOpenInSplitView(tab))
         }
         Divider()

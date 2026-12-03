@@ -1,11 +1,12 @@
 // The agent panel shows an in-app session's conversation in the browser's trailing column (docs/agents.md, The agent panel).
-// Its header shows the title, a plain status sentence, and Stop; Session details hold the model, place, mode, shared tabs, and sites. The mode the user picks acts at once, lower or higher.
+// Its header shows the title and separate mode and tab-range menus. Session details hold the model, place, and sites; Session actions also opens shared tabs. The mode the user picks acts at once, lower or higher.
 // The transcript shows the user's messages in bubbles at the trailing edge, replies as the page reader does, collapsed thinking, steps with a mark and plain words for a step that did not go through, errors, and each turn's model and tokens.
 // The oldest waiting card is pinned above the message field and takes only the room it needs, up to a share of the panel; its buttons stay in view while its facts scroll.
 // Cards cover approvals, questions, tab sharing, downloads, and external links. Queued messages have Send Now and Remove.
 // Take Over and Hand Back control the session: while the user has control, a strip above the transcript says so with Hand Back, and an ended session's strip offers New Agent Task. The next-message field's Send becomes Stop while a turn runs.
 import AgentControl
 import AI
+import AppKit
 import SwiftUI
 
 /// Shows an in-app agent session, its decisions, transcript, and message field.
@@ -17,52 +18,58 @@ public struct AgentSessionPanel: View {
     let actions: AgentPanelActions
     private let keepTabs: (() -> Void)?
     private let close: (() -> Void)?
+    private let accessNamespace: Namespace.ID?
     @State private var problem: String?
     @State private var showsSharedTabs = false
     @State private var sharingProblem: String?
     @State private var deleting: AgentSession?
-    @State private var panelHeight: CGFloat = 0
+    @State private var conversationHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsDetails = false
     /// The title while the user renames the task in the title bar.
     @State private var editedTitle: String?
     @FocusState private var isTitleFocused: Bool
-    @FocusState private var isMessageFocused: Bool
+    @State private var isMessageFocused = false
 
-    public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil, close: (() -> Void)? = nil) {
+    public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil, accessNamespace: Namespace.ID? = nil,
+                close: (() -> Void)? = nil) {
         self.close = close
         self.service = service
         self.session = session
         approvals = service.approvals
         self.actions = actions
         self.keepTabs = keepTabs
+        self.accessNamespace = accessNamespace
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             header
             if let strip = statusStrip { strip }
-            // The transcript draws only inside its own frame and fades out over its last points at the top and bottom, so nothing shows through the title bar or the field and no edge is cut hard.
-            transcript
-                .clipped()
-                .mask {
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
+            VStack(spacing: 0) {
+                // The transcript fades only within its own frame, between the title bar and the field.
+                transcript
+                    .clipped()
+                    .mask {
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
+                        }
                     }
+                    .frame(minHeight: pendingCards.isEmpty ? nil : Self.minimumTranscriptHeight)
+                if let card = pendingCards.first {
+                    // A card takes its share of the room below the header and above the input, leaving a readable line of transcript.
+                    AgentHeightCap(maxHeight: pendingCardHeight) {
+                        pendingDecision(card)
+                    }
+                    .layoutPriority(1)
                 }
-            if let card = pendingCards.first {
-                // The decision takes the room it needs, up to its share of the panel; the transcript keeps the rest.
-                AgentHeightCap(maxHeight: max(AgentPanelMetrics.pendingMinHeight, panelHeight * AgentPanelMetrics.pendingShare)) {
-                    pendingDecision(card)
-                }
-                .layoutPriority(1)
+                if !session.queuedMessages.isEmpty { queued }
             }
-            if !session.queuedMessages.isEmpty { queued }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
             composer
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
         // Escape, or ⌘. where the system sends it as the same command, stops the running turn while the panel has focus.
         .onExitCommand { if session.isTurnRunning { session.stop() } }
@@ -119,79 +126,125 @@ public struct AgentSessionPanel: View {
         return session.isTurnRunning ? localized("Working on your task") : localized("Ready for your next message")
     }
 
-    /// The panel's one title bar, as tall as the new-task screen's: the sidebar of earlier conversations, the title, which a click renames, then New Agent Task, the session menu, and Close.
+    /// The panel's one title bar, as tall as the new-task screen's: the sidebar of earlier conversations, the title, which a click renames, then New Agent Task, the session menu, and Close. Mode and reach sit right below it, lined up with the title.
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            if let toggle = actions.toggleConversations {
-                Button(action: toggle) { Image(systemName: "sidebar.left") }
-                    .buttonStyle(.borderless)
-                    .help(localized("Show Earlier Tasks"))
-                    .accessibilityLabel(localized("Show Earlier Tasks"))
-            }
-            // The session's title, which its model writes from the task and the user can rename; its state shows in the transcript, the strip, or a card.
-            if let edited = editedTitle {
-                TextField(localized("Task Name"), text: Binding(get: { edited }, set: { editedTitle = $0 }))
-                    .textFieldStyle(.plain)
-                    .font(.headline)
-                    .focused($isTitleFocused)
-                    .onSubmit(commitTitle)
-                    .onExitCommand { editedTitle = nil }
-                    .onChange(of: isTitleFocused) { _, focused in if !focused { commitTitle() } }
-                    .onAppear { isTitleFocused = true }
-            } else {
-                Button { editedTitle = session.title } label: {
-                    Text(session.title)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                if let toggle = actions.toggleConversations {
+                    Button(action: toggle) { Image(systemName: "sidebar.left").padding(6).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .modifier(AgentButtonHover())
+                        .padding(-6)
+                        .help(localized("Show Earlier Tasks"))
+                        .accessibilityLabel(localized("Show Earlier Tasks"))
+                }
+                // The session's title can be renamed without changing the conversation.
+                if let edited = editedTitle {
+                    TextField(localized("Task Name"), text: Binding(get: { edited }, set: { editedTitle = $0 }))
+                        .textFieldStyle(.plain)
                         .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(localized("Rename Task"))
-                .accessibilityLabel(session.title)
-                .accessibilityHint(localized("Rename Task"))
-                .accessibilityValue(statusSentence)
-            }
-            Spacer(minLength: 4)
-            if let newTask = actions.newTask {
-                Button(action: newTask) { Image(systemName: "square.and.pencil") }
-                    .buttonStyle(.borderless)
-                    .help(localized("New Agent Task"))
-                    .accessibilityLabel(localized("New Agent Task"))
-            }
-            Menu {
-                Button(localized("Session details")) { showsDetails = true }
-                if session.isTakenOver {
-                    Button(localized("Hand Back"), action: session.handBack)
-                        .disabled(session.hasEnded)
+                        .focused($isTitleFocused)
+                        .onSubmit(commitTitle)
+                        .onExitCommand { editedTitle = nil }
+                        .onChange(of: isTitleFocused) { _, focused in if !focused { commitTitle() } }
+                        .onAppear { isTitleFocused = true }
                 } else {
-                    Button(localized("Take Over")) { service.takeOver(session, showTab: actions.showTab) }
-                        .disabled(session.hasEnded)
+                    Button { editedTitle = session.title } label: {
+                        Text(session.title)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(localized("Rename Task"))
+                    .accessibilityLabel(session.title)
+                    .accessibilityHint(localized("Rename Task"))
+                    .accessibilityValue(statusSentence)
                 }
-                if let keepTabs { Button(localized("Keep Tabs"), action: keepTabs) }
-                Divider()
-                Button(localized("Delete Session…"), role: .destructive) { deleting = session }
-            } label: {
-                Image(systemName: "ellipsis")
+                Spacer(minLength: 4)
+                if let newTask = actions.newTask {
+                    Button(action: newTask) { Image(systemName: "square.and.pencil").padding(6).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .modifier(AgentButtonHover())
+                        .padding(-6)
+                        .help(localized("New Agent Task"))
+                        .accessibilityLabel(localized("New Agent Task"))
+                }
+                Menu {
+                    Button(localized("Session details")) { showsSharedTabs = false; showsDetails = true }
+                    if service.canEditAttachments(of: session) {
+                        Button(localized("Shared Tabs (\(session.handles.sharedTabIDs.count))")) {
+                            sharingProblem = nil
+                            showsDetails = false
+                            showsSharedTabs = true
+                        }
+                    }
+                    if session.isTakenOver {
+                        Button(localized("Hand Back"), action: session.handBack).disabled(session.hasEnded)
+                    } else {
+                        Button(localized("Take Over")) { service.takeOver(session, showTab: actions.showTab) }.disabled(session.hasEnded)
+                    }
+                    if let keepTabs { Button(localized("Keep Tabs"), action: keepTabs) }
+                    Divider()
+                    Button(localized("Delete Session…"), role: .destructive) { deleting = session }
+                } label: {
+                    Image(systemName: "gearshape").foregroundStyle(.secondary).padding(6).contentShape(Rectangle())
+                }
+                // A plain button-style menu draws its label as styled, in the same secondary color as the header's other icons.
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .modifier(AgentButtonHover())
+                .padding(-6)
+                .help(localized("Session \u{00B7} Take Over or Hand Back with ⌥⌘T"))
+                .accessibilityLabel(localized("Session actions"))
+                .popover(isPresented: Binding(get: { showsDetails || showsSharedTabs }, set: {
+                    if !$0 { showsDetails = false; showsSharedTabs = false }
+                }), arrowEdge: .bottom) {
+                    if showsSharedTabs { sharedTabs } else { detailsPopover }
+                }
+                if let close {
+                    Button(action: close) { Image(systemName: "xmark").padding(6).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .modifier(AgentButtonHover())
+                        .padding(-6)
+                        .help(localized("Close Agent Panel"))
+                        .accessibilityLabel(localized("Close Agent Panel"))
+                }
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(localized("Session \u{00B7} Take Over or Hand Back with ⌥⌘T"))
-            .accessibilityLabel(localized("Session actions"))
-            .popover(isPresented: $showsDetails, arrowEdge: .bottom) { detailsPopover }
-            if let close {
-                Button(action: close) { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless)
-                    .help(localized("Close Agent Panel"))
-                    .accessibilityLabel(localized("Close Agent Panel"))
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            HStack(spacing: 12) {
+                if actions.toggleConversations != nil {
+                    Image(systemName: "sidebar.left").hidden().accessibilityHidden(true)
+                }
+                accessMenus
             }
+            // The title row's 48-point minimum and padding leave about 10 points under the title; pulling the menus up keeps the 8-point gap the draft's greeting has.
+            .padding(.top, -8)
+            .padding(.bottom, 10)
         }
         .font(.body)
         .padding(.leading, 16)
         .padding(.trailing, 14)
-        .padding(.vertical, 12)
-        .frame(minHeight: 48)
+    }
+
+    private var accessMenus: some View {
+        let menus = AgentAccessMenus(service: service,
+            mode: Binding(get: { session.mode }, set: { session.setMode($0) }),
+            range: Binding(get: { session.tabRange }, set: { session.setTabRange($0) }),
+            personaID: session.personaID, spaceID: session.spaceID, isPrivate: session.isPrivate, isEnabled: !session.hasEnded)
+        return Group {
+            if let accessNamespace, !reduceMotion {
+                menus.matchedGeometryEffect(id: "agent-access-menus", in: accessNamespace)
+            } else { menus }
+        }
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
     }
 
     /// The model and place, the mode, and the sites the agent works on.
@@ -274,81 +327,6 @@ public struct AgentSessionPanel: View {
         return session.siteScope.isEmpty ? localized("The agent has no sites to work on yet.") : localized("Sites the agent works on: \(session.siteScope.joined(separator: ", "))")
     }
 
-    /// The mode the user picks takes effect at once, lower or higher.
-    private var modeMenu: some View {
-        Menu {
-            Picker(selection: Binding(get: { session.mode }, set: { session.setMode($0) })) {
-                ForEach(AgentAccessLevel.allCases, id: \.self) { level in
-                    Text(level.localizedTitle).tag(level)
-                }
-            } label: {
-                EmptyView()
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            // A private window's session reaches that window's tabs whatever its range, so its panel offers none.
-            if !session.isPrivate {
-                Divider()
-                // The user's tabs the agent reaches, changed at once: in Always Allow it acts in all of them, in the other modes in one the user shares for acting.
-                Picker(localized("Tabs"), selection: Binding(get: { session.tabRange }, set: { session.setTabRange($0) })) {
-                    ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-                }
-                .pickerStyle(.inline)
-            }
-        } label: {
-            // Secondary information beside the field, so it stays smaller and quieter than Send.
-            HStack(spacing: 4) {
-                Image(systemName: "shield")
-                Text(session.mode.localizedTitle)
-            }
-            .font(.callout)
-            .foregroundStyle(session.mode.rank >= AgentAccessLevel.actInAgentTabs.rank ? Color.orange : Color.secondary)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(localized("Mode"))
-        .disabled(session.hasEnded)
-    }
-
-    /// The session's model, as the composer's model menu shows it; a choice serves the conversation from the next message. It lists every model the composer offers for agents; one of another tool or provider moves the conversation to a new runner.
-    private var modelMenu: some View {
-        let models = service.models(for: session)
-        let chosen = session.requestedModel ?? session.model
-        return Menu {
-            Picker(localized("Model"), selection: Binding(get: { chosen }, set: { ref in
-                guard let ref else { return }
-                do {
-                    try service.changeModel(of: session, to: ref)
-                    problem = nil
-                } catch {
-                    problem = error.localizedDescription
-                }
-            })) {
-                ForEach(models, id: \.self) { model in Text(settings.title(of: model)).tag(Optional(model)) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            Text(chosen.map(modelLabel) ?? localized("Model"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .help(session.model.map { localized("Model: \(settings.title(of: $0)). Another model takes over from the next message.") } ?? localized("Model"))
-        .disabled(models.isEmpty)
-    }
-
-    /// The model's name, or the provider's name for the tool's default, as the composer's label.
-    private func modelLabel(_ model: AIModelRef) -> String {
-        model.model.isEmpty ? settings.providers.first { $0.id == model.provider }?.name ?? settings.title(of: model) : model.model
-    }
-
     // MARK: Transcript
 
     private var pendingCards: [AgentApproval] { approvals.pending.filter { $0.ownerID == session.id } }
@@ -403,6 +381,15 @@ public struct AgentSessionPanel: View {
 
     /// How far the transcript fades out at its top and bottom edges.
     private static let edgeFade: CGFloat = 14
+
+    /// Both faded edges plus one line in the transcript's font, so a waiting card cannot hide the conversation.
+    private static let minimumTranscriptHeight = edgeFade * 2 + NSLayoutManager().defaultLineHeight(for: NSFont.systemFont(ofSize: AgentPanelMetrics.bodySize))
+
+    private var pendingCardHeight: CGFloat {
+        guard conversationHeight > 0 else { return AgentPanelMetrics.pendingMinHeight }
+        return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * AgentPanelMetrics.pendingShare),
+                   max(0, conversationHeight - Self.minimumTranscriptHeight))
+    }
 
     /// How new items arrive: a short spring that settles without a visible bounce, or a plain fade with Reduce Motion.
     private static func arrival(_ reduceMotion: Bool) -> Animation {
@@ -539,7 +526,7 @@ public struct AgentSessionPanel: View {
 
     // MARK: Composer
 
-    /// The message field in a rounded box, with the shared tabs button and the mode on the leading side of the row under it and Send or Stop on the trailing side.
+    /// The native message field shares tabs explicitly; model and reasoning remain on the attachment row.
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let problem {
@@ -548,64 +535,65 @@ public struct AgentSessionPanel: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField(session.isTurnRunning ? localized("Queue a message") : localized("Message the agent"), text: $session.messageDraft, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                        .lineLimit(1...8)
-                        .focused($isMessageFocused)
-                        .onSubmit(send)
-                        // ↑ in an empty field brings back the last message the user sent.
-                        .onKeyPress(.upArrow) {
-                            guard session.messageDraft.isEmpty, let last = session.transcript.lastUserMessage else { return .ignored }
-                            session.messageDraft = last
-                            return .handled
-                        }
-                        .disabled(session.hasEnded)
-                    HStack(spacing: 10) {
-                        AgentAttachButton(draft: $session.messageDraft, isEnabled: !session.hasEnded)
-                        if service.canEditAttachments(of: session) {
-                            Button {
-                                sharingProblem = nil
-                                showsSharedTabs.toggle()
-                            } label: {
-                                Image(systemName: "plus")
-                                    .font(.callout)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help(localized("Shared Tabs (\(session.handles.sharedTabIDs.count))"))
-                            .accessibilityLabel(localized("Shared Tabs (\(session.handles.sharedTabIDs.count))"))
-                            .popover(isPresented: $showsSharedTabs) { sharedTabs }
-                        }
-                        modeMenu
-                        modelMenu
-                        Spacer(minLength: 0)
-                        if session.isTurnRunning, session.messageDraft.isEmpty {
-                            AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
-                                .help(localized("Stop (Esc or ⌘.)"))
-                                .accessibilityLabel(localized("Stop"))
-                        } else {
-                            AgentRoundButton(symbol: "arrow.up",
-                                             isEnabled: !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.hasEnded,
-                                             action: send)
-                                .help(localized("Send"))
-                                .accessibilityLabel(localized("Send"))
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
+                    draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
+                    placeholder: session.isTurnRunning ? localized("Queue a message") : localized("Message the agent"),
+                    onSubmit: send, onEmptyArrow: { direction in
+                        guard direction < 0, session.messageDraft.isEmpty, let last = session.transcript.lastUserMessage else { return false }
+                        session.messageDraft = last
+                        return true
+                    })
+                    .disabled(session.hasEnded)
+                    .onAppear { isMessageFocused = !session.hasEnded }
+                HStack(spacing: 10) {
+                    AgentAttachButton(draft: $session.messageDraft, isEnabled: !session.hasEnded)
+                    AgentModelControls(service: service, models: service.models(for: session), model: session.requestedModel ?? session.model,
+                        labelModel: answeringModel, effort: session.effort, chooseModel: { ref in
+                            do { try service.changeModel(of: session, to: ref); problem = nil }
+                            catch { problem = error.localizedDescription }
+                        }, chooseEffort: { effort in
+                            do { try service.changeEffort(of: session, to: effort); problem = nil }
+                            catch { problem = error.localizedDescription }
+                        }, isEnabled: !session.hasEnded)
+                    Spacer(minLength: 0)
+                    if session.isTurnRunning, session.messageDraft.isEmpty {
+                        AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
+                            .help(localized("Stop (Esc or ⌘.)"))
+                            .accessibilityLabel(localized("Stop"))
+                    } else {
+                        AgentRoundButton(symbol: "arrow.up",
+                            isEnabled: !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.hasEnded,
+                            action: send)
+                            .help(localized("Send"))
+                            .accessibilityLabel(localized("Send"))
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
-                .modifier(AgentDropTarget(draft: $session.messageDraft, isEnabled: !session.hasEnded))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .quaternarySystemFill)))
+            .modifier(AgentDropTarget(draft: $session.messageDraft, isEnabled: !session.hasEnded))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .padding(.top, 6)
     }
 
-    /// A refused message, such as one that starts with `/` while Claude Code loads Arch's skills, stays in the field.
+    /// The model that answered, when the session asked its tool for the tool's default model.
+    private var answeringModel: AIModelRef? {
+        guard let requested = session.requestedModel, requested.model.isEmpty,
+              let model = session.model, model.provider == requested.provider, !model.model.isEmpty else { return nil }
+        return model
+    }
+
+    /// A refused message or a changed mention stays in the field with its draft references.
     private func send() {
+        guard !session.hasEnded, !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if !session.messageMentionedTabs.isEmpty, !service.shareMentions(session.messageMentionedTabs, with: session) {
+            problem = localized("A mentioned tab changed or is no longer available. Choose it again with @.")
+            return
+        }
         do {
             try session.sendDraft()
             problem = nil
@@ -613,6 +601,7 @@ public struct AgentSessionPanel: View {
             problem = error.localizedDescription
         }
     }
+
 }
 
 /// One item of the transcript.
