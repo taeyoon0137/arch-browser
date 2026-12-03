@@ -1,4 +1,5 @@
 // The sidebar row that offers an app update the updater downloaded and prepared in the background (`docs/updates.md`).
+import Controls
 import SwiftUI
 
 /// An app update that is downloaded and ready to install: its version, and the action that installs it and relaunches Arch.
@@ -15,8 +16,6 @@ public struct ReadyAppUpdate {
 /// Relaunch to Update, above the bottom bar while an update is ready. Clicking it installs the update and relaunches Arch; otherwise the update installs when Arch quits.
 struct SidebarUpdateButton: View {
     let update: ReadyAppUpdate
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var isHovering = false
 
     var body: some View {
         Button(action: update.install) {
@@ -28,13 +27,8 @@ struct SidebarUpdateButton: View {
                 Text("Relaunch to Update", bundle: .module).font(.system(size: 14))
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering ? SidebarFill.hover.color(in: colorScheme) : .clear))
         }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
+        .buttonStyle(.archRow())
         .help(localized("Version \(update.version) is ready. Arch installs it when it relaunches or quits."))
         .accessibilityLabel(localized("Relaunch to Update"))
     }

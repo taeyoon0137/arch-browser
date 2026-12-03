@@ -1,6 +1,7 @@
 // The Library's History tab uses the window's Persona and the downloads list's row styles.
 import AppKit
 import ARCHEngine
+import Controls
 import History
 import SwiftUI
 
@@ -45,22 +46,7 @@ struct LibraryHistoryView: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SidebarView.rowSpacing) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                TextField(localized("Search History"), text: $model.query)
-                    .focused($isSearchFocused)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .onExitCommand { isSearchFocused = false }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(SidebarFill.field.color(in: colorScheme)))
+            ArchSearchField(localized("Search History"), text: $model.query, isFocused: $isSearchFocused)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(model.days) { day in
@@ -140,26 +126,21 @@ struct LibraryHistoryView: View, Equatable {
         window.openTab(url: entry.url)
     }
 
-    /// The sheet captures its model, so switching spaces cannot change the Persona being cleared.
+    /// The card captures its model, so switching spaces cannot change the Persona being cleared.
     private func confirmClear() {
-        guard let window = windowModel.nsWindow, window.attachedSheet == nil else { return }
+        guard let window = windowModel.nsWindow, !windowModel.showsSheetOrCard else { return }
         let ranges = LibraryHistoryClearRange.allCases
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 26), pullsDown: false)
-        picker.addItems(withTitles: ranges.map(\.title))
-        picker.setAccessibilityLabel(localized("Time Range"))
-        let alert = NSAlert()
-        alert.messageText = localized("Clear History")
+        let message: String
         if let persona = BrowserWindowModel.sheetName(ofPersona: model.persona, space: windowModel.currentSpace, among: windowModel.session.personas) {
-            alert.informativeText = localized("This removes pages last visited in the selected range from history and address suggestions in \(persona). This cannot be undone.")
+            message = localized("This removes pages last visited in the selected range from history and address suggestions in \(persona). This cannot be undone.")
         } else {
-            alert.informativeText = localized("This removes pages last visited in the selected range from history and address suggestions. This cannot be undone.")
+            message = localized("This removes pages last visited in the selected range from history and address suggestions. This cannot be undone.")
         }
-        alert.accessoryView = picker
-        alert.addButton(withTitle: localized("Clear History")).hasDestructiveAction = true
-        alert.addButton(withTitle: localized("Cancel"))
-        alert.beginSheetModal(for: window) { [model] response in
-            guard response == .alertFirstButtonReturn else { return }
-            model.clear(ranges[picker.indexOfSelectedItem])
+        let field = WindowCard.Field(id: "range", label: localized("Time Range"), kind: .choice(ranges.map(\.title), selected: 0))
+        WindowCards.show(.confirm(title: localized("Clear History"), message: message, action: localized("Clear History"), isDestructive: true,
+                                  symbol: "clock.arrow.circlepath", fields: [field]), on: window) { [model] answer in
+            guard let answer, answer.isAction, let index = answer.choice("range"), ranges.indices.contains(index) else { return }
+            model.clear(ranges[index])
         }
     }
 }
@@ -173,7 +154,6 @@ private struct LibraryHistoryRow: View, Equatable {
     let openWindow: () -> Void
     let delete: () -> Void
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isHovering = false
     @State private var icon: NSImage?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -216,13 +196,9 @@ private struct LibraryHistoryRow: View, Equatable {
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }
-            .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering ? SidebarFill.hover.color(in: colorScheme) : .clear))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
+        .buttonStyle(.archRow(.twoLine))
         .help(entry.url.absoluteString)
         .contextMenu {
             Button(Self.openTitle) { open(false) }

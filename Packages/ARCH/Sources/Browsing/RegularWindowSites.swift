@@ -1,13 +1,27 @@
+import AI
 import Foundation
 
 /// Hosts whose links from other apps skip small windows. This preference stays on this Mac.
+///
+/// An entry is a host, which matches itself, with `www.` and its `SiteEquivalents` group, or `*.` and a host, which also matches its subdomains. Lists saved before entries could name subdomains covered them, so the first launch with this build rewrites each such host as `*.` and the host once (`exactHostsKey`).
 struct RegularWindowSites {
     static let defaultsKey = "ARCHRegularWindowSites"
+    /// Set once the saved list uses `*.` for the entries that cover subdomains.
+    static let exactHostsKey = "ARCHRegularWindowSitesExactHosts"
     private(set) var hosts: [String]
 
     init(defaults: UserDefaults = .standard) {
         hosts = []
-        for text in defaults.stringArray(forKey: Self.defaultsKey) ?? [] { _ = add(text) }
+        let saved = defaults.stringArray(forKey: Self.defaultsKey) ?? []
+        let isFromEarlierBuild = !defaults.bool(forKey: Self.exactHostsKey)
+        for text in saved {
+            guard isFromEarlierBuild, !text.hasPrefix("*."), let host = Self.host(parsing: text) else { _ = add(text); continue }
+            _ = add(Self.isExactHost(host) ? host : "*." + host)
+        }
+        if isFromEarlierBuild {
+            if !saved.isEmpty { save(in: defaults) }
+            defaults.set(true, forKey: Self.exactHostsKey)
+        }
     }
 
     @discardableResult
@@ -23,10 +37,13 @@ struct RegularWindowSites {
 
     func contains(_ url: URL) -> Bool {
         guard let host = Self.host(from: url) else { return false }
-        return hosts.contains { site in
-            if host == site { return true }
-            let isAddress = site.contains(":") || site.split(separator: ".").allSatisfy { UInt8($0) != nil }
-            return site != "localhost" && !isAddress && host.hasSuffix("." + site)
+        return hosts.contains { entry in
+            if entry.hasPrefix("*.") {
+                let site = String(entry.dropFirst(2))
+                return host == site || host.hasSuffix("." + site)
+            }
+            if host == entry { return true }
+            return !Self.isExactHost(entry) && !Self.isExactHost(host) && SiteEquivalents.areSameSite(host, entry)
         }
     }
 
@@ -43,14 +60,21 @@ struct RegularWindowSites {
         return host
     }
 
+    /// The entry that `text` names: its host, or `*.` and its host when the text starts with `*.`, which an IP address or `localhost` drops since they have no subdomains.
     static func host(parsing text: String) -> String? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("*.") { text.removeFirst(2) }
+        let includesSubdomains = text.hasPrefix("*.")
+        if includesSubdomains { text.removeFirst(2) }
         if !text.contains("://"), !text.hasPrefix("["), text.filter({ $0 == ":" }).count > 1 {
             text = "[\(text)]"
         }
         let address = text.contains("://") ? text : "https://" + text
-        guard let url = URL(string: address), url.user == nil, url.password == nil else { return nil }
-        return host(from: url)
+        guard let url = URL(string: address), url.user == nil, url.password == nil, let host = host(from: url) else { return nil }
+        return includesSubdomains && !isExactHost(host) ? "*." + host : host
+    }
+
+    /// An IP address or `localhost`, which matches only itself.
+    private static func isExactHost(_ host: String) -> Bool {
+        host == "localhost" || host.contains(":") || host.split(separator: ".").allSatisfy { UInt8($0) != nil }
     }
 }

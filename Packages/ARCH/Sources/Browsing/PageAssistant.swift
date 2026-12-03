@@ -190,9 +190,9 @@ public final class PageAssistant: ObservableObject {
         session?.closePageQuestions(ofTab: id)
     }
 
-    /// The host, or the scheme for an address without one, such as a local file.
+    /// The host as `SiteEquivalents` compares sites, or the scheme for an address without one, such as a local file.
     private static func site(of url: URL) -> String {
-        url.host?.lowercased() ?? url.scheme ?? ""
+        SiteEquivalents.canonicalSite(of: url) ?? url.scheme ?? ""
     }
 
     // MARK: Instructions

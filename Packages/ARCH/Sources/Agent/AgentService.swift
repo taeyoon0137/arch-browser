@@ -962,6 +962,8 @@ import Foundation
         tools.approvals = approvals
         tools.answerWait = dependencies.answerWait ?? TimeInterval(settings.callAnswerSeconds)
         tools.approvalWindow = outsideApprovalWindow
+        tools.watchSecond = watchSecond
+        tools.handOffPlace = settings.handOffPlace
         tools.connectionID = connectionID
         tools.callID = callID
         // Deny and Stop on a session's card stops its turn; on an outside client's, it disconnects the client.
@@ -997,6 +999,8 @@ import Foundation
         /// Documents explicitly chosen through @; every snapshot must still match at submission.
         var reviewedDocuments: [AgentTabInfo] = []
         var readerExcerpt: AgentReaderExcerpt?
+        /// The tab selected in the composer's window, which the first message names when the session reaches it.
+        var viewedTabID: (() -> UUID?)?
         public var mode: AgentAccessLevel
         /// The user's tabs the session reaches; nil takes Settings' range.
         public var tabRange: AgentTabRange?
@@ -1217,6 +1221,7 @@ import Foundation
         let session = AgentSession(title: AgentSession.title(forTask: start.task), personaID: personaID, spaceID: spaceID, privateSessionID: start.privateSessionID, origin: start.origin, mode: mode,
                                    model: start.model, effort: start.effort, scope: scope, attachedTabIDs: tabs.map(\.id), tools: [])
         session.readerExcerpt = start.readerExcerpt
+        session.viewedTabID = start.viewedTabID
         session.tabRange = tabRange
         session.reportedTools = listedTools(for: session)
         let runner = try makeRunner(for: session)
@@ -1326,6 +1331,16 @@ import Foundation
             self.toolsDidChange(forSession: session.id)
         }
         session.describe = { [weak self] error in self?.describe(error) ?? (error.localizedDescription, .retry) }
+        // The viewed tab counts only when the session reaches it, as list_tabs with scope all would list it, and agents may read its site; it then reads as a listed tab.
+        session.viewedTabHandle = { [weak self, weak session] tabID in
+            guard let self, let session else { return nil }
+            let tools = self.toolHost()
+            let client = AgentToolClient(session: session, searchesHistory: false)
+            let tab = tools.reachableUserTabs(client).first { $0.id == tabID } ?? self.host.agentTabs(of: session.id).first { $0.id == tabID }
+            guard let tab, AgentPolicy.showsTitle(of: tab.url, allowsAI: tools.allowsAI) else { return nil }
+            if tab.agentOwnerID == nil { session.handles.listedUserTabIDs.insert(tab.id) }
+            return session.handles.tabs.handle(for: tab.id)
+        }
         session.switchRunner = { [weak self, weak session] in
             guard let self, let session else { return false }
             return try self.switchRunner(of: session)
@@ -1566,6 +1581,13 @@ import Foundation
         guard canChangeSettings else { return }
         settings.newSessionEffort = nil
         settings.hasNewSessionEffortDefault = false
+        save()
+    }
+
+    /// Settings ▸ AI ▸ Agents ▸ Show Pages Handed to You In, for the next `hand_to_user`.
+    public func setHandOffPlace(_ place: AgentHandOffPlace) {
+        guard canChangeSettings else { return }
+        settings.handOffPlace = place
         save()
     }
 

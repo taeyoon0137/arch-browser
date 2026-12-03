@@ -494,6 +494,269 @@ import Testing
         #expect(monitor.reports == [.permissionGranted([.camera]), .dialogAccepted(.confirm, message: "Sure?"), .dialogAccepted(.prompt, message: "Name?"),
                                     .dialogWaiting(.signInForAgent, message: "intranet.example")])
     }
+
+    /// hand_to_user's tab comes forward in the front main window, and the step's end puts that window back on the tab it showed, unless the user went elsewhere meanwhile.
+    @Test func aHandedTabGivesTheWindowBackOnlyWhileItStillShowsIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchHandOffFocus-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(testRegistry: registry, directory: directory)
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let mine = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
+        let other = session.openTab(url: URL(string: "https://example.org/other"), in: space.id, select: false)
+        window.selectTab(mine.id)
+        let host = BrowserAgentHost(session: session)
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/confirm")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let restore = try #require(host.showTabRestorably(handed.id))
+        #expect(window.selectedTabID == handed.id)
+        restore()
+        #expect(window.selectedTabID == mine.id && window.currentSpaceID == space.id)
+        // A window that left the handed tab stays where the user went.
+        let later = try #require(host.showTabRestorably(handed.id))
+        window.selectTab(other.id)
+        later()
+        #expect(window.selectedTabID == other.id)
+        // A tab the window already shows needs no restore.
+        window.selectTab(handed.id)
+        #expect(host.showTabRestorably(handed.id) == nil)
+    }
+
+    /// hand_to_user's agent tab shows in a small window of its own while the main window keeps its tab, and the step's end puts it back in its folder at its place, with the same page; the folder stays while the tab is away.
+    @Test func aHandedAgentTabShowsInASmallWindowAndReturnsToItsPlace() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchHandOffSmall-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(testRegistry: registry, directory: directory)
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let mine = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
+        window.selectTab(mine.id)
+        let host = BrowserAgentHost(session: session)
+        let taskOwner = AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: taskOwner))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        let folderID = try #require(tab.folderID)
+        let page = tab.webContents
+        // A tab of the user's keeps today's path.
+        #expect(host.handAgentTab(mine.id, to: .smallWindow) == nil && host.handAgentTab(mine.id, to: .agentPanel) == nil)
+
+        let putBack = try #require(host.handAgentTab(handed.id, to: .smallWindow))
+        let small = try #require(session.windows.first { $0.kind == .small })
+        #expect(small.selectedTabID == handed.id && tab.isInSmallWindow)
+        #expect(window.selectedTabID == mine.id && window.currentSpaceID == space.id)
+        // The folder stays while its only tab is away, and the agent still reaches the tab.
+        #expect(session.folders.contains { $0.id == folderID } && !BrowserSession.emptyAgentFolderIDs(in: session.folders, tabs: session.tabs).contains(folderID))
+        #expect(host.tabs(withIDs: [handed.id]).count == 1)
+        // A tab the agent opens meanwhile joins the folder after the handed tab.
+        let later = try #require(host.openAgentTab(at: URL(string: "https://example.org/next")!, engine: .webKit, for: taskOwner))
+        putBack()
+        #expect(!tab.isInSmallWindow && tab.folderID == folderID && tab.spaceID == space.id && tab.webContents === page)
+        #expect(session.tabs.filter { $0.folderID == folderID }.map(\.id) == [handed.id, later.id])
+        #expect(!session.windows.contains { $0 === small })
+        #expect(window.selectedTabID == mine.id)
+    }
+
+    /// A handed agent tab that the user moved to the main window meanwhile stays where the user put it.
+    @Test func aHandedAgentTabTheUserMovedStaysWhereTheUserPutIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchHandOffMoved-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(testRegistry: registry, directory: directory)
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let mine = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
+        window.selectTab(mine.id)
+        let host = BrowserAgentHost(session: session)
+        let taskOwner = AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: taskOwner))
+        _ = try #require(host.openAgentTab(at: URL(string: "https://example.org/next")!, engine: .webKit, for: taskOwner))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        let putBack = try #require(host.handAgentTab(handed.id, to: .smallWindow))
+        let small = try #require(session.windows.first { $0.kind == .small })
+        session.moveToMainWindow(small, destination: window)
+        let order = session.tabs.map(\.id)
+        #expect(window.selectedTabID == handed.id && !tab.isInSmallWindow)
+        putBack()
+        #expect(session.tabs.map(\.id) == order && window.selectedTabID == handed.id && !tab.isInSmallWindow)
+    }
+}
+
+extension AgentTabTests {
+    private func handOffSession(_ name: String) throws -> (BrowserSession, URL) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        return (try BrowserSession(testRegistry: registry, directory: directory), directory)
+    }
+
+    /// hand_to_user's agent tab in the agent panel: the panel holds the live page while the main window keeps its tab, the sidebar counts the tab as shown elsewhere, and the folder stays. An explicit selection in the window takes the page (window rule 2) and the panel shows the placeholder; the step's end leaves the tab where the user put it.
+    @Test func aHandedAgentTabShowsInTheAgentPanelUnderTheWindowRules() throws {
+        let (session, directory) = try handOffSession("ArchHandOffPanel")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let mine = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
+        window.selectTab(mine.id)
+        let host = BrowserAgentHost(session: session)
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        let folderID = try #require(tab.folderID)
+        let page = tab.webContents
+
+        let release = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        #expect(window.agentPanelTabID == handed.id && window.showsInAgentPanel(tab) && !window.showsPlaceholder(for: tab))
+        #expect(window.selectedTabID == mine.id && window.shows(mine) && window.isShownInAnotherWindow(tab))
+        #expect(session.window(showing: tab) === window && session.folders.contains { $0.id == folderID })
+        #expect(session.windows.allSatisfy { $0.kind == .main })
+
+        // A click on the tab's row selects it here, and the panel gives it up for the placeholder.
+        window.selectTab(handed.id)
+        #expect(window.shows(tab) && !window.showsInAgentPanel(tab) && window.showsPlaceholder(for: tab))
+        // Bring Back in the panel takes it back, and the pane shows the placeholder.
+        window.bringBack(tab, toAgentPanel: true)
+        #expect(window.showsInAgentPanel(tab) && !window.shows(tab) && window.showsPlaceholder(for: tab))
+        release()
+        #expect(window.agentPanelTabID == nil && window.shows(tab) && !window.showsPlaceholder(for: tab))
+        #expect(tab.folderID == folderID && tab.webContents === page)
+    }
+
+    /// The agent panel's hold ends when the panel hides, and the window that keeps the tab selected shows it again.
+    @Test func hidingTheAgentPanelGivesItsPageBack() throws {
+        let (session, directory) = try handOffSession("ArchHandOffPanelHide")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let host = BrowserAgentHost(session: session)
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        window.selectTab(handed.id)
+        let release = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        #expect(!window.shows(tab) && window.showsPlaceholder(for: tab))
+        window.hideAgentPanel()
+        #expect(window.agentPanelTabID == nil && window.shows(tab))
+        release()
+        #expect(window.shows(tab))
+    }
+
+    /// The agent panel's Open in Small Window: the panel lets go of the handed page before a small window of its own shows it, the tab keeps its folder, and the step's end closes the small window and puts the tab back in its folder, as the Small Window host does.
+    @Test func openInSmallWindowMovesTheHandedPageAndTheStepsEndPutsItBack() throws {
+        let (session, directory) = try handOffSession("ArchHandOffPanelMove")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let mine = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
+        window.selectTab(mine.id)
+        let host = BrowserAgentHost(session: session)
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        let folderID = try #require(tab.folderID)
+        let page = tab.webContents
+        let putBack = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        #expect(window.showsInAgentPanel(tab))
+
+        let small = try #require(session.moveAgentPanelTabToSmallWindow(tab, from: window))
+        #expect(window.agentPanelTabID == nil && !window.showsInAgentPanel(tab) && !window.showsPlaceholder(for: tab))
+        #expect(small.kind == .small && small.shows(tab) && session.window(showing: tab) === small)
+        #expect(session.windows.filter { $0.shows(tab) || $0.showsInAgentPanel(tab) }.count == 1)
+        #expect(tab.isInSmallWindow && tab.folderID == folderID && window.selectedTabID == mine.id && tab.webContents === page)
+        // A panel that holds no tab moves nothing.
+        #expect(session.moveAgentPanelTabToSmallWindow(tab, from: window) == nil)
+
+        putBack()
+        #expect(!tab.isInSmallWindow && tab.folderID == folderID && tab.spaceID == space.id && tab.webContents === page)
+        #expect(!session.windows.contains { $0 === small } && window.selectedTabID == mine.id)
+        #expect(session.agentTabsMovedFromPanel.isEmpty)
+    }
+
+    /// A second hand-off of a tab that one already holds shares it: the tab stays in the agent panel, and only the last hand-off to end lets it go.
+    @Test func aSecondHandOffOfTheSameTabKeepsItUntilTheLastEnds() throws {
+        let (session, directory) = try handOffSession("ArchHandOffTwice")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let host = BrowserAgentHost(session: session)
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        let first = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        let second = try #require(host.handAgentTab(handed.id, to: .smallWindow))
+        #expect(window.showsInAgentPanel(tab) && !tab.isInSmallWindow && session.windows.allSatisfy { $0.kind == .main })
+        first()
+        first()
+        #expect(window.agentPanelTabID == handed.id && window.showsInAgentPanel(tab))
+        second()
+        #expect(window.agentPanelTabID == nil && !window.showsInAgentPanel(tab))
+        // A new hand-off afterwards takes the tab again.
+        let third = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        #expect(window.showsInAgentPanel(tab))
+        third()
+        #expect(window.agentPanelTabID == nil)
+    }
+
+    /// Window rule 2's placeholder keeps the page's last look only while the window waits for the tab: Bring Back takes the page back with it, and the look goes; a closed tab's look goes too.
+    @Test func thePlaceholderKeepsTheLastLookOnlyWhileTheTabIsElsewhere() throws {
+        let (session, directory) = try handOffSession("ArchShownElsewhere")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let first = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let second = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let shared = session.openTab(url: URL(string: "https://example.org/shared"), in: space.id, select: false)
+        let other = session.openTab(url: URL(string: "https://example.org/other"), in: space.id, select: false)
+        let page = try #require(shared.webContents as? PageDouble)
+        page.viewportImage = NSImage(size: NSSize(width: 4, height: 4))
+        first.selectTab(shared.id)
+        second.selectTab(other.id)
+        // The second window takes the tab; the first keeps it selected behind the placeholder with its last look.
+        second.selectTab(shared.id)
+        #expect(second.shows(shared) && !first.shows(shared) && first.selectedTabID == shared.id)
+        #expect(first.showsPlaceholder(for: shared) && first.shownElsewhereImages[shared.id] != nil)
+        #expect(first.shownElsewhereNotice(for: shared) == localized("In use in another window"))
+        // Bring Back takes it at once, and the look goes; the second window now waits with its own.
+        first.bringBack(shared)
+        #expect(first.shows(shared) && first.shownElsewhereImages.isEmpty)
+        #expect(second.showsPlaceholder(for: shared) && second.shownElsewhereImages[shared.id] != nil)
+        // A tab that closes takes its look with it.
+        _ = session.closeTab(shared)
+        #expect(second.shownElsewhereImages.isEmpty)
+    }
+
+    /// A small window that another window takes its tab from closes, and the tab joins its list where it stood, so a handed agent tab the user brings back stays in its folder.
+    @Test func bringingBackASmallWindowsTabKeepsItInItsList() throws {
+        let (session, directory) = try handOffSession("ArchHandOffBringBack")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let host = BrowserAgentHost(session: session)
+        let taskOwner = AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: taskOwner))
+        let next = try #require(host.openAgentTab(at: URL(string: "https://example.org/next")!, engine: .webKit, for: taskOwner))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        window.selectTab(handed.id)
+        let putBack = try #require(host.handAgentTab(handed.id, to: .smallWindow))
+        let small = try #require(session.windows.first { $0.kind == .small })
+        #expect(window.showsPlaceholder(for: tab) && window.shownElsewhereNotice(for: tab) == localized("In use in another window"))
+        window.bringBack(tab)
+        #expect(!session.windows.contains { $0 === small } && window.shows(tab) && !tab.isInSmallWindow)
+        #expect(session.tabs.filter { $0.folderID == tab.folderID }.map(\.id) == [handed.id, next.id])
+        putBack()
+        #expect(window.shows(tab) && session.tabs.contains { $0 === tab })
+    }
 }
 
 /// Answers nothing; the tests give a challenge a sender only because one is required.
@@ -605,7 +868,9 @@ final class PageDouble: EngineWebContents {
     func executeJavaScriptWithoutUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {}
     func postPageScriptMessage(_ json: String, toWorld world: String) {}
     func readableContent(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {}
-    func captureViewport(completion: @escaping (NSImage?) -> Void) {}
+    /// What a viewport capture returns, which the placeholder of a page shown elsewhere keeps; nil for none.
+    var viewportImage: NSImage?
+    func captureViewport(completion: @escaping (NSImage?) -> Void) { completion(viewportImage) }
     func captureFullPage(completion: @escaping (NSImage?) -> Void) {}
     func createPDF(completion: @escaping (Result<Data, Error>) -> Void) {}
     func exitFullscreen() {}

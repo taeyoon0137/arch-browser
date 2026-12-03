@@ -1,6 +1,7 @@
 // The question popover asks about a page or selected text in a panel at the page's top trailing corner.
 // Continue as Agent Task sits beside Ask. The palette's Ask About This Page and the page menu's Ask About Selection open it.
 import AI
+import Controls
 import SwiftUI
 
 /// Shows the window's popover while it is open for the selected tab and no internal page covers the tab.
@@ -78,17 +79,18 @@ private struct PageQuestionPopover: View {
     private var questionField: some View {
         HStack(spacing: 4) {
             TextField(question.selection == nil ? localized("Ask a question about this page") : localized("Ask a question about the selection"), text: $draft)
-                .textFieldStyle(.roundedBorder)
                 .focused($isFieldFocused)
+                .archField(isFocused: isFieldFocused)
                 .reportsFocus(of: .question, isFocused: isFieldFocused)
                 .onSubmit(send)
                 .onExitCommand(perform: dismiss)
             ContinueAsAgentTaskButton(source: .init(tab: tab, documentID: question.documentID, questionID: question.id),
                                       draft: draft, exchanges: conversation.exchanges, selection: question.selection)
             if conversation.isAnswering {
-                SidebarIconButton(symbol: "stop.circle", label: localized("Stop Answering"), action: conversation.cancel)
+                // Send and Stop are the round button, as in the agent panel.
+                ArchIconButton(symbol: "stop.fill", label: localized("Stop Answering"), size: .small, isRound: true, action: conversation.cancel)
             } else {
-                SidebarIconButton(symbol: "arrow.up.circle", label: localized("Ask"), action: send)
+                ArchIconButton(symbol: "arrow.up", label: localized("Ask"), size: .small, isRound: true, action: send)
                     .disabled(text.isEmpty)
             }
         }

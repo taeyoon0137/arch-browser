@@ -7,6 +7,7 @@ import ARCHEngine
 import ARCHEngineChromium
 import ARCHEngineWebKit
 import Browsing
+import CEFBridge
 import Events
 import History
 import Hooks
@@ -63,8 +64,21 @@ import Terminal
     /// When Arch last became active. A link that arrives just after came with the activation the sending app gave Arch, so it counts as arriving in the background.
     private var becameActiveAt: Date?
     private static let askedDefaultBrowserKey = "ARCHAskedDefaultBrowser"
+    /// The menu commands that act on the app or open a window of their own, which a window card does not stop.
+    private static let windowIndependentActions: Set<Selector> = [#selector(showAbout), #selector(newWindow), #selector(newPrivateWindow), #selector(showSettings),
+                                                                  #selector(chooseAppearance(_:)), #selector(setAsDefaultBrowser), #selector(showTabCloseLog),
+                                                                  #selector(stopAllAgents), #selector(pasteAndMatchStyle(_:))]
+    /// The quit's questions on Arch's card, which AppKit's quit waits for (`applicationShouldTerminate`).
+    private lazy var quitConfirmation = QuitConfirmation(
+        work: { [weak self] in QuitConfirmation.Work(downloads: self?.session?.unfinishedDownloadCount ?? 0, runsProgram: TerminalWindowController.hasRunningProgram) },
+        ask: { [weak self] work, answer in self?.confirmStoppingWorkAtQuit(work, answer: answer) ?? answer(true) },
+        save: { [weak self] answer in self?.saveAtQuit(answer) ?? answer(true) })
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The terminal asks before a running program stops on Arch's card over its window.
+        TerminalWindowController.confirm = { window, title, message, action, answer in
+            WindowCards.show(.confirm(title: title, message: message, action: action), on: window) { answer($0?.isAction == true) }
+        }
         // The app's Application Support folder, which the session keeps its files and stores in (`BrowserSession.userDataDirectory`). Only `AIService.shared`, which views of several modules read, names it as well.
         let supportDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Arch")
         startWithProfile(in: supportDirectory)
@@ -75,49 +89,57 @@ import Terminal
         do {
             profileOwnership = try ProfileOwnership(directory: directory)
         } catch {
-            // Leave AppKit's launch callback before showing a modal alert. Incoming links can wait as at first launch.
+            // Leave AppKit's launch callback before asking. Incoming links can wait as at first launch.
             DispatchQueue.main.async { [weak self] in self?.offerProfileRetry(after: error, in: directory) }
             return
         }
         startSession(in: directory)
     }
 
+    /// Asks in Arch's card, in its own panel since no window is open yet, whether to try the data folder again or quit.
     private func offerProfileRetry(after error: Error, in directory: URL) {
         guard profileOwnership == nil, !isAbandoningLaunch else { return }
-        let alert = NSAlert()
+        let title: String
+        let message: String
         if let error = error as? POSIXError, error.code == .EWOULDBLOCK {
-            alert.messageText = localized("Another copy of Arch is open.")
-            alert.informativeText = localized("Quit the other copy of Arch, then click Try Again. Links sent to this copy open once it starts.")
+            title = localized("Another copy of Arch is open.")
+            message = localized("Quit the other copy of Arch, then click Try Again. Links sent to this copy open once it starts.")
         } else {
-            alert.messageText = localized("Arch couldn’t open its data folder.")
-            alert.informativeText = error.localizedDescription
+            title = localized("Arch couldn’t open its data folder.")
+            message = error.localizedDescription
         }
-        alert.addButton(withTitle: localized("Quit"))
-        alert.addButton(withTitle: localized("Try Again"))
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn {
-            startWithProfile(in: directory)
-        } else {
-            isAbandoningLaunch = true
-            pendingURLs.removeAll()
-            NSApp.terminate(nil)
+        let card = WindowCard(title: title, message: message, symbol: "exclamationmark.triangle.fill", tint: .orange,
+                              buttons: [WindowCard.Button(id: WindowCard.cancelID, title: localized("Quit")), WindowCard.Button(id: WindowCard.actionID, title: localized("Try Again"))],
+                              defaultButtonID: WindowCard.actionID, cancelButtonID: WindowCard.cancelID)
+        WindowCards.show(card, on: nil) { [weak self] answer in
+            // A card that ends without an answer ended because Arch quits already.
+            guard let answer, let self, profileOwnership == nil, !isAbandoningLaunch else { return }
+            if answer.isAction {
+                startWithProfile(in: directory)
+            } else {
+                isAbandoningLaunch = true
+                pendingURLs.removeAll()
+                NSApp.terminate(nil)
+            }
         }
     }
 
     private static let launchLog = Logger(subsystem: "xyz.taeyoon.arch", category: "Launch")
 
+    /// Says why Arch quits in its card, in its own panel since no window can open, and quits once the user closes it.
     private static func quit(afterSessionFailure error: Error) {
-        let alert = NSAlert()
-        alert.messageText = localized("Arch couldn’t start a browser engine.")
+        let message: String
         if case BrowserSession.SessionError.noEngineStarted = error {
-            alert.informativeText = localized("Neither Chromium nor WebKit could start, so Arch will quit. Reinstalling Arch may fix this. The system log lists the reason under Launch.")
+            message = localized("Neither Chromium nor WebKit could start, so Arch will quit. Reinstalling Arch may fix this. The system log lists the reason under Launch.")
         } else {
-            alert.informativeText = error.localizedDescription
+            message = error.localizedDescription
         }
-        alert.addButton(withTitle: localized("Quit"))
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-        NSApp.terminate(nil)
+        let card = WindowCard(title: localized("Arch couldn’t start a browser engine."), message: message, symbol: "exclamationmark.triangle.fill", tint: .orange,
+                              buttons: [WindowCard.Button(id: WindowCard.actionID, title: localized("Quit"))])
+        // A card that ends without an answer ended because Arch quits already.
+        WindowCards.show(card, on: nil) { answer in
+            if answer != nil { NSApp.terminate(nil) }
+        }
     }
 
     private func startSession(in supportDirectory: URL) {
@@ -174,6 +196,8 @@ import Terminal
         self.agents = agents
         PreferencesWindowController.agents = agents
         session.agents = agents
+        // The new-task greeting refreshes in the background, so a draft never changes it while it is shown.
+        AgentGreeting.shared.start(service: agents)
         // Grants with Watch Browser Events read the session's events through the outside view.
         agents.attach(events: session.events)
         agents.attachPrivateEvents(session.privateEvents)
@@ -316,49 +340,75 @@ import Terminal
         return nil
     }
 
-    /// Agent sessions end before Arch quits, so that their CLI processes and folders go and Codex's copies of their threads are deleted unless the user keeps them; Arch waits at most five seconds for them.
+    /// The quit's order (`QuitFlow`): ⌘Q asks on Arch's card before anything ends, and AppKit's own question goes ahead after the yes, or asks for a logout or restart and answers later.
+    private lazy var quitFlow = QuitFlow(confirmation: quitConfirmation, effects: QuitFlow.Effects(
+        endsSheetsAtTerminate: { (NSApp as? ARCHCEFApplication)?.endsSheetsAtTerminate = $0 },
+        endSheets: {
+            for window in NSApp.windows {
+                for _ in 0..<32 {
+                    guard let sheet = window.attachedSheet else { break }
+                    window.endSheet(sheet, returnCode: .cancel)
+                }
+            }
+        },
+        setQuitting: { [weak self] in self?.setQuitting($0) },
+        endAgents: { [weak self] ended in
+            guard let agents = self?.agents, agents.sessions.contains(where: { !$0.hasEnded }) else { return false }
+            Task { @MainActor in
+                await agents.endSessionsForQuit()
+                ended()
+            }
+            return true
+        },
+        reply: { NSApp.reply(toApplicationShouldTerminate: $0) }))
+
+    /// A quit from ⌘Q, the menu, or the last window closing (`ArchApplication.terminate`): asks first on Arch's card while every sheet and prompt stays as it was, so Cancel changes nothing, and calls `proceed` once the user agrees, or at once when nothing needs asking. Another quit while the question shows or the quit finishes does nothing.
+    func requestQuit(_ proceed: @escaping () -> Void) {
+        guard session != nil else { return proceed() }
+        quitFlow.requestQuit(proceed)
+    }
+
+    /// AppKit returned from `terminate`: the app does not quit, unless it waits for the agent sessions, so the next quit asks again.
+    func quitDidReturn() {
+        quitFlow.quitDidReturn()
+    }
+
+    /// After the user's yes, the tabs' prompts and Arch's other cards end without an answer, and the agent sessions end, so that their CLI processes and folders go and Codex's copies of their threads are deleted unless the user keeps them; Arch waits at most five seconds for them. A quit that did not come through `ArchApplication.terminate`, as a logout or restart, asks here and answers later; one that comes while ⌘Q's question shows takes the same answer.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard session != nil else {
             isAbandoningLaunch = true
             pendingURLs.removeAll()
             return .terminateNow
         }
-        guard let agents, agents.sessions.contains(where: { !$0.hasEnded }) else { return .terminateNow }
-        Task { @MainActor [weak self] in
-            await agents.endSessionsForQuit()
-            // `ArchApplication.terminate` cleared the flag when AppKit returned to it.
-            self?.setQuitting(true)
-            NSApp.reply(toApplicationShouldTerminate: true)
+        switch quitFlow.shouldTerminate() {
+        case .now: return .terminateNow
+        case .cancel: return .terminateCancel
+        case .later: return .terminateLater
         }
-        return .terminateLater
     }
 
-    /// Confirm interrupted work, then save while the user can still cancel quitting and keep working.
-    func confirmsQuit() -> Bool {
-        guard confirmsStoppingWorkAtQuit() else { return false }
-        guard let session, case let .failure(error) = session.saveNow() else { return true }
-        let alert = NSAlert()
-        alert.messageText = localized("Arch couldn’t save your session.")
-        alert.informativeText = localized("\(error.localizedDescription)\n\nIf you quit now, changes to your tabs, windows, and sidebar since the last save may be lost.")
-        alert.addButton(withTitle: localized("Keep Working"))
-        alert.addButton(withTitle: localized("Quit Without Saving")).hasDestructiveAction = true
-        NSApp.activate()
-        return alert.runModal() == .alertSecondButtonReturn
+    /// Saves while the user can still cancel quitting and keep working, and asks on Arch's card when saving fails.
+    private func saveAtQuit(_ answer: @escaping (Bool) -> Void) {
+        guard let session, case let .failure(error) = session.saveNow() else { return answer(true) }
+        let card = WindowCard(title: localized("Arch couldn’t save your session."),
+                              message: localized("\(error.localizedDescription)\n\nIf you quit now, changes to your tabs, windows, and sidebar since the last save may be lost."),
+                              symbol: "exclamationmark.triangle.fill", tint: .orange,
+                              buttons: [WindowCard.Button(id: WindowCard.actionID, title: localized("Quit Without Saving"), isDestructive: true),
+                                        WindowCard.Button(id: WindowCard.cancelID, title: localized("Keep Working"))],
+                              defaultButtonID: WindowCard.cancelID, cancelButtonID: WindowCard.cancelID)
+        showQuitCard(card, answer: answer)
     }
 
-    /// Quitting stops the downloads in progress or paused, which the next launch does not list, and a program running in the built-in terminal, so the user confirms first in one alert that names both, with the terminal brought forward while a program runs there, as closing the terminal's window asks. `ArchApplication` asks before it answers the tabs' prompts, so that Cancel leaves their cards showing. Closing the last main window quits through the same path.
-    private func confirmsStoppingWorkAtQuit() -> Bool {
-        let downloads = session?.unfinishedDownloadCount ?? 0
-        let runsProgram = TerminalWindowController.hasRunningProgram
-        guard downloads > 0 || runsProgram else { return true }
-        let alert = NSAlert()
-        alert.messageText = localized("Quit Arch?")
-        alert.informativeText = Self.quitWarning(downloads: downloads, runsProgram: runsProgram)
-        alert.addButton(withTitle: localized("Quit"))
-        alert.addButton(withTitle: localized("Cancel"))
-        if runsProgram { TerminalWindowController.bringForward() }
-        NSApp.activate()
-        return alert.runModal() == .alertFirstButtonReturn
+    /// Quitting stops the downloads in progress or paused, which the next launch does not list, and a program running in the built-in terminal, which comes forward, so the user confirms first in one card that names both.
+    private func confirmStoppingWorkAtQuit(_ work: QuitConfirmation.Work, answer: @escaping (Bool) -> Void) {
+        if work.runsProgram { TerminalWindowController.bringForward() }
+        showQuitCard(.confirm(title: localized("Quit Arch?"), message: Self.quitWarning(downloads: work.downloads, runsProgram: work.runsProgram), action: localized("Quit")),
+                     answer: answer)
+    }
+
+    /// Shows a quit question in Arch's own panel, in front of every window and any sheet on one, and before the panel's other cards, which wait behind it, and answers true for its action. A card that ends without an answer keeps Arch running.
+    private func showQuitCard(_ card: WindowCard, answer: @escaping (Bool) -> Void) {
+        WindowCards.show(card, on: nil, inFront: true) { answer($0?.isAction == true) }
     }
 
     /// What stops when Arch quits.
@@ -394,6 +444,8 @@ import Terminal
         if quitting {
             agents?.cancelQuestions()
             hooks?.proposalPrompt?.cancelAll()
+            // Arch's window cards end without an answer, as the tabs' prompts do, so none keeps the app from quitting.
+            WindowCards.dismissAll()
         }
     }
 
@@ -780,13 +832,12 @@ import Terminal
     @objc private func goBack() { session.activeWindow?.goBack() }
     @objc private func goForward() { session.activeWindow?.goForward() }
     @objc private func goHome() { session.activeWindow?.goHome() }
-    /// Uses the existing history scopes in a sheet on the browser, without opening another window.
+    /// Uses the existing history scopes in a card over the browser window, without opening another window.
     @objc private func clearHistory() {
         let target = session.historyTarget()
         guard let window = target.nsWindow else { return }
         window.makeKeyAndOrderFront(nil)
-        HistoryClearSheet.show(store: session.history, persona: target.personaID,
-                               personas: session.personas.map { HistoryPersona(id: $0.id, name: $0.name) }, in: window)
+        target.confirmClearHistory()
     }
     @objc private func clearSiteData() { session.activeWindow?.confirmClearSiteData() }
 
@@ -995,6 +1046,10 @@ import Terminal
     /// Toggles name their next action. Page commands use the active window; sidebar commands use the last main window.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let activeWindow = session?.activeWindow
+        // While a window card asks about the window that the commands act on, they wait; commands for the app or another window go on.
+        if let action = item.action, !WindowCards.allowsCommand(action, on: activeWindow?.nsWindow, windowIndependent: Self.windowIndependentActions) {
+            return false
+        }
         if activeWindow?.isPrivate == true {
             let unavailable: [Selector] = [#selector(newSpace), #selector(nextSpace), #selector(previousSpace),
                 #selector(newPersona), #selector(renamePersona), #selector(deletePersona), #selector(mergePersona),
@@ -1332,13 +1387,11 @@ import Terminal
         guard let window = session.lastMainWindow?.nsWindow, DefaultBrowser.canBecomeDefault,
               !defaults.bool(forKey: Self.askedDefaultBrowserKey), !DefaultBrowser.isDefault else { return }
         defaults.set(true, forKey: Self.askedDefaultBrowserKey)
-        let alert = NSAlert()
-        alert.messageText = localized("Set Arch as your default browser?")
-        alert.informativeText = localized("Links from other apps will open in Arch.")
-        alert.addButton(withTitle: localized("Set as Default"))
-        alert.addButton(withTitle: localized("Not Now"))
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.setAsDefaultBrowser() }
+        let card = WindowCard(title: localized("Set Arch as your default browser?"), message: localized("Links from other apps will open in Arch."), symbol: "globe",
+                              buttons: [WindowCard.Button(id: WindowCard.cancelID, title: localized("Not Now")), WindowCard.Button(id: WindowCard.actionID, title: localized("Set as Default"))],
+                              defaultButtonID: WindowCard.actionID, cancelButtonID: WindowCard.cancelID)
+        WindowCards.show(card, on: window) { [weak self] answer in
+            if answer?.isAction == true { self?.setAsDefaultBrowser() }
         }
     }
 }

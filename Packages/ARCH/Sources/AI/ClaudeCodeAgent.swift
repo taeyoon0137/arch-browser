@@ -372,7 +372,10 @@ struct ClaudeCodeStreamDecoder {
             }
             requestUsages = []
             defer { hasPassedInit = true }
-            return hasPassedInit ? [] : [.started(threadID: nil)]
+            var events: [AIAgentStreamEvent] = hasPassedInit ? [] : [.started(threadID: nil)]
+            // With a skill folder, `skills` names what the skill tool can call: Arch's, the user's, and the tool's bundled skills.
+            if check.session?.skills != nil { events.append(.skills(object["skills"] as? [String] ?? [])) }
+            return events
         case "stream_event":
             return streamEvent(object["event"] as? [String: Any] ?? [:])
         case "control_request":

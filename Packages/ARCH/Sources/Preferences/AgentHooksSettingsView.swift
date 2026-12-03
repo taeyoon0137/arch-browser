@@ -7,6 +7,7 @@
 import Agent
 import AI
 import Browsing
+import Controls
 import Events
 import Hooks
 import SwiftUI
@@ -106,30 +107,28 @@ struct AgentHooksPage: View {
         .sheet(item: $sheet) { draft in
             ScriptHookSheet(registry: registry, draft: draft, currentTab: currentTab) { sheet = nil }
         }
-        .confirmationDialog(localized("Allow this hook’s provider destinations?"), isPresented: Binding(get: { providerReview != nil }, set: { if !$0 { providerReview = nil } }),
-                            titleVisibility: .visible, presenting: providerReview) { review in
-            Button(localized("Allow")) { registry.approveProviders(review.providers, for: review.hook) }
-        } message: { review in
-            Text(review.description)
+        .windowCard(item: $providerReview, card: { review in
+            .confirm(title: localized("Allow this hook’s provider destinations?"), message: review.description, action: localized("Allow"), symbol: "network")
+        }) { review, answer in
+            if answer?.isAction == true { registry.approveProviders(review.providers, for: review.hook) }
         }
-        .confirmationDialog(localized("Delete \u{201C}\(deleting?.name ?? "")\u{201D}?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { hook in
-            Button(localized("Delete"), role: .destructive) { registry.remove(hook.id) }
-        } message: { _ in
-            Text("Arch deletes the hook and its script.", bundle: .module)
+        .windowCard(item: $deleting, card: { hook in
+            .confirm(title: localized("Delete \u{201C}\(hook.name)\u{201D}?"), message: localized("Arch deletes the hook and its script."),
+                     action: localized("Delete"), isDestructive: true, symbol: "trash")
+        }) { hook, answer in
+            if answer?.isAction == true { registry.remove(hook.id) }
         }
-        .confirmationDialog(localized("Delete this run\u{2019}s session?"), isPresented: Binding(get: { deletingSession != nil }, set: { if !$0 { deletingSession = nil } }),
-                            titleVisibility: .visible, presenting: deletingSession) { run in
-            Button(localized("Delete Session"), role: .destructive) {
-                shownSessions.remove(run)
-                runner.deleteKeptRuns(ofHookRuns: [run])
-            }
-        } message: { _ in
-            Text("Arch deletes the agent\u{2019}s transcript of this run. The run stays in the hook\u{2019}s last runs.", bundle: .module)
+        .windowCard(item: $deletingSession, card: { _ in
+            .confirm(title: localized("Delete this run\u{2019}s session?"), message: localized("Arch deletes the agent\u{2019}s transcript of this run. The run stays in the hook\u{2019}s last runs."),
+                     action: localized("Delete Session"), isDestructive: true, symbol: "trash")
+        }) { run, answer in
+            guard answer?.isAction == true else { return }
+            shownSessions.remove(run)
+            runner.deleteKeptRuns(ofHookRuns: [run])
         }
-        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button(localized("OK")) { message = nil }
-        }
+        .windowCard(item: $message, card: { message in
+            .notice(title: message, message: nil)
+        }) { _, _ in }
     }
 
     private func row(for hook: Hook) -> some View {
@@ -212,11 +211,9 @@ struct AgentHooksPage: View {
             Divider()
             Button(localized("Delete…"), role: .destructive) { deleting = hook }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            ArchMenuIcon(symbol: "ellipsis.circle", size: .small)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .archMenu(size: .small)
         .accessibilityLabel(localized("Hook Actions"))
         .help(localized("Hook Actions"))
     }
@@ -258,10 +255,10 @@ struct AgentHooksPage: View {
                 Button(isShown ? localized("Hide Session") : localized("Show Session")) {
                     if isShown { shownSessions.remove(run.id) } else { shownSessions.insert(run.id) }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.arch(.link, size: .small))
                 // Destructive, as the page's other deletions, and asking first, as an agent's Delete Session… does.
                 Button(localized("Delete Session\u{2026}"), role: .destructive) { deletingSession = run.id }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.arch(.destructive, size: .small))
             }
             .font(.subheadline)
             if isShown {

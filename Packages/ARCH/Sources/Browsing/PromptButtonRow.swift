@@ -1,4 +1,5 @@
-// A prompt card's buttons: standard large push buttons at the trailing end, the default one last, with a button that does not answer the question apart at the leading edge, or stacked across the card's width with the default one on top when they do not fit on a line and always in a compact card. While the card has the window's focus, the default button is the prominent one and takes Return, and the cancel button takes Escape. A destructive button is red and takes no key. A button that grants something stays dimmed until the card arms, and until then the cancel button takes no Escape (`PromptKeys.escapeWaits`).
+// A prompt card's buttons: Arch's text buttons (`ArchButtonStyle`) at the trailing end, the default one last, with a button that does not answer the question apart at the leading edge, or stacked across the card's width with the default one on top when they do not fit on a line and always in a compact card. While the card has the window's focus, the default button is the prominent one and takes Return, and the cancel button takes Escape; the others are secondary. A destructive button has the destructive look and takes no key. A button that grants something stays dimmed until the card arms, and until then the cancel button takes no Escape (`PromptKeys.escapeWaits`).
+import Controls
 import SwiftUI
 
 /// A `PromptCard`'s buttons.
@@ -11,6 +12,8 @@ struct PromptButtonRow: View {
     /// Whether the card has the window's focus, which binds the keys.
     let isActive: Bool
     let isArmed: Bool
+    /// What the card's fields hold, which a button that needs a field's text waits for.
+    var fieldValues: [String: String] = [:]
     let layout: PromptLayout
     var focus: FocusState<PromptFocus?>.Binding
     let answer: (PromptButton.ID) -> Void
@@ -50,23 +53,9 @@ struct PromptButtonRow: View {
             Text(button.title)
                 .frame(minWidth: 56, maxWidth: fillsWidth ? .infinity : nil)
         }
-        .controlSize(.large)
-        .modifier(PromptPushButtonStyle(isProminent: isDefault))
+        .buttonStyle(.arch(button.isDestructive ? .destructive : isDefault ? .prominent : .secondary, fillsWidth: fillsWidth))
         .keyboardShortcut(shortcut)
-        .disabled(button.needsArming && !isArmed)
+        .disabled((button.needsArming && !isArmed) || PromptKeys.lacksRequiredText(button, fieldValues: fieldValues))
         .focused(focus, equals: .button(button.id))
-    }
-}
-
-/// The default button's prominent style while the card has the focus, the standard bordered one otherwise.
-private struct PromptPushButtonStyle: ViewModifier {
-    let isProminent: Bool
-
-    func body(content: Content) -> some View {
-        if isProminent {
-            content.buttonStyle(.borderedProminent)
-        } else {
-            content.buttonStyle(.bordered)
-        }
     }
 }

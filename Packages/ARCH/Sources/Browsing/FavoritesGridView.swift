@@ -1,7 +1,9 @@
 // The favorites grid below the address pill: one tile per favorite of the window's Persona, which opens or selects the favorite's tab, previews it, or moves among the others.
+import AI
 import AppKit
 import ARCHEngine
 import Combine
+import Controls
 import SwiftUI
 
 /// The favorites grid's saved tile counts and metrics. Each row shares its width among its favorites; automatic additions use the column count from Settings ▸ Sidebar.
@@ -484,6 +486,7 @@ struct FavoriteTileView: View {
     var storedIcon: NSImage?
     private var tabID: UUID? { tab?.id }
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @State private var icon: NSImage?
     /// The icon address last requested, so that an icon arriving after the favorite moved to another site is dropped.
     @State private var iconURL: URL?
@@ -492,10 +495,10 @@ struct FavoriteTileView: View {
     var body: some View {
         // The selection lies over the tile's own fill and adds the step a tab row's selection adds, so in the dark appearance a selected tile stays apart from a hovered one. As with the selected row, only the light appearance lifts it.
         RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(SidebarFill.field.color(in: colorScheme))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SidebarFill.selected.color(in: colorScheme)).opacity(isActive ? 1 : 0))
+            .fill(controlColors.fieldFill(in: colorScheme))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(isActive ? 1 : 0))
             .shadow(color: .black.opacity(isActive && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 0.5)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SidebarFill.hover.color(in: colorScheme).opacity(isHovering && !isActive ? 1 : 0)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(controlColors.rowHoverFill(in: colorScheme).opacity(isHovering && !isActive ? 1 : 0)))
             .frame(maxWidth: .infinity)
             .frame(height: FavoriteTileLayout.height)
             .overlay {
@@ -556,7 +559,7 @@ struct FavoriteTileView: View {
     }
 
     private func takeTabIcon(_ reported: NSImage?) {
-        guard let reported, let page = tab?.url, let site = SiteIconStore.host(of: favorite.url), SiteIconStore.host(of: page) == site else { return }
+        guard let reported, let page = tab?.url, let site = SiteIconStore.host(of: favorite.url), let pageHost = SiteIconStore.host(of: page), SiteEquivalents.areSameSite(pageHost, site) else { return }
         iconURL = favorite.url
         icon = reported
     }

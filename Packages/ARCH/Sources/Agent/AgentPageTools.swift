@@ -89,7 +89,7 @@ extension AgentToolHost {
             return .outcome(Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not reveal field values.")))
         }
         let sentence = "Read field values, including passwords and payment details, in \(handle)"
-        let shown = localized("Read field values, including passwords and payment details, in “\(Self.pageName(tab.title, url: tab.url))”")
+        let shown = localized("Read field values, including passwords and payment details, in “\(Self.shownPageName(tab.title, url: tab.url))”")
         let card = await stepCard(sentence, ask: AgentAsk(rules: [.p15], isSensitive: true), tab: tab, handle: handle, client: client, state: state,
                                   element: nil, exactText: nil, typing: false, shown: shown)
         box?.approvalID = card.id

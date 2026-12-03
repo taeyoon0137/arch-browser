@@ -1,5 +1,6 @@
 import AgentControl
 import AI
+import Controls
 import SwiftUI
 
 /// Separate native permission and reach menus, shared by drafts and the fixed session header.
@@ -14,7 +15,7 @@ struct AgentAccessMenus: View {
     var usesAgentsPersona: Binding<Bool>? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             Menu {
                 Picker(localized("Mode"), selection: $mode) {
                     ForEach(AgentAccessLevel.allCases, id: \.self) { level in
@@ -26,10 +27,9 @@ struct AgentAccessMenus: View {
                     get: { service.settings.hasNewSessionModeDefault && service.newSessionMode == mode },
                     set: { if $0 { service.setNewSessionMode(mode) } else { service.clearNewSessionMode() } }))
                     .disabled(!service.canChangeSettings)
-            } label: { AgentMenuLabel(title: mode.localizedTitle) }
-            .fixedSize()
-            .modifier(AgentButtonHover(fitsLabel: true))
-            .agentMenuHitArea()
+            } label: { AgentMenuText(title: mode.localizedTitle) }
+            // The first menu of the line lines its text up with the panel's text above it.
+            .archMenu(size: .small, isInline: true)
             .help(localized("Mode"))
             if !isPrivate {
                 Text("·").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -46,15 +46,11 @@ struct AgentAccessMenus: View {
                         Divider()
                         Toggle(localized("Use the Agents Persona"), isOn: usesAgentsPersona)
                     }
-                } label: { AgentMenuLabel(title: title(for: range)) }
-                .modifier(AgentButtonHover(fitsLabel: true))
-                .agentMenuHitArea()
+                } label: { AgentMenuText(title: title(for: range)) }
+                .archMenu(size: .small, fitsLabel: false)
                 .help(localized("Tabs"))
             }
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .disabled(!isEnabled)
     }
 
@@ -85,27 +81,12 @@ struct AgentAccessMenus: View {
     }
 }
 
-/// Quiet secondary text, as the panel's earlier mode and model menus were.
-struct AgentMenuLabel: View {
+/// A text menu's label: Arch's small quiet menu label (`ArchMenuLabel`), with the whole title in its tooltip, since a long one truncates.
+struct AgentMenuText: View {
     let title: String
     var body: some View {
-        Text(title).lineLimit(1).truncationMode(.tail)
-            .font(.callout)
-        .foregroundStyle(.secondary)
-        .padding(AgentMenuHitArea.slop)
-        .contentShape(Rectangle())
-        .help(title)
+        ArchMenuLabel(title, size: .small).help(title)
     }
-}
-
-/// A menu's label carries the slop as padding, so the menu takes clicks around its text; the negative padding outside gives the room back, so the layout keeps the text's size.
-struct AgentMenuHitArea: ViewModifier {
-    static let slop: CGFloat = 6
-    func body(content: Content) -> some View { content.padding(-Self.slop) }
-}
-
-extension View {
-    func agentMenuHitArea() -> some View { modifier(AgentMenuHitArea()) }
 }
 
 /// Model and reasoning are independent hit targets on the existing attachment toolbar.
@@ -137,7 +118,7 @@ struct AgentModelControls: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             Menu {
                 Picker(localized("Model"), selection: Binding(get: { model }, set: { if let value = $0 { chooseModel(value) } })) {
                     ForEach(providerGroups, id: \.provider) { group in
@@ -154,18 +135,17 @@ struct AgentModelControls: View {
                     set: { service.setNewSessionModel($0 ? model : nil) }))
                     .disabled(!service.canChangeSettings || model == nil)
             } label: {
-                HStack(spacing: 4) {
-                    // The artwork has clear space around its mark; trimming it from the layout lines the mark up with the paperclip and the text.
-                    AgentProviderLogo(provider: provider).padding(.horizontal, -3)
-                    Text((labelModel ?? model).map(displayName) ?? localized("Model")).lineLimit(1).truncationMode(.tail)
+                ArchMenuLabel(size: .small) {
+                    HStack(spacing: 4) {
+                        // The artwork has clear space around its mark; trimming it from the layout lines the mark up with the paperclip and the text.
+                        AgentProviderLogo(provider: provider).padding(.horizontal, -3)
+                        Text((labelModel ?? model).map(displayName) ?? localized("Model"))
+                    }
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(AgentMenuHitArea.slop)
-                .contentShape(Rectangle())
             }
-            .modifier(AgentButtonHover(fitsLabel: true))
-            .agentMenuHitArea()
+            // A long model name truncates rather than pushing the reasoning menu out.
+            // Not inline: the menu keeps its full inset so its gap to Attach stays.
+            .archMenu(size: .small, fitsLabel: false)
             .accessibilityLabel(localized("Model"))
             .layoutPriority(1)
             Text("·").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -181,15 +161,10 @@ struct AgentModelControls: View {
                     get: { service.settings.hasNewSessionEffortDefault && service.settings.newSessionEffort == shownEffort },
                     set: { if $0 { service.setNewSessionEffort(shownEffort) } else { service.clearNewSessionEffort() } }))
                     .disabled(!service.canChangeSettings)
-            } label: { AgentMenuLabel(title: AgentModelPresentation.effortName(shownEffort)) }
-            .fixedSize()
-            .modifier(AgentButtonHover(fitsLabel: true))
-            .agentMenuHitArea()
+            } label: { AgentMenuText(title: AgentModelPresentation.effortName(shownEffort)) }
+            .archMenu(size: .small)
             .accessibilityLabel(localized("Effort"))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .disabled(!isEnabled || models.isEmpty)
         .task(id: source) {
             guard let source else {

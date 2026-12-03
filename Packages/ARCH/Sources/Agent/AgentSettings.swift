@@ -21,6 +21,24 @@ public enum AgentTabRange: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Where `hand_to_user` shows a page the agent opened, one of the session's own agent tabs, while the user acts in it. A tab of the user's always shows in the main window.
+public enum AgentHandOffPlace: String, Codable, CaseIterable, Sendable {
+    /// A small window of its own, leaving the main window as it was.
+    case smallWindow
+    /// Inside the agent panel, above the session's conversation and its card.
+    case agentPanel
+    /// The main window, which goes back to its earlier tab once the step ends.
+    case mainWindow
+
+    public var localizedTitle: String {
+        switch self {
+        case .smallWindow: return localized("Small Window")
+        case .agentPanel: return localized("Agent Panel")
+        case .mainWindow: return localized("Main Window")
+        }
+    }
+}
+
 public struct AgentSettings: Codable, Equatable, Sendable {
     /// Allow Outside Clients: whether `arch-cli` and `arch-mcp` may ask for grants. Off until the user turns it on.
     public var allowsOutsideClients = false
@@ -46,6 +64,8 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var hasNewSessionEffortDefault = false
     /// Let In-App Agents Search History: whether in-app sessions may call `search_history`, over the history of the session's Persona.
     public var inAppAgentsSearchHistory = false
+    /// Show Pages Handed to You In: where `hand_to_user` shows a page the agent opened.
+    public var handOffPlace = AgentHandOffPlace.smallWindow
     /// Keep Codex's Copy of Agent Conversations: deleting a session then leaves its thread in Codex's folder.
     public var keepsCodexCopy = false
     /// Let In-App Agents Use the Tool's Own MCP Servers: Claude Code sessions also load the servers the user connected to Claude Code, and their calls follow the session's mode: Read Only refuses them, Ask Before Acting asks on a card, and the other modes run them. On until the user turns it off.
@@ -67,7 +87,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, newSessionModel, newSessionEffort, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions
+        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, newSessionModel, newSessionEffort, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions, handOffPlace
         case outsideApprovalMinutes, inAppApprovalMinutes, callAnswerSeconds, toolServerStartSeconds, grantsAskForTouchID
         case hasNewSessionModeDefault, hasNewSessionTabRangeDefault, hasNewSessionEffortDefault
     }
@@ -91,6 +111,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         hasNewSessionEffortDefault = try container.decodeIfPresent(Bool.self, forKey: .hasNewSessionEffortDefault) ?? container.contains(.newSessionEffort)
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
+        handOffPlace = (try? container.decodeIfPresent(AgentHandOffPlace.self, forKey: .handOffPlace)) ?? .smallWindow
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
         instructions = try container.decodeIfPresent(String.self, forKey: .instructions) ?? ""
         siteInstructions = try container.decodeIfPresent([AgentSiteInstruction].self, forKey: .siteInstructions) ?? []
@@ -118,6 +139,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encode(hasNewSessionEffortDefault, forKey: .hasNewSessionEffortDefault)
         try container.encode(inAppAgentsSearchHistory, forKey: .inAppAgentsSearchHistory)
         try container.encode(keepsCodexCopy, forKey: .keepsCodexCopy)
+        try container.encode(handOffPlace, forKey: .handOffPlace)
         try container.encode(inAppAgentsUseToolServers, forKey: .inAppAgentsUseToolServers)
         try container.encode(instructions, forKey: .instructions)
         try container.encode(siteInstructions, forKey: .siteInstructions)

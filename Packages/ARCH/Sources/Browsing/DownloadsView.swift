@@ -2,6 +2,7 @@
 import Accessibility
 import AppKit
 import ARCHEngine
+import Controls
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -149,32 +150,32 @@ struct DownloadRowView: View {
                         Button(localized("Remove from List")) { session.removeDownload(entry) }
                     }
                     .font(.system(size: 11))
-                    .buttonStyle(.link)
+                    .buttonStyle(.arch(.link, size: .small))
                 }
             }
             Spacer(minLength: 0)
-            // A pair of buttons touches, as the address pill's do. A failed download starts a new attempt, which may begin again from the start, so it offers Retry rather than Resume.
+            // A pair of row buttons touches, as a tab row's do. A failed download starts a new attempt, which may begin again from the start, so it offers Retry rather than Resume.
             if entry.state == .inProgress {
                 HStack(spacing: 0) {
-                    SidebarIconButton(symbol: "pause.circle", label: localized("Pause"), action: entry.item.pause)
-                    SidebarIconButton(symbol: "xmark.circle", label: localized("Cancel"), action: entry.item.cancel)
+                    TabRowButton(symbol: "pause", label: localized("Pause"), help: localized("Pause"), action: entry.item.pause)
+                    TabRowButton(symbol: "xmark", label: localized("Cancel"), help: localized("Cancel"), action: entry.item.cancel)
                 }
             } else if entry.state == .paused {
                 HStack(spacing: 0) {
-                    SidebarIconButton(symbol: "play.circle", label: localized("Resume"), action: entry.item.resume)
-                    SidebarIconButton(symbol: "xmark.circle", label: localized("Cancel"), action: entry.item.cancel)
+                    TabRowButton(symbol: "play", label: localized("Resume"), help: localized("Resume"), action: entry.item.resume)
+                    TabRowButton(symbol: "xmark", label: localized("Cancel"), help: localized("Cancel"), action: entry.item.cancel)
                 }
             } else if entry.state == .failed, entry.canRetry {
                 HStack(spacing: 0) {
-                    SidebarIconButton(symbol: "arrow.clockwise.circle", label: localized("Retry"), action: entry.item.resume)
-                    SidebarIconButton(symbol: "xmark.circle", label: localized("Cancel"), action: entry.item.cancel)
+                    TabRowButton(symbol: "arrow.clockwise", label: localized("Retry"), help: localized("Retry"), action: entry.item.resume)
+                    TabRowButton(symbol: "xmark", label: localized("Cancel"), help: localized("Cancel"), action: entry.item.cancel)
                 }
             } else if entry.state == .completed, entry.fileURL != nil {
-                SidebarIconButton(symbol: "magnifyingglass.circle", label: localized("Show in Finder"), action: revealFile)
+                TabRowButton(symbol: "magnifyingglass", label: localized("Show in Finder"), help: localized("Show in Finder"), action: revealFile)
             }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering && opensFile ? SidebarFill.hover.color(in: colorScheme) : .clear))
+        .archRowFill(isHovering: isHovering && opensFile)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
         .onTapGesture(perform: openFile)

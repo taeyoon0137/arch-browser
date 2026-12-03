@@ -1,5 +1,6 @@
 // Read-only rows below the space's pinned items. Icons use the cookie-free shared loader.
 import ARCHEngine
+import Controls
 import SwiftUI
 
 struct RemoteTabsFolders: View {
@@ -46,8 +47,7 @@ private struct RemoteTabsFolderView: View {
                 .padding(.leading, 10)
                 .padding(.trailing, 6)
                 .frame(height: 36)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isHovering && !isDraggingTab ? SidebarFill.hover.color(in: colorScheme) : .clear))
+                .archRowFill(isHovering: isHovering && !isDraggingTab)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -107,8 +107,7 @@ private struct RemoteTabRow: View {
             .padding(.leading, 10)
             .padding(.trailing, 6)
             .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isHovering && !isDraggingTab ? SidebarFill.hover.color(in: colorScheme) : .clear))
+            .archRowFill(isHovering: isHovering && !isDraggingTab)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

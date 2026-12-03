@@ -1,9 +1,27 @@
 // A sidebar tab row holds its icon, inline name field, hover buttons, badges, shortcut numbers while Command is held, and the new-tab row.
-// Hover actions close, unload a pinned tab, or return a pinned tab to its saved page. The inline field renames a tab or folder.
+// Hover actions close, unload or delete a pinned tab, or return a pinned tab to its saved page. The inline field renames a tab or folder.
 import AI
 import AppKit
 import ARCHPrivateAPI
+import Controls
 import SwiftUI
+
+/// The buttons a tab's row shows under the pointer, in order.
+enum TabRowHoverButton: Hashable {
+    case goBackToSavedPage, close, unload, delete
+
+    /// A tab off its saved site first gets a back button (bookmark rule 3). A regular tab then gets its close button; a pinned tab an unload button while it has its page (bookmark rule 4), and always a delete button.
+    static func buttons(isPinned: Bool, isLoaded: Bool, isOffSavedSite: Bool) -> [TabRowHoverButton] {
+        var buttons: [TabRowHoverButton] = isOffSavedSite ? [.goBackToSavedPage] : []
+        if !isPinned {
+            buttons.append(.close)
+        } else {
+            if isLoaded { buttons.append(.unload) }
+            buttons.append(.delete)
+        }
+        return buttons
+    }
+}
 
 /// One tab's row in a space's list in the sidebar; `SpaceTabsView` places it.
 struct TabRowView: View {
@@ -14,6 +32,7 @@ struct TabRowView: View {
     @ObservedObject private var commandKey = CommandKeyState.shared
     @ObservedObject private var privateAPIFlags = PrivateAPIFlags.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @Environment(\.spaceTheme) private var theme
     @Environment(\.isDraggingTab) private var isDraggingTab
     @State private var isHovering = false
@@ -28,10 +47,10 @@ struct TabRowView: View {
     private var showsHover: Bool { isHovering && !isDraggingTab }
 
     private var fill: Color {
-        if isSelected { return SidebarFill.selected.color(in: colorScheme, isPrivate: theme.isPrivate) }
+        if isSelected { return controlColors.rowSelectedFill(in: colorScheme) }
         // The other panes of the split view on screen show a lighter selection. The dark selection is faint, so half of it would read as hover; there it sits halfway between hover and selected.
-        if windowModel.isInSplitViewOnScreen(tab) { return SidebarFill.selected.color(in: colorScheme, isPrivate: theme.isPrivate).opacity(colorScheme == .dark ? 0.7 : 0.5) }
-        return showsHover ? SidebarFill.hover.color(in: colorScheme, isPrivate: theme.isPrivate) : .clear
+        if windowModel.isInSplitViewOnScreen(tab) { return controlColors.rowSelectedFill(in: colorScheme).opacity(colorScheme == .dark ? 0.7 : 0.5) }
+        return showsHover ? controlColors.rowHoverFill(in: colorScheme) : .clear
     }
 
     var body: some View {
@@ -67,16 +86,21 @@ struct TabRowView: View {
             // The tab waits for the user's answer to a prompt, shown or not. It follows the title, so the close button's slot does not move it.
             TabPromptIndicator(prompts: session.prompts, tabID: tab.id)
             Spacer(minLength: 0)
-            // Show the close button under the pointer, after a back button while a pinned tab is off its saved site (bookmark rule 3); a pinned tab's close button unloads it and shows only while it has its page (bookmark rule 4). Otherwise, holding Command shows the row's ⌘-number shortcut in its place, and an unread tab shows a dot there.
+            // Show the close button under the pointer, after a back button while a pinned tab is off its saved site (bookmark rule 3). A pinned tab's row shows an unload button while it has its page (bookmark rule 4), then a delete button, which ⌘Z undoes (`TabRowHoverButton`). Otherwise, holding Command shows the row's ⌘-number shortcut in its place, and an unread tab shows a dot there.
             if showsHover {
                 HStack(spacing: 2) {
-                    if tab.isOffSavedSite, let saved = tab.savedPage {
-                        TabRowButton(symbol: "arrow.uturn.backward", label: localized("Go Back to Saved Page"), help: localized("Go Back to \(saved.url.absoluteString)")) { session.goBackToSavedPage(tab) }
-                    }
-                    if !tab.isPinned {
-                        TabRowButton(symbol: "xmark", label: localized("Close Tab"), help: localized("Close Tab")) { session.requestCloseTab(tab) }
-                    } else if tab.isLoaded {
-                        TabRowButton(symbol: "minus", label: localized("Unload Tab"), help: localized("Unload Tab")) { session.requestCloseTab(tab) }
+                    ForEach(TabRowHoverButton.buttons(isPinned: tab.isPinned, isLoaded: tab.isLoaded, isOffSavedSite: tab.isOffSavedSite && tab.savedPage != nil), id: \.self) { button in
+                        switch button {
+                        case .goBackToSavedPage:
+                            TabRowButton(symbol: "arrow.uturn.backward", label: localized("Go Back to Saved Page"),
+                                         help: localized("Go Back to \(tab.savedPage?.url.absoluteString ?? "")")) { session.goBackToSavedPage(tab) }
+                        case .close:
+                            TabRowButton(symbol: "xmark", label: localized("Close Tab"), help: localized("Close Tab")) { session.requestCloseTab(tab) }
+                        case .unload:
+                            TabRowButton(symbol: "minus", label: localized("Unload Tab"), help: localized("Unload Tab")) { session.requestCloseTab(tab) }
+                        case .delete:
+                            TabRowButton(symbol: "xmark", label: localized("Delete Tab"), help: localized("Delete Tab")) { session.requestDeleteTab(tab) }
+                        }
                     }
                 }
             } else if commandKey.showsShortcuts, let number = windowModel.shortcutNumber(for: tab) {
@@ -233,9 +257,9 @@ struct SidebarNameField: View {
 
     var body: some View {
         TextField(placeholder, text: $draftName)
-            .textFieldStyle(.plain)
-            .font(.system(size: 14))
             .focused($isFocused)
+            // Arch's field, reaching past the name so the name stays where the row showed it.
+            .archField(.row, isFocused: isFocused, isInline: true)
             .onSubmit(commit)
             .onExitCommand {
                 isFinished = true
@@ -412,29 +436,15 @@ public final class CommandKeyState: ObservableObject {
     }
 }
 
-/// A round button at the end of a tab row under the pointer, such as Close Tab or the way back to a pinned tab's saved page.
+/// A button at the end of a tab or folder row, such as Close Tab or the way back to a pinned tab's saved page: Arch's small icon button (`ArchIconButton`), the same as a Space's options button and the agent panel's row buttons.
 struct TabRowButton: View {
     let symbol: String
     let label: String
     let help: String
     let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.spaceTheme) private var theme
-    @State private var isHovering = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(isHovering ? SidebarFill.buttonHover.color(in: colorScheme, isPrivate: theme.isPrivate) : .clear))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .onHover { isHovering = $0 }
-        .help(help)
-        .accessibilityLabel(label)
+        ArchIconButton(symbol: symbol, label: label, help: help, size: .small, action: action)
     }
 }
 
@@ -467,9 +477,6 @@ struct TabIconView: View {
 /// The New Tab row in a space's list in the sidebar, which runs `action`; `SpaceTabsView` has it open the command palette.
 struct NewTabButton: View {
     let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.spaceTheme) private var theme
-    @State private var isHovering = false
 
     var body: some View {
         Button(action: action) {
@@ -482,13 +489,8 @@ struct NewTabButton: View {
                     .font(.system(size: 14))
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering ? SidebarFill.hover.color(in: colorScheme, isPrivate: theme.isPrivate) : .clear))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .onHover { isHovering = $0 }
+        // The sidebar's tool row: secondary text on the row's fills.
+        .buttonStyle(.archRow(isSecondary: true))
     }
 }

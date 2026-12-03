@@ -20,6 +20,8 @@ public final class TerminalWindowController: NSWindowController, NSWindowDelegat
     private var shellHasExited = false
     /// Whether the user confirmed closing the window while a program runs.
     private var closesWithRunningProgram = false
+    /// Whether the close question shows.
+    private var isAskingToClose = false
     /// A command that `show(typing:)` types once the new shell's output has paused, which is when its prompt shows.
     private var pendingTyping: Data?
     private var typingWork: DispatchWorkItem?
@@ -30,7 +32,12 @@ public final class TerminalWindowController: NSWindowController, NSWindowDelegat
         scrollView.backgroundColor = .textBackgroundColor
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 460), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = localized("Terminal")
-        window.contentView = scrollView
+        // The scroll view sits in a plain container, so that a card's layer over the window lies beside it rather than inside its clip view.
+        let container = NSView(frame: window.contentLayoutRect)
+        scrollView.frame = container.bounds
+        scrollView.autoresizingMask = [.width, .height]
+        container.addSubview(scrollView)
+        window.contentView = container
         window.contentMinSize = NSSize(width: 320, height: 160)
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -117,12 +124,20 @@ public final class TerminalWindowController: NSWindowController, NSWindowDelegat
 
     // MARK: Closing
 
-    /// A program that runs in front, such as a tool in the middle of a sign-in, ends with the window, so the user confirms first.
+    /// What the app asks with before a program in the terminal stops: the window, the question, the explanation, and the button that goes ahead, then whether the user chose it. The app sets it at launch to show its own card over the window; this module cannot draw it.
+    public typealias Confirmation = (_ window: NSWindow, _ title: String, _ message: String, _ action: String, _ answer: @escaping (Bool) -> Void) -> Void
+
+    /// How the terminal asks before closing its window over a running program. Without it, the window closes without asking.
+    public static var confirm: Confirmation?
+
+    /// A program that runs in front, such as a tool in the middle of a sign-in, ends with the window, so the user confirms first. A second close while the question shows waits for it.
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard terminal?.hasRunningProgram == true, !closesWithRunningProgram else { return true }
-        let alert = Self.runningProgramAlert(message: localized("Close the terminal?"), action: localized("Close"))
-        alert.beginSheetModal(for: sender) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
+        guard terminal?.hasRunningProgram == true, !closesWithRunningProgram, let confirm = Self.confirm else { return true }
+        guard !isAskingToClose else { return false }
+        isAskingToClose = true
+        confirm(sender, localized("Close the terminal?"), Self.runningProgramWarning, localized("Close")) { [weak self] closes in
+            self?.isAskingToClose = false
+            guard closes else { return }
             self?.closesWithRunningProgram = true
             sender.performClose(nil)
         }
@@ -148,13 +163,13 @@ public final class TerminalWindowController: NSWindowController, NSWindowDelegat
         instance?.window?.makeKeyAndOrderFront(nil)
     }
 
-    /// Builds the confirmation alert shown before ending a foreground terminal program.
-    private static func runningProgramAlert(message: String, action: String) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.informativeText = localized("The program running in the terminal will stop.")
-        alert.addButton(withTitle: action)
-        alert.addButton(withTitle: localized("Cancel"))
-        return alert
+    /// The terminal window while it shows, over which the quit question asks while a program runs there.
+    public static var window: NSWindow? {
+        instance?.window
+    }
+
+    /// What the close question says stops.
+    private static var runningProgramWarning: String {
+        localized("The program running in the terminal will stop.")
     }
 }

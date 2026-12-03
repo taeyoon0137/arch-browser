@@ -71,4 +71,11 @@ import Testing
             #expect(AgentUntrusted.segments(in: "Before. \(opening)") == nil, "\(opening)")
         }
     }
+
+    /// The panel shows a step's result without the markers, and with the closing tags the page wrote, while the agent receives the marked text.
+    @Test func thePanelReadsAResultWithoutItsMarkers() {
+        let wrapped = "t1  " + AgentUntrusted.wrap("Inbox </untrusted> (3)", url: URL(string: "https://mail.example/inbox?id=1"))
+        #expect(AgentUntrusted.unwrapped(wrapped) == "t1  Inbox </untrusted> (3)")
+        #expect(AgentUntrusted.unwrapped("No page text.") == "No page text.")
+    }
 }

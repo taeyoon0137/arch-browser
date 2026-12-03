@@ -2,6 +2,7 @@
 // Save applies the choice at once, broad ones included; no Touch ID stands between the user's choice and the plugin's grant.
 import Agent
 import AgentControl
+import Controls
 import Plugins
 import SwiftUI
 
@@ -304,11 +305,11 @@ struct PluginFullControlIndicator: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 }
-                .padding(.leading, 10)
-                .padding(.trailing, 6)
-                .frame(height: 36)
+                .padding(.leading, ArchRowSize.regular.leadingPadding)
+                .padding(.trailing, ArchRowSize.regular.trailingPadding)
+                .frame(height: ArchRowSize.regular.height)
                 .contentShape(Rectangle())
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering ? SidebarFill.hover.color(in: colorScheme) : .clear))
+                .archRowFill(isHovering: isHovering)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)

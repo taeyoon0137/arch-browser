@@ -24,7 +24,7 @@ public enum SyncRecordType: String, CaseIterable, Hashable, Sendable {
         case .setting: [.value]
         case .plugin: [.persona, .pluginID, .manifestID, .name, .kind, .source, .enabled, .settings, .grant, .engine, .counterpartID]
         case .remoteTabs: [.persona, .space, .deviceID, .deviceName, .tabs]
-        case .siteRule: [.host, .pathPrefix, .persona, .space, .window]
+        case .siteRule: [.host, .exactHost, .pathPrefix, .persona, .space, .window]
         }
     }
 
@@ -39,7 +39,7 @@ public enum SyncRecordType: String, CaseIterable, Hashable, Sendable {
         case .tab: [[.space, .folder, .order], [.url, .title]]
         case .plugin: [[.pluginID, .manifestID, .kind, .source, .grant, .engine, .counterpartID]]
         case .remoteTabs: [[.persona, .space, .deviceID, .deviceName, .tabs]]
-        case .siteRule: [[.host, .pathPrefix], [.persona, .space, .window]]
+        case .siteRule: [[.host, .exactHost, .pathPrefix], [.persona, .space, .window]]
         case .persona, .space, .setting: []
         }
     }
@@ -74,6 +74,8 @@ public enum SyncField: String, CaseIterable, Hashable, Sendable {
     case deviceName
     case tabs
     case host
+    /// A site rule's own `host` followed by its `pathPrefix` when the rule matches only that host. A rule without it, or whose host and prefix no longer equal it because an earlier build changed either without knowing this field, also covers the host's subdomains, as every rule did before (`docs/sync.md`, Schema versions).
+    case exactHost
     case pathPrefix
     case window
 }

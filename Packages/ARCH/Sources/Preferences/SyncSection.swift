@@ -102,11 +102,12 @@ struct SyncSection: View {
             Section {
                 Button(localized("Delete iCloud Data…"), role: .destructive) { confirmsDeletion = true }
                     .disabled(!state.canDelete)
-                    .confirmationDialog(localized("Delete Arch’s iCloud Data?"), isPresented: $confirmsDeletion, titleVisibility: .visible) {
-                        Button(localized("Delete iCloud Data"), role: .destructive) { Task { await controller.deleteCloudData() } }
-                        Button(localized("Cancel"), role: .cancel) {}
-                    } message: {
-                        Text("This removes Arch’s synced data from iCloud and turns off sync on your Macs. Each Mac keeps its local sidebar and settings.", bundle: .module)
+                    .windowCard(isPresented: $confirmsDeletion, card: {
+                        .confirm(title: localized("Delete Arch’s iCloud Data?"),
+                                 message: localized("This removes Arch’s synced data from iCloud and turns off sync on your Macs. Each Mac keeps its local sidebar and settings."),
+                                 action: localized("Delete iCloud Data"), isDestructive: true, symbol: "icloud.slash")
+                    }) { answer in
+                        if answer?.isAction == true { Task { await controller.deleteCloudData() } }
                     }
             }
         }

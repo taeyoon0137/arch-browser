@@ -1,5 +1,6 @@
 // The bottom-left button opens the library and pushes the sidebar aside. Downloads and history share the top of the panel, with other tools below. The button shows download progress and a badge for unseen finished downloads.
 import AppKit
+import Controls
 import SwiftUI
 
 /// A library column with room for the window buttons. The library button stays in its sidebar position, under the pointer.
@@ -92,6 +93,7 @@ struct LibraryView: View {
 struct LibrarySectionHeader: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @Environment(\.sidebarIsFloating) private var isFloating
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -115,7 +117,7 @@ struct LibrarySectionHeader: View {
                 let isLeft = isLeading == (layoutDirection == .leftToRight)
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .inset(by: 1)
-                    .fill(SidebarFill.selected.color(in: colorScheme))
+                    .fill(controlColors.rowSelectedFill(in: colorScheme))
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: isLeft ? 0 : width)
                     // The selection moves independently of the contents' crossfade.
@@ -127,7 +129,7 @@ struct LibrarySectionHeader: View {
         }
         // Match the address and search field; the selected surface is its one-point inset.
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .fill(SidebarFill.field.color(in: colorScheme)))
+            .fill(controlColors.fieldFill(in: colorScheme)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Library"))
         .disabled(!isActiveHost)
@@ -197,9 +199,6 @@ struct LibraryToolRow: View {
     let symbol: String
     let title: String
     let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovering = false
 
     var body: some View {
         Button(action: action) {
@@ -212,14 +211,8 @@ struct LibraryToolRow: View {
                     .font(.system(size: 14))
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering && isEnabled ? SidebarFill.hover.color(in: colorScheme) : .clear))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .onHover { isHovering = $0 }
+        .buttonStyle(.archRow(isSecondary: true))
     }
 }
 
@@ -231,8 +224,6 @@ struct LibraryButton: View {
     let activityOnly: Bool
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.sidebarIsFloating) private var isFloating
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var isHovering = false
 
     init(session: BrowserSession, activityOnly: Bool = false) {
         self.session = session
@@ -282,8 +273,8 @@ struct LibraryButton: View {
                     }
                 }
             }
-            .frame(width: 30, height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(windowModel.isLibraryVisible ? SidebarFill.buttonOn.color(in: colorScheme) : isHovering ? SidebarFill.buttonHover.color(in: colorScheme) : .clear))
+            // The badge sits on the button's corner, not the symbol's.
+            .frame(width: ArchButtonSize.regular.iconWidth, height: ArchButtonSize.regular.height)
             .overlay(alignment: .topTrailing) {
                 if !downloads.isDownloading, !session.unseenDownloadIDs.isEmpty {
                     Text("\(session.unseenDownloadIDs.count)")
@@ -296,11 +287,9 @@ struct LibraryButton: View {
                         .offset(x: 3, y: -2)
                 }
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(windowModel.isLibraryVisible ? .primary : .secondary)
-        .onHover { isHovering = $0 }
+        // The sidebar's toolbar icon button, on while the library is open.
+        .buttonStyle(.arch(.icon(isOn: windowModel.isLibraryVisible)))
         .help(session.menuShortcut("toggleDownloads").map { "\(label) (\($0))" } ?? label)
         .accessibilityLabel(label)
         .accessibilityValue(accessibilityValue)

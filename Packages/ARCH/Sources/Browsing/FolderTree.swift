@@ -131,18 +131,23 @@ import Foundation
         func add(_ folder: TabFolder, depth: Int) {
             // An agent's internal tabs have no rows, and an agent folder that holds only such tabs has none either.
             let inside = tabs(inside: folder.id)
-            if folder.isAgentFolder, !inside.isEmpty, !inside.contains(where: \.isListedInSidebar) { return }
+            if folder.isAgentFolder, !inside.isEmpty, !inside.contains(where: Self.hasRow) { return }
             rows.append(.folder(folder, depth: depth))
             if folder.id == hiddenID { return }
             if folder.isCollapsed {
-                rows += inside.filter { $0.isListedInSidebar && shows($0) }.map { .tab($0, depth: depth + 1) }
+                rows += inside.filter { Self.hasRow($0) && shows($0) }.map { .tab($0, depth: depth + 1) }
             } else {
                 subfolders(of: folder.id).forEach { add($0, depth: depth + 1) }
-                rows += tabs(inFolder: folder.id).filter(\.isListedInSidebar).map { .tab($0, depth: depth + 1) }
+                rows += tabs(inFolder: folder.id).filter(Self.hasRow).map { .tab($0, depth: depth + 1) }
             }
         }
         topFolders(in: spaceID, pinned: pinned).forEach { add($0, depth: 0) }
         return rows + tabsOutsideFolders(in: spaceID, pinned: pinned).map { .tab($0, depth: 0) }
+    }
+
+    /// Whether a folder's tab has a row: a listed tab, or a folder's tab that `hand_to_user` shows in a small window for the while, which keeps its row, dimmed as shown elsewhere, and its folder with it.
+    static func hasRow(_ tab: Tab) -> Bool {
+        tab.isListedInSidebar || (tab.isInSmallWindow && tab.folderID != nil && !tab.isHiddenAgentTab)
     }
 
     /// Empty child rows follow the displayed outline, including a drag's uncommitted slot.

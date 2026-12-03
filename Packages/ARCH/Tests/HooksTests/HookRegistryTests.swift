@@ -41,6 +41,13 @@ import Testing
         #expect(!HookTrigger.addressChanged(changes: .newHost).matches(sameHost))
         #expect(HookTrigger.addressChanged(changes: .newHost).matches(newHost))
         #expect(HookTrigger.addressChanged(changes: .any).matches(sameHost))
+        // Another subdomain is a new site; only the hosts of one `SiteEquivalents` group are one.
+        func movesToNewSite(from previous: String, to host: String) -> Bool {
+            HookTrigger.addressChanged(changes: .newHost).matches(event(.addressChanged(tab: harness.tab("/b", host: host), previousURL: URL(string: previous))))
+        }
+        #expect(movesToNewSite(from: "https://a.example.com/", to: "b.example.com"))
+        #expect(!movesToNewSite(from: "https://api.slack.com/apps", to: "app.slack.com"))
+        #expect(movesToNewSite(from: "https://slack.com/", to: "app.slack.com"))
 
         #expect(HookTrigger.titleChanged(sources: [.page]).matches(event(.titleChanged(tab: tab, source: .page))))
         #expect(!HookTrigger.titleChanged(sources: [.page]).matches(event(.titleChanged(tab: tab, source: .suggested))))

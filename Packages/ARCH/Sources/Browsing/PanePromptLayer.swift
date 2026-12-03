@@ -92,7 +92,8 @@ struct PanePromptLayer: View {
             sync()
             syncPanel()
         }
-        // A file chooser's panel waits while the window shows another sheet, as another pane's panel or the print panel.
+        // A file chooser's panel waits while the window shows another sheet, as another pane's panel or the print panel, or one of Arch's window cards.
+        .onReceive(windowModel.windowCards.$entries.map(\.isEmpty).removeDuplicates().receive(on: DispatchQueue.main)) { _ in syncPanel() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { notification in
             guard notification.object as? NSWindow === windowModel.nsWindow else { return }
             syncPanel()
@@ -191,11 +192,12 @@ struct PanePromptLayer: View {
 
     // MARK: File choosers
 
-    /// Shows the panel of the pane's file chooser as a sheet on the window once the window shows no other sheet, and ends it with Cancel once the pane should no longer show it, as when its tab leaves the screen or the prompt ended without the user. A panel cannot wait to show again, so the page gets no file and can ask again.
+    /// Shows the panel of the pane's file chooser as a sheet on the window once the window shows no other sheet or window card, and ends it with Cancel once the pane should no longer show it, as when its tab leaves the screen or the prompt ended without the user. A panel cannot wait to show again, so the page gets no file and can ask again.
     private func syncPanel() {
         let next = target?.panel == nil ? nil : target
         if shownPanel != nil, shownPanel?.id != next?.id { endPanel() }
-        guard let next, shownPanel == nil, prompts.isAccepting, let panel = next.panel, let window = windowModel.nsWindow, window.attachedSheet == nil else { return }
+        guard let next, shownPanel == nil, prompts.isAccepting, let panel = next.panel, let window = windowModel.nsWindow, window.attachedSheet == nil,
+              !WindowCards.isShowing(on: window) else { return }
         shownPanel = next
         panel.beginSheetModal(for: window) { [prompts] response in
             if shownPanel?.id == next.id { shownPanel = nil }

@@ -42,7 +42,8 @@ import Testing
         #expect(defaults.count == 1)
         let allow = try #require(defaults.first)
         #expect(allow.title == catalogText("Allow"))
-        #expect(allow.bezelStyle == .push)
+        // Drawn as Arch's prominent text button, not a system push button.
+        #expect(!allow.isBordered)
         #expect(allow.keyEquivalentModifierMask.isEmpty)
         #expect(!allow.acceptsFirstResponder)
 

@@ -59,6 +59,25 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         }
     }
 
+    @Test func refusesArchsDataFolderAFolderHoldingItAndItsPluginFolderBeforeCopying() async throws {
+        let manager = manager()
+        let installed = folder.url.appendingPathComponent("Plugins/Other/Sample", isDirectory: true)
+        try FileManager.default.createDirectory(at: installed.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sampleFolder, to: installed)
+        for source in [folder.url, folder.url.deletingLastPathComponent(), installed] {
+            let name = source.lastPathComponent
+            await #expect(throws: PluginError.invalidPackage("\u{201C}\(name)\u{201D} is Arch\u{2019}s data folder, holds it, or lies in its plugin folder, so Arch does not install it. Choose the plugin\u{2019}s own folder, .zip archive, or .crx file.")) {
+                try await manager.stage(source)
+            }
+        }
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: manager.stagingDirectory.path)) ?? []).isEmpty)
+        // A folder elsewhere in the data folder, as the other tests' packages are, still stages.
+        let elsewhere = folder.url.appendingPathComponent("Packages/Sample", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: sampleFolder, to: elsewhere)
+        #expect(try await manager.stage(elsewhere).manifest.id == sampleID)
+    }
+
     @Test func refusesPackagesArchCannotRun() async throws {
         let manifest = #"{"id": "org.example.bad", "name": "Bad", "version": "1", "apiVersion": 1, "summary": "Bad.""#
         let cases: [(String, [String: String], PluginError)] = [

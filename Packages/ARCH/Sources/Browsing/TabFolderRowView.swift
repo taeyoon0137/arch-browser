@@ -2,6 +2,7 @@
 // Folder and tab rows share the Move to Folder submenu. `SpaceTabsView` places, indents, and drags the folder row.
 // It reports only the row's frame so a dragged tab or folder can find the drop target.
 import Agent
+import Controls
 import SwiftUI
 
 /// Clicking the row collapses or expands the folder, Rename Folder in its context menu edits the name in place, and the menu's folder items nest it (bookmark rule 6). The row lights up while a dragged tab or folder is over it and would go into the folder, as a space's symbol does. An agent folder's menu shows its session's commands (`SessionFolderMenu`), or Keep Tabs for an outside client's folder.
@@ -12,6 +13,7 @@ struct TabFolderRowView: View {
     let folder: TabFolder
     @EnvironmentObject private var sidebarDrag: SidebarDragState
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @Environment(\.isDraggingTab) private var isDraggingTab
     @Environment(\.spaceTheme) private var theme
     @State private var isHovering = false
@@ -34,7 +36,7 @@ struct TabFolderRowView: View {
     /// Rows ignore the pointer while a tab or folder is dragged over them; the folder under it lights up instead.
     private var fill: Color {
         if isDropTarget { return dropColor.opacity(0.15) }
-        return isHovering && !isDraggingTab ? SidebarFill.hover.color(in: colorScheme) : .clear
+        return isHovering && !isDraggingTab ? controlColors.rowHoverFill(in: colorScheme) : .clear
     }
 
     var body: some View {
@@ -181,7 +183,7 @@ private struct SessionFolderCards: View {
                     .lineLimit(2)
                 Spacer(minLength: 0)
                 Button(step.count > 1 ? localized("Review \(step.count)") : localized("Review"), action: review)
-                    .buttonStyle(.link)
+                    .buttonStyle(.arch(.link, size: .small))
                     .accessibilityLabel(step.count > 1 ? localized("Review \(step.count) requests") : localized("Review the request"))
             }
             .font(.system(size: 11))

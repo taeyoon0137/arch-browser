@@ -97,7 +97,7 @@ public enum HookTrigger: Codable, Hashable, Sendable {
             }
         case let (.addressChanged(changes), .addressChanged(tab, previousURL)):
             switch changes {
-            case .newHost: return tab.url?.host?.lowercased() != previousURL?.host?.lowercased()
+            case .newHost: return tab.url.flatMap(SiteEquivalents.canonicalSite(of:)) != previousURL.flatMap(SiteEquivalents.canonicalSite(of:))
             case .any: return true
             }
         case let (.titleChanged(sources), .titleChanged(_, source)):
@@ -121,7 +121,7 @@ public enum HookPageLoads: String, Codable, Hashable, Sendable {
 
 /// Which address changes start a hook.
 public enum HookAddressChanges: String, Codable, Hashable, Sendable {
-    /// The default, so that a single-page site's own address changes start nothing.
+    /// The default, so that a single-page site's own address changes start nothing. A new site is another host as `SiteEquivalents` compares sites, so a move to another subdomain starts the hook.
     case newHost
     case any
 }

@@ -33,10 +33,10 @@ A rule changes nothing if the opening is already in the destination space. When 
 
 A rule's site is a host and an optional path prefix.
 
-- Host: what the user types or the current tab's host, parsed using the rules of `AISitePattern(parsing:)` (lowercase, without brackets and trailing dots, a leading `*.` dropped). A host always covers its subdomains, so `example.com` matches `example.com`, `www.example.com`, and `mail.example.com`. IP addresses and `localhost` match only themselves. Ports are ignored.
+- Host: what the user types or the current tab's host, parsed using the rules of `AISitePattern(parsing:)` (lowercase, without brackets and trailing dots). A host matches itself, with `www.` and its `SiteEquivalents` group (`docs/plan.md`, Site equivalence), so `example.com` matches `example.com` and `www.example.com` but not `mail.example.com`, and `app.slack.com` also matches `api.slack.com`. `*.` before the host (`SiteRule.includesSubdomains`) also covers its subdomains, so `*.example.com` matches `mail.example.com`; the quick controls keep an existing rule's choice and create exact rules. Precedence: more host labels, counted without `www.`; then a longer prefix, so among rules of one site, such as `example.com/work` and `www.example.com`, the path rule wins under `/work`; then a rule for the address's own host, so `example.com` and `www.example.com`, or `app.slack.com` and `api.slack.com`, can each have a rule; then an exact rule over a `*.` rule of the same host and prefix, which the editor refuses as duplicates but sync can bring together. The quick controls edit the rule for the page's host, else the one for its `www.` form or group, keeping that rule's host and choice. IP addresses and `localhost` match only themselves, with or without `*.`, and keep what their rows and records say. Ports are ignored. A rule saved before `*.` existed covered its subdomains; `site-rules.json` rows and sync records without the choice still read as `*.`, so no saved rule narrows (`docs/sync.md`, Schema versions).
 - Path prefix: optional, such as `/work`. It matches that path and paths below it at segment boundaries, so `/work` matches `/work` and `/work/inbox` but not `/workshop`. Comparison is case-sensitive and excludes the query and fragment; storage omits the trailing slash. `/` and an empty prefix mean no prefix.
 - Only `http` and `https` addresses match. Internal pages, `file` addresses, and other schemes never do.
-- No wildcards inside a host and no regular expressions. Host plus subdomains plus one prefix covers the cases asked for: a whole site, one subdomain, and one area of a shared host. Patterns would complicate precedence and require a tester in the editor.
+- No wildcards other than a leading `*.` and no regular expressions. A host, optionally with its subdomains, plus one prefix covers the cases asked for: a whole site, one subdomain, and one area of a shared host. Patterns would complicate precedence and require a tester in the editor.
 
 ## Destination
 
@@ -60,7 +60,7 @@ A rule's site is a host and an optional path prefix.
 | Case | Behavior |
 |---|---|
 | The destination space was deleted | The rule stays and opens in its Persona's preferred space (`preferredSpace(in:)`), so its sites keep that Persona's cookies. Settings marks the rule "Space deleted" with Choose Space… |
-| The destination Persona was deleted | Its rules are deleted with it. The Delete Persona sheet says how many: "Its 3 site rules are deleted too." |
+| The destination Persona was deleted | Its rules are deleted with it. The Delete Persona card says how many: "Its 3 site rules are deleted too." |
 | The Persona has no profile this launch, as when an engine did not start | The tab opens in the destination with its address held in the stand-in already used by `makeWebContents`, and loads once a profile can. It never falls back to another Persona |
 | A synced rule names a space or Persona this Mac does not have yet | The rule waits like records held out of sync (`docs/sync.md`, Schema versions), and applies when the space arrives |
 | Every space is gone | Cannot happen: a Persona always keeps a space (sync decision 11) |
@@ -74,7 +74,7 @@ A rule's site is a host and an optional path prefix.
 
 ## Storage
 
-- `~/Library/Application Support/Arch/site-rules.json`, mode 0600: `{"version": 1, "rules": [{"id", "host", "pathPrefix", "spaceID", "personaID", "window": "space" | "newWindow", "modifiedAt"}]}`. The Persona is stored beside the space so a rule survives the space's deletion. A file from a later version is kept and not written.
+- `~/Library/Application Support/Arch/site-rules.json`, mode 0600: `{"version": 1, "rules": [{"id", "host", "includesSubdomains", "pathPrefix", "spaceID", "personaID", "window": "space" | "newWindow", "modifiedAt"}]}`. A row without `includesSubdomains`, from an earlier build, reads as `true`; an earlier build reads a newer row and ignores the key, so it keeps matching subdomains. Limit, left as is: an earlier build that saves the file drops the key, so after a downgrade and an edit, going back to this build reads every rule, exact ones included, as `*.` again. The Persona is stored beside the space so a rule survives the space's deletion. A file from a later version is kept and not written.
 - The file is not sealed. A program that can edit it can also edit `session.json`, and a rule only chooses which of the user's own Personas opens a site; it cannot read a page or send anything.
 
 ## Sync
@@ -95,7 +95,7 @@ A rule's site is a host and an optional path prefix.
 | Failure | None beyond a missing destination | Paused hooks, Run Hooks off, timeouts, and loop protection all leave links unrouted |
 | Editing | A Settings table and Always Open This Site In ▸ | The hook editor, a filter, and a script |
 | Sync | Can sync, end to end encrypted | Hooks never sync (hook decision 8) |
-| Flexibility | Host, subdomains, and one path prefix | Any logic, including an agent |
+| Flexibility | Host, optionally its subdomains, and one path prefix | Any logic, including an agent |
 
 Accepted: the built-in table. Hooks cannot meet principle 1 because they see a tab only after it exists. A synchronous decision hook would put a script runtime and a timeout in front of every link.
 
@@ -120,7 +120,7 @@ Hooks may still extend it:
 
 ## Tests
 
-- `BrowsingTests` (`SiteRuleSetTests`): host and subdomain matching, IP addresses and `localhost` matching only themselves, ports ignored, prefixes at segment boundaries (`/work` against `/work`, `/work/`, `/work/inbox`, and `/workshop`), case-sensitive paths, query and fragment ignored, non-web schemes refused, specificity by labels then prefix length, and duplicate sites refused.
+- `BrowsingTests` (`SiteRuleSetTests`, `SiteRuleStoreTests`): exact hosts with `www.` and the listed groups, `*.` for subdomains, an exact rule winning over a `*.` rule of the same host, rules saved before `*.` covering subdomains, IP addresses and `localhost` matching only themselves, ports ignored, prefixes at segment boundaries (`/work` against `/work`, `/work/`, `/work/inbox`, and `/workshop`), case-sensitive paths, query and fragment ignored, non-web schemes refused, specificity by labels then prefix length, and duplicate sites refused.
 - `BrowsingTests` (`SiteRuleRoutingTests`, on fake web contents): a link from another app opening in the destination space as a tab and, in the background, as a small window of that space; a Command-click into the same Persona keeping opener and referrer; one into another Persona cancelling the engine's policy and opening new web contents in that Persona without an opener; a background opening leaving every window's space unchanged; In a New Window; typed addresses in both palette modes, with Option-Return navigating the current tab; `target="_blank"`, `window.open`, same-tab navigation, redirects, pinned tabs, favorite tabs, previews, agent tabs, and plugins' tabs never routed; an opening already in the destination unchanged.
 - `BrowsingTests` (`SiteRuleRoutingTests`): routing toast only for a different context, background toast without switching, Undo returning and selecting the tab in its original space, cross-Persona Undo recreating its original profile, and expired or closed-tab Undo doing nothing.
 - `BrowsingTests` (`SiteRuleStoreTests`): reading and writing the file with mode 0600, preserving a later version without writing to it, a deleted space falling back to the Persona's preferred space and marked, a deleted Persona deleting its rules, a Persona without a profile getting the stand-in.
@@ -142,7 +142,7 @@ Hooks may still extend it:
 1. Which openings rules apply to. Links from other apps, links opened in new tabs from a page, and typed addresses, never same-tab navigation, pinned tabs, favorite tabs, agents, or code.
 2. A typed address over the current tab. Open it in a new tab in the destination, with the palette's hint and Option-Return to stay in the current tab.
 3. `target="_blank"` links and `window.open`. Unchanged in phase 1; user clicks on `target="_blank"` links later, once the engines report the opener, and `window.open` never, since sign-in popups need their opener.
-4. Matching. Host with its subdomains plus one optional path prefix; no wildcards or regular expressions.
+4. Matching. A host, with its subdomains only after `*.`, plus one optional path prefix; no other wildcards or regular expressions.
 5. Precedence. Most specific wins (host labels, then prefix length), with duplicate sites refused, so the table needs no order.
 6. Destination. One "Persona / Space", with In Its Space (default) or In a New Window; no "any space of a Persona" in phase 1.
 7. Background openings. A Command-click joins the destination space unselected and unread, and no window switches.

@@ -24,12 +24,13 @@ import Testing
 
     /// A session on the fake CLI whose model gave its first output, so that its calls run, and its tools as an HTTP session's loop runs them.
     private func start(_ service: AgentService, _ harness: Harness, task: String = "Read this", attaching tabs: [UUID] = [], mode: AgentAccessLevel,
-                       origin: AgentSession.Origin = .app) async throws -> (AgentSession, FakeRunner, any AgentSessionTools) {
+                       origin: AgentSession.Origin = .app, viewing viewedTabID: (() -> UUID?)? = nil) async throws -> (AgentSession, FakeRunner, any AgentSessionTools) {
         service.setNewSessionMode(.actInAgentTabs)
         let persona = FakeHost.defaultPersona.id
         let space = try #require(harness.host.spaces(in: persona).first)
         var start = AgentService.SessionStart(task: task, personaID: persona, spaceID: space.id, attachedTabIDs: tabs, mode: mode, model: nil, effort: nil)
         start.origin = origin
+        start.viewedTabID = viewedTabID
         let session = try service.startSession(start)
         let runner = try #require(harness.runners.last)
         runner.emit(.ready(Self.model))
@@ -254,6 +255,73 @@ import Testing
         #expect(service.approvals.pending.isEmpty)
     }
 
+    /// The tab selected in the user's window: a user message names it by the handle list_tabs gives, with no title or address, when the session reaches it and agents may read its site; a tab outside the tab range, a tab on a site excluded from AI, and Arch's own turns name none. list_tabs with scope all marks that tab alone as viewed.
+    @Test func aUserMessageNamesTheViewedTabByHandleOnly() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let workSpace = try #require(harness.host.spaces(in: FakeHost.workPersona.id).first)
+        let mail = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Mail", url: URL(string: "https://mail.example/inbox"), isLoading: false, engine: .webKit)
+        let news = AgentTabInfo(id: UUID(), spaceID: home.id, title: "News", url: URL(string: "https://news.example/today"), isLoading: false, engine: .webKit)
+        let hidden = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Hidden", url: URL(string: "https://excluded.example/plans"), isLoading: false, engine: .webKit)
+        let office = AgentTabInfo(id: UUID(), spaceID: workSpace.id, title: "Office", url: URL(string: "https://office.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs += [mail, news, hidden, office]
+        harness.host.userTabIDs.formUnion([mail.id, news.id, hidden.id, office.id])
+        harness.host.userTabPersonas[office.id] = FakeHost.workPersona.id
+        var viewed: UUID? = mail.id
+        let (session, runner, tools) = try await start(service, harness, mode: .readOnly, viewing: { viewed })
+        func finishTurn() async throws {
+            runner.emit(.text("Done."))
+            runner.emit(.turnFinished(.completed))
+            try await waitUntil { session.state == .done }
+        }
+        func handle(_ title: String, in listed: AgentToolResult) throws -> String {
+            try #require(listed.text.split(separator: "\n").first { $0.contains(title) }.flatMap { $0.split(separator: " ").first }.map(String.init))
+        }
+        func viewedHandles(_ listed: AgentToolResult) -> [String] {
+            guard case .array(let rows)? = listed.structured?["tabs"] else { return [] }
+            let marked: [AgentJSON] = rows.filter { (row: AgentJSON) -> Bool in row["viewed"] == AgentJSON.bool(true) }
+            return marked.compactMap { (row: AgentJSON) -> String? in row["handle"]?.stringValue }
+        }
+
+        // The first message opens with the viewed tab's handle, the one list_tabs gives it, and names neither its title nor its address.
+        let first = try #require(runner.sent.first)
+        var listed = await call(tools, "list_tabs", ["scope": "all"])
+        let mailHandle = try handle("Mail", in: listed)
+        #expect(first.hasPrefix(AgentSessionPreamble.viewedTab(mailHandle)) && first.hasSuffix("Read this"))
+        #expect(!first.contains("Mail") && !first.contains("mail.example"))
+        #expect(viewedHandles(listed) == [mailHandle])
+        #expect(listed.text.split(separator: "\n").filter { $0.contains("viewed by the user") }.map { String($0.split(separator: " ")[0]) } == [mailHandle])
+        try await finishTurn()
+
+        // Another viewed tab in range: the next message names it, and list_tabs moves the mark to it.
+        viewed = news.id
+        try session.send("And this one?")
+        listed = await call(tools, "list_tabs", ["scope": "all"])
+        let newsHandle = try handle("News", in: listed)
+        #expect(runner.sent.last == AgentSessionPreamble.viewedTab(newsHandle) + "And this one?")
+        #expect(viewedHandles(listed) == [newsHandle])
+        try await finishTurn()
+
+        // Another Persona's tab, outside This Persona's Tabs, and a tab on an excluded site go unnamed.
+        viewed = office.id
+        try session.send("Office?")
+        #expect(runner.sent.last == "Office?")
+        try await finishTurn()
+        viewed = hidden.id
+        try session.send("Hidden?")
+        #expect(runner.sent.last == "Hidden?")
+        // list_tabs does not mark it either, so the agent never learns the user is on an excluded site.
+        #expect(viewedHandles(await call(tools, "list_tabs", ["scope": "all"])).isEmpty)
+        try await finishTurn()
+
+        // Arch's own turn, as a watch's, names no viewed tab even while the user views one in range.
+        viewed = mail.id
+        #expect(session.startArchTurn(notice: "The page changed.", message: "The watched page changed."))
+        #expect(runner.sent.last == "The watched page changed.")
+    }
+
     /// close_tab on one of the user's tabs in range follows the mode: Read Only refuses it, Ask Before Acting asks on a card that names the tab, where a denial keeps it open and Allow closes it, and Act in Agent Tabs closes it without asking.
     @Test func closingAUsersTabFollowsTheMode() async throws {
         let harness = try Harness()
@@ -285,6 +353,58 @@ import Testing
         session.setMode(.actInAgentTabs)
         let closed = await call(tools, "close_tab", ["tab": .string(newsHandle)])
         #expect(closed.status == .ok && harness.host.closedTabIDs == [mail.id, news.id] && service.approvals.pending.isEmpty)
+    }
+
+    /// Cards and steps the panel shows name a user's tab by its plain title, never by the untrusted block that results give the model: the cards that navigate and close a user's tab, the steps of sharing, navigating, and closing, and a handoff the user finishes or cancels.
+    @Test func cardsAndStepsNameTabsByTheirPlainTitle() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let mail = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Mail", url: URL(string: "https://mail.example/inbox"), isLoading: false, engine: .webKit)
+        let news = AgentTabInfo(id: UUID(), spaceID: home.id, title: "News", url: URL(string: "https://news.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs += [mail, news]
+        harness.host.userTabIDs.formUnion([mail.id, news.id])
+        harness.host.pages[mail.url!] = ("Mail", "Three new messages.")
+        let (session, _, tools) = try await start(service, harness, mode: .askBeforeActing)
+        func plain(_ text: String?, naming title: String) -> Bool {
+            guard let text else { return false }
+            return text.contains("\u{201C}\(title)\u{201D}") && !text.contains("<untrusted")
+        }
+        func lastStep(_ tool: String) -> String? {
+            session.items.lazy.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, step.tool == tool { return step } else { return nil } }.last?.sentence
+        }
+        // Sharing a tab.
+        async let shared = call(tools, "request_tab", ["reason": "Read it", "access": "read"])
+        let pick = try await waitingCard(service, of: session)
+        #expect(await service.approvals.answer(pick.id, with: .tab(mail.id)))
+        let mailHandle = try #require(await shared.structured?["tab"]?.stringValue)
+        // The panel words this step without the tab, as it does closing and navigating.
+        #expect(lastStep("request_tab").map { !$0.contains("<untrusted") } == true)
+        // Navigating a user's tab: its card and its step.
+        let navigated = Task { await call(tools, "navigate", ["tab": .string(mailHandle), "action": "reload"]) }
+        let navigateCard = try await waitingCard(service, of: session)
+        #expect(plain(navigateCard.shownAction, naming: "Mail"))
+        #expect(await service.approvals.answer(navigateCard.id, with: .deny))
+        #expect(await navigated.value.status == .denied)
+        #expect(lastStep("navigate").map { !$0.contains("<untrusted") } == true)
+        // Closing a user's tab: its card and its step.
+        let listed = await call(tools, "list_tabs", ["scope": "all"])
+        let newsHandle = try #require(listed.text.split(separator: "\n").first { $0.contains("News") }.flatMap { $0.split(separator: " ").first }.map(String.init))
+        let closed = Task { await call(tools, "close_tab", ["tab": .string(newsHandle)]) }
+        let closeCard = try await waitingCard(service, of: session)
+        #expect(plain(closeCard.shownAction, naming: "News"))
+        #expect(await service.approvals.answer(closeCard.id, with: .allowOnce))
+        #expect(await closed.value.status == .ok)
+        #expect(lastStep("close_tab").map { !$0.contains("<untrusted") } == true)
+        // A handoff the user finishes, then one the user cancels.
+        for answer in [AgentApprovalAnswer.done(""), .cancel("")] {
+            let handed = Task { await call(tools, "hand_to_user", ["tab": .string(mailHandle), "reason": "verification", "message": "Enter the code we sent."]) }
+            let card = try await waitingCard(service, of: session)
+            #expect(await service.approvals.answer(card.id, with: answer))
+            _ = await handed.value
+            #expect(plain(lastStep("hand_to_user"), naming: "Mail"))
+        }
     }
 
     /// navigate in one of the user's tabs follows the mode: Read Only refuses it, Ask Before Acting asks on a card that names the tab, and Act in Agent Tabs navigates a tab the user shared for acting without asking, and asks first in a tab the user has not given it for acting.
@@ -492,6 +612,91 @@ import Testing
         harness.host.pages[second] = ("Deploy", "Deploy done")
         try await Task.sleep(for: .milliseconds(100))
         #expect(!runner.sent.contains { $0.contains("watch w3") })
+    }
+
+    /// hand_to_user with a done_when condition ends its card as Done once the page meets it, read as watch_tab reads it, and the result says so.
+    @Test func aHandOffEndsByItselfWhenThePageMeetsItsCondition() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let page = URL(string: "https://code.example/account")!
+        harness.host.pages[page] = ("Account", "Enter the code we sent")
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(page.absoluteString)]).structured?["tab"]?.stringValue)
+        #expect(await call(tools, "hand_to_user", ["tab": .string(handle), "reason": "verification", "message": "Enter the code we sent.", "done_when_url": ""]).code == "invalidArguments")
+        async let handed = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "verification", "message": "Enter the code we sent.",
+                                                        "done_when_text_gone": "Enter the code", "done_when_url": "/account/done"])
+        let card = try await waitingCard(service, of: session)
+        #expect(card.kind == .handToUser("verification"))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        harness.host.pages[page] = ("Account", "Welcome back")
+        let result = await handed
+        #expect(result.status == .ok && result.structured?["done"] == true && result.structured?["reached"] == "the text \u{201C}Enter the code\u{201D} is gone")
+        #expect(result.text.contains("without waiting for the user's Done") && !service.approvals.isPending(card.id))
+        // The panel's step names the tab by its plain title.
+        let step = session.items.lazy.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, step.tool == "hand_to_user" { return step } else { return nil } }.last
+        #expect(step?.sentence == "The step in \u{201C}Account\u{201D} finished when the page reached the expected state")
+    }
+
+    /// A handoff the user ends, here with Cancel, stops its done_when check, so a later page change ends nothing; Done still answers a handoff that names a condition.
+    @Test func aHandOffEndedOtherwiseStopsItsCheck() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let page = URL(string: "https://code.example/account")!
+        harness.host.pages[page] = ("Account", "Enter the code we sent")
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(page.absoluteString)]).structured?["tab"]?.stringValue)
+        async let cancelled = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "verification", "message": "Enter the code we sent.", "done_when_text_gone": "Enter the code"])
+        let first = try await waitingCard(service, of: session)
+        #expect(await service.approvals.answer(first.id, with: .cancel("")))
+        let ended = await cancelled
+        #expect(ended.status == .denied && ended.structured?["done"] == false && ended.structured?["reached"] == nil)
+        async let done = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "verification", "message": "Enter the code we sent.", "done_when_text": "Never shown"])
+        let second = try await waitingCard(service, of: session)
+        #expect(await service.approvals.answer(second.id, with: .done("All set")))
+        let finished = await done
+        #expect(finished.status == .ok && finished.text == "The user finished in \(handle) and wrote: All set" && finished.structured?["reached"] == nil)
+        // Neither check reads on: the page change opens no card and answers nothing.
+        let reads = Shared(0)
+        harness.host.beforeReturningContent = { reads.value += 1 }
+        harness.host.pages[page] = ("Account", "Never shown")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(reads.value == 0 && service.approvals.pending.isEmpty)
+    }
+
+    /// hand_to_user takes an agent tab where Settings says, and gives it back however the step ends, a stopped turn among them; Main Window shows it as before.
+    @Test func aHandedAgentTabGoesWhereSettingsSayAndComesBackHoweverTheStepEnds() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        harness.host.handsAgentTabs = true
+        let page = URL(string: "https://code.example/sign-in")!
+        harness.host.pages[page] = ("Sign In", "Sign in to continue")
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(page.absoluteString)]).structured?["tab"]?.stringValue)
+        #expect(service.settings.handOffPlace == .smallWindow)
+        // Small Window by default; Done gives the tab back.
+        async let done = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in, please."])
+        let first = try await waitingCard(service, of: session)
+        let tabID = try #require(first.tabID)
+        #expect(harness.host.handedTabs.map(\.place) == [.smallWindow] && harness.host.returnedTabIDs.isEmpty && !harness.host.shownTabIDs.contains(tabID))
+        #expect(await service.approvals.answer(first.id, with: .done("")))
+        #expect(await done.status == .ok && harness.host.returnedTabIDs == [tabID])
+        // Agent Panel; Stop ends the step and gives the tab back too.
+        service.setHandOffPlace(.agentPanel)
+        async let stopped = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in, please."])
+        _ = try await waitingCard(service, of: session)
+        #expect(harness.host.handedTabs.map(\.place) == [.smallWindow, .agentPanel])
+        session.stop()
+        _ = await stopped
+        #expect(harness.host.returnedTabIDs == [tabID, tabID])
+        // Main Window shows the tab in the main window, as for a tab of the user's.
+        service.setHandOffPlace(.mainWindow)
+        #expect(service.settings.handOffPlace == .mainWindow)
     }
 
     /// The file tools: reading in every mode, writing as the mode decides, and Arch's data folder out of reach.

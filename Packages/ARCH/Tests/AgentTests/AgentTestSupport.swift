@@ -175,6 +175,16 @@ import Testing
 
     func showTab(_ tabID: UUID) { shownTabIDs.append(tabID) }
 
+    /// Whether `handAgentTab` takes the tab, as the browser does for an agent tab in a small window or the agent panel; off by default, where hand_to_user shows the tab with `showTab`.
+    var handsAgentTabs = false
+    private(set) var handedTabs: [(tabID: UUID, place: AgentHandOffPlace)] = []
+    private(set) var returnedTabIDs: [UUID] = []
+    func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? {
+        guard handsAgentTabs, place != .mainWindow else { return nil }
+        handedTabs.append((tabID, place))
+        return { [weak self] in self?.returnedTabIDs.append(tabID) }
+    }
+
     func agentDownloads(of ownerID: UUID) -> [AgentDownloadInfo] { downloads[ownerID] ?? [] }
 
     func appName(forOpening url: URL) -> String? { url.scheme.flatMap { appNames[$0] } }

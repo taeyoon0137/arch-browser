@@ -1,6 +1,7 @@
 // LaTeX and HTML in agent replies (docs/agents.md, Agent panel). A paragraph with inline LaTeX is drawn by TextKit 2 in the panel's font and line spacing, with each formula a SwiftMath view set on the line's baseline; copying it gives the formula's LaTeX. A formula on its own line is a SwiftMath view. HTML runs in a web view of its own only where its output goes, with its scripts and styles and without Arch's data.
 import AppKit
 import ARCHPrivateAPI
+import Controls
 import SwiftMath
 import SwiftUI
 import WebKit
@@ -450,12 +451,15 @@ struct AgentMathText: NSViewRepresentable {
         let plain = text.string
         guard plain.contains("http") || plain.contains("www."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
         for match in detector.matches(in: plain, range: NSRange(location: 0, length: (plain as NSString).length)) {
-            guard let url = match.url, ["http", "https"].contains(url.scheme ?? "") else { continue }
+            // The address ends where `AgentBareAddress` ends it, not where the detector does.
+            guard let detected = match.url, ["http", "https"].contains(detected.scheme ?? ""),
+                  let bare = AgentBareAddress.link(in: (plain as NSString).substring(with: match.range)) else { continue }
+            let range = NSRange(location: match.range.location, length: (bare.address as NSString).length)
             var plainRun = true
-            text.enumerateAttributes(in: match.range) { attributes, _, _ in
+            text.enumerateAttributes(in: range) { attributes, _, _ in
                 if attributes[.link] != nil || attributes[.backgroundColor] != nil || attributes[.attachment] != nil { plainRun = false }
             }
-            if plainRun { text.addAttribute(.link, value: url, range: match.range) }
+            if plainRun { text.addAttribute(.link, value: bare.url, range: range) }
         }
     }
 }
@@ -527,12 +531,24 @@ struct AgentHTMLOutput: View {
     var body: some View {
         AgentHTMLWebView(html: html, openLink: { openURL($0) }, height: $height, text: text)
             .frame(height: height)
-            .frame(maxWidth: .infinity)
-            // On the code block's fill, which shows through a page that sets no background of its own.
-            .background(Color(nsColor: .quaternarySystemFill))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(AgentSelectionMark(text: { [text] in text.value }, cornerRadius: 10).allowsHitTesting(false))
+            .modifier(AgentOutputBlock())
+            .overlay(AgentSelectionMark(text: { [text] in text.value }, cornerRadius: AgentOutputBlock.cornerRadius).allowsHitTesting(false))
             .accessibilityLabel(localized("HTML output"))
+    }
+}
+
+/// A page block in the conversation, as an HTML output and the page `hand_to_user` hands to the user draw it: the content's full width, on the code block's fill, which shows through a page that sets no background of its own, with rounded corners.
+public struct AgentOutputBlock: ViewModifier {
+    /// The block's corner radius, which a hosted engine view takes on its own layer, since a clip shape does not reach into it.
+    public static let cornerRadius: CGFloat = 10
+
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity)
+            .archBox(cornerRadius: Self.cornerRadius)
+            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
     }
 }
 

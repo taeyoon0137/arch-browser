@@ -456,11 +456,13 @@ private struct PluginSection: View {
                     }
                     if removable {
                         Button(localized("Remove\u{2026}"), role: .destructive) { isConfirmingRemoval = true }
-                            .confirmationDialog(localized("Remove \u{201C}\(plugin.manifest.name)\u{201D}?"), isPresented: $isConfirmingRemoval) {
-                                Button(localized("Remove"), role: .destructive, action: remove)
-                            } message: {
-                                Text(isPair ? localized("Both versions\u{2019} files, storage, and saved secrets in this Persona are deleted.") : localized("Its files, storage, and saved secrets in this Persona are deleted."))
-                            }
+                            .windowCard(isPresented: $isConfirmingRemoval, card: {
+                                .confirm(title: localized("Remove \u{201C}\(plugin.manifest.name)\u{201D}?"),
+                                         message: isPair ? localized("Both versions\u{2019} files, storage, and saved secrets in this Persona are deleted.") : localized("Its files, storage, and saved secrets in this Persona are deleted."),
+                                         action: localized("Remove"), isDestructive: true, symbol: "trash")
+                            }, onAnswer: { answer in
+                                if answer?.isAction == true { remove() }
+                            })
                     }
                 }
             }
@@ -530,15 +532,13 @@ private struct PluginSection: View {
             .onAppear { (page.controller as? PluginEndingPanel)?.onEnd = { settingsPage = nil } }
             .onDisappear { (page.controller as? PluginEndingPanel)?.onEnd = nil }
         }
-        .confirmationDialog(removingVersion.map { localized("Remove the \($0.pairEngine?.displayName ?? "") Version of \u{201C}\(plugin.manifest.name)\u{201D}?") } ?? "",
-                            isPresented: Binding(get: { removingVersion != nil }, set: { if !$0 { removingVersion = nil } })) {
-            Button(localized("Remove Version"), role: .destructive) {
-                guard let version = removingVersion else { return }
-                remove([version.id])
-            }
-        } message: {
-            Text("Its files, storage, and saved secrets in this Persona are deleted. The other version stays installed.", bundle: .module)
-        }
+        .windowCard(item: $removingVersion, card: { version in
+            .confirm(title: localized("Remove the \(version.pairEngine?.displayName ?? "") Version of \u{201C}\(plugin.manifest.name)\u{201D}?"),
+                     message: localized("Its files, storage, and saved secrets in this Persona are deleted. The other version stays installed."),
+                     action: localized("Remove Version"), isDestructive: true, symbol: "trash")
+        }, onAnswer: { version, answer in
+            if answer?.isAction == true { remove([version.id]) }
+        })
     }
 
     /// Removes every version, the one installed first last, so that a failure leaves the plugin in its place.

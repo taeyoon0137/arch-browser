@@ -1,5 +1,6 @@
 // Shared parts for the site settings popover: a site header, titled groups with footnotes, rows for symbols, labels, and controls, and dividers between rows.
 // A row can end with an action or a value.
+import Controls
 import SwiftUI
 
 /// The measures that the popover's rows, the hairlines between them, and the text around the boxes share.
@@ -37,6 +38,7 @@ struct SiteSettingsGroup<Content: View>: View {
     private let footnote: String?
     private let content: Content
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @Environment(\.colorSchemeContrast) private var contrast
 
     init(_ title: String? = nil, footnote: String? = nil, @ViewBuilder content: () -> Content) {
@@ -59,7 +61,7 @@ struct SiteSettingsGroup<Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(box.fill(SidebarFill.field.color(in: colorScheme)))
+            .background(box.fill(controlColors.fieldFill(in: colorScheme)))
             .overlay {
                 if contrast == .increased {
                     box.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
@@ -104,6 +106,7 @@ struct SiteSettingsRow<Icon: View, Accessory: View>: View {
     private let icon: Icon
     private let accessory: Accessory
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
 
@@ -136,7 +139,7 @@ struct SiteSettingsRow<Icon: View, Accessory: View>: View {
                 content
                     .background {
                         RoundedRectangle(cornerRadius: SiteSettingsMetrics.hoverCornerRadius, style: .continuous)
-                            .fill(isHovering && isEnabled ? SidebarFill.hover.color(in: colorScheme) : .clear)
+                            .fill(isHovering && isEnabled ? controlColors.rowHoverFill(in: colorScheme) : .clear)
                             .padding(SiteSettingsMetrics.hoverInset)
                     }
                     .contentShape(Rectangle())

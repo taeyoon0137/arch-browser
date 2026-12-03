@@ -2,7 +2,9 @@
 // Its sheet adds or edits an HTTP provider's format, base URL, key, headers, models, and limits.
 // This file also holds parts shared with the command-line tool editor.
 import AI
+import Controls
 import LocalAuthentication
+import Browsing
 import SwiftUI
 
 /// Settings ▸ AI ▸ Providers: the connected providers, each with Edit…, and the Add Provider menu.
@@ -422,7 +424,7 @@ struct AINameValueRows: View {
                 } label: {
                     Image(systemName: "minus.circle")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.arch(.icon(), size: .small))
                 .help(removeTitle)
                 .accessibilityLabel(removeTitle)
             }
@@ -502,10 +504,11 @@ struct AIProviderEditorButtons: View {
             }
         }
         .padding(20)
-        .confirmationDialog(localized("Remove \u{201C}\(name.trimmingCharacters(in: .whitespaces))\u{201D}?"), isPresented: $confirmsRemoval) {
-            Button(localized("Remove"), role: .destructive) { Task { await remove() } }
-        } message: {
-            Text(removalNote)
+        .windowCard(isPresented: $confirmsRemoval, card: {
+            .confirm(title: localized("Remove \u{201C}\(name.trimmingCharacters(in: .whitespaces))\u{201D}?"), message: removalNote,
+                     action: localized("Remove"), isDestructive: true, symbol: "trash")
+        }) { answer in
+            if answer?.isAction == true { Task { await remove() } }
         }
     }
 }

@@ -1,4 +1,6 @@
+import AI
 import ARCHEngine
+import Controls
 import Foundation
 import SwiftUI
 
@@ -34,13 +36,15 @@ extension BrowserSession {
     public func setSiteRule(for url: URL, destination: Space?) throws {
         guard let host = url.host, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         let site = try SiteRuleSite(host: host, pathPrefix: "")
-        let existing = siteRules.rules.first { $0.host == site.host && $0.pathPrefix.isEmpty }
+        // The rule for the host itself, or else one for its `www.` form or another host of its `SiteEquivalents` group, which the menu edits rather than adding a second rule beside it.
+        let hostRules = siteRules.rules.filter { $0.pathPrefix.isEmpty && SiteEquivalents.areSameSite($0.host, site.host) }
+        let existing = hostRules.first { $0.host == site.host } ?? hostRules.first
         guard let destination else {
             if let matching = siteRule(for: url), !siteRules.remove(id: matching.id) { throw CocoaError(.fileWriteUnknown) }
             return
         }
         guard siteRuleDestinations.contains(where: { $0.id == destination.id }) else { return }
-        try siteRules.save(SiteRule(id: existing?.id ?? UUID(), host: site.host, spaceID: destination.id,
+        try siteRules.save(SiteRule(id: existing?.id ?? UUID(), host: existing?.host ?? site.host, includesSubdomains: existing?.includesSubdomains ?? false, spaceID: destination.id,
                                    personaID: destination.resolvedPersonaID, window: existing?.window ?? .space))
     }
 
@@ -142,9 +146,7 @@ struct SiteRuleToastView: View {
             HStack(spacing: 12) {
                 Text(toast.message).foregroundStyle(.primary)
                 Button(localized("Undo")) { window.session.undoSiteRuleOpening(toast, from: window) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .fontWeight(.medium)
+                    .buttonStyle(.arch(.quiet, size: .small))
             }
             .font(.system(size: 13))
             .padding(.horizontal, 14)

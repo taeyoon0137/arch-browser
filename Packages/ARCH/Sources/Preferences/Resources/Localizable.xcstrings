@@ -5911,6 +5911,16 @@
         }
       }
     },
+    "Show pages handed to you in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 넘긴 페이지 표시 위치"
+          }
+        }
+      }
+    },
     "Showing the latest %lld of %lld." : {
       "localizations" : {
         "ko" : {

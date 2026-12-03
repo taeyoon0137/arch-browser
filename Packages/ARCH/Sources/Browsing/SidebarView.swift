@@ -1,34 +1,8 @@
 // The sidebar frame holds its column, top navigation row, space-page swipe, trailing resize handle, control fills, and shared environment values.
 // The library pushes the column aside. `BrowserWindowView` places the sidebar in a window, docked or floating as a card.
 import AppKit
+import Controls
 import SwiftUI
-
-/// Sidebar controls use translucent fills over the window material, or the fixed private palette. A row under the pointer takes `hover`; a small borderless button under the pointer takes `buttonHover`, which stays visible on a hovered or selected row, and one that is on, as the Library button while the library is open, `buttonOn`.
-enum SidebarFill {
-    case field, hover, selected, buttonHover, buttonOn
-
-    func color(in scheme: ColorScheme, isPrivate: Bool = false) -> Color {
-        if isPrivate {
-            switch self {
-            case .field: return SpaceTheme.PrivatePalette.field.color
-            case .hover: return SpaceTheme.PrivatePalette.hover.color
-            case .selected: return SpaceTheme.PrivatePalette.selected.color
-            case .buttonHover: return SpaceTheme.PrivatePalette.buttonHover
-            case .buttonOn: return SpaceTheme.PrivatePalette.buttonOn
-            }
-        }
-        switch (self, scheme) {
-        case (.buttonHover, _): return .primary.opacity(0.08)
-        case (.buttonOn, _): return .primary.opacity(0.1)
-        case (.field, .dark): return .white.opacity(0.07)
-        case (.field, _): return .black.opacity(0.05)
-        case (.hover, .dark): return .white.opacity(0.05)
-        case (.hover, _): return .black.opacity(0.04)
-        case (.selected, .dark): return .white.opacity(0.13)
-        case (.selected, _): return .white.opacity(0.8)
-        }
-    }
-}
 
 /// The opacity of the icon and title of a sidebar item whose page is not open, so open pages stand out: a tab without its page, as one restored from the last session before a window shows it or one unloaded since (bookmark rules 4 and 5), and a favorite without an open page.
 enum SidebarDimming {
@@ -508,30 +482,15 @@ struct SidebarTopRow: View {
     private func shortcut(_ action: String) -> String? { windowModel.session.menuShortcut(action) }
 }
 
-/// A borderless symbol button that shows a soft highlight under the pointer. `label` names it in its tooltip, after which comes its `shortcut` when it has one, and for VoiceOver.
+/// A toolbar symbol button: Arch's regular icon button (`ArchIconButton`), as in the sidebar's top and address rows and the panels' headers. `label` names it in its tooltip, after which comes its `shortcut` when it has one, and for VoiceOver.
 struct SidebarIconButton: View {
     let symbol: String
     let label: String
     var shortcut: String?
     let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.spaceTheme) private var theme
-    @State private var isHovering = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .frame(width: 30, height: 28)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovering && isEnabled ? SidebarFill.buttonHover.color(in: colorScheme, isPrivate: theme.isPrivate) : .clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .onHover { isHovering = $0 }
-        .help(shortcut.map { "\(label) (\($0))" } ?? label)
-        .accessibilityLabel(label)
+        ArchIconButton(symbol: symbol, label: label, shortcut: shortcut, action: action)
     }
 }
 

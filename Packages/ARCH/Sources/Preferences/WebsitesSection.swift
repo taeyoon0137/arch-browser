@@ -2,6 +2,7 @@
 // It also shows whether macOS permits Arch to display notifications from sites allowed to send them.
 import ARCHEngine
 import Browsing
+import Controls
 import SwiftUI
 
 /// One group per website with the shown Persona's remembered answers, each with a menu to change it and a button to remove it. With several Personas that keep answers, a picker names the shown Persona alone, since Settings has no space (Persona rule 7), and lists every Persona but the Agents Persona, which remembers none. A website asks again for a permission whose answer is removed. While a website may send notifications and macOS does not let Arch show them, a group at the top says so and offers the way to turn them on.
@@ -110,7 +111,7 @@ struct WebsitesSection: View {
                 } label: {
                     Image(systemName: "minus.circle")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.arch(.icon(), size: .small))
                 .help(localized("Remove"))
                 .accessibilityLabel(localized("Remove"))
             }

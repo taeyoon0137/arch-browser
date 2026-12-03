@@ -44,7 +44,7 @@ extension AgentToolHost {
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: .object(structured)), site: tab.url.flatMap(AgentActivityEntry.site(of:)),
                        step: "You shared \(handle) for \(acting ? "reading and acting" : "reading")",
                        // The panel names the tab by its title; handles are for tools only.
-                       shownStep: acting ? localized("You shared \u{201C}\(title)\u{201D} for reading and acting") : localized("You shared \u{201C}\(title)\u{201D} for reading"),
+                       shownStep: acting ? localized("You shared \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D} for reading and acting") : localized("You shared \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D} for reading"),
                        decision: approvals.asksForAuthentication(card, for: answer) ? .approvedWithTouchID : .approved)
     }
 
@@ -131,6 +131,11 @@ extension AgentToolHost {
         case .value(let resolved): (tab, handle) = resolved
         case .outcome(let failure): return failure
         }
+        let conditions: [AgentWatchCondition]
+        switch Self.handOffConditions(arguments) {
+        case .value(let given): conditions = given
+        case .outcome(let failure): return failure
+        }
         let reason = arguments["reason"]?.stringValue ?? "other"
         let message = arguments["message"]?.stringValue ?? ""
         let needs = ["sign_in": "sign in", "verification": "enter a verification code", "payment": "enter payment details"][reason] ?? "take a step"
@@ -148,15 +153,31 @@ extension AgentToolHost {
             if Task.isCancelled { return Self.ended }
         }
         releaseInputCheck(in: tab.id)
-        host.showTab(tab.id)
+        // An agent tab shows where Settings says, a small window of its own or the agent panel, and goes back to its folder however the step ends, a stopped turn among them. A tab of the user's, or an agent tab when Settings says Main Window, shows in the main window, which goes back to the tab and space it showed once the step ends with Done, Cancel, or a done_when condition, unless the user moved elsewhere meanwhile.
+        let putBack = host.handAgentTab(tab.id, to: handOffPlace)
+        let restore = putBack == nil ? host.showTabRestorably(tab.id) : nil
+        defer { putBack?() }
+        // The card also ends as Done once the page meets one of the agent's done_when conditions, read as watch_tab reads it.
+        let reached = AgentHandOffReach()
+        let check = checkHandOff(card.id, tab: tab.id, handle: handle, conditions: conditions, reached: reached, client: client, state: state)
         let answer = await request(card, for: client)
+        check?.cancel()
         switch answer {
+        case .done, .cancel: restore?()
+        default: break
+        }
+        switch answer {
+        case .done(let text) where reached.what != nil:
+            let what = reached.what ?? ""
+            return Outcome(result: AgentToolResult(status: .ok, text: "The step in \(handle) is done: \(what), as done_when named, so Arch ended it without waiting for the user's Done.",
+                                                   structured: ["tab": .string(handle), "done": true, "message": .string(text), "reached": .string(what)]),
+                           site: site, step: "The step in \(handle) finished: \(what)", shownStep: localized("The step in \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D} finished when the page reached the expected state"), decision: .approved)
         case .done(let text):
             return Outcome(result: AgentToolResult(status: .ok, text: "The user finished in \(handle)" + (text.isEmpty ? "." : " and wrote: \(text)"), structured: ["tab": .string(handle), "done": true, "message": .string(text)]),
-                           site: site, step: "You finished the step in \(handle)", shownStep: localized("You finished the step in \u{201C}\(Self.pageName(tab.title, url: tab.url))\u{201D}"), decision: .approved)
+                           site: site, step: "You finished the step in \(handle)", shownStep: localized("You finished the step in \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"), decision: .approved)
         case .cancel(let text):
             return Outcome(result: AgentToolResult(status: .denied, text: "The user cancelled the step in \(handle)" + (text.isEmpty ? "." : " and wrote: \(text)"), structured: ["tab": .string(handle), "done": false, "message": .string(text)]),
-                           site: site, step: "You cancelled the step in \(handle)", shownStep: localized("You cancelled the step in \u{201C}\(Self.pageName(tab.title, url: tab.url))\u{201D}"), decision: .denied)
+                           site: site, step: "You cancelled the step in \(handle)", shownStep: localized("You cancelled the step in \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"), decision: .denied)
         default:
             var outcome = userEnded(answer, ask: "finish the step", decision: answer == .timedOut ? .timedOut : .denied)
             outcome.site = site

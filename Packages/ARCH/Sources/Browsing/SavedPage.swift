@@ -1,4 +1,5 @@
 // Saved pages (`docs/bookmarks.md`, Saved pages; bookmark rules 2 and 3): the page a pinned tab returns to, the comparisons that tell whether a tab has left it, and the commands that return to it or change it. A favorite's own address and title serve as its saved page, so the commands also act on a favorite's tab. The session's methods that change its lists, such as `duplicateTab(_:)` and `updateFavorite(_:_:)`, live in `BrowserSession.swift`.
+import AI
 import AppKit
 import Foundation
 
@@ -20,10 +21,13 @@ extension URL {
         return page == otherPage
     }
 
-    /// Bookmark rule 3: whether this address is on the same site as `other`: the same host, compared as `isSamePage(as:)` compares hosts. An address without a host, such as a file's, is on the site of every address of its scheme without one.
+    /// Bookmark rule 3: whether this address is on the same site as `other`: the same host, compared as `isSamePage(as:)` compares hosts, or two hosts of one `SiteEquivalents` group. Subdomains of one domain are different sites. An address without a host, such as a file's, is on the site of every address of its scheme without one.
     func isSameSite(as other: URL) -> Bool {
         guard let site = ComparedAddress(self)?.site, let otherSite = ComparedAddress(other)?.site else { return self == other }
-        return site == otherSite
+        switch (site, otherSite) {
+        case let (.host(host), .host(otherHost)): return SiteEquivalents.areSameSite(host, otherHost)
+        default: return site == otherSite
+        }
     }
 }
 
@@ -31,7 +35,7 @@ extension URL {
 private struct ComparedAddress: Equatable {
     /// The site part of a compared address: its host, or its scheme when it has no host.
     enum Site: Equatable {
-        /// The host in lowercase without a leading `www.`.
+        /// The host as `SiteEquivalents.normalizedHost(_:)` writes it: lowercase, without a leading `www.`, brackets, or the root's trailing dot.
         case host(String)
         /// The scheme of an address without a host.
         case scheme(String)
@@ -52,7 +56,7 @@ private struct ComparedAddress: Equatable {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true), let scheme = components.scheme?.lowercased() else { return nil }
         self.scheme = scheme == "http" ? "https" : scheme
         if let host = components.host?.lowercased(), !host.isEmpty {
-            site = .host(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
+            site = .host(SiteEquivalents.normalizedHost(host))
         } else {
             site = .scheme(scheme)
         }

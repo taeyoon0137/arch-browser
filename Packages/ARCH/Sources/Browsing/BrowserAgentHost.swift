@@ -270,6 +270,81 @@ import Foundation
         if !tab.isInSmallWindow { window.nsWindow?.makeKeyAndOrderFront(nil) }
     }
 
+    /// `hand_to_user`'s `showTab`: a tab the front main window selects comes back with what that window showed before, its tab and space, once the step ends, unless the window has left the handed tab meanwhile; a remembered tab that closed or moved to a small window stays where it is. A small window's or private window's tab, and a tab the window already showed, need no restore.
+    public func showTabRestorably(_ tabID: UUID) -> (@MainActor () -> Void)? {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), !tab.isPrivate, !tab.isInSmallWindow else {
+            showTab(tabID)
+            return nil
+        }
+        let window = session.sidebarTarget()
+        let previousTabID = window.selectedTabID, previousSpaceID = window.currentSpaceID
+        window.showAgentTab(tabID)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+        guard previousTabID != tabID, window.selectedTabID == tabID else { return nil }
+        return { [weak self, weak window] in
+            guard let self, let window, window.selectedTabID == tabID, window.internalPage == nil else { return }
+            if window.currentSpaceID != previousSpaceID, self.session.spaces.contains(where: { $0.id == previousSpaceID }) { window.switchToSpace(previousSpaceID) }
+            if let previousTabID {
+                if window.selectedTabID != previousTabID, self.session.allTabs.contains(where: { $0.id == previousTabID && !$0.isInSmallWindow }) { window.selectTab(previousTabID) }
+            } else if window.selectedTabID == tabID {
+                window.selectTab(nil)
+            }
+        }
+    }
+
+    /// `hand_to_user` on an agent tab, which keeps its folder and its place there throughout: `.smallWindow` shows it in a small window of its own (`BrowserSession.showAgentTabInSmallWindow(_:)`), whose closing the returned closure does once the step ends, unless the user moved or closed the tab meanwhile; `.agentPanel` shows it in the front main window's agent panel (`BrowserSession.showAgentTabInAgentPanel(_:in:)`), in the conversation of the session that hands it over, whose hold the closure ends, putting the tab back from a small window if the panel's Open in Small Window moved it there. Nil for `.mainWindow` and any other tab.
+    /// A second hand-off of a tab that one already holds, as an outside client's second `hand_to_user`, shares it: the tab stays where the first put it, and only the last to end puts it back (`handOffs`).
+    public func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? {
+        if handOffs[tabID] != nil {
+            handOffs[tabID]?.count += 1
+            return endingHandOff(of: tabID)
+        }
+        guard let putBack = takeAgentTab(tabID, to: place) else { return nil }
+        handOffs[tabID] = (1, putBack)
+        return endingHandOff(of: tabID)
+    }
+
+    /// The hand-offs that wait on each agent tab, with how the first puts the tab back.
+    private var handOffs: [UUID: (count: Int, putBack: @MainActor () -> Void)] = [:]
+
+    /// Ends one hand-off of the tab, once: the last to end puts the tab back.
+    private func endingHandOff(of tabID: UUID) -> @MainActor () -> Void {
+        var ended = false
+        return { [weak self] in
+            guard !ended, let self, var entry = self.handOffs[tabID] else { return }
+            ended = true
+            entry.count -= 1
+            guard entry.count == 0 else { self.handOffs[tabID] = entry; return }
+            self.handOffs[tabID] = nil
+            entry.putBack()
+        }
+    }
+
+    private func takeAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? {
+        guard let tab = session.tabs.first(where: { $0.id == tabID }) else { return nil }
+        switch place {
+        case .mainWindow:
+            return nil
+        case .smallWindow:
+            let folderID = tab.folderID, spaceID = tab.spaceID
+            guard let window = session.showAgentTabInSmallWindow(tab) else { return nil }
+            return { [weak self, weak tab, weak window] in
+                guard let self, let tab, let window else { return }
+                self.session.returnAgentTab(tab, from: window, folderID: folderID, spaceID: spaceID)
+            }
+        case .agentPanel:
+            let window = session.sidebarTarget()
+            let folderID = tab.folderID, spaceID = tab.spaceID
+            guard session.showAgentTabInAgentPanel(tab, in: window) else { return nil }
+            window.nsWindow?.makeKeyAndOrderFront(nil)
+            // The panel's Open in Small Window may have moved the tab meanwhile, and the step's end then puts it back from there.
+            return { [weak self, weak tab, weak window] in
+                guard let self, let tab else { window?.releaseAgentPanelTab(tabID); return }
+                self.session.endAgentPanelHandOff(of: tab, in: window, folderID: folderID, spaceID: spaceID)
+            }
+        }
+    }
+
     /// A finished hook leaves its tabs for the user, preserving each private tab's isolated context.
     public func releaseAgentTabs(of ownerID: UUID) {
         for folder in session.folders where folder.agentSessionID == ownerID { session.keepTabs(ofFolder: folder.id) }

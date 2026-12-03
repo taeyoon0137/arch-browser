@@ -4,6 +4,8 @@ import Foundation
 struct AIAgentModelCatalog: Sendable, Equatable {
     var names: [String]
     var effortLevels: [String: [String]]
+    /// Claude Code's commands and skills by name, with their descriptions, from the `initialize` answer's `commands`; they describe the skills of the panel's "/" list (`AIAgentSkillList`).
+    var commands: [String: String] = [:]
 
     static func claude(_ output: String) throws -> Self {
         for line in output.split(separator: "\n") {
@@ -19,6 +21,10 @@ struct AIAgentModelCatalog: Sendable, Equatable {
                 if !catalog.names.contains(name) { catalog.names.append(name) }
                 catalog.effortLevels[name] = model["supportedEffortLevels"] as? [String] ?? []
                 if let resolved = model["resolvedModel"] as? String { catalog.effortLevels[resolved] = catalog.effortLevels[name] }
+            }
+            for command in body["commands"] as? [[String: Any]] ?? [] {
+                guard let name = command["name"] as? String, !name.isEmpty else { continue }
+                catalog.commands[name] = command["description"] as? String ?? ""
             }
             return catalog
         }
@@ -43,7 +49,8 @@ struct AIAgentModelCatalog: Sendable, Equatable {
         let result: AIAgentCommandResult
         switch kind {
         case .claudeCode:
-            let arguments = ClaudeCodeAgent.ordinaryArguments(model: "")
+            // Without `--disable-slash-commands`, `initialize` also lists the commands and skills with their descriptions. The process runs no prompt.
+            let arguments = ClaudeCodeAgent.ordinaryArguments(model: "").filter { $0 != "--disable-slash-commands" }
                 + ["--input-format", "stream-json", "--mcp-config", #"{"mcpServers":{}}"#]
             let input = Data(#"{"type":"control_request","request_id":"arch-models","request":{"subtype":"initialize"}}"#.utf8) + Data([10])
             result = try await AIAgentCommand.run(executable, arguments, environment: ClaudeCodeAgent.ordinaryEnvironment(environment), input: input)

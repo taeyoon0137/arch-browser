@@ -1,4 +1,5 @@
 import Agent
+import Controls
 import SwiftUI
 
 /// Names every agent using this pane and keeps its stop and revoke actions beside the mandatory glow.
@@ -80,7 +81,7 @@ struct AgentActingOverlay: View {
             VStack(spacing: 4) { compactActions(for: actor) }
                 .fixedSize()
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.arch(.secondary, size: .small))
     }
 
     @ViewBuilder private func compactActions(for actor: AgentActingState.Actor) -> some View {

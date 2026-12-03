@@ -11,7 +11,7 @@ public final class SiteRuleStore: ObservableObject {
 
         public var errorDescription: String? {
             switch self {
-            case .invalidSite: localized("Enter a host or web address without a username, password, or wildcard.")
+            case .invalidSite: localized("Enter a host or web address without a username or password. Only a leading *. may use a wildcard.")
             case .duplicateSite: localized("A rule for this site already exists. Edit that rule to change its destination.")
             case .readOnly: localized("These site rules were saved by a newer version of Arch and cannot be changed here.")
             }
@@ -82,7 +82,7 @@ public final class SiteRuleStore: ObservableObject {
     }
 
     private static func normalized(_ rule: SiteRule) throws -> SiteRule {
-        let site = try SiteRuleSite(host: rule.host, pathPrefix: rule.pathPrefix)
+        let site = try SiteRuleSite(host: rule.host, includesSubdomains: rule.includesSubdomains, pathPrefix: rule.pathPrefix)
         var rule = rule
         rule.host = site.host
         rule.pathPrefix = site.pathPrefix

@@ -531,6 +531,16 @@
         }
       }
     },
+    "Pinned Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀"
+          }
+        }
+      }
+    },
     "Favorite tabs load when you open them." : {
       "localizations" : {
         "ko" : {

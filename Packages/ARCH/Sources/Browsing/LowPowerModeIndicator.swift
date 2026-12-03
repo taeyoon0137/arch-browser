@@ -1,5 +1,6 @@
 // macOS's Low Power Mode, which can slow page animation on both engines: its state for the whole app, and a symbol in the address bar that shows it while it is on.
 import AppKit
+import Controls
 import SwiftUI
 
 /// Follows macOS's Low Power Mode. Arch never changes the mode and cannot ignore it for itself alone: Chromium never reads it, macOS has no public per-app exception, and WebKit slows its pages by itself with no public setting (see Decisions in docs/plan.md).
@@ -31,9 +32,7 @@ final class LowPowerMode: ObservableObject {
 /// A button in the address bar while Low Power Mode is on, before the share button of the sidebar's address pill and of a small window's top row: a battery symbol with a yellow level, as macOS marks the mode, sized like the bar's other buttons, whose help says pages may animate more slowly. A click, like the context menu's Low Power Mode Settings…, opens the mode's settings; Arch itself changes nothing.
 struct LowPowerModeIndicator: View {
     @ObservedObject private var mode = LowPowerMode.shared
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spaceTheme) private var theme
-    @State private var isHovering = false
 
     var body: some View {
         if mode.isEnabled {
@@ -43,12 +42,9 @@ struct LowPowerModeIndicator: View {
                     .font(.system(size: 15, weight: .medium))
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(theme.isPrivate ? SpaceTheme.PrivatePalette.secondary.color : Color.secondary, Color.yellow)
-                    .frame(width: 30, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovering ? SidebarFill.buttonHover.color(in: colorScheme, isPrivate: theme.isPrivate) : .clear))
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .onHover { isHovering = $0 }
+            // The address row's toolbar icon button.
+            .buttonStyle(.arch(.icon()))
             .help(localized("Low Power Mode is on, so pages may animate more slowly. Click to open its settings."))
             .contextMenu { Button(localized("Low Power Mode Settings…"), action: LowPowerMode.openSettings) }
             .accessibilityLabel(localized("Low Power Mode"))

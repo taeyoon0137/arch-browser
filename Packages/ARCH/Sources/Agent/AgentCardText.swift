@@ -100,6 +100,20 @@ import Foundation
         return site.map { localized("The agent hands you \(handle) on \($0) to \(needs)") } ?? localized("The agent hands you \(handle) to \(needs)")
     }
 
+    /// The headline of `hand_to_user`'s card in the agent panel: what the user does in the page the card shows, or, while the page shows elsewhere, in the tab the card names on its own line.
+    static func handOffHeadline(_ reason: String, showsPage: Bool) -> String {
+        switch (reason, showsPage) {
+        case ("sign_in", true): localized("Sign in on this page")
+        case ("verification", true): localized("Enter the verification code on this page")
+        case ("payment", true): localized("Enter payment details on this page")
+        case (_, true): localized("Finish the step on this page")
+        case ("sign_in", false): localized("Sign in in the handed tab")
+        case ("verification", false): localized("Enter the verification code in the handed tab")
+        case ("payment", false): localized("Enter payment details in the handed tab")
+        default: localized("Finish the step in the handed tab")
+        }
+    }
+
     /// P19's card for a tab the user shared.
     static func rename(_ named: String, clears: Bool, site: String?) -> String {
         switch (clears, site) {

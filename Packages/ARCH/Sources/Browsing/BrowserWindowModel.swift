@@ -7,6 +7,7 @@ import AppKit
 import ARCHEngine
 import Combine
 import Foundation
+import History
 import PDFKit
 import Plugins
 import SwiftUI
@@ -68,6 +69,16 @@ public enum BrowserWindowKind {
         // Every window's sidebar dims the rows of the tabs that another window shows, so the session announces the change too.
         willSet { session.objectWillChange.send() }
     }
+    /// `hand_to_user`'s agent tab that the agent panel holds while the user acts in it, shown in the owner's conversation above the hand-off card. The panel counts as a place that shows the tab (window rules 1 to 3): a pane that selects it shows the placeholder, and sidebars dim its row.
+    @Published private(set) var agentPanelTabID: UUID? {
+        willSet { session.objectWillChange.send() }
+    }
+    /// Whether the panel shows that tab's page now; false once an explicit selection took the tab elsewhere (window rule 2), where the panel shows the placeholder with Bring Back.
+    @Published private(set) var agentPanelShowsTab = false {
+        willSet { session.objectWillChange.send() }
+    }
+    /// The last look of each tab this window shows a placeholder for, dimmed under the placeholder's notice. Only those tabs keep one: it goes once the tab comes back, leaves the window's panes and panel, or closes.
+    @Published private(set) var shownElsewhereImages: [UUID: NSImage] = [:]
     /// The internal page covering the page area, opened by its address from the command palette.
     @Published public private(set) var internalPage: InternalPage?
     /// The tab whose page fills the window in fullscreen. Only engines that leave the transition to the app report it; WebKit shows fullscreen in its own window. The other panes of a split view leave the screen meanwhile, and their prompts wait until the panes return.
@@ -111,7 +122,10 @@ public enum BrowserWindowKind {
     /// Whether the page reader shows beside the page.
     @Published public private(set) var isPageReaderVisible = false
     /// What the agent panel shows in the trailing column in place of the page reader, or nil while it is hidden; only one of the two shows.
-    @Published public private(set) var agentPanel: AgentPanelContent?
+    @Published public private(set) var agentPanel: AgentPanelContent? {
+        // The page the panel held goes back with the panel.
+        didSet { if agentPanel == nil, let id = agentPanelTabID { releaseAgentPanelTab(id) } }
+    }
     /// Whether the agent panel shows its sidebar of earlier conversations beside the composer or the conversation.
     @Published public internal(set) var showsAgentConversations = false
     /// Unsubmitted tasks belong to this window and their original spaces.
@@ -121,6 +135,13 @@ public enum BrowserWindowKind {
     @Published private(set) var pageQuestion: PageQuestion?
     /// Where the selected tab's developer tools show.
     public let devToolsDock = DevToolsDock()
+    /// Arch's questions about the whole window, which show as cards over it (`WindowCards`).
+    let windowCards = WindowCardQueue()
+
+    /// Whether the window shows a sheet, such as the print panel, or one of Arch's window cards, which another sheet or card would wait behind.
+    public var showsSheetOrCard: Bool {
+        nsWindow?.attachedSheet != nil || WindowCards.isShowing(on: nsWindow)
+    }
 
     // MARK: State: what the user does in the window
 
@@ -213,6 +234,8 @@ public enum BrowserWindowKind {
     /// The prompts of the tabs that left the screen wait, and the panes that show a tab with a prompt show its card (`PanePromptLayer`). Step 1 can close another window, so every step reads the selection as it is when the step runs, not `id`.
     public func selectTab(_ id: UUID?) {
         if let id, let tab = session.allTabs.first(where: { $0.id == id }), tab.privateSessionID != privateSessionID { return }
+        // A tab this window's agent panel shows moves to the pane, as from another window (window rule 2).
+        if let tab = session.allTabs.first(where: { $0.id == id }), showsInAgentPanel(tab) { giveUpFromAgentPanel(tab) }
         if let tab = session.allTabs.first(where: { $0.id == id }),
            tab.personaID != personaID || (tab.spaceID != nil && tab.spaceID != currentSpaceID) {
             rememberSpaceSelection()
@@ -392,10 +415,10 @@ public enum BrowserWindowKind {
 
     // MARK: Personas
 
-    /// Whether New Persona…, Rename Persona…, and Delete Persona… can ask with their sheet: the window shows no other sheet, which theirs would wait behind.
-    public var canShowPersonaSheet: Bool { !isPrivate && nsWindow?.attachedSheet == nil }
+    /// Whether New Persona…, Rename Persona…, and Delete Persona… can ask with their card: the window shows no sheet or other card, which theirs would wait behind.
+    public var canShowPersonaSheet: Bool { !isPrivate && !showsSheetOrCard }
 
-    /// Asks for a name in a sheet on the window, then adds a Persona with that name and shows its space. Create stays disabled until the field holds a name.
+    /// Asks for a name in a card over the window, then adds a Persona with that name and shows its space. Create stays disabled until the field holds a name.
     public func promptForNewPersona() {
         askForPersonaName(title: localized("New Persona"), message: localized("A Persona has its own spaces and plugins, and its tabs keep their own cookies and website data."), name: "", button: localized("Create")) { [weak self] name in
             guard let self else { return }
@@ -404,7 +427,7 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Asks for the Persona's new name in a sheet on the window. Rename stays disabled while the field holds no name.
+    /// Asks for the Persona's new name in a card over the window. Rename stays disabled while the field holds no name.
     public func promptToRenamePersona(_ id: Persona.ID) {
         guard let persona = session.persona(withID: id) else { return }
         askForPersonaName(title: localized("Rename Persona"), message: nil, name: persona.name, button: localized("Rename")) { [weak self] name in
@@ -412,24 +435,19 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Asks with a sheet on the window before deleting the Persona of `space`, the space menu's space or the window's current space, unless it is the default Persona, saying what goes with it.
+    /// Asks with a card over the window before deleting the Persona of `space`, the space menu's space or the window's current space, unless it is the default Persona, saying what goes with it.
     public func confirmDeletePersona(ofSpace space: Space) {
         let id = space.resolvedPersonaID
         guard canShowPersonaSheet, session.canDeletePersona(id), let persona = Self.sheetName(ofPersona: id, space: space, among: session.personas), let nsWindow else { return }
         let texts = Self.deletePersonaTexts(persona: persona, spaceCount: session.spaces(in: id).count, favoriteCount: session.favorites(in: id).count,
                                             tabCount: session.tabs.filter { $0.personaID == id }.count,
                                             downloadCount: session.downloads.count { $0.personaID == id && !$0.isFinished }, siteRuleCount: session.siteRules.rules.count { $0.personaID == id }, isSyncing: session.isSidebarSyncEnabled)
-        let alert = NSAlert()
-        alert.messageText = texts.message
-        alert.informativeText = texts.information
-        alert.addButton(withTitle: localized("Delete")).hasDestructiveAction = true
-        alert.addButton(withTitle: localized("Cancel"))
-        alert.beginSheetModal(for: nsWindow) { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.session.deletePersona(id) }
+        WindowCards.show(.confirm(title: texts.message, message: texts.information, action: localized("Delete"), isDestructive: true, symbol: "trash"), on: nsWindow) { [weak self] answer in
+            if answer?.isAction == true { self?.session.deletePersona(id) }
         }
     }
 
-    /// The Delete Persona sheet's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it and the counts of what goes. The explanation leaves out what the Persona has none of, and names one space, tab, or download without a number, as the Quit sheet names one download; every Persona has a space.
+    /// The Delete Persona card's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it and the counts of what goes. The explanation leaves out what the Persona has none of, and names one space, tab, or download without a number, as the quit card names one download; every Persona has a space.
     nonisolated static func deletePersonaTexts(persona: String, spaceCount: Int, favoriteCount: Int, tabCount: Int, downloadCount: Int, siteRuleCount: Int = 0, isSyncing: Bool = false) -> (message: String, information: String) {
         // Each sentence is whole in the string catalog, so that a translation can order its parts.
         let removed: String
@@ -460,7 +478,7 @@ public enum BrowserWindowKind {
         return (localized("Delete \(persona)?"), information)
     }
 
-    /// Merge Space Into…: a sheet on the window lists the spaces the space can merge into (`BrowserSession.spaceMergeTargets(for:)`), each as "Persona / Space" (Persona rule 7), says what moves and what is removed, and merges into the chosen space on Merge.
+    /// Merge Space Into…: a card over the window lists the spaces the space can merge into (`BrowserSession.spaceMergeTargets(for:)`), each as "Persona / Space" (Persona rule 7), says what moves and what is removed, and merges into the chosen space on Merge.
     public func confirmMergeSpace(_ space: Space) {
         let targets = session.spaceMergeTargets(for: space.id)
         guard canShowPersonaSheet, !targets.isEmpty else { return }
@@ -471,7 +489,7 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Merge Persona Into…: a sheet on the window lists the Personas that the Persona of `space` can merge into (`BrowserSession.personaMergeTargets(for:)`), says what moves and that its cookies and sign-ins are deleted, and merges on Merge. A failed plugin install stops the merge and shows its error.
+    /// Merge Persona Into…: a card over the window lists the Personas that the Persona of `space` can merge into (`BrowserSession.personaMergeTargets(for:)`), says what moves and that its cookies and sign-ins are deleted, and merges on Merge. A failed plugin install stops the merge and shows its error.
     public func confirmMergePersona(ofSpace space: Space) {
         let id = space.resolvedPersonaID
         let targets = session.personaMergeTargets(for: id)
@@ -481,17 +499,13 @@ public enum BrowserWindowKind {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do { try await self.session.mergePersona(id, into: target) } catch {
-                    guard let nsWindow = self.nsWindow else { return }
-                    let alert = NSAlert()
-                    alert.messageText = localized("The Persona could not be merged.")
-                    alert.informativeText = error.localizedDescription
-                    alert.beginSheetModal(for: nsWindow, completionHandler: nil)
+                    WindowCards.show(.notice(title: localized("The Persona could not be merged."), message: error.localizedDescription), on: self.nsWindow) { _ in }
                 }
             }
         }
     }
 
-    /// The Merge Space Into… sheet's question and explanation, for the space as "Persona / Space" names it.
+    /// The Merge Space Into… card's question and explanation, for the space as "Persona / Space" names it.
     nonisolated static func mergeSpaceTexts(space: String, isSyncing: Bool = false) -> (message: String, information: String) {
         var information = localized("Its favorite tabs, folders, and open tabs move to the space you choose, after that space’s own, and \u{201C}\(space)\u{201D} is removed.")
             + " " + localized("In a space of another Persona, they reload in that Persona’s profile, without their pages’ sign-ins and back and forward history.")
@@ -499,7 +513,7 @@ public enum BrowserWindowKind {
         return (localized("Merge \u{201C}\(space)\u{201D} into another space?"), information)
     }
 
-    /// The Merge Persona Into… sheet's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it.
+    /// The Merge Persona Into… card's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it.
     nonisolated static func mergePersonaTexts(persona: String, isSyncing: Bool = false) -> (message: String, information: String) {
         var information = localized("Its spaces move to the Persona you choose with their names, and its pinned tabs follow that Persona’s. Its tabs reload in that Persona’s profile, and plugins and extensions it lacks are installed there with the permissions you gave them.")
             + " " + localized("Then the Persona is removed. Its cookies and sign-ins are not carried over: Arch deletes them and its website data from this Mac the next time it opens.")
@@ -507,21 +521,12 @@ public enum BrowserWindowKind {
         return (localized("Merge \(persona) into another Persona?"), information)
     }
 
-    /// Asks in a sheet on the window which of `targets` to merge into, with a pop-up button that starts at the first, and passes the chosen ID to `merge` on Merge.
+    /// Asks in a card over the window which of `targets` to merge into, with a pop-up button that starts at the first, and passes the chosen ID to `merge` on Merge. Two targets of the same name stay two options.
     private func askForMergeTarget(message: String, information: String, targets: [(id: UUID, name: String)], then merge: @escaping (UUID) -> Void) {
         guard let nsWindow else { return }
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.informativeText = information
-        alert.addButton(withTitle: localized("Merge"))
-        alert.addButton(withTitle: localized("Cancel"))
-        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 280, height: 26), pullsDown: false)
-        // Items added one by one keep two targets of the same name, which `addItems(withTitles:)` would join.
-        for target in targets { picker.menu?.addItem(NSMenuItem(title: target.name, action: nil, keyEquivalent: "")) }
-        alert.accessoryView = picker
-        alert.beginSheetModal(for: nsWindow) { response in
-            let index = picker.indexOfSelectedItem
-            guard response == .alertFirstButtonReturn, targets.indices.contains(index) else { return }
+        let field = WindowCard.Field(id: "target", label: localized("Merge Into"), kind: .choice(targets.map(\.name), selected: 0))
+        WindowCards.show(.confirm(title: message, message: information, action: localized("Merge"), symbol: "arrow.triangle.merge", fields: [field]), on: nsWindow) { answer in
+            guard let answer, answer.isAction, let index = answer.choice("target"), targets.indices.contains(index) else { return }
             merge(targets[index].id)
         }
     }
@@ -532,28 +537,12 @@ public enum BrowserWindowKind {
         return space == nil ? localized("the Persona \u{201C}\(place)\u{201D}") : localized("the Persona of \u{201C}\(place)\u{201D}")
     }
 
-    /// Asks for a Persona's name in a sheet with a text field on the window, which starts with `name`, and passes the name without surrounding spaces to `use` unless the user cancels. The sheet's `button` stays disabled while the field is empty or holds only spaces, so that Return cannot close the sheet without a name.
+    /// Asks for a Persona's name in a card with a text field over the window, which starts with `name`, and passes the name without surrounding spaces to `use` unless the user cancels. The card's `button` stays dimmed while the field is empty or holds only spaces, so that Return cannot end the card without a name.
     private func askForPersonaName(title: String, message: String?, name: String, button: String, then use: @escaping (String) -> Void) {
         guard canShowPersonaSheet, let nsWindow else { return }
-        let alert = NSAlert()
-        alert.messageText = title
-        if let message { alert.informativeText = message }
-        let confirm = alert.addButton(withTitle: button)
-        alert.addButton(withTitle: localized("Cancel"))
-        let field = NSTextField(string: name)
-        field.placeholderString = localized("Persona Name")
-        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        let hasName = { !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        confirm.isEnabled = hasName()
-        let observer = NotificationCenter.default.addObserver(forName: NSControl.textDidChangeNotification, object: field, queue: .main) { _ in
-            MainActor.assumeIsolated { confirm.isEnabled = hasName() }
-        }
-        alert.beginSheetModal(for: nsWindow) { response in
-            NotificationCenter.default.removeObserver(observer)
-            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if response == .alertFirstButtonReturn, !name.isEmpty { use(name) }
+        WindowCards.show(.textInput(title: title, message: message, label: localized("Persona Name"), value: name, action: button), on: nsWindow) { answer in
+            guard let answer, answer.isAction, !answer.text().isEmpty else { return }
+            use(answer.text())
         }
     }
 
@@ -624,9 +613,9 @@ public enum BrowserWindowKind {
         selectedTab.map(session.useCurrentPageAsSavedPage)
     }
 
-    /// Tab ▸ Edit Saved Address…: the selected tab is pinned and the window shows no other sheet, which this one would wait behind. A favorite's tile has Edit Favorite… instead.
+    /// Tab ▸ Edit Saved Address…: the selected tab is pinned and the window shows no sheet or other card, which this one would wait behind. A favorite's tile has Edit Favorite… instead.
     public var canEditSavedAddress: Bool {
-        selectedTab?.isPinned == true && nsWindow?.attachedSheet == nil
+        selectedTab?.isPinned == true && !showsSheetOrCard
     }
 
     /// Opens the saved address sheet for the selected pinned tab when available.
@@ -635,7 +624,7 @@ public enum BrowserWindowKind {
         promptToEditSavedAddress(of: tab)
     }
 
-    /// Edit Saved Address…: asks for a pinned tab's saved address in a sheet on the window, prefilled with it. Text that is no address beeps and changes nothing.
+    /// Edit Saved Address…: asks for a pinned tab's saved address in a card over the window, prefilled with it. Text that is no address beeps and changes nothing.
     func promptToEditSavedAddress(of tab: Tab) {
         guard tab.isPinned else { return }
         let address = (tab.savedPage?.url ?? tab.url)?.absoluteString ?? ""
@@ -644,7 +633,7 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Edit Favorite…: asks for a favorite's name and address in a sheet on the window, prefilled with them. An empty name keeps the old one; an address that is no address, or another favorite's, beeps and changes nothing.
+    /// Edit Favorite…: asks for a favorite's name and address in a card over the window, prefilled with them. An empty name keeps the old one; an address that is no address, or another favorite's, beeps and changes nothing.
     func promptToEditFavorite(_ favorite: Favorite) {
         askForText(title: localized("Edit Pinned Tab"), message: nil, fields: [(localized("Name"), favorite.title), (localized("Address"), favorite.url.absoluteString)], button: localized("Save")) { [weak self] texts in
             if self?.session.editFavorite(favorite.id, name: texts[0], address: texts[1]) != true { NSSound.beep() }
@@ -662,33 +651,13 @@ public enum BrowserWindowKind {
         selectTab(copy.id)
     }
 
-    /// Asks in a sheet on the window with one labeled text field for each of `fields`, which starts with its value, and passes the fields' text to `use` when the user chooses `button`. Nothing shows while the window shows another sheet.
+    /// Asks in a card over the window with one labeled text field for each of `fields`, which starts with its value, and passes the fields' text to `use` when the user chooses `button`. Nothing shows while the window shows a sheet or another card.
     private func askForText(title: String, message: String?, fields: [(label: String, value: String)], button: String, then use: @escaping ([String]) -> Void) {
-        guard let nsWindow, nsWindow.attachedSheet == nil, !fields.isEmpty else { return }
-        let alert = NSAlert()
-        alert.messageText = title
-        if let message { alert.informativeText = message }
-        alert.addButton(withTitle: button)
-        alert.addButton(withTitle: localized("Cancel"))
-        let textFields = fields.map { field in
-            let textField = NSTextField(string: field.value)
-            textField.setAccessibilityLabel(field.label)
-            textField.widthAnchor.constraint(equalToConstant: 240).isActive = true
-            return textField
-        }
-        let grid = NSGridView(views: zip(fields, textFields).map { field, textField in
-            [NSTextField(labelWithString: "\(field.label):"), textField]
-        })
-        grid.rowSpacing = 8
-        grid.columnSpacing = 8
-        grid.rowAlignment = .firstBaseline
-        grid.column(at: 0).xPlacement = .trailing
-        grid.frame.size = grid.fittingSize
-        zip(textFields, textFields.dropFirst()).forEach { $0.nextKeyView = $1 }
-        alert.accessoryView = grid
-        alert.window.initialFirstResponder = textFields[0]
-        alert.beginSheetModal(for: nsWindow) { response in
-            if response == .alertFirstButtonReturn { use(textFields.map(\.stringValue)) }
+        guard let nsWindow, !showsSheetOrCard, !fields.isEmpty else { return }
+        let cardFields = fields.enumerated().map { index, field in WindowCard.Field(id: "field\(index)", label: field.label, kind: .text(field.value)) }
+        WindowCards.show(.confirm(title: title, message: message, action: button, fields: cardFields), on: nsWindow) { answer in
+            guard let answer, answer.isAction else { return }
+            use(cardFields.map { answer.fieldValues[$0.id] ?? "" })
         }
     }
 
@@ -1501,6 +1470,8 @@ public enum BrowserWindowKind {
     public func toggleAgentPanel() {
         guard agentPanel == nil else { return hideAgentPanel() }
         if let draft = resumableAgentDraft {
+            // The draft was hidden with the panel. Released here rather than on hiding, since the composer can still draw during the closing animation.
+            draft.releaseGreeting()
             showAgentPanel(.composer(draft))
         } else if let latest = session.agents?.sessions.last(where: { $0.spaceID == currentSpaceID }) {
             showAgentSession(latest.id)
@@ -1518,10 +1489,8 @@ public enum BrowserWindowKind {
             showAgentSession(opened.id)
             showsAgentConversations = false
         } catch {
-            let alert = NSAlert()
-            alert.messageText = localized("The conversation could not open.")
-            alert.informativeText = (error as? AgentService.SessionError)?.message ?? error.localizedDescription
-            if let window = nsWindow { alert.beginSheetModal(for: window) } else { alert.runModal() }
+            let message = (error as? AgentService.SessionError)?.message ?? error.localizedDescription
+            WindowCards.show(.notice(title: localized("The conversation could not open."), message: message), on: nsWindow) { _ in }
         }
     }
 
@@ -1629,10 +1598,13 @@ public enum BrowserWindowKind {
         closePreview()
         closePageQuestion()
         shownTabIDs = []
+        agentPanelTabID = nil
+        agentPanelShowsTab = false
+        shownElsewhereImages = [:]
         devToolsDock.track(nil)
     }
 
-    /// Closes the window from code, as a small window does once its tab leaves or closes. AppKit would take an attached sheet away unanswered, so a sheet on the window, such as the print panel, Export as PDF's save panel, or a page's file chooser panel, ends first with Cancel. The tab's other prompts wait for its next window.
+    /// Closes the window from code, as a small window does once its tab leaves or closes. AppKit would take an attached sheet away unanswered, so a sheet on the window, such as the print panel, Export as PDF's save panel, or a page's file chooser panel, ends first with Cancel; the window's cards end without an answer as it closes. The tab's other prompts wait for its next window.
     func close() {
         if let nsWindow, let sheet = nsWindow.attachedSheet {
             nsWindow.endSheet(sheet, returnCode: .cancel)
@@ -1722,7 +1694,7 @@ public enum BrowserWindowKind {
     /// History menu commands use the same list as the library's History tab.
     public func showHistoryInLibrary() {
         guard !isPrivate, kind == .main else { return }
-        guard nsWindow?.attachedSheet == nil else { return }
+        guard !showsSheetOrCard else { return }
         commandPaletteMode = nil
         exitPageFullscreen()
         libraryTab = .history
@@ -1730,10 +1702,23 @@ public enum BrowserWindowKind {
         isLibraryVisible = true
     }
 
+    /// History ▸ Clear History…: asks in a card over the window for a time range and, with more than one Persona, whether to clear the window's Persona or every Persona, then clears it. Nothing shows while the window shows a sheet or another card.
+    public func confirmClearHistory() {
+        guard let nsWindow, !showsSheetOrCard else { return }
+        let question = HistoryClearQuestion(persona: personaID, personas: session.personas.map { HistoryPersona(id: $0.id, name: $0.name) })
+        var fields = [WindowCard.Field(id: "range", label: localized("Time Range"), kind: .choice(question.rangeTitles, selected: 0))]
+        if let scopes = question.scopeTitles { fields.append(WindowCard.Field(id: "scope", label: localized("Persona"), kind: .choice(scopes, selected: 0))) }
+        let store = session.history
+        WindowCards.show(.confirm(title: question.title, message: question.message, action: question.action, isDestructive: true, symbol: "clock.arrow.circlepath", fields: fields), on: nsWindow) { answer in
+            guard let answer, answer.isAction, let range = answer.choice("range") else { return }
+            question.clear(store: store, rangeIndex: range, scopeIndex: answer.choice("scope"))
+        }
+    }
+
     /// Find searches history while that list is shown, otherwise the caller may search the page.
     public func focusLibraryHistorySearch() -> Bool {
         guard isShowingLibraryHistory else { return false }
-        guard nsWindow?.attachedSheet == nil else { return true }
+        guard !showsSheetOrCard else { return true }
         libraryHistorySearchRequest &+= 1
         return true
     }
@@ -1851,18 +1836,23 @@ public enum BrowserWindowKind {
     public func zoomOut() { changeZoom { current in Self.zoomFactors.last { $0 < current - 0.01 } } }
     public func resetZoom() { changeZoom { _ in 1 } }
 
-    /// Sets the selected tab's zoom from its current factor. The session remembers it for the page's host.
+    /// The percentage bar that each zoom change shows over the selected page.
+    lazy var zoomIndicator = PageZoomIndicator(selectedTabID: $selectedTabID)
+
+    /// Sets the selected tab's zoom from its current factor. The session remembers it for the page's host. The zoom indicator shows the result, also at a limit.
     private func changeZoom(_ next: (Double) -> Double?) {
-        guard canZoom, let tab = selectedTab, let factor = next(tab.webContents.zoomFactor) else { return }
-        session.setZoom(factor, of: tab)
+        guard canZoom, let tab = selectedTab else { return }
+        let factor = next(tab.webContents.zoomFactor)
+        if let factor { session.setZoom(factor, of: tab) }
+        zoomIndicator.show(factor ?? tab.webContents.zoomFactor, for: tab.id)
     }
 
     // MARK: Printing
 
-    /// Whether Print and Export as PDF can act: a page is selected with no internal page or preview over it and no prompt waiting, no PDF is rendering, and the window shows no sheet.
+    /// Whether Print and Export as PDF can act: a page is selected with no internal page or preview over it and no prompt waiting, no PDF is rendering, and the window shows no sheet or card.
     public var canPrint: Bool {
         guard selectedTab != nil, !isSelectedPageCovered, !hasPromptOnSelectedTab, !isRenderingPDF else { return false }
-        return nsWindow?.attachedSheet == nil
+        return !showsSheetOrCard
     }
 
     public var canSavePageAs: Bool {
@@ -2084,11 +2074,11 @@ public enum BrowserWindowKind {
 
     // MARK: Site data
 
-    /// Whether Clear Site Data can act: the selected tab shows a web page that no internal page or preview covers and whose tab has no prompt waiting, and the window shows no sheet.
+    /// Whether Clear Site Data can act: the selected tab shows a web page that no internal page or preview covers and whose tab has no prompt waiting, and the window shows no sheet or card.
     public var canClearSiteData: Bool {
         guard !isPrivate else { return false }
         guard !isSelectedPageCovered, !hasPromptOnSelectedTab, SiteDataScope(url: selectedTab?.url) != nil else { return false }
-        return nsWindow?.attachedSheet == nil
+        return !showsSheetOrCard
     }
 
     /// Asks with a card over the selected tab before clearing the data of its page's host. With several Personas, the card's message names the Persona whose data goes from the tab's place, as "the Persona of “Work / Research”" (Persona rule 7): with the tab's space or, for a favorite's tab, the window's current one while it belongs to the tab's Persona (`sheetSpace(ofTabIn:personaID:spaces:currentSpace:)`). Only Clear clears.
@@ -2178,9 +2168,90 @@ public enum BrowserWindowKind {
         shownTabIDs.contains(tab.id)
     }
 
-    /// Whether another window shows `tab`. Selection this window makes on its own passes such a tab by (window rule 3).
+    /// Whether the agent panel shows `tab`'s page now (`agentPanelTabID`).
+    func showsInAgentPanel(_ tab: Tab) -> Bool {
+        agentPanelShowsTab && agentPanelTabID == tab.id
+    }
+
+    /// Whether another window shows `tab`, or an agent panel does, this window's included. Selection this window makes on its own passes such a tab by (window rule 3).
     func isShownInAnotherWindow(_ tab: Tab) -> Bool {
-        session.windows.contains { $0 !== self && $0.shows(tab) }
+        session.windows.contains { ($0 !== self && $0.shows(tab)) || $0.showsInAgentPanel(tab) }
+    }
+
+    /// Whether the window shows the placeholder for `tab`: in a pane whose tab another place shows, or in the agent panel once its tab went elsewhere.
+    func showsPlaceholder(for tab: Tab) -> Bool {
+        (paneTabs.contains { $0 === tab } && !shows(tab)) || (agentPanelTabID == tab.id && !agentPanelShowsTab)
+    }
+
+    /// Takes a tab back at once with keyboard focus, as the placeholder's Bring Back and a click on it do (window rule 2): into the agent panel for the panel's placeholder, otherwise into the window's pane, as the tab's sidebar row does.
+    func bringBack(_ tab: Tab, toAgentPanel: Bool = false) {
+        if toAgentPanel {
+            guard agentPanelTabID == tab.id else { return }
+            holdInAgentPanel(tab)
+        } else {
+            selectTab(tab.id)
+            focusPage()
+        }
+    }
+
+    /// `hand_to_user` in the agent panel: the panel takes the agent tab from wherever it shows (window rule 2), without loading it again, and its page takes keyboard focus. The page shows in the conversation of the tab's owner, so the panel shows that session, or the client's panel, if it was hidden or showed something else; a composer's draft stays for its space.
+    func holdInAgentPanel(_ tab: Tab) {
+        if let owner = tab.agentOwnerID {
+            if session.agents?.session(withID: owner) != nil {
+                if agentPanel != .session(owner) { showAgentSession(owner) }
+            } else if agentPanel != .client(owner) {
+                showClientPanel(owner)
+            }
+        }
+        for window in session.windows where window.shows(tab) || window.showsInAgentPanel(tab) { window.giveUp(tab) }
+        agentPanelTabID = tab.id
+        agentPanelShowsTab = true
+        shownElsewhereImages[tab.id] = nil
+        session.loadPage(of: tab)
+        session.windows.forEach { $0.updateShownTabs() }
+        DispatchQueue.main.async { [weak self, weak tab] in
+            guard let self, let tab, self.showsInAgentPanel(tab), let window = self.nsWindow, tab.webContents.view.window === window else { return }
+            window.makeFirstResponder(tab.webContents.view)
+        }
+    }
+
+    /// Ends the agent panel's hold on the tab, as when `hand_to_user`'s step ends: the tab stays in its folder, and a window that keeps it selected behind the placeholder shows it again.
+    func releaseAgentPanelTab(_ id: UUID) {
+        guard agentPanelTabID == id else { return }
+        agentPanelTabID = nil
+        agentPanelShowsTab = false
+        session.windows.forEach { $0.updateShownTabs() }
+        dropUnusedShownElsewhereImages()
+    }
+
+    /// The panel lets its tab go to an explicit selection elsewhere (window rule 2), keeping its last look for the placeholder.
+    private func giveUpFromAgentPanel(_ tab: Tab) {
+        agentPanelShowsTab = false
+        keepLastLook(of: tab)
+    }
+
+    /// Captures the page's last look for the placeholder, which shows first and fades the image in once the capture arrives; the selection never waits for it.
+    private func keepLastLook(of tab: Tab) {
+        guard kind == .main, tab.isLoaded else { return }
+        tab.webContents.captureViewport { [weak self, weak tab] image in
+            guard let self, let tab, let image, self.showsPlaceholder(for: tab) else { return }
+            withAnimation(.easeOut(duration: 0.2)) { self.shownElsewhereImages[tab.id] = image }
+        }
+    }
+
+    /// Keeps only the images of tabs this window still shows a placeholder for.
+    func dropUnusedShownElsewhereImages() {
+        let kept = shownElsewhereImages.filter { id, _ in session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false }
+        if kept.count != shownElsewhereImages.count { shownElsewhereImages = kept }
+    }
+
+    /// A closed tab leaves the agent panel and the placeholder images.
+    func tabDidClose(_ id: UUID) {
+        if agentPanelTabID == id {
+            agentPanelTabID = nil
+            agentPanelShowsTab = false
+        }
+        shownElsewhereImages[id] = nil
     }
 
     /// Follows a change of the selection or of the split views: the window keeps its selected tab and the panes it shows already, and takes each other pane that no other window shows. A tab without its page gets it before the window shows it (`BrowserSession.loadPage(of:)`). A tab that leaves the window was in view until now, as archiving and automatic unloading count it.
@@ -2196,6 +2267,7 @@ public enum BrowserWindowKind {
         // A selected tab that comes back, as when the window that took it closes, brings its docked tools back.
         if let selected = selectedTab, !showedSelected, ids.contains(selected.id) { devToolsDock.track(selected) }
         session.applyPendingSyncEngines()
+        dropUnusedShownElsewhereImages()
     }
 
     /// The panes of `panes` that a window shows, and so loads, after a change: the panes it shows already (`shownTabIDs`) and each other pane that no other window shows, its selected tab among them. A selected tab that another window took stays out until the user takes it back or the other window lets it go (open decision 5).
@@ -2203,10 +2275,17 @@ public enum BrowserWindowKind {
         panes.filter { shownTabIDs.contains($0.id) || !isShownInAnotherWindow($0) }
     }
 
-    /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt goes with it.
+    /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, its tab joining its space's list where it stands in the session's tabs, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt goes with it.
     func giveUp(_ tab: Tab) {
+        if showsInAgentPanel(tab) { giveUpFromAgentPanel(tab) }
+        let showed = shows(tab)
         shownTabIDs.removeAll { $0 == tab.id }
-        if tab.id == selectedTabID, kind == .small { return close() }
+        if tab.id == selectedTabID, kind == .small {
+            // The tab joins the list that the taking window shows it in, at the place it kept there, and does not go out of every list with the window.
+            tab.isInSmallWindow = false
+            return close()
+        }
+        if showed { keepLastLook(of: tab) }
         if fullscreenTabID == tab.id { exitPageFullscreen() }
         guard tab.id == selectedTabID else { return }
         devToolsDock.track(nil)
@@ -2218,10 +2297,11 @@ public enum BrowserWindowKind {
         closePageQuestion(ofTab: tab.id)
     }
 
-    /// Brings forward the window that shows `tab` in place of this one, as the placeholder's Show Other Window does.
-    func showWindowShowing(_ tab: Tab) {
-        guard let other = session.window(showing: tab), other !== self else { return }
-        other.nsWindow?.makeKeyAndOrderFront(nil)
+    /// The placeholder's notice: where the page is in use now.
+    func shownElsewhereNotice(for tab: Tab) -> String {
+        if agentPanelTabID == tab.id, !agentPanelShowsTab, shows(tab) { return localized("In use in this window") }
+        if session.windows.contains(where: { $0.showsInAgentPanel(tab) }) { return localized("In use in the agent panel") }
+        return localized("In use in another window")
     }
 
     /// The tabs whose pages the window shows now, the selected tab first: the panes of its split view that it shows, or the selected tab alone while its page fills the window. Their prompts show as cards over their panes. None once the window has let go of its tabs as it closes.

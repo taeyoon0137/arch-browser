@@ -20,6 +20,7 @@
 // Tests the posted-click check on a real button.
 import AgentControl
 import AppKit
+import Combine
 import ARCHEngine
 import Foundation
 import Testing
@@ -142,6 +143,70 @@ import Testing
         approvals.end(second.id, because: "Stopped")
         #expect(await secondTask.value == .ended("Stopped"))
         #expect(approvals.draftAnswer(to: second.id).isEmpty)
+    }
+
+    /// A card answered with the focus hands it on once its own finish readies the hand-off: to the owner's waiting card or the one that opens right after, or with none to the message field, once; another owner's takes nothing; another card of the owner's that finishes, or a second that opens, ends it.
+    @Test func aCardAnsweredWithTheFocusHandsItOnOnce() async {
+        let approvals = AgentApprovals()
+        let owner = Self.owner, other = UUID()
+        func question() -> AgentApproval { var card = Self.card(); card.kind = .question([]); return card }
+        // Not before the answered card finishes.
+        let first = question()
+        let firstTask = await Self.open(first, in: approvals)
+        approvals.noteFocusHandoff(from: first.id, ownerID: owner)
+        #expect(!approvals.takeFocusHandoff(for: owner))
+        approvals.noteFocusHandoff(from: first.id, ownerID: owner)
+        _ = await approvals.answer(first.id, with: .answer("Yes"))
+        _ = await firstTask.value
+        #expect(!approvals.takeFocusHandoff(for: other))
+        #expect(approvals.takeFocusHandoff(for: owner))
+        #expect(!approvals.takeFocusHandoff(for: owner))
+        // The card that opens right after takes it; the message field does not.
+        let second = question()
+        let secondTask = await Self.open(second, in: approvals)
+        approvals.noteFocusHandoff(from: second.id, ownerID: owner)
+        _ = await approvals.answer(second.id, with: .answer("Yes"))
+        _ = await secondTask.value
+        let third = question()
+        let thirdTask = await Self.open(third, in: approvals)
+        #expect(!approvals.takeFocusHandoff(for: owner))
+        approvals.noteFocusHandoff(from: third.id, ownerID: owner)
+        _ = await approvals.answer(third.id, with: .answer("Yes"))
+        _ = await thirdTask.value
+        let fourth = question()
+        let fourthTask = await Self.open(fourth, in: approvals)
+        #expect(approvals.takeFocusHandoff(for: owner, cardID: fourth.id))
+        // A second opening ends it, so a later card never takes the focus.
+        approvals.noteFocusHandoff(from: fourth.id, ownerID: owner)
+        _ = await approvals.answer(fourth.id, with: .answer("Yes"))
+        _ = await fourthTask.value
+        let fifth = question(), sixth = question()
+        let fifthTask = await Self.open(fifth, in: approvals)
+        let sixthTask = await Self.open(sixth, in: approvals)
+        #expect(!approvals.takeFocusHandoff(for: owner, cardID: fifth.id))
+        // Another of the owner's cards finishing first ends it.
+        approvals.noteFocusHandoff(from: fifth.id, ownerID: owner)
+        approvals.end(sixth.id, because: "Stopped")
+        _ = await sixthTask.value
+        _ = await approvals.answer(fifth.id, with: .answer("Yes"))
+        _ = await fifthTask.value
+        #expect(!approvals.takeFocusHandoff(for: owner))
+    }
+
+    /// A question's draft is saved as it is typed without publishing a change, so typing redraws no panel and a closing window loses nothing.
+    @Test func savingADraftPublishesNothing() async {
+        let approvals = AgentApprovals()
+        var card = Self.card()
+        card.kind = .question([])
+        let task = await Self.open(card, in: approvals)
+        var changes = 0
+        let watch = approvals.objectWillChange.sink { _ in changes += 1 }
+        approvals.setDraftAnswer("Par", to: card.id)
+        approvals.setDraftAnswer("Partial", to: card.id)
+        #expect(changes == 0 && approvals.draftAnswer(to: card.id) == "Partial")
+        watch.cancel()
+        approvals.end(card.id, because: "Stopped")
+        _ = await task.value
     }
 
     @Test func endedCardReleasesItsCaptureBeforeTheDeadline() {
@@ -1072,5 +1137,113 @@ import Testing
         #expect(!AgentPointerCheck.isPointerClick(down: nil, up: up, in: view, read: own))
         #expect(!AgentPointerCheck.isPointerClick(down: up, up: up, in: view, read: own))
         withExtendedLifetime(coordinator) {}
+    }
+
+    /// Of several hand-off cards on one tab, only the first shows the tab's page, which shows in one place (window rule 1); another tab's first card shows its own.
+    @Test func onlyTheFirstHandOffCardOfATabShowsItsPage() {
+        let tab = UUID(), other = UUID()
+        func handOff(_ tabID: UUID) -> AgentApproval {
+            AgentApproval(ownerID: UUID(), clientName: "agent", isOutsideClient: true, kind: .handToUser("sign_in"), isSensitive: false, offers: [.done(""), .cancel("")],
+                          action: "The agent hands you t1 to sign in", tabID: tabID, tabHandle: "t1", createdAt: Date(), deadline: Date().addingTimeInterval(60))
+        }
+        let first = handOff(tab), second = handOff(tab), third = handOff(other)
+        #expect(AgentPanel.firstHandOffs(in: [first, second, third]) == [first.id, third.id])
+        #expect(AgentPanel.firstHandOffs(in: [second]) == [second.id])
+    }
+
+    /// A question card's keys: Return sends, Shift-Return adds a line, and Return with Option, Control, or Command stays the field's, while Caps Lock, the numeric pad, and the function key change nothing; ↑ and ↓ move within the rows, the first of them only highlights, Return chooses only a highlighted row, and 1 to 9 choose a row that exists.
+    @Test func questionCardKeys() {
+        #expect(AgentQuestionKeys.field(returnWith: []) == .send)
+        #expect(AgentQuestionKeys.field(returnWith: [.capsLock]) == .send)
+        #expect(AgentQuestionKeys.field(returnWith: [.numericPad, .function]) == .send)
+        #expect(AgentQuestionKeys.field(returnWith: [.shift]) == .newline)
+        #expect(AgentQuestionKeys.field(returnWith: [.shift, .capsLock]) == .newline)
+        #expect(AgentQuestionKeys.field(returnWith: [.option]) == .pass)
+        #expect(AgentQuestionKeys.field(returnWith: [.command, .shift]) == .pass)
+        #expect(AgentQuestionKeys.choiceAccepts([]) && AgentQuestionKeys.choiceAccepts([.numericPad, .function]) && AgentQuestionKeys.choiceAccepts([.capsLock]))
+        #expect(!AgentQuestionKeys.choiceAccepts([.shift]) && !AgentQuestionKeys.choiceAccepts([.command]))
+
+        #expect(AgentQuestionKeys.choice(.down, highlighted: nil, count: 3) == .highlight(0))
+        #expect(AgentQuestionKeys.choice(.up, highlighted: nil, count: 3) == .highlight(0))
+        #expect(AgentQuestionKeys.choice(.down, highlighted: 1, count: 3) == .highlight(2))
+        #expect(AgentQuestionKeys.choice(.down, highlighted: 2, count: 3) == .highlight(2))
+        #expect(AgentQuestionKeys.choice(.up, highlighted: 0, count: 3) == .highlight(0))
+        #expect(AgentQuestionKeys.choice(.up, highlighted: 2, count: 3) == .highlight(1))
+        #expect(AgentQuestionKeys.choice(.choose, highlighted: 1, count: 3) == .choose(1))
+        // Before an arrow highlights a row, Return only highlights the first and chooses nothing.
+        #expect(AgentQuestionKeys.choice(.choose, highlighted: nil, count: 3) == .highlight(0))
+        #expect(AgentQuestionKeys.choice(.choose, highlighted: nil, count: 0) == .pass)
+        #expect(AgentQuestionKeys.choice(.digit(3), highlighted: nil, count: 3) == .choose(2))
+        #expect(AgentQuestionKeys.choice(.digit(4), highlighted: nil, count: 3) == .pass)
+        #expect(AgentQuestionKeys.choice(.digit(0), highlighted: nil, count: 12) == .pass)
+        #expect(AgentQuestionKeys.choice(.digit(9), highlighted: nil, count: 12) == .choose(8))
+        #expect(AgentQuestionKeys.choice(.down, highlighted: nil, count: 0) == .pass)
+    }
+
+    /// A question card takes the focus only while its window is key: from no focused view, to its rows or field, and from the panel's own message field while it is empty and not composing, to its answer field, where keys typed on stay text; never from a field with text, one composing, any other text field such as the address field, empty or not, a page or another view, or a window in the background.
+    @Test func aQuestionCardTakesTheFocusOnlyWhenNothingIsBeingTyped() {
+        let empty = NSTextView(), typed = NSTextView(), composing = NSTextView()
+        typed.string = "arch.example"
+        composing.setMarkedText("\u{314E}", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(composing.hasMarkedText())
+        let message = AgentMentionTextView(), messageTyped = AgentMentionTextView(), messageComposing = AgentMentionTextView()
+        messageTyped.string = "1"
+        messageComposing.setMarkedText("\u{314E}", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(AgentQuestionKeys.focusTarget(from: nil, windowIsKey: true) == .card && AgentQuestionKeys.focusTarget(from: NSWindow(), windowIsKey: true) == .card)
+        // The same panel's empty message field, right after a message went: the answer field takes the focus, so that a digit typed on is text.
+        #expect(AgentQuestionKeys.focusTarget(from: message, windowIsKey: true) == .answerField)
+        #expect(AgentQuestionKeys.focusTarget(from: messageTyped, windowIsKey: true) == .none && AgentQuestionKeys.focusTarget(from: messageComposing, windowIsKey: true) == .none)
+        // An empty field elsewhere, as the address field the user just clicked to type 127.0.0.1 in, keeps the focus.
+        #expect(AgentQuestionKeys.focusTarget(from: empty, windowIsKey: true) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: typed, windowIsKey: true) == .none && AgentQuestionKeys.focusTarget(from: composing, windowIsKey: true) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: NSView(), windowIsKey: true) == .none)
+        // After the panel's card before it was answered with the focus, the window's SwiftUI view, its content view, which held the rows' focus, gives it to the next card; without that, it keeps it. A page or another view in the window, a text field, or a field with text keeps it either way.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let hosting = NSView(), page = NSView()
+        window.contentView = hosting
+        hosting.addSubview(page)
+        #expect(AgentQuestionKeys.focusTarget(from: hosting, windowIsKey: true, panelHeldFocus: true) == .card)
+        #expect(AgentQuestionKeys.focusTarget(from: hosting, windowIsKey: true, panelHeldFocus: false) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: page, windowIsKey: true, panelHeldFocus: true) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: empty, windowIsKey: true, panelHeldFocus: true) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: messageTyped, windowIsKey: true, panelHeldFocus: true) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: hosting, windowIsKey: false, panelHeldFocus: true) == .none)
+        // Another window is key: nothing moves, the panel's empty message field included.
+        #expect(AgentQuestionKeys.focusTarget(from: nil, windowIsKey: false) == .none && AgentQuestionKeys.focusTarget(from: message, windowIsKey: false) == .none)
+        #expect(AgentQuestionKeys.focusTarget(from: empty, windowIsKey: false) == .none)
+    }
+
+    /// The answer field takes Return as the `insertNewline:` command, which the text system sends once an input method has handled the key: never while a composition is open, and for a line break an input method sends with its committed text, which sends instead of staying in the field. Other commands, as Option-Return's, stay the field's.
+    @Test func theAnswerFieldTakesReturnOnlyAfterTheInputMethod() {
+        let view = AgentAnswerTextView()
+        var returns = 0
+        view.onReturn = { _ in returns += 1; return true }
+        view.setMarkedText("\u{314E}", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(returns == 0)
+        view.unmarkText()
+        view.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(returns == 1)
+        view.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
+        #expect(returns == 1)
+    }
+
+    /// In the message field, a line break that an input method sends with its commit only commits when the commit opened the "@" or "/" list, closed as the key went down; with the list open already, or none, it acts as Return. The field records whether the list showed as each key went down.
+    @Test func aCommitThatOpensTheMentionListOnlyCommits() throws {
+        #expect(AgentMentionReturn.onlyCommits(listOpen: true, listOpenAtKeyDown: false))
+        #expect(!AgentMentionReturn.onlyCommits(listOpen: true, listOpenAtKeyDown: true))
+        #expect(!AgentMentionReturn.onlyCommits(listOpen: false, listOpenAtKeyDown: false))
+        #expect(!AgentMentionReturn.onlyCommits(listOpen: false, listOpenAtKeyDown: true))
+        let field = AgentMentionTextView()
+        var open = false
+        field.isListOpen = { open }
+        let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                                characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+        field.keyDown(with: key)
+        #expect(!field.listOpenAtKeyDown)
+        open = true
+        field.keyDown(with: key)
+        #expect(field.listOpenAtKeyDown)
     }
 }

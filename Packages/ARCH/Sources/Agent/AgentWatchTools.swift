@@ -81,6 +81,11 @@ struct AgentTabWatch: Equatable {
     }
 }
 
+/// What ended a handoff by itself: the condition the page met, or nil while none has.
+@MainActor final class AgentHandOffReach {
+    var what: String?
+}
+
 /// Why a check of a watch's tab failed, and what the watch does then.
 enum AgentWatchFailure: Equatable {
     /// The user closed the tab: the watch ends without waking the agent.
@@ -116,6 +121,45 @@ extension AgentToolHost {
         default:
             guard let text = arguments[given[0]]?.stringValue, !text.isEmpty else { return .outcome(error("invalidArguments", "\(given[0]) needs a text.")) }
             return .value(given[0] == "text" ? .text(text) : given[0] == "text_gone" ? .textGone(text) : .url(text))
+        }
+    }
+
+    /// The conditions `hand_to_user`'s done_when_text, done_when_text_gone, and done_when_url name, any of which ends the handoff as Done; none when it names none.
+    static func handOffConditions(_ arguments: [String: AgentJSON]) -> Resolved<[AgentWatchCondition]> {
+        var conditions: [AgentWatchCondition] = []
+        for (name, condition) in [("done_when_text", AgentWatchCondition.text), ("done_when_text_gone", AgentWatchCondition.textGone), ("done_when_url", AgentWatchCondition.url)] {
+            guard let value = arguments[name] else { continue }
+            guard let text = value.stringValue, !text.isEmpty else { return .outcome(error("invalidArguments", "\(name) needs a text.")) }
+            conditions.append(condition(text))
+        }
+        return .value(conditions)
+    }
+
+    /// Checks the handed tab every watch interval, reading it as `watch_tab` does, and answers the card Done once the page meets one of `conditions`, which `reached` then holds.
+    /// The call cancels the check once the card ends, however it ends, and the check ends when the tab closes or leaves the client; while the session's turn has ended or the user holds it, it waits for the next interval.
+    func checkHandOff(_ cardID: UUID, tab tabID: UUID, handle: String, conditions: [AgentWatchCondition], reached: AgentHandOffReach, client: AgentToolClient, state: AgentGrantState) -> Task<Void, Never>? {
+        guard !conditions.isEmpty else { return nil }
+        let pause = watchSecond * AgentLimits.watchDefaultIntervalSeconds
+        // The user acts in the tab meanwhile, so a check reads it as a watch does, without the agent's glow and controls there, which would also let the session decide the page's dialogs (`AgentService.actingSession(onUserTab:)`).
+        var quiet = self
+        quiet.actingOwnerID = nil
+        let reader = quiet
+        return Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: pause)
+                guard !Task.isCancelled else { return }
+                // The card opens just after the check starts, and the call cancels the check once its card has ended.
+                guard approvals.isPending(cardID), client.isCurrent else { continue }
+                switch await reader.watchPage(tabID, handle: handle, client: client, state: state) {
+                case .outcome(let failure):
+                    if AgentWatchFailure(code: failure.result.code, isCurrent: true) != .retry { return }
+                case .value(let page):
+                    guard !Task.isCancelled, approvals.isPending(cardID), let what = conditions.lazy.compactMap({ $0.fired(page, previous: nil) }).first else { continue }
+                    reached.what = what
+                    if await !approvals.answer(cardID, with: .done("")) { reached.what = nil }
+                    return
+                }
+            }
         }
     }
 

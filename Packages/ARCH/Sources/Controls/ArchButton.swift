@@ -1,0 +1,375 @@
+// Arch's buttons, by role and size: prominent for the default action, secondary, destructive, quiet text, link, icon for the sidebar and toolbars, round for Send and Stop, and chip. Each draws its own hover, pressed, focused, and disabled look from the shared color roles (`ArchControlColors`), so a view names a role instead of painting a button.
+import AppKit
+import SwiftUI
+
+/// What a button does, which picks its look.
+public enum ArchButtonRole: Equatable {
+    /// The default action: the accent fill and white text. Return presses it where the view binds `.defaultAction`.
+    case prominent
+    /// Any other action: the hover fill at rest.
+    case secondary
+    /// An action that deletes or stops something: the secondary look with red text. A key never presses it by default.
+    case destructive
+    /// A text button with no fill at rest, as in a row or a footer.
+    case quiet
+    /// A button whose label brings its own content, fonts, and inset, as a small window's site button or its Persona / Space menu: the quiet fills at the size's corners, and the label as it is.
+    case label
+    /// A text button in the accent color with no fill, as a link in a sentence; it keeps the font of the text around it.
+    case link
+    /// A symbol alone, as in the sidebar's top row and the panels' toolbars; `isOn` keeps the on fill.
+    case icon(isOn: Bool = false)
+    /// A symbol in an accent circle, as Send and Stop beside a message field; gray while disabled.
+    case round
+    /// A small capsule, as a choice among several or a token; `isOn` fills it with the accent color.
+    case chip(isOn: Bool = false)
+}
+
+/// The sizes of a button. Every button of one role and size looks the same wherever it is: the sidebar, the agent panel, a card, or Settings.
+///
+/// | Size | Text button | Icon button (hit area, symbol) | Round button | Corners |
+/// | --- | --- | --- | --- | --- |
+/// | `regular` | 28 high, 13 pt medium, 12 inset | 30 by 28, 15 pt medium | 28 | 8 |
+/// | `small` | 22 high, 12 pt medium, 8 inset | 22 by 22, 11 pt semibold | 24 | 6 |
+///
+/// `regular` icons are toolbar buttons: the sidebar's top row and address row, the agent panel's title row, and the panels' headers. `small` icons sit in a row or beside a field: a tab's or folder's hover buttons, a Space's options, and the composer's Attach.
+public enum ArchButtonSize: Equatable {
+    case regular
+    case small
+
+    public var height: CGFloat { self == .small ? 22 : 28 }
+    public var fontSize: CGFloat { self == .small ? 12 : 13 }
+    public var cornerRadius: CGFloat { self == .small ? 6 : 8 }
+    public var horizontalPadding: CGFloat { self == .small ? 8 : 12 }
+    public var iconWidth: CGFloat { self == .small ? 22 : 30 }
+    public var symbolSize: CGFloat { self == .small ? 11 : 15 }
+    public var symbolWeight: Font.Weight { self == .small ? .semibold : .medium }
+    public var roundDiameter: CGFloat { self == .small ? 24 : 28 }
+
+    /// The gap between icon buttons side by side, in the sidebar's top row and the agent panel's title row: none, since each button's hit area already holds its room.
+    public static let iconSpacing: CGFloat = 0
+}
+
+/// Arch's button look for a role and size.
+public struct ArchButtonStyle: ButtonStyle {
+    let role: ArchButtonRole
+    let size: ArchButtonSize
+    /// Whether the label fills the width it is offered, as stacked buttons do.
+    let fillsWidth: Bool
+
+    public init(_ role: ArchButtonRole = .secondary, size: ArchButtonSize = .regular, fillsWidth: Bool = false) {
+        self.role = role
+        self.size = size
+        self.fillsWidth = fillsWidth
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        ArchButtonBody(role: role, size: size, fillsWidth: fillsWidth, isPressed: configuration.isPressed) { configuration.label }
+    }
+}
+
+public extension ButtonStyle where Self == ArchButtonStyle {
+    /// Arch's button for `role` at `size`.
+    static func arch(_ role: ArchButtonRole = .secondary, size: ArchButtonSize = .regular, fillsWidth: Bool = false) -> ArchButtonStyle {
+        ArchButtonStyle(role, size: size, fillsWidth: fillsWidth)
+    }
+}
+
+/// The fill, text color, and shape for a button in a state, apart from drawing, so the rules can be tested.
+public struct ArchButtonLook: Equatable {
+    public enum Fill: Equatable {
+        case none, field, hover, on, pressed, accent, accentPressed, disabled
+    }
+
+    public enum Text: Equatable {
+        case primary, secondary, onAccent, destructive, accent
+    }
+
+    public var fill: Fill
+    public var text: Text
+    public var isCapsule: Bool
+
+    /// The look of `role` while the pointer is over it or not, pressed or not, and enabled or not.
+    public static func of(_ role: ArchButtonRole, isHovering: Bool, isPressed: Bool, isEnabled: Bool = true) -> ArchButtonLook {
+        switch role {
+        case .round:
+            return ArchButtonLook(fill: !isEnabled ? .disabled : isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: true)
+        case .prominent:
+            return ArchButtonLook(fill: isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: false)
+        case .secondary:
+            return ArchButtonLook(fill: isPressed ? .pressed : isHovering ? .on : .hover, text: .primary, isCapsule: false)
+        case .destructive:
+            return ArchButtonLook(fill: isPressed ? .pressed : isHovering ? .on : .hover, text: .destructive, isCapsule: false)
+        case .quiet, .label:
+            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .none, text: .primary, isCapsule: false)
+        case .link:
+            return ArchButtonLook(fill: .none, text: .accent, isCapsule: false)
+        case let .icon(isOn):
+            return ArchButtonLook(fill: isPressed || isOn ? .on : isHovering ? .hover : .none, text: isOn ? .primary : .secondary, isCapsule: false)
+        case let .chip(isOn):
+            if isOn { return ArchButtonLook(fill: isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: true) }
+            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .field, text: .primary, isCapsule: true)
+        }
+    }
+}
+
+private struct ArchButtonBody<Label: View>: View {
+    let role: ArchButtonRole
+    let size: ArchButtonSize
+    let fillsWidth: Bool
+    let isPressed: Bool
+    @ViewBuilder let label: () -> Label
+    @State private var isHovering = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let look = ArchButtonLook.of(role, isHovering: isHovering && isEnabled, isPressed: isPressed && isEnabled, isEnabled: isEnabled)
+        let shape = AnyShape(look.isCapsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)))
+        labelBody
+            // The button draws its own ring, so the system's ring does not draw a second one.
+            .focusEffectDisabled()
+            .foregroundStyle(textColor(look.text))
+            .background(shape.fill(fillColor(look.fill)))
+            .overlay {
+                ZStack {
+                    if let edge = ArchControlColors.edge(contrast: contrast), look.fill != .none {
+                        shape.stroke(edge, lineWidth: 1)
+                    }
+                    // Without full keyboard access a button takes no focus, and `isFocused` then reports a focused container, as a card, so every button in it would ring.
+                    if isFocused && NSApp.isFullKeyboardAccessEnabled {
+                        shape.stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).padding(-2)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            .contentShape(shape)
+            // A round button shows it is disabled by its gray fill.
+            .opacity(isEnabled || role == .round ? 1 : 0.4)
+            .onHover { isHovering = $0 }
+    }
+
+    @ViewBuilder private var labelBody: some View {
+        switch role {
+        case .icon:
+            label()
+                .font(.system(size: size.symbolSize, weight: size.symbolWeight))
+                .frame(width: size.iconWidth, height: size.height)
+        case .round:
+            label()
+                .font(.system(size: 11, weight: .bold))
+                .frame(width: size.roundDiameter, height: size.roundDiameter)
+        case .chip:
+            label()
+                .font(.system(size: size.fontSize - 1, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, size.horizontalPadding)
+                .frame(height: size.height - 2)
+        case .link, .label:
+            label()
+        default:
+            label()
+                .font(.system(size: size.fontSize, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, size.horizontalPadding)
+                .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: size.height)
+        }
+    }
+
+    private func fillColor(_ fill: ArchButtonLook.Fill) -> Color {
+        switch fill {
+        case .none: .clear
+        case .field: colors.fieldFill(in: colorScheme)
+        case .hover: colors.hoverFill(in: colorScheme)
+        case .on: colors.onFill(in: colorScheme)
+        case .pressed: colors.pressedFill(in: colorScheme)
+        case .accent: .accentColor
+        case .accentPressed: .accentColor.opacity(0.8)
+        case .disabled: Color(nsColor: .tertiaryLabelColor)
+        }
+    }
+
+    private func textColor(_ text: ArchButtonLook.Text) -> AnyShapeStyle {
+        switch text {
+        case .primary: AnyShapeStyle(.primary)
+        case .secondary: AnyShapeStyle(.secondary)
+        case .onAccent: AnyShapeStyle(Color.white)
+        case .destructive: AnyShapeStyle(Color(nsColor: .systemRed))
+        case .accent: AnyShapeStyle(Color.accentColor)
+        }
+    }
+}
+
+/// A symbol button with its label for VoiceOver and its tooltip: the sidebar's, the toolbars', the panels', and a row's buttons all use it, at one of the icon sizes.
+public struct ArchIconButton: View {
+    let symbol: String
+    let label: String
+    let help: String
+    let size: ArchButtonSize
+    let isOn: Bool
+    let isRound: Bool
+    let action: () -> Void
+
+    /// `help` defaults to the label; `shortcut` adds the command's key to it, as "Reload (⌘R)". `isRound` draws Send's and Stop's accent circle.
+    public init(symbol: String, label: String, help: String? = nil, shortcut: String? = nil, size: ArchButtonSize = .regular, isOn: Bool = false,
+                isRound: Bool = false, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        let tooltip = help ?? label
+        self.help = shortcut.map { "\(tooltip) (\($0))" } ?? tooltip
+        self.size = size
+        self.isOn = isOn
+        self.isRound = isRound
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+        }
+        .buttonStyle(.arch(isRound ? .round : .icon(isOn: isOn), size: size))
+        .help(help)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A menu's symbol label at an icon button's size; `archMenu` gives the menu the icon button's look around it.
+public struct ArchMenuIcon: View {
+    let symbol: String
+    let size: ArchButtonSize
+
+    public init(symbol: String, size: ArchButtonSize = .regular) {
+        self.symbol = symbol
+        self.size = size
+    }
+
+    public var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size.symbolSize, weight: size.symbolWeight))
+            .frame(width: size.iconWidth, height: size.height)
+            .contentShape(Rectangle())
+    }
+}
+
+/// A menu's text label at a quiet button's size: the size's text and inset inside the label, so the whole fill takes clicks. `content` may lead with a mark, as the model menu's provider logo.
+public struct ArchMenuLabel<Content: View>: View {
+    let size: ArchButtonSize
+    let content: Content
+
+    public init(size: ArchButtonSize = .small, @ViewBuilder content: () -> Content) {
+        self.size = size
+        self.content = content()
+    }
+
+    public var body: some View {
+        content
+            .font(.system(size: size.fontSize))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, size.horizontalPadding)
+            .frame(height: size.height)
+            .contentShape(Rectangle())
+    }
+}
+
+public extension ArchMenuLabel where Content == Text {
+    init(_ title: String, size: ArchButtonSize = .small) {
+        self.init(size: size) { Text(title) }
+    }
+}
+
+/// A pull-down menu drawn as Arch's icon or quiet text button: no indicator, the secondary color, the hover fill under the pointer, and the on fill while its menu is open, at the size's height and corners.
+private struct ArchMenuChrome: ViewModifier {
+    let size: ArchButtonSize
+    let fitsLabel: Bool
+    let isInline: Bool
+    @State private var isHovering = false
+    @State private var isOpen = false
+    @FocusState private var isFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let fill = isOpen ? colors.onFill(in: colorScheme) : isHovering && isEnabled ? colors.hoverFill(in: colorScheme) : Color.clear
+        let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
+        content
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            // The menu draws its own ring, as Arch's buttons do, so the system's ring does not draw a second one.
+            .focusEffectDisabled()
+            .focused($isFocused)
+            .fixedSize(horizontal: fitsLabel, vertical: true)
+            .foregroundStyle(.secondary)
+            .background(shape.fill(fill).frame(height: size.height))
+            .overlay {
+                if isFocused {
+                    shape.stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).frame(height: size.height).padding(-2).allowsHitTesting(false)
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.4)
+            .onHover { isHovering = $0 }
+            // A menu that begins tracking under the pointer, or from the keys while it has the focus, is this one; it takes the pointer while it tracks, so both states clear when it closes.
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in if isHovering || isFocused { isOpen = true } }
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
+                isOpen = false
+                isHovering = false
+            }
+            // An inline menu's text lines up with the text beside it; its fill reaches past it by the inset.
+            .padding(.leading, isInline ? -size.horizontalPadding : 0)
+    }
+}
+
+public extension View {
+    /// Draws a `Menu` as Arch's icon button (with an `ArchMenuIcon` label) or quiet text button (with an `ArchMenuLabel`) at `size`. `fitsLabel` keeps the label's whole width; a label that may truncate, as a model's name, passes false. `isInline` lines a text menu's text up with the text before it, as the first of the agent panel's menus under its title.
+    func archMenu(size: ArchButtonSize = .regular, fitsLabel: Bool = true, isInline: Bool = false) -> some View {
+        modifier(ArchMenuChrome(size: size, fitsLabel: fitsLabel, isInline: isInline))
+    }
+}
+
+/// A small round button over a page's corner, as a split view pane's Remove from Split View and the agent panel's handed page's Open in Small Window: a 20-point circle on the window's solid background with a separator edge and a soft shadow, since a material over the engine's view cannot sample it. The symbol turns primary under the pointer.
+public struct ArchPageCornerButton: View {
+    /// The button's distance from the page's corner.
+    public static let inset: CGFloat = 6
+    public static let diameter: CGFloat = 20
+
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var isHovering = false
+    @FocusState private var isFocused: Bool
+
+    public init(symbol: String, label: String, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: Self.diameter, height: Self.diameter)
+                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
+                .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor)))
+                .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        // The button draws its own ring, as Arch's buttons do.
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .overlay {
+            if isFocused {
+                Circle().stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).padding(-2).allowsHitTesting(false)
+            }
+        }
+        .foregroundStyle(isHovering ? .primary : .secondary)
+        .onHover { isHovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}

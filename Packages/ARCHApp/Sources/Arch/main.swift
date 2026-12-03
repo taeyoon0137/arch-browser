@@ -2,17 +2,23 @@ import AppKit
 import ARCHEngineWebKit
 import CEFBridge
 
-/// The session answers every tab's prompt before AppKit quits, so that each engine callback has its answer before the engines shut down at `NSApplicationWillTerminateNotification`. The user confirms a quit that stops downloads or a terminal program first, while the prompt cards still show, so that Cancel keeps them. AppKit itself still stops a quit while a window shows a sheet of its own with more than one button; the prompts then wait for answers again.
+/// A quit from ⌘Q, the menu, or the last window closing first asks on Arch's card, in a panel of its own, when it stops downloads or a terminal program, and saves the session, while every sheet and prompt stays as it was, so Cancel changes nothing (`AppDelegate.requestQuit`). Once the user agrees, the windows' sheets end with Cancel (`ARCHCEFApplication.endsSheetsAtTerminate`) and AppKit quits: `AppDelegate.applicationShouldTerminate` answers every tab's prompt, so that each engine callback has its answer before the engines shut down at `NSApplicationWillTerminateNotification`, and ends Arch's other window cards without an answer. Another quit while the question shows or the quit finishes does nothing.
 final class ArchApplication: ARCHCEFApplication {
     override func terminate(_ sender: Any?) {
-        // Inside CEF's work, as for ⌘Q in a Chromium page, the bridge runs the quit again once that work has returned, and the questions wait for that.
+        // Inside CEF's work, as for ⌘Q in a Chromium page, the bridge runs the quit again once that work has returned, and the question waits for that.
         guard !ARCHCEFRuntime.isRunningWork else { return super.terminate(sender) }
-        let appDelegate = delegate as? AppDelegate
-        guard appDelegate?.confirmsQuit() != false else { return }
-        appDelegate?.setQuitting(true)
+        guard let appDelegate = delegate as? AppDelegate else { return super.terminate(sender) }
+        appDelegate.requestQuit { [weak self] in
+            self?.terminateAfterAgreement(sender)
+        }
+    }
+
+    @objc private func terminateAfterAgreement(_ sender: Any?) {
+        // The bridge would run the quit again through `terminate`, which now does nothing, so the agreed quit waits for CEF's work itself.
+        guard !ARCHCEFRuntime.isRunningWork else { return perform(#selector(terminateAfterAgreement(_:)), with: sender, afterDelay: 0) }
         super.terminate(sender)
-        // AppKit returns only when the app does not quit.
-        appDelegate?.setQuitting(false)
+        // AppKit returns when the app does not quit, and while it waits for the agent sessions to end.
+        (delegate as? AppDelegate)?.quitDidReturn()
     }
 
     /// A key down of a WebKit page's trusted input that WebKit hands back unhandled goes no further: AppKit would offer it to the event monitors and the menus and send it to the key window, whichever window and view are key by then.

@@ -7,6 +7,7 @@ import Agent
 import AgentControl
 import AI
 import AppKit
+import Browsing
 import SwiftUI
 
 /// Settings ▸ AI ▸ Agents: the agent sessions, outside clients' access, the command-line tools and skills, the grants, and the activity log.
@@ -79,6 +80,9 @@ struct AgentSettingsPage: View {
             }
             Picker(localized("New sessions reach"), selection: Binding(get: { service.settings.newSessionTabRange }, set: service.setNewSessionTabRange)) {
                 ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            }
+            Picker(localized("Show pages handed to you in"), selection: Binding(get: { service.settings.handOffPlace }, set: service.setHandOffPlace)) {
+                ForEach(AgentHandOffPlace.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
             }
             Toggle(localized("Let In-App Agents Search History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
             Toggle(localized("Keep Codex\u{2019}s Copy of Agent Conversations"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
@@ -513,11 +517,11 @@ struct AgentCommandLineToolsSection: View {
                     AgentPathText(bundle.helpersURL.path)
                 }
                 .task { await readTools() }
-                .alert(localized("Install Command-Line Tools?"), isPresented: $isConfirmingInstall) {
-                    Button(localized("Install")) { install(pendingLinks) }
-                    Button(localized("Cancel"), role: .cancel) {}
-                } message: {
-                    Text(AgentCommandLineTools.confirmation(for: pendingLinks, bundle: bundle))
+                .windowCard(isPresented: $isConfirmingInstall, card: {
+                    .confirm(title: localized("Install Command-Line Tools?"), message: AgentCommandLineTools.confirmation(for: pendingLinks, bundle: bundle),
+                             action: localized("Install"), symbol: "terminal")
+                }) { answer in
+                    if answer?.isAction == true { install(pendingLinks) }
                 }
                 linksRow
                 if AgentCommandLineTools.isTranslocated(bundle) {
@@ -826,11 +830,12 @@ struct AgentSkillsSection: View {
                     AgentPathText(bundle.cliExecutableURL.path)
                 }
                 .task { await read() }
-                .alert(pendingWrite.map { $0.action == .update ? localized("Update the Skill for \($0.target.title)?") : localized("Install the Skill for \($0.target.title)?") } ?? "", isPresented: $isConfirmingWrite, presenting: pendingWrite) { pending in
-                    Button(pending.action == .update ? localized("Update") : localized("Install")) { write(pending) }
-                    Button(localized("Cancel"), role: .cancel) {}
-                } message: { pending in
-                    Text(places?.confirmation(for: pending.action, at: pending.destination) ?? "")
+                .windowCard(item: Binding(get: { isConfirmingWrite ? pendingWrite : nil }, set: { if $0 == nil { isConfirmingWrite = false } }), card: { pending in
+                    .confirm(title: pending.action == .update ? localized("Update the Skill for \(pending.target.title)?") : localized("Install the Skill for \(pending.target.title)?"),
+                             message: places?.confirmation(for: pending.action, at: pending.destination),
+                             action: pending.action == .update ? localized("Update") : localized("Install"))
+                }) { pending, answer in
+                    if answer?.isAction == true { write(pending) }
                 }
                 if isReading {
                     Text("Reading your login shell's environment\u{2026}", bundle: .module).foregroundStyle(.secondary)

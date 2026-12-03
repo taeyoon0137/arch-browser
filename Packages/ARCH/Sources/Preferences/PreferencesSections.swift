@@ -3,6 +3,7 @@
 import AppKit
 import ARCHEngine
 import Browsing
+import Controls
 import SwiftUI
 
 /// Every section has the same width, so only the window's height changes between them.
@@ -239,7 +240,7 @@ struct SidebarSection: View {
                         } label: {
                             Image(systemName: "minus.circle")
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.arch(.icon(), size: .small))
                         .disabled(rows(removing: index) == favoriteRows)
                         .accessibilityLabel(localized("Remove row \(index + 1)"))
                     }

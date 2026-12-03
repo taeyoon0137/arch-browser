@@ -1,14 +1,12 @@
-// Measured playback bars use the sidebar's existing selection fill.
+// Measured playback bars use the sidebar's tertiary text color.
 import AppKit
 import ARCHEngine
 import SwiftUI
 
-/// Draw over the backing and below the icon, title and controls.
+/// Draw over the backing and below the icon, title and controls. The bars take the sidebar's tertiary text color, which `SidebarAppearance` resolves for the sidebar's appearance and the private palette. Like the text, it contrasts with the Space's wash and with every backing it lies on, selected or not, while staying below the icon and title in weight.
 struct TabPlaybackWaveform: View {
     @ObservedObject var tab: Tab
     var isEnabled = true
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.spaceTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bands = Data()
 
@@ -18,9 +16,9 @@ struct TabPlaybackWaveform: View {
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(0..<24) { index in
                         Rectangle()
-                            .fill(SidebarFill.selected.color(in: colorScheme, isPrivate: theme.isPrivate))
+                            .fill(.tertiary)
                             .frame(width: geometry.size.width / 24, height: geometry.size.height)
-                            .scaleEffect(y: 0.12 + 0.6 * Double(bands[bands.startIndex + index]) / 255, anchor: .bottom)
+                            .scaleEffect(y: Self.barScale(bands[bands.startIndex + index]), anchor: .bottom)
                     }
                 }
                 .animation(.linear(duration: 1.0 / 15), value: bands)
@@ -36,6 +34,11 @@ struct TabPlaybackWaveform: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// The bar's height as a fraction of the row for a band's level. The engines already measure levels in decibels, so a power curve, not another logarithm, widens the gap between quiet and loud bands; quiet bands settle near the floor and loud ones reach almost the full height.
+    static func barScale(_ level: UInt8) -> Double {
+        0.06 + 0.9 * pow(Double(level) / 255, 2)
     }
 }
 

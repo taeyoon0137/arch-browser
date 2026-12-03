@@ -56,10 +56,12 @@ using namespace cef_bridge;
         [self performSelector:@selector(terminate:) withObject:sender afterDelay:0];
         return;
     }
-    // AppKit does not quit while a window shows a sheet with more than one button, and quits only once that sheet ends. Answer the sheets with Cancel first so that none holds the app open. Ending a sheet can show another one, so the loop repeats a bounded number of times.
-    for (NSWindow *window in self.windows) {
-        for (int attempt = 0; attempt < 32 && window.attachedSheet; attempt++) {
-            [window endSheet:window.attachedSheet returnCode:NSModalResponseCancel];
+    // Once the user has agreed to quit, the sheets end with Cancel, so that each one's handler runs, as a page's file chooser giving the page no file, before the engines shut down. Ending a sheet can show another one, so the loop repeats a bounded number of times.
+    if (self.endsSheetsAtTerminate) {
+        for (NSWindow *window in self.windows) {
+            for (int attempt = 0; attempt < 32 && window.attachedSheet; attempt++) {
+                [window endSheet:window.attachedSheet returnCode:NSModalResponseCancel];
+            }
         }
     }
     [super terminate:sender];

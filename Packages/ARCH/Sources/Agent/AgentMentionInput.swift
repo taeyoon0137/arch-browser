@@ -1,5 +1,7 @@
-// A native task editor with explicit tab references, using the same window's responder and a local suggestion overlay.
+// A native task editor with explicit tab references and a "/" skill list, using the same window's responder and a local suggestion overlay.
+import AI
 import AppKit
+import Controls
 import SwiftUI
 
 public struct AgentMentionInput: View {
@@ -11,13 +13,20 @@ public struct AgentMentionInput: View {
     @Binding var isFocused: Bool
     let placeholder: String
     let onSubmit: () -> Void
+    /// Command-Return: sends at once, ahead of a running turn; nil makes it Return's submit.
+    let onSubmitNow: (() -> Void)?
     let onEmptyArrow: ((Int) -> Bool)?
     let onEscape: (() -> Bool)?
+    /// The skills a "/" at the start of the text offers (`AgentSkillChoices`), read when the list opens.
+    let skills: () -> [AIAgentSkill]
+    /// A tab's icon as the sidebar draws it (`AgentPanelActions.tabIcon`).
+    let tabIcon: ((UUID) -> AnyView?)?
     @StateObject private var state = AgentMentionInputState()
 
     public init(text: Binding<String>, selectedTabs: Binding<[AgentTabInfo]>, draft: AgentMentionDraft, tabs: [AgentTabInfo], currentTabID: UUID? = nil,
-                isFocused: Binding<Bool>, placeholder: String = "", onSubmit: @escaping () -> Void,
-                onEmptyArrow: ((Int) -> Bool)? = nil, onEscape: (() -> Bool)? = nil) {
+                isFocused: Binding<Bool>, placeholder: String = "", onSubmit: @escaping () -> Void, onSubmitNow: (() -> Void)? = nil,
+                onEmptyArrow: ((Int) -> Bool)? = nil, onEscape: (() -> Bool)? = nil, skills: @escaping () -> [AIAgentSkill] = { [] },
+                tabIcon: ((UUID) -> AnyView?)? = nil) {
         _text = text
         _selectedTabs = selectedTabs
         self.draft = draft
@@ -26,14 +35,17 @@ public struct AgentMentionInput: View {
         _isFocused = isFocused
         self.placeholder = placeholder.isEmpty ? localized("Describe the task. Use @ to add a tab.") : placeholder
         self.onSubmit = onSubmit
+        self.onSubmitNow = onSubmitNow
         self.onEmptyArrow = onEmptyArrow
         self.onEscape = onEscape
+        self.skills = skills
+        self.tabIcon = tabIcon
     }
 
     public var body: some View {
         AgentMentionEditor(text: $text, selectedTabs: $selectedTabs, draft: draft, tabs: tabs, currentTabID: currentTabID,
                            isFocused: $isFocused, placeholder: placeholder, state: state,
-                           onSubmit: onSubmit, onEmptyArrow: onEmptyArrow, onEscape: onEscape)
+                           onSubmit: onSubmit, onSubmitNow: onSubmitNow, onEmptyArrow: onEmptyArrow, onEscape: onEscape, skills: skills)
             .frame(height: state.height)
             .overlay(alignment: .top) {
                 if state.isOpen {
@@ -44,12 +56,75 @@ public struct AgentMentionInput: View {
             .zIndex(state.isOpen ? 10 : 0)
     }
 
-    private var listHeight: CGFloat { state.matches.isEmpty ? 44 : CGFloat(min(4, state.matches.count) * 44 + 12) }
+    private var listHeight: CGFloat { state.count == 0 ? 44 : CGFloat(min(4, state.count) * 44 + 12) }
 
     private var mentionList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    if state.isSkillList {
+                        skillRows
+                    } else {
+                        tabRows
+                    }
+                }
+                .padding(6)
+            }
+            .onChange(of: state.selected) { _, index in proxy.scrollTo(index, anchor: .center) }
+        }
+        .frame(height: listHeight)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.primary.opacity(0.1), lineWidth: 1))
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        .accessibilityLabel(state.isSkillList ? localized("Skills") : localized("Tabs to Attach"))
+    }
+
+    /// The "/" list: each skill's name and its description on one line, in the tab rows' sizes.
+    @ViewBuilder private var skillRows: some View {
+        if state.skillMatches.isEmpty {
+            Text(localized("No matching skills"))
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        ForEach(Array(state.skillMatches.enumerated()), id: \.element.name) { index, skill in
+            Button { state.chooseSkill?(skill) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("/" + skill.name).font(.system(size: 12)).truncationMode(.middle)
+                    Text(AgentSkillChoices.summary(skill.description)).font(.system(size: 11)).foregroundStyle(.secondary).truncationMode(.tail)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+                // The highlighted row follows the keys and the pointer, so it takes the row's hover fill.
+                .archRowFill(isHovering: index == state.selected)
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .onHover { if $0, state.selected != index { state.selected = index } }
+            .accessibilityAddTraits(index == state.selected ? .isSelected : [])
+            .id(index)
+        }
+    }
+
+    /// The sidebar's tab icon at the sidebar's size: the page's icon, a spinner while it loads, or the globe.
+    @ViewBuilder private func icon(of tab: AgentTabInfo) -> some View {
+        Group {
+            if let icon = tabIcon?(tab.id) {
+                icon
+            } else {
+                Image(systemName: "globe")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: 18, height: 18)
+    }
+
+    @ViewBuilder private var tabRows: some View {
                     if state.matches.isEmpty {
                         Text(localized("No matching tabs"))
                             .font(.system(size: 12))
@@ -59,6 +134,7 @@ public struct AgentMentionInput: View {
                     ForEach(Array(state.matches.enumerated()), id: \.element.id) { index, tab in
                         Button { state.choose?(tab) } label: {
                             HStack(spacing: 8) {
+                                icon(of: tab)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(AgentMentionDocument.title(of: tab)).font(.system(size: 12))
                                     Text(tab.url?.absoluteString ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -71,7 +147,8 @@ public struct AgentMentionInput: View {
                             .padding(.horizontal, 8)
                             .frame(height: 44)
                             .contentShape(Rectangle())
-                            .background(index == state.selected ? Color.primary.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                            // The highlighted row follows the keys and the pointer, so it takes the row's hover fill.
+                .archRowFill(isHovering: index == state.selected)
                         }
                         .buttonStyle(.plain)
                         .focusable(false)
@@ -79,16 +156,6 @@ public struct AgentMentionInput: View {
                         .accessibilityAddTraits(index == state.selected ? .isSelected : [])
                         .id(index)
                     }
-                }
-                .padding(6)
-            }
-            .onChange(of: state.selected) { _, index in proxy.scrollTo(index, anchor: .center) }
-        }
-        .frame(height: listHeight)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
-        .accessibilityLabel(localized("Tabs to Attach"))
     }
 }
 
@@ -96,12 +163,26 @@ public struct AgentMentionInput: View {
     @Published var height: CGFloat = 17
     @Published var isOpen = false
     @Published var matches: [AgentTabInfo] = []
+    /// Whether the open list is the "/" skill list rather than the "@" tab list.
+    @Published var isSkillList = false
+    @Published var skillMatches: [AIAgentSkill] = []
     @Published var selected = 0
     var choose: ((AgentTabInfo) -> Void)?
+    var chooseSkill: ((AIAgentSkill) -> Void)?
+
+    var count: Int { isSkillList ? skillMatches.count : matches.count }
 
     /// A representable refresh must settle without publishing the same state back into SwiftUI.
     func show(_ matches: [AgentTabInfo], selected: Int) {
+        if isSkillList { isSkillList = false }
         if self.matches != matches { self.matches = matches }
+        if self.selected != selected { self.selected = selected }
+        if !isOpen { isOpen = true }
+    }
+
+    func showSkills(_ skills: [AIAgentSkill], selected: Int) {
+        if !isSkillList { isSkillList = true }
+        if skillMatches != skills { skillMatches = skills }
         if self.selected != selected { self.selected = selected }
         if !isOpen { isOpen = true }
     }
@@ -122,8 +203,10 @@ private struct AgentMentionEditor: NSViewRepresentable {
     let placeholder: String
     let state: AgentMentionInputState
     let onSubmit: () -> Void
+    let onSubmitNow: (() -> Void)?
     let onEmptyArrow: ((Int) -> Bool)?
     let onEscape: (() -> Bool)?
+    let skills: () -> [AIAgentSkill]
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -135,10 +218,12 @@ private struct AgentMentionEditor: NSViewRepresentable {
         editor.placeholder = placeholder
         editor.isEditable = isEnabled
         editor.keyHandler = { [weak coordinator = context.coordinator] event in coordinator?.handle(event) ?? false }
+        editor.isListOpen = { [weak coordinator = context.coordinator] in coordinator?.parent.state.isOpen ?? false }
         editor.focusChanged = { [weak coordinator = context.coordinator] focused in coordinator?.setFocus(focused) }
         scroll.didLayout = { [weak coordinator = context.coordinator] in coordinator?.measure() }
         context.coordinator.editor = editor
         state.choose = { [weak coordinator = context.coordinator] tab in coordinator?.choose(tab) }
+        state.chooseSkill = { [weak coordinator = context.coordinator] skill in coordinator?.choose(skill) }
         editor.wantsFocus = isFocused && isEnabled
         return scroll
     }
@@ -167,6 +252,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
         scroll.editor.focusChanged = nil
         scroll.didLayout = nil
         coordinator.parent.state.choose = nil
+        coordinator.parent.state.chooseSkill = nil
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
@@ -179,6 +265,11 @@ private struct AgentMentionEditor: NSViewRepresentable {
         var isMounted = true
         private var active: AgentMentionDocument.Query?
         private var dismissedQuery: AgentMentionDocument.Query?
+        /// The "/" query shown last, and the one Escape closed.
+        private var activeSkillQuery: String?
+        private var dismissedSkillQuery: String?
+        /// The skills read when the "/" list opened, kept while it stays open so typing reads no files.
+        private var skillChoices: [AIAgentSkill]?
         private var isReplacing = false
 
         init(_ parent: AgentMentionEditor) {
@@ -190,6 +281,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             dismissedQuery = nil
+            dismissedSkillQuery = nil
             refresh(publishText: true)
         }
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
@@ -201,6 +293,12 @@ private struct AgentMentionEditor: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !isReplacing else { return }
             refresh(publishText: false)
+        }
+        /// A line break that an input method sends as it commits its text with Return goes where a typed Return goes (`handle(_:)`), so it never stays at the end of the message: the commit and that Return's action happen at once. When the commit itself opened the "@" or "/" list, which was closed as the key went down, the Return only commits and leaves the list in view, choosing and sending nothing (`AgentMentionReturn`).
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.insertNewline(_:)), let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+            if AgentMentionReturn.onlyCommits(listOpen: parent.state.isOpen, listOpenAtKeyDown: editor?.listOpenAtKeyDown ?? false) { return true }
+            return handle(event)
         }
 
         func replaceExternalText(_ text: String) {
@@ -229,8 +327,28 @@ private struct AgentMentionEditor: NSViewRepresentable {
             if parent.selectedTabs != document.selectedTabs { parent.selectedTabs = document.selectedTabs }
             measure()
             editor.needsDisplay = true
-            guard editor.isEditable, !editor.hasMarkedText(), editor.window?.firstResponder === editor,
-                  let query = document.query(at: editor.selectedRange()) else {
+            guard editor.isEditable, !editor.hasMarkedText(), editor.window?.firstResponder === editor else {
+                parent.state.hide()
+                active = nil
+                activeSkillQuery = nil
+                return
+            }
+            // A "/" that starts the text lists skills while the caret stays in the word after it.
+            let selection = editor.selectedRange()
+            if selection.length == 0, let skillQuery = AgentSkillChoices.query(in: editor.string, caret: selection.location) {
+                active = nil
+                guard skillQuery != dismissedSkillQuery else { parent.state.hide(); return }
+                dismissedSkillQuery = nil
+                let changedQuery = activeSkillQuery != skillQuery || !parent.state.isSkillList
+                if activeSkillQuery == nil || skillChoices == nil { skillChoices = parent.skills() }
+                activeSkillQuery = skillQuery
+                let matches = AgentSkillChoices.matches(skillQuery, in: skillChoices ?? [])
+                let selected = changedQuery ? 0 : min(parent.state.selected, max(0, matches.count - 1))
+                parent.state.showSkills(matches, selected: selected)
+                return
+            }
+            activeSkillQuery = nil
+            guard let query = document.query(at: selection) else {
                 parent.state.hide()
                 active = nil
                 return
@@ -238,7 +356,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
             // Publishing the closed state redraws SwiftUI; that redraw must not reopen the same dismissed query.
             guard query != dismissedQuery else { parent.state.hide(); return }
             dismissedQuery = nil
-            let changedQuery = active?.range.location != query.range.location || active?.text != query.text
+            let changedQuery = active?.range.location != query.range.location || active?.text != query.text || parent.state.isSkillList
             active = query
             let matches = AgentMentionDocument.matches(query.text, tabs: parent.tabs, currentTabID: parent.currentTabID)
             let selected = changedQuery ? 0 : min(parent.state.selected, max(0, matches.count - 1))
@@ -275,33 +393,57 @@ private struct AgentMentionEditor: NSViewRepresentable {
             refresh(publishText: true)
         }
 
+        /// Replaces the "/" and the word after it with the skill's name and a space; sending keeps the text as model input (`ClaudeCodeAgent.userMessage`).
+        func choose(_ skill: AIAgentSkill) {
+            guard let editor, editor.isEditable, !editor.hasMarkedText(), AgentSkillChoices.query(in: editor.string, caret: editor.selectedRange().location) != nil else { return }
+            let insertion = AgentSkillChoices.insertion(of: skill, in: editor.string)
+            editor.insertText(insertion.replacement, replacementRange: insertion.range)
+            editor.setSelectedRange(NSRange(location: insertion.caret, length: 0))
+            parent.state.hide()
+            activeSkillQuery = nil
+            editor.window?.makeFirstResponder(editor)
+            refresh(publishText: true)
+        }
+
+        /// Escape closes the open list until its query changes.
+        private func dismissList(_ editor: NSTextView) {
+            if parent.state.isSkillList {
+                dismissedSkillQuery = AgentSkillChoices.query(in: editor.string, caret: editor.selectedRange().location)
+                activeSkillQuery = nil
+            } else {
+                dismissedQuery = document.query(at: editor.selectedRange())
+                active = nil
+            }
+            parent.state.hide()
+        }
+
         func handle(_ event: NSEvent) -> Bool {
             guard let editor, editor.isEditable, !editor.hasMarkedText() else { return false }
             let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
             if event.keyCode == 53 {
                 if parent.state.isOpen {
-                    dismissedQuery = document.query(at: editor.selectedRange())
-                    parent.state.hide()
-                    active = nil
+                    dismissList(editor)
                     return true
                 }
                 return parent.onEscape?() ?? false
             }
             if modifiers.isEmpty, parent.state.isOpen {
                 if event.keyCode == 125 || event.keyCode == 126 {
-                    let count = parent.state.matches.count
+                    let count = parent.state.count
                     if count > 0 { parent.state.selected = (parent.state.selected + (event.keyCode == 125 ? 1 : -1) + count) % count }
                     return true
                 }
-                if event.keyCode == 36 || event.keyCode == 76 || (event.keyCode == 48 && !parent.state.matches.isEmpty) {
-                    if parent.state.matches.indices.contains(parent.state.selected) {
+                if event.keyCode == 36 || event.keyCode == 76 || (event.keyCode == 48 && parent.state.count > 0) {
+                    if parent.state.isSkillList, parent.state.skillMatches.indices.contains(parent.state.selected) {
+                        choose(parent.state.skillMatches[parent.state.selected])
+                        return true
+                    }
+                    if !parent.state.isSkillList, parent.state.matches.indices.contains(parent.state.selected) {
                         choose(parent.state.matches[parent.state.selected])
                         return true
                     }
-                    // With no tab to choose, Return sends the text as written, as "@" followed by words that are no tab's name.
-                    dismissedQuery = document.query(at: editor.selectedRange())
-                    parent.state.hide()
-                    active = nil
+                    // With nothing to choose, Return sends the text as written, as "@" followed by words that are no tab's name, or "/" and words that are no skill's.
+                    dismissList(editor)
                     parent.onSubmit()
                     return true
                 }
@@ -311,12 +453,25 @@ private struct AgentMentionEditor: NSViewRepresentable {
                 if modifiers.contains(.shift) { editor.window?.selectPreviousKeyView(editor) } else { editor.window?.selectNextKeyView(editor) }
                 return true
             }
+            if event.keyCode == 36 || event.keyCode == 76 {
+                // Shift-Return breaks the line; Command-Return sends at once.
+                if modifiers == .shift { editor.insertNewlineIgnoringFieldEditor(nil); return true }
+                if modifiers == .command { parent.state.hide(); (parent.onSubmitNow ?? parent.onSubmit)(); return true }
+            }
             guard modifiers.isEmpty else { return false }
             if editor.string.isEmpty, event.keyCode == 125 || event.keyCode == 126,
                parent.onEmptyArrow?(event.keyCode == 125 ? 1 : -1) == true { return true }
             if event.keyCode == 36 || event.keyCode == 76 { parent.onSubmit(); return true }
             return false
         }
+    }
+}
+
+/// What a line break that an input method sends with its committed text does in the message field.
+enum AgentMentionReturn {
+    /// True when the commit itself opened the "@" or "/" list, closed as the key went down: the Return only commits, and the list stays for the user to choose from.
+    static func onlyCommits(listOpen: Bool, listOpenAtKeyDown: Bool) -> Bool {
+        listOpen && !listOpenAtKeyDown
     }
 }
 
@@ -362,6 +517,9 @@ private struct AgentMentionEditor: NSViewRepresentable {
     var placeholder = ""
     var wantsFocus = false
     var keyHandler: ((NSEvent) -> Bool)?
+    /// Whether the "@" or "/" list shows, and whether it showed as the last key went down, before an input method committed anything.
+    var isListOpen: (() -> Bool)?
+    private(set) var listOpenAtKeyDown = false
     var focusChanged: ((Bool) -> Void)?
 
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); requestFocus() }
@@ -387,7 +545,8 @@ private struct AgentMentionEditor: NSViewRepresentable {
     }
 
     override func keyDown(with event: NSEvent) {
-        // A Return that commits marked text belongs to the input method, not the task's submit action.
+        listOpenAtKeyDown = isListOpen?() ?? false
+        // While marked text is open the key goes to the input method first; a line break it sends with its commit comes back as `insertNewline:` (`Coordinator.textView(_:doCommandBy:)`).
         if !hasMarkedText(), keyHandler?(event) == true { return }
         super.keyDown(with: event)
     }

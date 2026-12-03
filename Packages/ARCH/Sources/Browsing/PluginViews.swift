@@ -1,6 +1,7 @@
 // Shows plugin items below the favorites. An item runs a command or opens a panel in a popover or the sidebar.
 // Plugin items also appear in tab and space menus.
 import AppKit
+import Controls
 import Plugins
 import SwiftUI
 
@@ -26,7 +27,7 @@ private struct PluginSidebarItemRow: View {
     let item: Attributed<PluginSidebarItem>
     let spaceID: UUID
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isHovering = false
+    @Environment(\.archControlColors) private var controlColors
     @State private var anchor = PluginPanelAnchor()
 
     var body: some View {
@@ -49,23 +50,18 @@ private struct PluginSidebarItemRow: View {
                         .lineLimit(1)
                         .padding(.horizontal, 6)
                         .frame(minWidth: 18, minHeight: 18)
-                        .background(Capsule().fill(SidebarFill.field.color(in: colorScheme)))
+                        .background(Capsule().fill(controlColors.fieldFill(in: colorScheme)))
                 }
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 6)
             .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isHovering ? SidebarFill.hover.color(in: colorScheme) : .clear))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archRow())
         .background(PluginPanelAnchorView(anchor: anchor))
         .onChange(of: plugins.panelRequest?.nonce) {
             guard let request = plugins.panelRequest, request.plugin == item.plugin, request.item == item.item.id,
                   windowModel.session.activeWindow === windowModel else { return }
             openPanel()
         }
-        .onHover { isHovering = $0 }
         // On a second line, as a tab row's address: parentheses in the sidebar's tooltips hold a shortcut.
         .help("\(item.item.title)\n\(item.pluginName)")
         .accessibilityLabel(item.item.title)

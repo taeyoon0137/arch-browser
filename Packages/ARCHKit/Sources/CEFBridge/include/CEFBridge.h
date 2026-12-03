@@ -10,6 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface ARCHCEFApplication : NSApplication
 /// Receives each attribute an assistive app sets on the application, before AppKit handles it. Some assistive apps ask a browser to build its accessibility tree this way, through undocumented attributes.
 @property (nonatomic, copy, nullable) void (^accessibilityAttributeHandler)(NSString *attribute, id value);
+/// Whether `terminate:` first ends the windows' sheets with Cancel. Off by default, so a quit the user may still cancel leaves them showing; the app turns it on once the user has agreed to quit.
+@property (nonatomic) BOOL endsSheetsAtTerminate;
 @end
 
 typedef NS_ENUM(NSInteger, ARCHCEFDownloadState) {

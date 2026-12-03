@@ -373,4 +373,35 @@ import WebKit
         let style = try #require(view.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         #expect(style.alignment == .right)
     }
+
+    /// A bare address ends before an unbalanced parenthesis, closing punctuation, and a Korean particle; a balanced pair and a non-ASCII path stay in it.
+    @Test func bareAddressesEndWhereTheTextGoesOn() {
+        func address(_ text: String) -> String? { AgentBareAddress.link(in: text)?.address }
+        #expect(address("https://claude.ai/login/popup-google-auth)입니다.") == "https://claude.ai/login/popup-google-auth")
+        #expect(address("https://a.com/b입니다") == "https://a.com/b")
+        #expect(address("https://en.wikipedia.org/wiki/Foo_(bar).") == "https://en.wikipedia.org/wiki/Foo_(bar)")
+        #expect(address("https://en.wikipedia.org/wiki/Foo_(bar))") == "https://en.wikipedia.org/wiki/Foo_(bar)")
+        #expect(address("https://ko.wikipedia.org/wiki/서울") == "https://ko.wikipedia.org/wiki/서울")
+        #expect(address("https://a.com/x?y=1,\"") == "https://a.com/x?y=1")
+        #expect(address("www.example.com/path];") == "www.example.com/path")
+        #expect(AgentBareAddress.link(in: "www.example.com/path")?.url.absoluteString == "http://www.example.com/path")
+        #expect(AgentBareAddress.link(in: "https://)") == nil)
+    }
+
+    /// The detector's links in a reply's text end where the address does, so the parenthesis and particle after it stay plain text.
+    @Test func detectedAddressesLeaveTheFollowingTextPlain() {
+        let sentence = "페이지, https://claude.ai/login/popup-google-auth)입니다."
+        var swiftUI = AttributedString(sentence)
+        M.linkBareAddresses(in: &swiftUI)
+        let linked = swiftUI.runs.compactMap { run in run.link.map { (String(swiftUI[run.range].characters), $0.absoluteString) } }
+        #expect(linked.map(\.0) == ["https://claude.ai/login/popup-google-auth"])
+        #expect(linked.map(\.1) == ["https://claude.ai/login/popup-google-auth"])
+        let appKit = NSMutableAttributedString(string: sentence)
+        AgentMathText.linkBareAddresses(in: appKit)
+        var ranges: [String] = []
+        appKit.enumerateAttribute(.link, in: NSRange(location: 0, length: appKit.length)) { value, range, _ in
+            if value != nil { ranges.append(appKit.attributedSubstring(from: range).string) }
+        }
+        #expect(ranges == ["https://claude.ai/login/popup-google-auth"])
+    }
 }

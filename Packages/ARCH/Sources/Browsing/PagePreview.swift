@@ -2,11 +2,12 @@
 // Open as Tab and Open in New Window transfer the live page, including its navigation and form state.
 import AppKit
 import Agent
+import AI
 import ARCHEngine
 import QuartzCore
 import SwiftUI
 
-/// Automatic Peek applies to confirmed links from a pinned tab or favorite to another site, whether the link opens in the tab or in a new one. Sites are registrable domains, so `api.slack.com` and `app.slack.com`, or `www.example.com` and `example.com`, are one site and never peek. Explicit Peek does not depend on the setting.
+/// Automatic Peek applies to confirmed links from a pinned tab or favorite to another site, whether the link opens in the tab or in a new one. Sites are hosts as `SiteEquivalents` compares them, so `a.example.com` and `b.example.com` are two sites and peek, while `www.example.com` and `example.com`, or the hosts of one listed group such as `api.slack.com` and `app.slack.com`, are one site and never peek. Explicit Peek does not depend on the setting.
 enum PeekPolicy {
     static let automaticPeekKey = "ARCHAutomaticPeek"
     static let automaticPeekByDefault = true
@@ -18,8 +19,14 @@ enum PeekPolicy {
                            disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, enabled: Bool) -> Bool {
         guard enabled, isPinnedOrFavorite, isUserInitiatedLink,
               disposition == .currentTab || disposition == .newForegroundTab || disposition == .newBackgroundTab,
-              let source, let destination, let sourceSite = AgentSite.of(source), let destinationSite = AgentSite.of(destination) else { return false }
+              let source, let destination, let sourceSite = webSite(of: source), let destinationSite = webSite(of: destination) else { return false }
         return sourceSite != destinationSite
+    }
+
+    /// The site of an http or https address, or nil for another scheme or no host.
+    private static func webSite(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        return SiteEquivalents.canonicalSite(of: url)
     }
 }
 

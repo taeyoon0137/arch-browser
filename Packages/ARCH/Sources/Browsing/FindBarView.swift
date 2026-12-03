@@ -1,4 +1,5 @@
 // The find bar floats over the page's top-right corner. Typing searches the selected tab, Return and the arrows move through matches, and Escape or its close button closes the bar.
+import Controls
 import SwiftUI
 
 /// The find bar over the selected tab's page; `SplitView` shows it while the window model's find bar is open.
@@ -19,8 +20,7 @@ struct FindBarView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField(localized("Find in page"), text: $windowModel.findText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(.system(size: ArchFieldSize.regular.fontSize))
                 .frame(minWidth: minimumFieldWidth)
                 .background {
                     // Reserve the placeholder's natural width without duplicating the input field.
@@ -38,6 +38,8 @@ struct FindBarView: View {
                     if NSEvent.modifierFlags.contains(.shift) { windowModel.findPrevious() } else { windowModel.findNext() }
                 }
                 .onExitCommand { windowModel.hideFindBar() }
+                // Arch's field, drawn after the width the placeholder reserves.
+                .archField(isFocused: isFocused)
             Text(resultLabel)
                 .font(.system(size: 12))
                 .monospacedDigit()

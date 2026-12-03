@@ -184,8 +184,9 @@ enum AgentStepText {
     /// The most of a result's text that a step keeps for the panel, in UTF-8 bytes.
     static let resultLimit = 20_000
 
-    /// The result's text, cut at a character within `resultLimit` bytes with a final ellipsis, or nil when it has none.
-    static func shownResult(_ text: String) -> String? {
+    /// The result's text without its untrusted markers (`AgentUntrusted.unwrapped(_:)`), cut at a character within `resultLimit` bytes with a final ellipsis, or nil when it has none.
+    static func shownResult(_ result: String) -> String? {
+        let text = AgentUntrusted.unwrapped(result)
         guard !text.isEmpty else { return nil }
         guard text.utf8.count > resultLimit else { return text }
         var bytes = 0

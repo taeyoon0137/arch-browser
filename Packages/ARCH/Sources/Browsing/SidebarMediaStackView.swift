@@ -2,6 +2,7 @@
 import AppKit
 import ARCHEngine
 import ARCHPrivateAPI
+import Controls
 import SwiftUI
 
 struct SidebarMediaStackView: View {
@@ -242,6 +243,7 @@ private struct SidebarMediaCard: View {
     }
 }
 
+/// The media card's buttons take the small icon button's fills and corners (`ArchButtonSize.small`), keeping their own symbols and colors.
 private struct SidebarMediaButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Content(configuration: configuration)
@@ -251,18 +253,17 @@ private struct SidebarMediaButtonStyle: ButtonStyle {
         let configuration: ButtonStyleConfiguration
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.archControlColors) private var colors
         @State private var isHovered = false
 
         private var fill: Color {
             guard isEnabled else { return .clear }
-            let isDark = colorScheme == .dark
-            let opacity = configuration.isPressed ? (isDark ? 0.103 : 0.09) : isHovered ? (isDark ? 0.077 : 0.071) : 0
-            return (isDark ? Color.white : Color.black).opacity(opacity)
+            return configuration.isPressed ? colors.onFill(in: colorScheme) : isHovered ? colors.hoverFill(in: colorScheme) : .clear
         }
 
         var body: some View {
             configuration.label
-                .background(fill, in: RoundedRectangle(cornerRadius: 5))
+                .background(fill, in: RoundedRectangle(cornerRadius: ArchButtonSize.small.cornerRadius, style: .continuous))
                 .onHover { isHovered = $0 }
         }
     }

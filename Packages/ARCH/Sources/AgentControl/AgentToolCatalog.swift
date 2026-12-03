@@ -176,11 +176,11 @@ public enum AgentToolCatalog {
     /// Every tool, in the catalog's order.
     public static let tools: [AgentTool] = [
         AgentTool("session_info", .reads, [], "Describes this session: its mode, Persona, space, and site scope, its agent tabs, the limits left, and which steps ask the user. Call it first."),
-        AgentTool("begin_stage", .reads, [], "Names the stage of the task that your next calls serve, in a few words in the user's language, such as \u{201C}Check which tabs can close\u{201D}. Arch's panel lists the steps that follow under it and folds it when the next stage begins or your turn ends. It changes nothing in the browser.", [
+        AgentTool("begin_stage", .reads, [], "Names the stage of the task that your next calls serve, in a few words in the user's language, such as \u{201C}Check which tabs can close\u{201D}. Arch's panel lists the steps that follow under it and folds it when the next stage begins or your turn ends. Call it again whenever the purpose or what you check changes, such as moving from one site or repository to another. It changes nothing in the browser.", [
             AgentToolParameter("title", .string, required: true, "The stage's name in the user's language, at most 60 characters, without a period."),
         ]),
         AgentTool("list_spaces", .reads, [], "Lists the spaces of the session's Persona: handle, name, and number of agent tabs."),
-        AgentTool("list_tabs", .reads, [], "Lists the session's agent tabs (handle, title, address, whether it is loading, and engine); with scope shared, the tabs the user shared with the session (handle, title, and host); or, with scope all, every tab the session reaches: a session started in Arch, its tab range; an outside client, the Personas and spaces of its grant.", [
+        AgentTool("list_tabs", .reads, [], "Lists the session's agent tabs (handle, title, address, whether it is loading, and engine); with scope shared, the tabs the user shared with the session (handle, title, and host); or, with scope all, every tab the session reaches: a session started in Arch, its tab range; an outside client, the Personas and spaces of its grant. In a session started in Arch, the tab selected in the window the user last sent from is marked viewed.", [
             AgentToolParameter("scope", .choice(["agent", "shared", "all"]), "Which tabs to list: agent, the default; shared; or all, every tab the session reaches (its tab range, or an outside client's granted Personas and spaces), which the session may then read without the user sharing it, and in Always Allow act in."),
         ]),
         AgentTool("request_tab", .reads, [.waitsForUser], "Asks the user to pick one of their own tabs to share with the session, for reading or for acting, and returns that tab, or denied.", [
@@ -354,10 +354,13 @@ public enum AgentToolCatalog {
             AgentToolParameter("kind", .choice(["submit", "purchase", "send", "delete", "download", "other"]), required: true, "What kind of step it is."),
             tab(required: false, "The tab the step is in."),
         ]),
-        AgentTool("hand_to_user", .reads, [.waitsForUser], "Hands a tab to the user for a step that needs something only the user has, such as a code sent to the user's phone, and returns the user's Done or Cancel with what the user wrote.", [
+        AgentTool("hand_to_user", .reads, [.waitsForUser], "Hands a tab to the user for a step that needs something only the user has, such as a code sent to the user's phone, and returns the user's Done or Cancel with what the user wrote. With done_when_text, done_when_text_gone, or done_when_url, Arch also checks the tab every \(AgentLimits.watchDefaultIntervalSeconds) seconds, as watch_tab does, and ends the step as Done once the page meets any of them; the result then says which.", [
             tab(),
             AgentToolParameter("reason", .choice(["sign_in", "verification", "payment", "other"]), required: true, "What the user needs to do."),
             AgentToolParameter("message", .string, required: true, "What to tell the user, in the user's language."),
+            AgentToolParameter("done_when_text", .string, "The step is done when this text appears in the page."),
+            AgentToolParameter("done_when_text_gone", .string, "The step is done when this text is no longer in the page, such as the heading of a prompt the user answers."),
+            AgentToolParameter("done_when_url", .string, "The step is done when the tab's address contains this text."),
         ]),
         AgentTool("approval_wait", .reads, [.waitsForUser], "Waits for the result of a call that answered approvalPending.", [
             AgentToolParameter("approval", .string, required: true, "The approval ID that the approvalPending answer named."),
