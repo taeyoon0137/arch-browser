@@ -137,6 +137,7 @@ import Testing
                 return
             }
             #expect(shown.privateSessionID == privateID)
+            #expect(!shown.attachesTab && shown.tab?.id == tab.id && shown.tab?.documentID == tab.documentID)
             // A Persona's space starts no private task.
             let space = try #require(session.spaces.first)
             #expect(BrowserWindowModel.agentComposerContext(in: space, personas: session.personas, selectedTab: nil, isPageCovered: false, text: "").privateSessionID == nil)

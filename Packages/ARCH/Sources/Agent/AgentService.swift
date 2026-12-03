@@ -304,6 +304,14 @@ import Foundation
         canChangeSettings ? settings.newSessionMode : .readOnly
     }
 
+    /// A saved, available model for a new task; nil leaves the existing route in charge.
+    public var newSessionModel: AIModelRef? {
+        guard canChangeSettings, let model = settings.newSessionModel, agentModels().contains(model) else { return nil }
+        return model
+    }
+
+    public var newSessionEffort: String? { canChangeSettings ? settings.newSessionEffort : nil }
+
     /// Whether a session's end keeps Codex's copy of its thread: Keep Codex's Copy of Agent Conversations, and always while the seal is not checked, since the setting is not known then and a deleted thread does not come back.
     public var keepsCodexCopy: Bool {
         settings.keepsCodexCopy || !canChangeSettings
@@ -986,6 +994,8 @@ import Foundation
         public var attachedTabIDs: [UUID]
         /// When a composer showed a specific document, refuse a changed page until the user reviews or removes the chip.
         var reviewedDocument: AgentTabInfo?
+        /// Documents explicitly chosen through @; every snapshot must still match at submission.
+        var reviewedDocuments: [AgentTabInfo] = []
         var readerExcerpt: AgentReaderExcerpt?
         public var mode: AgentAccessLevel
         /// The user's tabs the session reaches; nil takes Settings' range.
@@ -1124,6 +1134,15 @@ import Foundation
         keep(session)
     }
 
+    /// A reasoning choice applies to the next message through a runner made with that effort.
+    public func changeEffort(of session: AgentSession, to effort: String?) throws {
+        guard self.session(withID: session.id) === session, !session.hasEnded, session.runner != nil else {
+            throw SessionError(message: localized("This session cannot change its reasoning level."))
+        }
+        session.changeEffort(to: effort)
+        keep(session)
+    }
+
     /// Whether the session's current runner can serve `ref` itself: a CLI runner a model of its own tool, known from the model that answered or the one it started on, and an API-key runner another HTTP model. A failed runner serves none.
     private func runnerServes(_ ref: AIModelRef, in session: AgentSession) -> Bool {
         guard let runner = session.runner else { return false }
@@ -1178,12 +1197,17 @@ import Foundation
         guard start.privateSessionID != nil || host.spaces(in: personaID).contains(where: { $0.id == spaceID }) else { throw SessionError(message: localized("The session's space was deleted.")) }
         // The session starts in the mode its start names: the one the user picked in the panel, or an outside client's within its grant (`AgentTaskPlan`). Settings' mode is only the panel's first choice.
         let mode = start.mode
+        let tabRange = start.tabRange ?? settings.newSessionTabRange
         var scope = AgentSiteScope(searchResults: host.searchResultsAddress)
         let attachedIDs = Set(attached)
-        let tabs = host.userTabs(in: personaID).filter { tab in
-            attachedIDs.contains(tab.id) && tab.canShareWithAgent(allowsAI: dependencies.allowsAI)
+        let personaIDs = start.privateSessionID == nil && tabRange == .allPersonas ? host.personas.map(\.id) : [personaID]
+        var seen: Set<UUID> = []
+        let tabs = personaIDs.flatMap { host.userTabs(in: $0) }.filter { tab in
+            attachedIDs.contains(tab.id) && (start.privateSessionID != nil || tabRange != .space || tab.spaceID == spaceID)
+                && tab.canShareWithAgent(allowsAI: dependencies.allowsAI) && seen.insert(tab.id).inserted
         }
-        if let reviewed = start.reviewedDocument, !tabs.contains(where: { $0.showsSameDocument(as: reviewed) }) {
+        let reviewed = start.reviewedDocuments + (start.reviewedDocument.map { [$0] } ?? [])
+        if !reviewed.allSatisfy({ choice in tabs.contains { $0.showsSameDocument(as: choice) } }) {
             throw SessionError(message: localized("The attached page changed or is no longer available. Remove the attachment or reopen the composer for the current page."))
         }
         if let excerpt = start.readerExcerpt, !tabs.contains(where: excerpt.matches) {
@@ -1193,7 +1217,7 @@ import Foundation
         let session = AgentSession(title: AgentSession.title(forTask: start.task), personaID: personaID, spaceID: spaceID, privateSessionID: start.privateSessionID, origin: start.origin, mode: mode,
                                    model: start.model, effort: start.effort, scope: scope, attachedTabIDs: tabs.map(\.id), tools: [])
         session.readerExcerpt = start.readerExcerpt
-        session.tabRange = start.tabRange ?? settings.newSessionTabRange
+        session.tabRange = tabRange
         session.reportedTools = listedTools(for: session)
         let runner = try makeRunner(for: session)
         do {
@@ -1499,12 +1523,49 @@ import Foundation
     public func setNewSessionTabRange(_ range: AgentTabRange) {
         guard canChangeSettings else { return }
         settings.newSessionTabRange = range
+        settings.hasNewSessionTabRangeDefault = true
+        save()
+    }
+
+    public func clearNewSessionTabRange() {
+        guard canChangeSettings else { return }
+        settings.newSessionTabRange = .persona
+        settings.hasNewSessionTabRangeDefault = false
         save()
     }
 
     public func setNewSessionMode(_ mode: AgentAccessLevel) {
         guard canChangeSettings else { return }
         settings.newSessionMode = mode
+        settings.hasNewSessionModeDefault = true
+        save()
+    }
+
+    public func clearNewSessionMode() {
+        guard canChangeSettings else { return }
+        settings.newSessionMode = .askBeforeActing
+        settings.hasNewSessionModeDefault = false
+        save()
+    }
+
+    public func setNewSessionModel(_ model: AIModelRef?) {
+        guard canChangeSettings else { return }
+        if let model, !agentModels().contains(model) { return }
+        settings.newSessionModel = model
+        save()
+    }
+
+    public func setNewSessionEffort(_ effort: String?) {
+        guard canChangeSettings else { return }
+        settings.newSessionEffort = effort
+        settings.hasNewSessionEffortDefault = true
+        save()
+    }
+
+    public func clearNewSessionEffort() {
+        guard canChangeSettings else { return }
+        settings.newSessionEffort = nil
+        settings.hasNewSessionEffortDefault = false
         save()
     }
 

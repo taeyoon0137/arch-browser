@@ -191,12 +191,12 @@
         }
       }
     },
-    "Sync Personas, spaces, favorites, pinned tabs and their folders, and some settings. Optionally share open tab addresses and titles with your other Macs. Cookies, website data, history, and sign-in state stay on this Mac." : {
+    "Sync Personas, spaces, pinned tabs, favorite tabs and their folders, and some settings. Optionally share open tab addresses and titles with your other Macs. Cookies, website data, history, and sign-in state stay on this Mac." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Persona, Space, 즐겨찾기, 고정된 탭과 폴더, 일부 설정을 동기화합니다. 원하는 경우 다른 Mac과 열려 있는 탭의 주소와 제목을 공유할 수 있습니다. 쿠키, 웹사이트 데이터, 방문 기록 및 로그인 상태는 이 Mac에만 유지됩니다."
+            "value" : "Persona, Space, 핀, 즐겨찾기 탭과 폴더, 일부 설정을 동기화합니다. 원하는 경우 다른 Mac과 열려 있는 탭의 주소와 제목을 공유할 수 있습니다. 쿠키, 웹사이트 데이터, 방문 기록 및 로그인 상태는 이 Mac에만 유지됩니다."
           }
         }
       }
@@ -541,12 +541,12 @@
         }
       }
     },
-    "Add to Favorites" : {
+    "Add to Pinned Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기에 추가"
+            "value" : "핀에 추가"
           }
         }
       }
@@ -2081,12 +2081,12 @@
         }
       }
     },
-    "Drag Tabs Here to Pin" : {
+    "Drag Tabs Here to Favorite" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기로 탭을 끌어 고정"
+            "value" : "여기로 탭을 끌어 즐겨찾기에 추가"
           }
         }
       }
@@ -2161,22 +2161,22 @@
         }
       }
     },
-    "Edit Favorite" : {
+    "Edit Pinned Tab" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 편집"
+            "value" : "핀 편집"
           }
         }
       }
     },
-    "Edit Favorite…" : {
+    "Edit Pinned Tab…" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 편집…"
+            "value" : "핀 편집…"
           }
         }
       }
@@ -2801,42 +2801,42 @@
         }
       }
     },
-    "Its %lld spaces and %lld favorites are removed" : {
+    "Its %lld spaces and %lld pinned tabs are removed" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %1$lld개와 즐겨찾기 %2$lld개가 제거되고"
+            "value" : "Space %1$lld개와 핀 %2$lld개가 제거되고"
           }
         }
       }
     },
-    "Its %lld spaces and %lld favorites are removed." : {
+    "Its %lld spaces and %lld pinned tabs are removed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %1$lld개와 즐겨찾기 %2$lld개가 제거됩니다."
+            "value" : "Space %1$lld개와 핀 %2$lld개가 제거됩니다."
           }
         }
       }
     },
-    "Its %lld spaces and 1 favorite are removed" : {
+    "Its %lld spaces and 1 pinned tab are removed" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %lld개와 즐겨찾기 1개가 제거되고"
+            "value" : "Space %lld개와 핀 1개가 제거되고"
           }
         }
       }
     },
-    "Its %lld spaces and 1 favorite are removed." : {
+    "Its %lld spaces and 1 pinned tab are removed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %lld개와 즐겨찾기 1개가 제거됩니다."
+            "value" : "Space %lld개와 핀 1개가 제거됩니다."
           }
         }
       }
@@ -2901,52 +2901,52 @@
         }
       }
     },
-    "Its pinned tabs, folders, and open tabs move to the space you choose, after that space’s own, and “%@” is removed." : {
+    "Its favorite tabs, folders, and open tabs move to the space you choose, after that space’s own, and “%@” is removed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정된 탭, 폴더, 열린 탭이 선택한 Space의 기존 항목 뒤로 옮겨지고, “%@” Space는 제거됩니다."
+            "value" : "즐겨찾기 탭, 폴더, 열린 탭이 선택한 Space의 기존 항목 뒤로 옮겨지고, “%@” Space는 제거됩니다."
           }
         }
       }
     },
-    "Its space and %lld favorites are removed" : {
+    "Its space and %lld pinned tabs are removed" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 즐겨찾기 %lld개가 제거되고"
+            "value" : "Space와 핀 %lld개가 제거되고"
           }
         }
       }
     },
-    "Its space and %lld favorites are removed." : {
+    "Its space and %lld pinned tabs are removed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 즐겨찾기 %lld개가 제거됩니다."
+            "value" : "Space와 핀 %lld개가 제거됩니다."
           }
         }
       }
     },
-    "Its space and 1 favorite are removed" : {
+    "Its space and 1 pinned tab are removed" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 즐겨찾기 1개가 제거되고"
+            "value" : "Space와 핀 1개가 제거되고"
           }
         }
       }
     },
-    "Its space and 1 favorite are removed." : {
+    "Its space and 1 pinned tab are removed." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 즐겨찾기 1개가 제거됩니다."
+            "value" : "Space와 핀 1개가 제거됩니다."
           }
         }
       }
@@ -2971,12 +2971,12 @@
         }
       }
     },
-    "Its spaces move to the Persona you choose with their names, and its favorites follow that Persona’s. Its tabs reload in that Persona’s profile, and plugins and extensions it lacks are installed there with the permissions you gave them." : {
+    "Its spaces move to the Persona you choose with their names, and its pinned tabs follow that Persona’s. Its tabs reload in that Persona’s profile, and plugins and extensions it lacks are installed there with the permissions you gave them." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space는 이름을 유지한 채 선택한 Persona로 옮겨지고, 즐겨찾기는 해당 Persona의 즐겨찾기 뒤에 추가됩니다. 탭은 해당 Persona의 프로필에서 다시 로드되며, 해당 Persona에 없는 플러그인과 확장 프로그램은 허용한 권한 그대로 설치됩니다."
+            "value" : "Space는 이름을 유지한 채 선택한 Persona로 옮겨지고, 핀은 해당 Persona의 핀 뒤에 추가됩니다. 탭은 해당 Persona의 프로필에서 다시 로드되며, 해당 Persona에 없는 플러그인과 확장 프로그램은 허용한 권한 그대로 설치됩니다."
           }
         }
       }
@@ -4021,12 +4021,12 @@
         }
       }
     },
-    "Personas, spaces, pinned tabs and folders, and favorites." : {
+    "Personas, spaces, favorite tabs and folders, and pinned tabs." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Persona, Space, 고정된 탭과 폴더, 즐겨찾기."
+            "value" : "Persona, Space, 즐겨찾기 탭과 폴더, 핀."
           }
         }
       }
@@ -4041,12 +4041,12 @@
         }
       }
     },
-    "Pin Tab" : {
+    "Add to Favorite Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭 고정"
+            "value" : "즐겨찾기에 추가"
           }
         }
       }
@@ -4271,12 +4271,12 @@
         }
       }
     },
-    "Remove from Favorites" : {
+    "Remove from Pinned Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기에서 제거"
+            "value" : "핀에서 제거"
           }
         }
       }
@@ -5611,12 +5611,12 @@
         }
       }
     },
-    "Unpin Tab" : {
+    "Remove from Favorite Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭 고정 해제"
+            "value" : "즐겨찾기에서 제거"
           }
         }
       }
@@ -6421,12 +6421,12 @@
         }
       }
     },
-    "Automatically open links from pinned tabs and favorites in Peek" : {
+    "Automatically open links from favorite tabs and pinned tabs in Peek" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정 탭과 즐겨찾기의 링크를 자동으로 피크에서 열기"
+            "value" : "즐겨찾기 탭과 핀의 링크를 자동으로 피크에서 열기"
           }
         }
       }

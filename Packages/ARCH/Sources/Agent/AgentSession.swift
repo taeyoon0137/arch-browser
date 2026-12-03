@@ -90,7 +90,7 @@ extension AgentAPISession: AgentSessionRunning {
     public let origin: Origin
     /// The model the user chose, at the start or later in the panel; nil uses the `agent` route.
     @Published public private(set) var requestedModel: AIModelRef?
-    public let effort: String?
+    @Published public private(set) var effort: String?
     /// The agent folder's name, from the task's first words; the user can rename it.
     @Published public var title: String
     @Published public private(set) var mode: AgentAccessLevel
@@ -104,6 +104,8 @@ extension AgentAPISession: AgentSessionRunning {
     @Published private(set) var transcript = AgentTranscript()
     /// Unsent text shared by the windows showing this conversation, held only for the session's lifetime.
     @Published var messageDraft = ""
+    @Published var messageMentionedTabs: [AgentTabInfo] = []
+    let messageMentionDraft = AgentMentionDraft()
     /// Messages submitted during a turn, which go in order when it ends.
     @Published public private(set) var queuedMessages: [String] = []
     @Published public private(set) var isTurnRunning = false
@@ -134,6 +136,8 @@ extension AgentAPISession: AgentSessionRunning {
     private(set) var runner: (any AgentSessionRunning)?
     /// The model Arch last asked the current runner to serve: the one it started on, or the last one it switched to in place. It tells the service whether a model change stays with this runner (`AgentService.changeModel(of:to:)`).
     private(set) var runnerModel: AIModelRef?
+    /// Effort is fixed when a runner starts; a different choice requires the next message to use a new one.
+    private(set) var runnerEffort: String?
     /// Whether the next message moves the conversation to a new runner for `requestedModel`, as after the user chose a model of another tool or provider.
     private(set) var switchesRunner = false
     /// The service's: gives the session a new runner for `requestedModel` through `replaceRunner(_:processRecord:)` and ends the one it had, and returns true; returns false when the runner turned out to serve the model itself, as once a session on the route's default learned its tool from its first reply, and switched it in place (`switchInPlace(to:)`).
@@ -293,6 +297,7 @@ extension AgentAPISession: AgentSessionRunning {
     func attach(_ runner: any AgentSessionRunning, processRecord: @escaping (pid_t) -> AgentProcessRecord?) {
         self.runner = runner
         runnerModel = requestedModel
+        runnerEffort = effort
         // Calls wait again from each CLI process's start until its start check passed and it gave its first output (`ready` or `processReady`), as after a Retry or a Stop's new process.
         commandLineRunner?.processDidStart = { [weak self] processID in
             self?.spawnedProcess = processRecord(processID)
@@ -411,14 +416,20 @@ extension AgentAPISession: AgentSessionRunning {
     /// Serves the conversation on another model from the next message; a running turn finishes on its model, and the model the session reports follows once that message starts. `inPlace` keeps the runner, which switches itself (`AgentSessionRunning.changeModel(to:)`): Claude Code's `set_model`, Codex's `resume -m`, or the next HTTP request. Otherwise, or when the runner cannot take the model, the next message goes to a new runner for it, which receives the conversation so far first (`moveToNewRunner()`).
     func changeModel(to ref: AIModelRef, inPlace: Bool) {
         guard !hasEnded, runner != nil else { return }
-        if inPlace, ref == requestedModel, !switchesRunner { return }
+        if inPlace, ref == requestedModel, effort == runnerEffort, !switchesRunner { return }
         switchesRunner = !(inPlace && switchInPlace(to: ref))
         requestedModel = ref
     }
 
+    func changeEffort(to effort: String?) {
+        guard !hasEnded, runner != nil, self.effort != effort else { return }
+        self.effort = effort
+        switchesRunner = true
+    }
+
     /// Has the current runner serve `ref` from the next message, without asking it when Arch already asked it for that model. False when the runner refuses.
     func switchInPlace(to ref: AIModelRef) -> Bool {
-        guard let runner else { return false }
+        guard let runner, effort == runnerEffort else { return false }
         if ref == runnerModel { return true }
         guard (try? runner.changeModel(to: ref)) != nil else { return false }
         runnerModel = ref
@@ -455,13 +466,15 @@ extension AgentAPISession: AgentSessionRunning {
     func saved(at date: Date) -> AgentSavedSession {
         // The model the user chose, or nil for the route's default; the model that answered may not be one the route offers.
         AgentSavedSession(id: id, title: title, personaID: personaID, spaceID: spaceID, mode: mode, tabRange: tabRange, model: requestedModel,
-                          createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
+                          effort: effort, createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
     }
 
     func sendDraft() throws {
         guard !messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !hasEnded, runner != nil else { return }
         try send(messageDraft)
         messageDraft = ""
+        messageMentionedTabs = []
+        messageMentionDraft.document = AgentMentionDocument(text: "")
     }
 
     /// Removes a queued message only when its index is still valid.
@@ -680,6 +693,8 @@ extension AgentAPISession: AgentSessionRunning {
         snapshots = AgentSnapshotStore()
         readerExcerpt = nil
         messageDraft = ""
+        messageMentionedTabs = []
+        messageMentionDraft.document = AgentMentionDocument(text: "")
         queuedMessages = []
         endCallsOfTheTurn()
         taskEvent?(.failed, reason)

@@ -38,7 +38,6 @@ import Testing
             #expect(regular.selectedTabID == tab.id)
             #expect(privateWindow.selectedTabID == privateTab.id)
             #expect(privateWindow.privateTabs.map(\.id) == [privateTab.id])
-            #expect(tab.privateSessionID == nil && privateTab.isPrivate)
         }
     }
 

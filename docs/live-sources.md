@@ -72,11 +72,11 @@ await arch.folder.setItems({
 
 ## The folder
 
-- A source folder sits at the top level of a space's pinned list, after its pinned folders, and holds only items. It accepts no dropped tabs or nested folders.
-- `session.json` version 17 lists source folders in a new top-level `sourceFolders` array (`id`, `spaceID`, `index`, `name`, `hookID`, `isCollapsed`), outside `TabFolder`s. Older builds therefore drop them rather than turn them into ordinary pinned folders that sync. Items and read state live in `~/Library/Application Support/Arch/source-items.json`, mode 0600, keyed by folder.
+- A source folder sits at the top level of a space's favorite list, after its favorite folders, and holds only items. It accepts no dropped tabs or nested folders.
+- `session.json` version 17 lists source folders in a new top-level `sourceFolders` array (`id`, `spaceID`, `index`, `name`, `hookID`, `isCollapsed`), outside `TabFolder`s. Older builds therefore drop them rather than turn them into ordinary favorite folders that sync. Items and read state live in `~/Library/Application Support/Arch/source-items.json`, mode 0600, keyed by folder.
 - An item row shows the site's icon, the title, and the date in secondary text. An unread item's title uses the label color with a 6-point accent dot; a read item's title uses the secondary label color. Each row is plain text, never markup. A collapsed folder shows its unread count in secondary text at the row's trailing edge.
 - Clicking an item selects an open tab in the space already at its address (bookmark rule 3), or opens and selects a new open tab with the default engine; Command-click opens it in the background. Opening marks it read.
-- Item menu: Open, Open in New Window, Copy Address, Pin to Space (an ordinary pinned tab with the item's saved page, which syncs as any pinned tab), and Mark as Read. Dragging an item into the pinned list or a pinned folder pins it the same way.
+- Item menu: Open, Open in New Window, Copy Address, Add to Favorite Tabs (an ordinary favorite tab with the item's saved page, which syncs as any favorite tab), and Mark as Read. Dragging an item into the favorite list or a favorite folder favorites it the same way.
 - Folder menu: Refresh Now (runs the hook at once; at most once a minute), Mark All as Read, Edit Source… (the hook's editor), Pause Updates or Resume, Rename, and Delete Folder…, which says that it also deletes the hook.
 - The folder and its hook are one unit: deleting either deletes both and the folder's items.
 - Read state: an item is unread when it first appears and read once opened or marked. Keys removed from the list lose their state.
@@ -128,7 +128,7 @@ The folder keeps its last items through every failure. Its row shows a warning s
 - Source folders, their items, and read state do not sync. Hooks do not sync, so another Mac would show an empty folder that cannot refresh. Each Mac needs its own source. Syncing items would also put source titles and addresses in iCloud even though each Mac fetches them.
 - Source folders are never `Folder` records. `SidebarSyncState` leaves them out as it leaves agent folders out, so no schema change is needed and `schemaVersion` stays 2.
 - The `live` field stays unused: this build neither reads nor writes it, as `docs/sync.md` (Schema versions) describes.
-- A pinned tab made from an item is an ordinary pinned tab and syncs.
+- A favorite tab made from an item is an ordinary favorite tab and syncs.
 
 ## UI
 
@@ -150,11 +150,11 @@ Each step adds its bundle check to the regression checklist in `docs/plan.md`.
 ## Open decisions
 
 1. Items as rows or as tabs. Recommendation: rows. The removed item tabs filled `session.json` and the tab lists with generated tabs and needed special cases in drops, closes, and sync.
-2. Sync. Recommendation: sync no part of a live source; users can pin items to sync them.
+2. Sync. Recommendation: sync no part of a live source; users can favorite items to sync them.
 3. Network for hook scripts. `docs/plugins.md` says hook scripts cannot request `network`. Recommendation: allow it for hooks the user creates in Arch, never for outside programs' hooks or shell hooks, and update that sentence when step 2 is built.
 4. GitHub through a fixed read-only `gh search` or through shell hooks only. Recommendation: the fixed command for the preset, since it cannot write to GitHub; shell hooks remain for anything else.
 5. Private feed addresses that carry a token. Recommendation: public sources only in phase 1; add hook secrets in the Keychain (`arch.secrets.get`, service `xyz.taeyoon.arch.hooks.secrets`) as a later reusable part.
 6. The agent pick's record floor. Recommendation: allow Keep Nothing and make it the default, since the run reads no page and changes only which items show.
 7. The shortest interval. Recommendation: 15 minutes, which keeps a source well under common rate limits.
-8. Placement. Recommendation: top level of the pinned list only in phase 1; inside pinned folders later if the user asks.
+8. Placement. Recommendation: top level of the favorite list only in phase 1; inside favorite folders later if the user asks.
 9. Deleting the folder or the hook. Recommendation: treat them as one unit, so neither remains without the other.

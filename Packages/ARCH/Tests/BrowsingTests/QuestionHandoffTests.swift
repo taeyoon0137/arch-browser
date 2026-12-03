@@ -60,6 +60,7 @@ import Testing
             return
         }
         #expect(context.text == prompt && context.tab?.id == tab.id && context.tab?.documentID == tab.documentID)
+        #expect(context.attachesTab)
         #expect(context.readerExcerpt == nil && window.pageQuestion == nil && !last.conversation.isAnswering)
         #expect(window.selectedTab === tab && otherWindow.selectedTab === other)
     }

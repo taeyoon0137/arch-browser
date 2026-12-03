@@ -1,8 +1,8 @@
 // The composer starts an in-app session (docs/agents.md, Starting a session; Model choice and fallbacks).
-// It holds the task and the selected tab as a removable chip unless the site is excluded. It shows the Persona / Space and Use the Agents Persona choice.
+// The native editor attaches explicitly selected @ mentions. Explicit page requests retain their reviewed attachment.
 // The mode starts from Settings. The model menu starts with the `agent` route's first model; an effort menu appears when the tool supports it.
 // Without a usable model, it explains how to connect an API-key model, Claude Code, or Codex.
-// A task starting with `/` is refused and left in the field when a Claude Code session loads Arch's skills.
+// Leading-slash requests reach the model as ordinary task text, including requests to use a user skill.
 import AgentControl
 import AI
 import SwiftUI
@@ -26,11 +26,14 @@ public struct AgentPanelActions {
     public var newTask: (() -> Void)?
     /// Shows or hides the panel's sidebar of earlier conversations; nil where the window has none.
     public var toggleConversations: (() -> Void)?
+    /// The window's currently selected tab, including after the panel opened.
+    public var currentTabID: (() -> UUID?)?
 
     public init(formatReply: @escaping (String) -> AttributedString, openLink: @escaping (URL) -> Void, showTab: @escaping (UUID) -> Void,
                 openAISettings: @escaping () -> Void, signIn: @escaping (AIProviderID) -> Void,
                 openModelSettings: ((AgentModelSettingsPage) -> Void)? = nil, showReadTab: ((UUID) -> Void)? = nil, newTask: (() -> Void)? = nil,
-                toggleConversations: (() -> Void)? = nil) {
+                toggleConversations: (() -> Void)? = nil, currentTabID: (() -> UUID?)? = nil) {
+        self.currentTabID = currentTabID
         self.newTask = newTask
         self.toggleConversations = toggleConversations
         self.formatReply = formatReply
@@ -96,7 +99,10 @@ public struct AgentReaderExcerpt: Equatable {
         didSet { sharesExcerpt = readerExcerpt != nil }
     }
     @Published public var text: String
-    @Published var attachesTab = true
+    @Published public var mentionedTabs: [AgentTabInfo] = []
+    public let mentionDraft = AgentMentionDraft()
+    public let greeting = AgentGreeting()
+    @Published public var attachesTab = true
     @Published var sharesExcerpt = false
     @Published var usesAgentsPersona = false
     @Published var mode: AgentAccessLevel?
@@ -104,6 +110,11 @@ public struct AgentReaderExcerpt: Equatable {
     @Published var model: AIModelRef?
     @Published var effort: String?
     @Published public var problem: String?
+    private var hasAppliedDefaults = false
+    private var hasChosenModel = false
+    private var hasChosenEffort = false
+    private var pendingDefaultModel: AIModelRef?
+    private var pendingDefaultEffort: String?
 
     public nonisolated static func == (lhs: AgentComposerContext, rhs: AgentComposerContext) -> Bool { lhs === rhs }
 
@@ -117,17 +128,60 @@ public struct AgentReaderExcerpt: Equatable {
         self.problem = problem
     }
 
+    /// Defaults are copied once, so changing another draft's defaults never replaces this draft's choices.
+    public func applyDefaults(from service: AgentService) {
+        guard service.canChangeSettings else { return }
+        if !hasAppliedDefaults {
+            hasAppliedDefaults = true
+            mode = mode ?? service.newSessionMode
+            tabRange = tabRange ?? service.settings.newSessionTabRange
+            if !hasChosenEffort { effort = effort ?? service.newSessionEffort }
+            if model == nil, !hasChosenModel {
+                model = service.newSessionModel
+                if model == nil {
+                    pendingDefaultModel = service.settings.newSessionModel
+                    pendingDefaultEffort = effort
+                }
+            }
+        }
+        // A CLI catalog may arrive after the draft. Its saved choice wins only until the user chooses a model.
+        if let pendingDefaultModel, model == nil, !hasChosenModel, service.agentModels().contains(pendingDefaultModel) {
+            model = pendingDefaultModel
+            if !hasChosenEffort { effort = pendingDefaultEffort }
+            self.pendingDefaultModel = nil
+            pendingDefaultEffort = nil
+        }
+    }
+
+    public func chooseModel(_ model: AIModelRef?) {
+        hasChosenModel = true
+        pendingDefaultModel = nil
+        pendingDefaultEffort = nil
+        self.model = model
+    }
+
+    public func chooseEffort(_ effort: String?) {
+        hasChosenEffort = true
+        self.effort = effort
+    }
+
+    /// Drops a reasoning level the chosen model does not offer, leaving a saved default free to apply when the model changes.
+    func dropUnsupportedEffort() {
+        effort = nil
+    }
+
     /// The selected tab when it has a document the user can share with this session.
     public func attachableTab(allowsAI: (URL) -> Bool) -> AgentTabInfo? {
         guard let tab, tab.canShareWithAgent(allowsAI: allowsAI) else { return nil }
         return tab
     }
 
-    /// A session that starts here at once with `task`, without the composer's choices, as the palette's Ask Agent starts one: the attachable tab, `mode`, and the `agent` route's model.
+    /// A session that starts here at once, as the palette's Ask Agent does, using this draft's model, effort, and range.
     public func sessionStart(task: String, mode: AgentAccessLevel, allowsAI: (URL) -> Bool) -> AgentService.SessionStart {
         let tab = attachableTab(allowsAI: allowsAI)
         var start = AgentService.SessionStart(task: task, personaID: personaID, spaceID: spaceID, attachedTabIDs: tab.map { [$0.id] } ?? [],
-                                              mode: mode, model: nil, effort: nil)
+                                              mode: mode, model: model, effort: effort)
+        start.tabRange = tabRange
         start.reviewedDocument = tab
         start.privateSessionID = privateSessionID
         return start
@@ -142,23 +196,31 @@ public struct AgentComposer: View {
     let actions: AgentPanelActions
     private let permissionNote: String?
     let didStart: (AgentSession) -> Void
-    @FocusState private var isTaskFocused: Bool
-    @State private var loadedEffort: (source: EffortSource, levels: [String])?
+    @State private var isTaskFocused = false
+    @ObservedObject private var greeting: AgentGreeting
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let accessNamespace: Namespace.ID?
+    @State private var suggestionsVisible = false
+    /// Set when the task starts: the greeting rises and fades toward the title bar, where mode and reach move, before the session replaces the composer.
+    @State private var isLeaving = false
     /// The suggested tasks above the field, and the one the arrow keys picked.
     @State private var suggestions: [String]
+    @State private var suggestionSymbols: [String]
     @State private var pickedSuggestion: Int?
 
-    public init(service: AgentService, context: AgentComposerContext, actions: AgentPanelActions, permissionNote: String? = nil, didStart: @escaping (AgentSession) -> Void) {
+    public init(service: AgentService, context: AgentComposerContext, actions: AgentPanelActions, permissionNote: String? = nil, accessNamespace: Namespace.ID? = nil, didStart: @escaping (AgentSession) -> Void) {
+        context.applyDefaults(from: service)
         self.service = service
         self.context = context
         self.actions = actions
         self.permissionNote = permissionNote
+        self.accessNamespace = accessNamespace
+        self.greeting = context.greeting
         self.didStart = didStart
         let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab(allowsAI: AIService.shared.settings.allowsAI(on:)) : nil
         _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab))
+        _suggestionSymbols = State(initialValue: AgentTaskSuggestions.immediateSymbols(for: tab))
     }
-
-    private var selectedPermissionNote: String? { context.usesAgentsPersona ? nil : permissionNote }
 
     private var models: [AIModelRef] { service.agentModels() }
 
@@ -168,19 +230,18 @@ public struct AgentComposer: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // The empty conversation, with a short prompt in its middle, as a session's transcript starts; without a model, how to connect one.
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if models.isEmpty {
                     modelSetup
                 } else {
-                    Text(localized("What should the agent do?"))
+                    Text(greeting.text)
                         .font(.title3.weight(.semibold))
-                    Text(service.place(of: context))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .multilineTextAlignment(.center)
+                        .opacity(isLeaving ? 0 : 1)
+                        .blur(radius: isLeaving ? 4 : 0)
+                        .offset(y: isLeaving ? -12 : 0)
+                    accessMenus
                 }
                 Spacer(minLength: 0)
             }
@@ -191,69 +252,69 @@ public struct AgentComposer: View {
             }
             inputBox
         }
-        .task(id: effortSource) { await loadEffortLevels() }
+        .onAppear {
+            isTaskFocused = true
+            suggestionsVisible = true
+        }
+        .onChange(of: service.canChangeSettings) { _, _ in context.applyDefaults(from: service) }
         .task(id: settings.agentModelSources) {
             await AIService.shared.refreshAgentModels()
             guard !Task.isCancelled else { return }
-            await loadEffortLevels()
+            context.applyDefaults(from: service)
+            guard let model = selectedModel, let client = service.dependencies.titleClient else { return }
+            AIService.shared.register(AgentGreeting.feature)
+            await greeting.loadOnce(client: client, selectedModel: model, providers: settings.providers,
+                                    fastModels: settings.route(for: .tier(.fast)).models)
         }
         .task(id: suggestionSource) { await loadSuggestions() }
     }
 
-    /// The task field in the same rounded box as a session's message field: the attached tab on top, the field, and a row with the mode, the model, more options, and Start.
+    @ViewBuilder private var accessMenus: some View {
+        let menus = AgentAccessMenus(service: service,
+            mode: Binding(get: { chosenMode }, set: { context.mode = $0 }),
+            range: Binding(get: { chosenTabRange }, set: { context.tabRange = $0 }),
+            personaID: context.personaID, spaceID: context.spaceID, isPrivate: context.privateSessionID != nil,
+            usesAgentsPersona: $context.usesAgentsPersona)
+        Group {
+            if let accessNamespace, !reduceMotion {
+                menus.matchedGeometryEffect(id: "agent-access-menus", in: accessNamespace)
+            } else { menus }
+        }
+        .help(permissionNote ?? "")
+    }
+
+    /// Attachments, native task editing, and independent model/reasoning controls share one compact input box.
     private var inputBox: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let problem = context.problem {
-                Text(problem)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             if selectedModel == nil {
-                Text(localized("The selected model is no longer available. Choose another model in Options to continue."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(localized("The selected model is no longer available. Choose another model to continue."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let warning = codexInstructionsWarning {
-                Text(warning)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(warning).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 10) {
                 attachment
-                TextField(localized("Describe the task"), text: $context.text, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.body)
-                    .lineLimit(1...8)
-                    .focused($isTaskFocused)
-                    .onAppear { isTaskFocused = true }
-                    .onSubmit(start)
-                    // While the field is empty, the arrow keys pick a suggestion, Return starts it, and Escape lets it go.
-                    .onKeyPress(.downArrow) { moveSuggestion(by: 1) }
-                    .onKeyPress(.upArrow) { moveSuggestion(by: -1) }
-                    .onKeyPress(.return) {
-                        guard context.text.isEmpty, let picked = pickedSuggestion, suggestions.indices.contains(picked) else { return .ignored }
-                        startSuggestion(picked)
-                        return .handled
-                    }
-                    .onKeyPress(.escape) {
-                        guard pickedSuggestion != nil else { return .ignored }
+                AgentMentionInput(text: $context.text, selectedTabs: $context.mentionedTabs, draft: context.mentionDraft,
+                    tabs: service.mentionCandidates(for: context), currentTabID: actions.currentTabID?() ?? context.tab?.id,
+                    isFocused: $isTaskFocused, onSubmit: submit,
+                    onEmptyArrow: { moveSuggestion(by: $0) == .handled }, onEscape: {
+                        guard pickedSuggestion != nil else { return false }
                         pickedSuggestion = nil
-                        return .handled
-                    }
+                        return true
+                    })
                 HStack(spacing: 12) {
                     AgentAttachButton(draft: $context.text)
-                    modeMenu
-                    modelMenu
-                    // A private window's task runs in its private session, where the Agents Persona has no place.
-                    if context.privateSessionID == nil { moreMenu }
+                    AgentModelControls(service: service, models: models, model: selectedModel, effort: context.effort,
+                        chooseModel: { context.chooseModel($0) }, chooseEffort: { context.chooseEffort($0) },
+                        dropEffort: { context.dropUnsupportedEffort() })
                     Spacer(minLength: 0)
                     AgentRoundButton(symbol: "arrow.up",
-                                     isEnabled: selectedModel != nil && !context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                     action: start)
-                        .keyboardShortcut(.defaultAction)
+                        isEnabled: selectedModel != nil && !context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        action: start)
                         .help(localized("Start"))
                         .accessibilityLabel(localized("Start"))
                 }
@@ -265,6 +326,11 @@ public struct AgentComposer: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
+    }
+
+    private func submit() {
+        if context.text.isEmpty, let pickedSuggestion { startSuggestion(pickedSuggestion) }
+        else { start() }
     }
 
     // MARK: Suggestions
@@ -279,9 +345,11 @@ public struct AgentComposer: View {
     private func loadSuggestions() async {
         let tab = context.attachesTab && !context.usesAgentsPersona ? attachableTab : nil
         suggestions = AgentTaskSuggestions.immediate(for: tab)
+        suggestionSymbols = AgentTaskSuggestions.immediateSymbols(for: tab)
         pickedSuggestion = nil
         guard let model = selectedModel, let written = await service.suggestTasks(for: tab, model: model), !Task.isCancelled, pickedSuggestion == nil else { return }
         suggestions = written
+        suggestionSymbols = written.map { _ in AgentTaskSuggestions.writtenSymbol }
     }
 
     private func moveSuggestion(by step: Int) -> KeyPress.Result {
@@ -304,8 +372,9 @@ public struct AgentComposer: View {
             ForEach(Array(suggestions.enumerated()), id: \.offset) { index, task in
                 Button { startSuggestion(index) } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "sparkle")
+                        Image(systemName: suggestionSymbols.indices.contains(index) ? suggestionSymbols[index] : AgentTaskSuggestions.writtenSymbol)
                             .font(.system(size: 11))
+                            .frame(width: 18)
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                         Text(task)
@@ -329,13 +398,17 @@ public struct AgentComposer: View {
                 .disabled(selectedModel == nil)
                 .accessibilityLabel(task)
                 .accessibilityHint(localized("Starts this task"))
+                .opacity(suggestionsVisible ? 1 : 0)
+                .blur(radius: suggestionsVisible || reduceMotion ? 0 : 5)
+                .offset(y: suggestionsVisible || reduceMotion ? 0 : 10)
+                .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.3).delay(Double(index) * 0.045), value: suggestionsVisible)
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
 
-    /// The reviewed tab as a chip that x removes, or a small way to attach it again; the reader excerpt's choice sits beside it.
+    /// Explicit page handoffs retain their reviewed chip; ordinary drafts use @ mentions only.
     @ViewBuilder private var attachment: some View {
         if let tab = attachableTab, context.attachesTab, !context.usesAgentsPersona {
             HStack(spacing: 8) {
@@ -349,114 +422,7 @@ public struct AgentComposer: View {
                         .font(.caption)
                 }
             }
-        } else if !context.usesAgentsPersona, let tab = attachableTab, service.canReattach(tab, in: context.personaID) {
-            Button {
-                guard service.canReattach(tab, in: context.personaID) else {
-                    context.problem = localized("The reviewed page changed or is no longer available.")
-                    return
-                }
-                context.attachesTab = true
-            } label: {
-                Label(tab.title.isEmpty ? localized("Attach Tab") : tab.title, systemImage: "plus")
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .help(localized("Reattach Reviewed Tab"))
         }
-    }
-
-    /// The mode as quiet secondary text; its help names where the task runs and what that place permits.
-    private var modeMenu: some View {
-        Menu {
-            // An inline picker, as the model menu has, since a button's checkmark image does not show in a macOS menu.
-            Picker(localized("Mode"), selection: Binding(get: { chosenMode }, set: { context.mode = $0 })) {
-                ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            Divider()
-            // Checked while the chosen mode is the one every new session starts in; checking it makes it so, as Settings ▸ AI ▸ Agents does.
-            Toggle(localized("Always Run in This Mode"), isOn: Binding(get: { service.newSessionMode == chosenMode }, set: { if $0 { service.setNewSessionMode(chosenMode) } }))
-                .disabled(!service.canChangeSettings)
-            // A private window's session reaches that window's tabs whatever its range, so its composer offers none.
-            if context.privateSessionID == nil {
-                Divider()
-                // The user's tabs the agent reaches: in Always Allow it acts in all of them, in the other modes it acts in one the user shares for acting.
-                Picker(localized("Tabs"), selection: Binding(get: { chosenTabRange }, set: { context.tabRange = $0 })) {
-                    ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-                }
-                .pickerStyle(.inline)
-                Toggle(localized("Always Use This Range"), isOn: Binding(get: { service.settings.newSessionTabRange == chosenTabRange }, set: { if $0 { service.setNewSessionTabRange(chosenTabRange) } }))
-                    .disabled(!service.canChangeSettings)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "shield")
-                Text(chosenMode.localizedTitle)
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help([service.place(of: context), selectedPermissionNote].compactMap { $0 }.joined(separator: "\n"))
-    }
-
-    private var modelMenu: some View {
-        Menu {
-            Picker(localized("Model"), selection: Binding(get: { selectedModel }, set: { context.model = $0; context.effort = nil })) {
-                ForEach(models, id: \.self) { model in Text(settings.title(of: model)).tag(Optional(model)) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            if !effortLevels.isEmpty {
-                Divider()
-                Picker(localized("Effort"), selection: $context.effort) {
-                    Text("Tool\u{2019}s default", bundle: .module).tag(String?.none)
-                    ForEach(effortLevels, id: \.self) { Text($0).tag(Optional($0)) }
-                }
-                .pickerStyle(.inline)
-            }
-        } label: {
-            Text(modelLabel)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .help(localized("Model"))
-    }
-
-    /// The chosen model, or the provider's name for the tool's default, then the chosen effort, such as "opus · high", which fits beside the mode; the menu lists each model in full.
-    private var modelLabel: String {
-        guard let model = selectedModel else { return localized("Choose a model…") }
-        var parts = [model.model.isEmpty ? settings.providers.first { $0.id == model.provider }?.name ?? settings.title(of: model) : model.model]
-        if let effort = context.effort, effortLevels.contains(effort) { parts.append(effort) }
-        return parts.joined(separator: " \u{00B7} ")
-    }
-
-    /// The Agents Persona, which a task rarely changes.
-    private var moreMenu: some View {
-        Menu {
-            Toggle(localized("Use the Agents Persona"), isOn: $context.usesAgentsPersona)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(localized("Options"))
     }
 
     private var modelSetup: some View {
@@ -507,26 +473,6 @@ public struct AgentComposer: View {
         }
     }
 
-    private var effortSource: EffortSource? { EffortSource(selectedModel, providers: settings.providers) }
-
-    private var effortLevels: [String] {
-        guard let loadedEffort, loadedEffort.source == effortSource else { return [] }
-        return loadedEffort.levels
-    }
-
-    /// Loads effort choices for the selected command-line model and clears a stale choice.
-    private func loadEffortLevels() async {
-        guard let source = effortSource else {
-            loadedEffort = nil
-            context.effort = nil
-            return
-        }
-        let levels = await AIService.shared.agentEffortLevels(for: source.model)
-        guard !Task.isCancelled, source == effortSource else { return }
-        loadedEffort = (source, levels)
-        if let effort = context.effort, !levels.contains(effort) { context.effort = nil }
-    }
-
     /// Codex adds a non-empty `AGENTS.md` (or `AGENTS.override.md`) in its home folder to every turn, which no argument keeps out.
     private var codexInstructionsWarning: String? {
         guard let selectedModel, let provider = settings.providers.first(where: { $0.id == selectedModel.provider }),
@@ -543,21 +489,38 @@ public struct AgentComposer: View {
     }
 
     /// Starts a session with the selected task and attachments, leaving errors in the draft.
+    /// How long the greeting takes to leave before the session takes the panel.
+    private static let leaveDuration = 0.12
+
     private func start() {
         let task = context.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty, selectedModel != nil else { return }
-        let attached = context.attachesTab && !context.usesAgentsPersona ? attachableTab.map { [$0.id] } ?? [] : []
+        guard let mentions = service.reviewedMentions(context.mentionedTabs, for: context) else {
+            context.problem = localized("The reviewed page changed or is no longer available.")
+            return
+        }
+        let explicitTab = context.attachesTab && !context.usesAgentsPersona ? attachableTab : nil
+        var attached: [UUID] = []
+        for id in mentions.map(\.id) + (explicitTab.map { [$0.id] } ?? []) where !attached.contains(id) { attached.append(id) }
         var start = AgentService.SessionStart(task: task, personaID: context.personaID, spaceID: context.spaceID, attachedTabIDs: attached,
-                                              mode: chosenMode, model: context.model, effort: context.effort.flatMap { effortLevels.contains($0) ? $0 : nil },
+                                              mode: chosenMode, model: context.model ?? selectedModel, effort: context.effort,
                                               usesAgentsPersona: context.usesAgentsPersona)
         start.tabRange = chosenTabRange
         start.privateSessionID = context.privateSessionID
-        if !attached.isEmpty { start.reviewedDocument = attachableTab }
+        start.reviewedDocument = explicitTab
+        start.reviewedDocuments = mentions
         if context.sharesExcerpt, let excerpt = context.readerExcerpt, attached.contains(excerpt.tabID) { start.readerExcerpt = excerpt }
         do {
             let session = try service.startSession(start)
             context.problem = nil
-            didStart(session)
+            guard !reduceMotion else {
+                withAnimation(.easeOut(duration: 0.12)) { didStart(session) }
+                return
+            }
+            withAnimation(.easeIn(duration: Self.leaveDuration)) { isLeaving = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveDuration) { [didStart] in
+                withAnimation(.easeInOut(duration: 0.3)) { didStart(session) }
+            }
         } catch {
             // The task stays in the field.
             context.problem = error.localizedDescription

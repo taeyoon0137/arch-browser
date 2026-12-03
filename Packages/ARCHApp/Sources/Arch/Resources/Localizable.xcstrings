@@ -81,12 +81,12 @@
         }
       }
     },
-    "Add to Favorites" : {
+    "Add to Pinned Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기에 추가"
+            "value" : "핀에 추가"
           }
         }
       }
@@ -287,6 +287,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "윈도우 닫기"
+          }
+        }
+      }
+    },
+    "Collapse All Folders" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 폴더 접기"
           }
         }
       }
@@ -821,12 +831,12 @@
         }
       }
     },
-    "Pin Tab" : {
+    "Add to Favorite Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭 고정"
+            "value" : "즐겨찾기에 추가"
           }
         }
       }
@@ -1251,12 +1261,12 @@
         }
       }
     },
-    "Unpin Tab" : {
+    "Remove from Favorite Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭 고정 해제"
+            "value" : "즐겨찾기에서 제거"
           }
         }
       }

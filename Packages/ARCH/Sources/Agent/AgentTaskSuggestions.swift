@@ -8,6 +8,15 @@ public enum AgentTaskSuggestions {
     /// How many the composer shows, each with its Command-number shortcut.
     public static let count = 4
 
+    /// The SF Symbol for each of `immediate(for:)`'s tasks, in the same order, naming what the task works on.
+    static func immediateSymbols(for tab: AgentTabInfo?) -> [String] {
+        guard tab?.url != nil else { return ["folder", "clock.arrow.circlepath", "newspaper", "square.on.square"] }
+        return ["doc.text", "tablecells", "globe", "list.bullet"]
+    }
+
+    /// The symbol for a task the model wrote, whose subject the composer does not know.
+    static let writtenSymbol = "sparkle"
+
     /// The suggestions that show at once: for the attached page, or general ones without a page.
     public static func immediate(for tab: AgentTabInfo?) -> [String] {
         guard let tab, let url = tab.url else {

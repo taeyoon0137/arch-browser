@@ -510,6 +510,9 @@ import Terminal
         // The panels' toggles name what they will do, as the sidebar's button does; Settings ▸ Shortcuts lists them by these launch titles. The library item keeps its `toggleDownloads` action, by which saved shortcuts know it.
         let viewMenu = NSMenu(title: localized("View"))
         viewMenu.addItem(withTitle: localized("Show Sidebar"), action: #selector(toggleSidebar), keyEquivalent: "s")
+        let collapseFoldersItem = viewMenu.addItem(withTitle: localized("Collapse All Folders"), action: #selector(collapseAllFolders), keyEquivalent: "l")
+        collapseFoldersItem.keyEquivalentModifierMask = [.command, .option]
+        collapseFoldersItem.target = self
         let libraryItem = viewMenu.addItem(withTitle: localized("Show Library"), action: #selector(toggleDownloads), keyEquivalent: "J")
         libraryItem.keyEquivalentModifierMask = [.command, .shift]
         viewMenu.addItem(withTitle: localized("Show Page Reader"), action: #selector(togglePageReader), keyEquivalent: "")
@@ -558,8 +561,8 @@ import Terminal
 
         let tabMenu = NSMenu(title: localized("Tab"))
         // Unpin Tab while the selected tab is pinned (`validateMenuItem(_:)`), as in the tab row's context menu.
-        tabMenu.addItem(withTitle: localized("Pin Tab"), action: #selector(togglePinned), keyEquivalent: "d")
-        let favoriteItem = tabMenu.addItem(withTitle: localized("Add to Favorites"), action: #selector(addFavorite), keyEquivalent: "D")
+        tabMenu.addItem(withTitle: localized("Add to Favorite Tabs"), action: #selector(togglePinned), keyEquivalent: "d")
+        let favoriteItem = tabMenu.addItem(withTitle: localized("Add to Pinned Tabs"), action: #selector(addFavorite), keyEquivalent: "D")
         favoriteItem.keyEquivalentModifierMask = [.command, .shift]
         let splitViewItem = tabMenu.addItem(withTitle: localized("Open in Split View"), action: #selector(openInSplitView), keyEquivalent: "=")
         splitViewItem.keyEquivalentModifierMask = [.command, .option]
@@ -698,6 +701,7 @@ import Terminal
     @objc private func savePageAs() { session.activeWindow?.savePageAs() }
     @objc private func sharePage() { session.activeWindow?.shareSelectedPage() }
     @objc private func toggleSidebar() { frontSidebarTarget().toggleSidebar() }
+    @objc private func collapseAllFolders() { frontSidebarTarget().collapseAllFolders() }
     /// While the window of floating tools is key, ⌥⌘I closes those tools, whichever tab the active window shows.
     @objc private func toggleDeveloperTools() {
         if let devTools = DevToolsDock.floatingDevTools(in: NSApp.keyWindow) { return devTools.close() }
@@ -1047,13 +1051,17 @@ import Terminal
         // These commands work on the selected tab's place in its space's list. A favorite's tab is in no list. Pin Tab names what it will do, as the tab row's context menu does.
         if item.action == #selector(togglePinned) || item.action == #selector(moveTabUp) || item.action == #selector(moveTabDown)
             || item.action == #selector(nextTab) || item.action == #selector(previousTab) {
-            if item.action == #selector(togglePinned) { item.title = session?.lastMainWindow?.selectedTab?.isPinned == true ? localized("Unpin Tab") : localized("Pin Tab") }
+            if item.action == #selector(togglePinned) { item.title = session?.lastMainWindow?.selectedTab?.isPinned == true ? localized("Remove from Favorite Tabs") : localized("Add to Favorite Tabs") }
             return session?.lastMainWindow?.selectedTab?.spaceID != nil
         }
         // The sidebar and library toggles name what they will do, for the sidebar target, which they act on. With the sidebar hidden, the library always opens.
         if item.action == #selector(toggleSidebar) {
             let window = activeWindow?.isPrivate == true ? activeWindow : session?.lastMainWindow
             item.title = window?.isSidebarVisible == false ? localized("Show Sidebar") : localized("Hide Sidebar")
+        }
+        if item.action == #selector(collapseAllFolders) {
+            let window = activeWindow?.isPrivate == true ? activeWindow : session?.lastMainWindow
+            return window?.canCollapseAllFolders == true
         }
         if item.action == #selector(toggleDownloads) {
             let window = session?.lastMainWindow
@@ -1211,7 +1219,6 @@ import Terminal
             }
             guard !event.isARepeat else { return event }
             let window = session.activeWindow
-            guard window?.isPrivate != true else { findPresses.reset(); return event }
             switch findPresses.press(at: event.timestamp) {
             case .seenAgain:
                 return event

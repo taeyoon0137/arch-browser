@@ -24,7 +24,7 @@ Terms: a "rule" is one row of the table; its "site" is a host with an optional p
 | An address typed over the current tab (⌘L, `CommandPaletteMode.editCurrent`) | The current tab navigates | The current tab stays unchanged, and a new tab opens in the destination. The palette's address row says "Opens in Work / Mail" in secondary text, and Option-Return opens it in the current tab instead | Apply, with the hint and the override |
 | A link clicked without a modifier that opens a new tab (`target="_blank"`), and `window.open` | The engine creates the new web contents in the page's Persona, with an opener, so sign-in popups can report back (row 48) | Unchanged in phase 1 | Do not apply in phase 1. User clicks on `target="_blank"` links can follow in phase 2, when the engines report whether the new page would get an opener; that needs a new member on `EngineNavigationAction`, added only then |
 | Same-tab navigation: link clicks, redirects, form posts, Back and Forward, and scripts' navigation | The tab navigates | Unchanged | Never apply (principle 2). Moving a tab to another Persona reloads it signed out, loses the form post's body, and would break sign-in flows that pass through another site |
-| Favorites, pinned tabs, the Bookmarks menu, source folder items, restored tabs, synced pins, imports, and links dropped on the sidebar | Their own place | Unchanged | Never apply: each belongs to a place the user already chose |
+| Pinned tabs, favorite tabs, the Bookmarks menu, source folder items, restored tabs, synced favorites, imports, and links dropped on the sidebar | Their own place | Unchanged | Never apply: each belongs to a place the user already chose |
 | Previews (Shift-click), agent tabs, hook run tabs, plugins' and extensions' `tabs.create`, and `arch-cli` | Their own rules | Unchanged | Do not apply automatic site rules. These calls use their explicit destination and the session mode or caller's grant (`docs/agents.md`), including any authorized Persona or Space |
 
 A rule changes nothing if the opening is already in the destination space. When it changes the user’s context, the source window shows "Opened in Persona / Space" with Undo. When no main window is open, a routed small window shows the toast itself. The toast fades after a few seconds. Undo moves the tab to the original space and selects it, recreating it in the original Persona’s profile when necessary, without applying the rule again. Background openings show the same toast without switching windows or spaces.
@@ -80,10 +80,10 @@ A rule's site is a host and an optional path prefix.
 ## Sync
 
 - Accepted: rules sync with the sidebar while sync is on, as a new record type, and stay local while it is off.
-  - `SiteRule`, named by the rule's UUID, with `host`, `pathPrefix`, and `window` in `encryptedValues`, so CloudKit encrypts them end to end as it does pinned tabs' addresses. `persona` and `space` are references, which CloudKit cannot encrypt and which contain no names.
+  - `SiteRule`, named by the rule's UUID, with `host`, `pathPrefix`, and `window` in `encryptedValues`, so CloudKit encrypts them end to end as it does favorite tabs' addresses. `persona` and `space` are references, which CloudKit cannot encrypt and which contain no names.
   - Merge units: the site (`host` with `pathPrefix`) and the destination (`persona` with `space` and `window`), each by its edit time (sync decision 3). The first sync on a Mac joins rules with the same site within the same Persona (sync decision 4).
   - `SiteRule` is an additive record type in `schemaVersion` 4 (shared with other Macs' open tabs). Deploy it to the Production schema before a build writes it (`docs/sync.md`, Schema versions).
-- Alternative: rules stay on each Mac, like remembered permissions. Rules resemble pinned tabs more than permissions: they name sites the user chose and spaces that already sync.
+- Alternative: rules stay on each Mac, like remembered permissions. Rules resemble favorite tabs more than permissions: they name sites the user chose and spaces that already sync.
 
 ## Hooks or a built-in table
 
@@ -121,7 +121,7 @@ Hooks may still extend it:
 ## Tests
 
 - `BrowsingTests` (`SiteRuleSetTests`): host and subdomain matching, IP addresses and `localhost` matching only themselves, ports ignored, prefixes at segment boundaries (`/work` against `/work`, `/work/`, `/work/inbox`, and `/workshop`), case-sensitive paths, query and fragment ignored, non-web schemes refused, specificity by labels then prefix length, and duplicate sites refused.
-- `BrowsingTests` (`SiteRuleRoutingTests`, on fake web contents): a link from another app opening in the destination space as a tab and, in the background, as a small window of that space; a Command-click into the same Persona keeping opener and referrer; one into another Persona cancelling the engine's policy and opening new web contents in that Persona without an opener; a background opening leaving every window's space unchanged; In a New Window; typed addresses in both palette modes, with Option-Return navigating the current tab; `target="_blank"`, `window.open`, same-tab navigation, redirects, favorites, pinned tabs, previews, agent tabs, and plugins' tabs never routed; an opening already in the destination unchanged.
+- `BrowsingTests` (`SiteRuleRoutingTests`, on fake web contents): a link from another app opening in the destination space as a tab and, in the background, as a small window of that space; a Command-click into the same Persona keeping opener and referrer; one into another Persona cancelling the engine's policy and opening new web contents in that Persona without an opener; a background opening leaving every window's space unchanged; In a New Window; typed addresses in both palette modes, with Option-Return navigating the current tab; `target="_blank"`, `window.open`, same-tab navigation, redirects, pinned tabs, favorite tabs, previews, agent tabs, and plugins' tabs never routed; an opening already in the destination unchanged.
 - `BrowsingTests` (`SiteRuleRoutingTests`): routing toast only for a different context, background toast without switching, Undo returning and selecting the tab in its original space, cross-Persona Undo recreating its original profile, and expired or closed-tab Undo doing nothing.
 - `BrowsingTests` (`SiteRuleStoreTests`): reading and writing the file with mode 0600, preserving a later version without writing to it, a deleted space falling back to the Persona's preferred space and marked, a deleted Persona deleting its rules, a Persona without a profile getting the stand-in.
 - `PreferencesTests`: the table's rows named "Persona / Space", or by space alone with one Persona, the duplicate refusal offering to edit the first rule, and the popover's picker adding, changing, and removing the tab host's rule.
@@ -139,7 +139,7 @@ Hooks may still extend it:
 
 ## Accepted decisions
 
-1. Which openings rules apply to. Links from other apps, links opened in new tabs from a page, and typed addresses, never same-tab navigation, favorites, pinned tabs, agents, or code.
+1. Which openings rules apply to. Links from other apps, links opened in new tabs from a page, and typed addresses, never same-tab navigation, pinned tabs, favorite tabs, agents, or code.
 2. A typed address over the current tab. Open it in a new tab in the destination, with the palette's hint and Option-Return to stay in the current tab.
 3. `target="_blank"` links and `window.open`. Unchanged in phase 1; user clicks on `target="_blank"` links later, once the engines report the opener, and `window.open` never, since sign-in popups need their opener.
 4. Matching. Host with its subdomains plus one optional path prefix; no wildcards or regular expressions.

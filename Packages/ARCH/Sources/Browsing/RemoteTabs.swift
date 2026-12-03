@@ -103,7 +103,7 @@ public enum RemoteTabsStrings {
     public static var showTabs: String { localized("Show Tabs from Other Macs") }
     public static var hideTabs: String { localized("Hide Tabs from Other Macs") }
     public static var explanation: String {
-        localized("Sync Personas, spaces, favorites, pinned tabs and their folders, and some settings. Optionally share open tab addresses and titles with your other Macs. Cookies, website data, history, and sign-in state stay on this Mac.")
+        localized("Sync Personas, spaces, pinned tabs, favorite tabs and their folders, and some settings. Optionally share open tab addresses and titles with your other Macs. Cookies, website data, history, and sign-in state stay on this Mac.")
     }
 }
 

@@ -2,12 +2,12 @@
 
 ## Behavior
 
-Each space shows the open, unpinned tabs published by other Macs signed in to the same iCloud sync. Each publishing Mac has one read-only folder below the space's own pinned items, named "\<Mac name>'s Tabs" in English and "\<Mac 이름>의 탭" in Korean. The folder belongs to that Persona and space; a tab from another Persona or space never appears there.
+Each space shows the open, open tabs published by other Macs signed in to the same iCloud sync. Each publishing Mac has one read-only folder below the space's own favorite items, named "\<Mac name>'s Tabs" in English and "\<Mac 이름>의 탭" in Korean. The folder belongs to that Persona and space; a tab from another Persona or space never appears there.
 
 - Collapsing a folder affects only this Mac.
 - Rows show a title and a favicon loaded on this Mac. Favicons never enter the sync payload.
-- Clicking a row opens a new unpinned tab in the displayed space with the published address and engine. The source Mac's tab stays untouched. The new tab uses this Mac's existing Persona profile and its own sign-in state.
-- Remote rows cannot be renamed, moved, pinned, or closed. A remote folder accepts no local tabs or folders. They do not become local bookmarks or live tabs until clicked.
+- Clicking a row opens a new open tab in the displayed space with the published address and engine. The source Mac's tab stays untouched. The new tab uses this Mac's existing Persona profile and its own sign-in state.
+- Remote rows cannot be renamed, moved, favorited, or closed. A remote folder accepts no local tabs or folders. They do not become local bookmarks or live tabs until clicked.
 - A folder disappears when the publishing Mac has no eligible tabs in the space or its publication is at least 14 days old. A Mac that reconnects can publish it again.
 - Settings ▸ Sync offers Open Tabs from Other Macs under the main iCloud switch, and the sidebar's context menu offers Show Tabs from Other Macs. A remote folder's context menu offers Hide Tabs from Other Macs. These control one preference on this Mac, enabled by default when sync is on. Turning it off hides all remote folders and removes this Mac's published records. Turning sync off also removes its publications.
 
@@ -15,7 +15,7 @@ Interface strings and their Korean translations are in `Packages/ARCH/Sources/Br
 
 ## Published data
 
-`BrowserSession.openTabsSyncState` projects eligible tabs in sidebar order, grouped by Persona and space. It includes ordinary open tabs with http or https addresses, including tabs inside ordinary open folders. Pinned tabs, favorites' live tabs, agent tabs, small-window tabs, blank tabs, and internal or file addresses are excluded. Open folders and the tabs' local IDs do not sync. Embedded usernames and passwords are removed from eligible addresses before publication.
+`BrowserSession.openTabsSyncState` projects eligible tabs in sidebar order, grouped by Persona and space. It includes ordinary open tabs with http or https addresses, including tabs inside ordinary open folders. Favorite tabs, pinned tabs' live tabs, agent tabs, small-window tabs, blank tabs, and internal or file addresses are excluded. Open folders and the tabs' local IDs do not sync. Embedded usernames and passwords are removed from eligible addresses before publication.
 
 Each tab contributes only these values:
 

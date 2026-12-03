@@ -3,7 +3,7 @@ import Foundation
 
 public enum SyncChoiceLabels {
     public static var sidebar: String { localized("Sidebar") }
-    public static var sidebarDetail: String { localized("Personas, spaces, pinned tabs and folders, and favorites.") }
+    public static var sidebarDetail: String { localized("Personas, spaces, favorite tabs and folders, and pinned tabs.") }
     public static var settings: String { localized("Settings") }
     public static var siteRules: String { localized("Site Rules") }
     public static var openTabs: String { localized("Open Tabs from Other Macs") }

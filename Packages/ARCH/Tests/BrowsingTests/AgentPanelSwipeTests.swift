@@ -1,9 +1,56 @@
 // A panel swipe starts only after the inner horizontal content reaches its edge, without requiring the fingers to lift.
 import AppKit
+import SwiftUI
 import Testing
+@testable import Agent
 @testable import Browsing
 
 @MainActor @Suite struct AgentPanelSwipeTests {
+    @Test func aRenderedCodeBlockScrollsBeforeTheSameGestureReachesHistory() async throws {
+        let fixture = SwipeFixture()
+        defer { fixture.window.contentView = nil; fixture.window.close() }
+        fixture.scroll.removeFromSuperview()
+        fixture.swipe.canBegin = { $0 < 0 }
+        let code = (1...80).map(String.init).joined(separator: " ")
+        let host = NSHostingView(rootView: ScrollView {
+            AgentMarkdownText(text: "```text\n\(code)\n```", inline: { AttributedString($0) })
+        })
+        host.frame = fixture.swipe.frame
+        fixture.window.contentView?.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for _ in 0..<100 where !descendants(host).contains(where: { $0 is AgentMathTextView }) {
+            try await Task.sleep(for: .milliseconds(10))
+            host.layoutSubtreeIfNeeded()
+        }
+        let text = try #require(descendants(host).compactMap { $0 as? AgentMathTextView }.first)
+        let scroll = try #require(text.enclosingScrollView)
+        let maximum = scroll.contentView.documentRect.maxX - scroll.contentView.bounds.width
+        #expect(maximum > 300)
+        let point = text.convert(NSPoint(x: 20, y: 7), to: nil)
+        let hit = try #require(fixture.window.contentView?.hitTest(point))
+        let first = fixture.event(x: -24, phase: .began, location: point)
+        let passed = try #require(fixture.swipe.handle(first))
+        hit.scrollWheel(with: passed)
+        for _ in 0..<100 where scroll.contentView.bounds.minX <= 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(scroll.contentView.bounds.minX > 0)
+        #expect(fixture.changes.isEmpty)
+        // Layout must retain the actual scroll; no test changes the clip view's origin.
+        host.layoutSubtreeIfNeeded()
+        #expect(scroll.contentView.bounds.minX > 0)
+        for _ in 0..<100 where fixture.changes.isEmpty {
+            if let event = fixture.swipe.handle(fixture.event(x: -80, location: point)) { hit.scrollWheel(with: event) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(abs(scroll.contentView.bounds.minX - maximum) <= 0.5)
+        #expect(fixture.changes.first == -80)
+        #expect(fixture.swipe.handle(fixture.event(phase: .ended, location: point)) == nil)
+        #expect(fixture.ended != nil)
+        #expect(!fixture.window.isVisible && !fixture.window.isKeyWindow)
+    }
+
     @Test func innerContentScrollsBeforeTheSameGestureOpensThePanel() {
         let fixture = SwipeFixture()
         defer { fixture.window.close() }

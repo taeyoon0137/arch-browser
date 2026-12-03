@@ -399,8 +399,8 @@ private struct ProfileRow: View {
             note = error.localizedDescription
         } else {
             switch part {
-            case .spaces: note = localized("Pinned tabs load when you open them.")
-            case .bookmarkFolders: note = localized("Each bookmark becomes a pinned tab. It loads when you open it.")
+            case .spaces: note = localized("Favorite tabs load when you open them.")
+            case .bookmarkFolders: note = localized("Each bookmark becomes a favorite tab. It loads when you open it.")
             case .searchShortcuts: note = localized("Applies to every Persona.")
             case .favorites, .history: note = nil
             }
@@ -425,7 +425,7 @@ private struct ProfileRow: View {
 
     private static func name(of part: ImportedProfile.Part) -> String {
         switch part {
-        case .favorites: return localized("Favorites")
+        case .favorites: return localized("Pinned Tabs")
         case .spaces: return localized("Spaces")
         case .bookmarkFolders: return localized("Bookmark Folders")
         case .history: return localized("History")
@@ -433,11 +433,11 @@ private struct ProfileRow: View {
         }
     }
 
-    /// Such as "Spaces (3) with 24 pinned tabs" or "History (5,210 pages)".
+    /// Such as "Spaces (3) with 24 favorite tabs" or "History (5,210 pages)".
     private static func title(of part: ImportedProfile.Part, count: Int, pinnedTabCount: Int) -> String {
         switch part {
         case .favorites, .searchShortcuts: return "\(name(of: part)) (\(count.formatted()))"
-        case .spaces: return localized("Spaces (\(count.formatted())) with \(ImportSummary.count(pinnedTabCount, { localized("\($0) pinned tab") }, { localized("\($0) pinned tabs") }))")
+        case .spaces: return localized("Spaces (\(count.formatted())) with \(ImportSummary.count(pinnedTabCount, { localized("\($0) favorite tab") }, { localized("\($0) favorite tabs") }))")
         case .bookmarkFolders: return localized("Bookmark Folders (\(count.formatted())) with \(ImportSummary.count(pinnedTabCount, { localized("\($0) bookmark") }, { localized("\($0) bookmarks") }))")
         case .history: return localized("History (\(ImportSummary.count(count, { localized("\($0) page") }, { localized("\($0) pages") })))")
         }

@@ -19,7 +19,7 @@ final class LocalizationTests: XCTestCase {
         let strings = try koreanStrings()
         XCTAssertEqual(strings["Import from Browser"], "브라우저에서 가져오기")
         XCTAssertEqual(strings["Other Bookmarks"], "기타 북마크")
-        XCTAssertEqual(strings["%@ pinned tabs"], "고정된 탭 %@개")
+        XCTAssertEqual(strings["%@ favorite tabs"], "즐겨찾기 탭 %@개")
         XCTAssertEqual(strings["Added %@ and %@."], "%1$@ 및 %2$@를 추가했습니다.")
     }
 }

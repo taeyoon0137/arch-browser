@@ -226,9 +226,9 @@ extension AgentToolHost {
             guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return nil }
             let name = Self.pageName(tab.info.title, url: tab.info.url)
             return ("Close \(arguments["tab"]?.stringValue ?? ""): \(name)", localized("Close the tab \u{201C}\(name)\u{201D}"))
-        case "add_favorite": return ("Add a tab to your favorites", localized("Add a tab to your favorites"))
-        case "remove_favorite": return ("Remove a favorite", localized("Remove a favorite"))
-        case "move_favorite": return ("Move a favorite", localized("Move a favorite"))
+        case "add_favorite": return ("Add a tab to your pinned tabs", localized("Add a tab to your pinned tabs"))
+        case "remove_favorite": return ("Remove a pinned tab", localized("Remove a pinned tab"))
+        case "move_favorite": return ("Move a pinned tab", localized("Move a pinned tab"))
         case "show_tab": return ("Show a tab in the front window", localized("Show a tab in the front window"))
         case "reopen_closed_tab": return ("Reopen the most recently closed tab", localized("Reopen the most recently closed tab"))
         case "split_view": return ("Show tabs side by side in a split view", localized("Show tabs side by side in a split view"))
@@ -367,8 +367,8 @@ extension AgentToolHost {
         let names = allowedSpaces(for: client).map(\.name)
         let place = names.isEmpty ? "your spaces" : names.joined(separator: ", ")
         let action = client.level == .readOnly
-            ? "See the tabs, folders, and favorites of your sidebar in \(place)"
-            : "See and organize your tabs, folders, spaces, and favorites in \(place)"
+            ? "See the tabs, folders, and pinned tabs of your sidebar in \(place)"
+            : "See and organize your tabs, folders, spaces, and pinned tabs in \(place)"
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .organizeSidebar, isSensitive: false,
                                  offers: [.allowForSession, .deny, .denyAndStop, .reply("")], action: action, connectionID: connectionID,
                                  createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))

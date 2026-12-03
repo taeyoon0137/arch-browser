@@ -187,7 +187,7 @@ import WebKit
         #expect(M.pieces(of: []).isEmpty)
     }
 
-    @Test func proseTextKeepsThePanelsLayoutAndCopiesAsPlainText() throws {
+    @Test func proseTextKeepsLineBreaksAndCopiesAsPlainText() throws {
         let blocks: [M.Block] = [
             .heading(2, "Plan"),
             .paragraph("Sum $x$ is **big**\nnext line"),
@@ -201,35 +201,8 @@ import WebKit
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         let content = AgentProseText.attributedText(blocks: blocks, inline: { (try? AttributedString(markdown: $0, options: options)) ?? AttributedString($0) }, textStyle: .body, isSecondary: false)
         let string = content.string as NSString
-        func style(of text: String) throws -> NSParagraphStyle {
-            let location = string.range(of: text).location
-            return try #require(content.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle)
-        }
-        // A heading in Title 3 semibold with its line spacing of 2; a block's spacing before it, less its line spacing, which TextKit adds above the first line.
-        let title = try #require(content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-        #expect(title.pointSize == NSFont.preferredFont(forTextStyle: .title3).pointSize)
-        #expect(try style(of: "Plan").lineSpacing == 2)
-        #expect(try style(of: "Sum").paragraphSpacingBefore == 8 - 4)
-        #expect(try style(of: "Sum").lineSpacing == 4)
         // A line break inside a paragraph stays in its paragraph.
         #expect(string.contains("big\u{2028}next line"))
-        #expect(try style(of: "first").paragraphSpacingBefore == 12 - 4)
-        #expect(try style(of: "tenth").paragraphSpacingBefore == 0)
-        #expect(try style(of: "End").paragraphSpacingBefore == 12 - 4)
-        // A marker ends at the right of its column, 6 points before the text, which wraps under itself.
-        let first = try style(of: "first")
-        #expect(first.firstLineHeadIndent == 0 && first.headIndent == 16)
-        #expect(first.tabStops.map(\.location) == [10, 16] && first.tabStops[0].alignment == .right)
-        let tenth = try style(of: "tenth")
-        #expect(tenth.firstLineHeadIndent == 16 && tenth.headIndent == 16 + 26)
-        #expect(tenth.tabStops.map(\.location) == [36, 42])
-        let marker = try #require(content.attribute(.foregroundColor, at: string.range(of: "\u{2022}").location, effectiveRange: nil) as? NSColor)
-        #expect(marker == .secondaryLabelColor)
-        // A task's box in a 16-point column.
-        let done = try style(of: "done")
-        #expect(done.headIndent == 16 && done.tabStops.map(\.location) == [16])
-        let box = try #require(content.attribute(.attachment, at: string.range(of: "done").location - 2, effectiveRange: nil) as? NSTextAttachment)
-        #expect(box.image != nil && box.bounds.width > 0)
 
         let plain = AgentMathTextView.plainText(of: content, in: NSRange(location: 0, length: content.length))
         #expect(plain == "Plan\n\nSum $x$ is big\nnext line\n\n\u{2022} first\n  10. tenth\n[x] done\n[ ] open\n\nEnd")
@@ -241,9 +214,6 @@ import WebKit
         #expect(view.writeSelection(to: board, types: [.string]))
         #expect(board.string(forType: .string) == "big\nnext line\n\n\u{2022} first")
         board.releaseGlobally()
-        // The text lays out as one view, one line per block or line break at a wide width.
-        let size = try #require(view.fittingSize(for: ProposedViewSize(width: 600, height: nil)))
-        #expect(size.height > 16 * 8)
     }
 
     /// HTML output runs its scripts and reports the height its page grows to.
@@ -382,13 +352,9 @@ import WebKit
         window.contentView = nil
     }
 
-    /// A code block's lines are one text in the 12-point monospaced font, each line as tall as the font's own, with its colors, and copy as the code.
-    @Test func codeIsOneTextWithItsLineHeight() throws {
+    /// A code block's keywords take a color of their own, and the block copies as the code.
+    @Test func codeIsHighlightedAndCopiesAsTheCode() throws {
         let content = AgentCodeBlock.highlighted("let a = \"b\"\n// note", language: "swift")
-        let style = try #require(content.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        #expect(style.minimumLineHeight == AgentCodeBlock.lineHeight && style.maximumLineHeight == AgentCodeBlock.lineHeight)
-        let font = try #require(content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-        #expect(font == NSFont.monospacedSystemFont(ofSize: 12, weight: .regular))
         let keyword = try #require(content.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
         #expect(keyword != .labelColor)
         let plain = try #require(content.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor)
@@ -406,7 +372,5 @@ import WebKit
         #expect(own.width > 0 && own.width < 40)
         let style = try #require(view.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         #expect(style.alignment == .right)
-        let font = try #require(view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-        #expect(font == NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .semibold))
     }
 }

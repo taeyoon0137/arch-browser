@@ -1581,12 +1581,12 @@
         }
       }
     },
-    "Archive unpinned tabs" : {
+    "Archive open tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정되지 않은 탭 보관"
+            "value" : "열린 탭 보관"
           }
         }
       }
@@ -2761,22 +2761,22 @@
         }
       }
     },
-    "Favorites per row" : {
+    "Pinned tabs per row" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "행당 즐겨찾기 수"
+            "value" : "행당 핀 수"
           }
         }
       }
     },
-    "Favorites' tabs" : {
+    "Pinned tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 탭"
+            "value" : "핀"
           }
         }
       }
@@ -4921,22 +4921,22 @@
         }
       }
     },
-    "Pinned tabs" : {
+    "Favorite tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정된 탭"
+            "value" : "즐겨찾기 탭"
           }
         }
       }
     },
-    "Pinned tabs and favorites not shown for this long close their pages and keep their places. When the Mac runs low on memory, every tab not shown does. Tabs that play audio or video with sound, show a video in picture in picture, use the camera or microphone, hold text you typed, or may post notifications stay loaded; sound that a page makes in other ways, as many games do, does not keep it loaded." : {
+    "Favorite tabs and pinned tabs not shown for this long close their pages and keep their places. When the Mac runs low on memory, every tab not shown does. Tabs that play audio or video with sound, show a video in picture in picture, use the camera or microphone, hold text you typed, or may post notifications stay loaded; sound that a page makes in other ways, as many games do, does not keep it loaded." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 시간 동안 표시되지 않은 고정된 탭과 즐겨찾기는 자리를 유지한 채 페이지를 닫습니다. Mac의 메모리가 부족하면 표시되지 않은 모든 탭이 페이지를 닫습니다. 소리가 있는 오디오나 비디오를 재생하거나, PIP로 비디오를 표시하거나, 카메라나 마이크를 사용하거나, 입력한 텍스트가 있거나, 알림을 보낼 수 있는 탭은 계속 불러온 상태로 유지됩니다. 많은 게임처럼 페이지가 다른 방식으로 내는 소리는 탭을 유지하지 않습니다."
+            "value" : "이 시간 동안 표시되지 않은 즐겨찾기 탭과 핀은 자리를 유지한 채 페이지를 닫습니다. Mac의 메모리가 부족하면 표시되지 않은 모든 탭이 페이지를 닫습니다. 소리가 있는 오디오나 비디오를 재생하거나, PIP로 비디오를 표시하거나, 카메라나 마이크를 사용하거나, 입력한 텍스트가 있거나, 알림을 보낼 수 있는 탭은 계속 불러온 상태로 유지됩니다. 많은 게임처럼 페이지가 다른 방식으로 내는 소리는 탭을 유지하지 않습니다."
           }
         }
       }
@@ -6811,22 +6811,22 @@
         }
       }
     },
-    "Unload pinned tabs and favorites" : {
+    "Unload favorite tabs and pinned tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정된 탭 및 즐겨찾기 언로드"
+            "value" : "즐겨찾기 탭과 핀 언로드"
           }
         }
       }
     },
-    "Unpinned tabs not selected for this long move to the closed list." : {
+    "Open tabs not selected for this long move to the closed list." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 시간 동안 선택되지 않은 고정되지 않은 탭은 닫힌 목록으로 이동합니다."
+            "value" : "이 시간 동안 선택되지 않은 열린 탭은 닫힌 목록으로 이동합니다."
           }
         }
       }

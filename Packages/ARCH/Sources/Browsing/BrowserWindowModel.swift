@@ -436,20 +436,20 @@ public enum BrowserWindowKind {
         if tabCount == 0 {
             removed = switch (spaceCount == 1, favoriteCount) {
             case (true, 0): localized("Its space is removed.")
-            case (true, 1): localized("Its space and 1 favorite are removed.")
-            case (true, _): localized("Its space and \(favoriteCount) favorites are removed.")
+            case (true, 1): localized("Its space and 1 pinned tab are removed.")
+            case (true, _): localized("Its space and \(favoriteCount) pinned tabs are removed.")
             case (false, 0): localized("Its \(spaceCount) spaces are removed.")
-            case (false, 1): localized("Its \(spaceCount) spaces and 1 favorite are removed.")
-            case (false, _): localized("Its \(spaceCount) spaces and \(favoriteCount) favorites are removed.")
+            case (false, 1): localized("Its \(spaceCount) spaces and 1 pinned tab are removed.")
+            case (false, _): localized("Its \(spaceCount) spaces and \(favoriteCount) pinned tabs are removed.")
             }
         } else {
             let spaces = switch (spaceCount == 1, favoriteCount) {
             case (true, 0): localized("Its space is removed")
-            case (true, 1): localized("Its space and 1 favorite are removed")
-            case (true, _): localized("Its space and \(favoriteCount) favorites are removed")
+            case (true, 1): localized("Its space and 1 pinned tab are removed")
+            case (true, _): localized("Its space and \(favoriteCount) pinned tabs are removed")
             case (false, 0): localized("Its \(spaceCount) spaces are removed")
-            case (false, 1): localized("Its \(spaceCount) spaces and 1 favorite are removed")
-            case (false, _): localized("Its \(spaceCount) spaces and \(favoriteCount) favorites are removed")
+            case (false, 1): localized("Its \(spaceCount) spaces and 1 pinned tab are removed")
+            case (false, _): localized("Its \(spaceCount) spaces and \(favoriteCount) pinned tabs are removed")
             }
             removed = tabCount == 1 ? localized("\(spaces), and its tab closes into the closed list.") : localized("\(spaces), and its \(tabCount) tabs close into the closed list.")
         }
@@ -493,7 +493,7 @@ public enum BrowserWindowKind {
 
     /// The Merge Space Into… sheet's question and explanation, for the space as "Persona / Space" names it.
     nonisolated static func mergeSpaceTexts(space: String, isSyncing: Bool = false) -> (message: String, information: String) {
-        var information = localized("Its pinned tabs, folders, and open tabs move to the space you choose, after that space’s own, and \u{201C}\(space)\u{201D} is removed.")
+        var information = localized("Its favorite tabs, folders, and open tabs move to the space you choose, after that space’s own, and \u{201C}\(space)\u{201D} is removed.")
             + " " + localized("In a space of another Persona, they reload in that Persona’s profile, without their pages’ sign-ins and back and forward history.")
         if isSyncing { information += " " + localized("Your other Macs that sync with iCloud make the same change.") }
         return (localized("Merge \u{201C}\(space)\u{201D} into another space?"), information)
@@ -501,7 +501,7 @@ public enum BrowserWindowKind {
 
     /// The Merge Persona Into… sheet's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it.
     nonisolated static func mergePersonaTexts(persona: String, isSyncing: Bool = false) -> (message: String, information: String) {
-        var information = localized("Its spaces move to the Persona you choose with their names, and its favorites follow that Persona’s. Its tabs reload in that Persona’s profile, and plugins and extensions it lacks are installed there with the permissions you gave them.")
+        var information = localized("Its spaces move to the Persona you choose with their names, and its pinned tabs follow that Persona’s. Its tabs reload in that Persona’s profile, and plugins and extensions it lacks are installed there with the permissions you gave them.")
             + " " + localized("Then the Persona is removed. Its cookies and sign-ins are not carried over: Arch deletes them and its website data from this Mac the next time it opens.")
         if isSyncing { information += " " + localized("Your other Macs that sync with iCloud make the same change.") }
         return (localized("Merge \(persona) into another Persona?"), information)
@@ -646,7 +646,7 @@ public enum BrowserWindowKind {
 
     /// Edit Favorite…: asks for a favorite's name and address in a sheet on the window, prefilled with them. An empty name keeps the old one; an address that is no address, or another favorite's, beeps and changes nothing.
     func promptToEditFavorite(_ favorite: Favorite) {
-        askForText(title: localized("Edit Favorite"), message: nil, fields: [(localized("Name"), favorite.title), (localized("Address"), favorite.url.absoluteString)], button: localized("Save")) { [weak self] texts in
+        askForText(title: localized("Edit Pinned Tab"), message: nil, fields: [(localized("Name"), favorite.title), (localized("Address"), favorite.url.absoluteString)], button: localized("Save")) { [weak self] texts in
             if self?.session.editFavorite(favorite.id, name: texts[0], address: texts[1]) != true { NSSound.beep() }
         }
     }
@@ -1021,6 +1021,20 @@ public enum BrowserWindowKind {
         if numberShortcutFolderID != nil { numberShortcutFolderID = nil }
     }
 
+    /// Whether this space has an expanded local or visible remote folder.
+    public var canCollapseAllFolders: Bool {
+        guard kind == .main, !isPrivate else { return false }
+        return session.folders.contains { $0.spaceID == currentSpaceID && !$0.isCollapsed }
+            || session.remoteTabs(in: currentSpace).contains { !session.collapsedRemoteTabGroupIDs.contains($0.id) }
+    }
+
+    /// Collapses this space's folders at every depth and leaves the selected page in place.
+    public func collapseAllFolders() {
+        guard kind == .main, !isPrivate else { return }
+        resetNumberShortcutScope()
+        withAnimation(SpaceTabsView.folderMotion) { session.collapseFolders(in: currentSpaceID) }
+    }
+
     /// The first eight items use 1 through 8; a later last item uses 9.
     private func shortcutNumber(forRow id: UUID) -> Int? {
         let rows = numberShortcutRows
@@ -1113,10 +1127,11 @@ public enum BrowserWindowKind {
     /// Whether the selected tab has a prompt, which its card shows over the page unless an internal page covers it. The page's own commands, such as find, printing, and Clear Site Data, wait for the answer.
     var hasPromptOnSelectedTab: Bool { session.prompts.hasPrompt(for: selectedTabID) }
 
-    /// Returns keyboard focus to the page after the palette or the question popover closes. Runs after the next layout pass so a new tab's view is in the window, and leaves a page that another window has taken in the meantime alone. Given the view that focus is `leaving`, focus moves only while it is still there or nowhere, so a field the user clicked in the meantime keeps it.
+    /// Returns keyboard focus to the page after the palette or the question popover closes. Runs after the next layout pass so a new tab's view is in the window, and leaves a page that another window has taken in the meantime alone. A newly opened agent panel keeps its focus, as when the second Find shortcut closes Find and opens a task. Given the view that focus is `leaving`, focus moves only while it is still there or nowhere, so a field the user clicked in the meantime keeps it.
     func focusPage(leaving previous: NSView? = nil) {
+        let agentPanelAtRequest = agentPanel
         DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isPreviewDismissing, self.preview?.isPresentationReady != false,
+            guard let self, self.agentPanel == agentPanelAtRequest, !self.isPreviewDismissing, self.preview?.isPresentationReady != false,
                   let view = self.preview?.webContents.view ?? self.selectedTab?.webContents.view,
                   let window = view.window, window === self.nsWindow else { return }
             if let previous, let responder = window.firstResponder, responder !== window,
@@ -1308,9 +1323,16 @@ public enum BrowserWindowKind {
         showAgentPanel(.composer(context))
     }
 
-    /// File ▸ New Agent Task: the composer for the window's current space and its Persona, with the selected tab to attach and `text` as the task.
+    /// File ▸ New Agent Task: the composer for this Persona and space, with `text` as the task and the selected tab available to attach.
     public func showAgentComposer(text: String = "") {
-        showAgentPanel(.composer(agentComposerContext(text: text)))
+        // Explicit new tasks dismiss the surfaces that would intercept the draft's clicks and keys.
+        isLibraryVisible = false
+        showsAgentConversations = false
+        if commandPaletteMode != nil { dismissCommandPalette() }
+        cancelTabSwitcher()
+        let context = agentComposerContext(text: text)
+        context.attachesTab = false
+        showAgentPanel(.composer(context))
     }
 
     func askAgentOffer(for text: String, settings: AISettingsStore) -> AskAgentOffer? {
@@ -1320,6 +1342,8 @@ public enum BrowserWindowKind {
     /// Start only with the place and disclosure offered in the palette. A changed context leaves the task for review.
     func askAgent(_ offer: AskAgentOffer, settings: AISettingsStore) {
         guard let agents = session.agents else { return }
+        // The palette can open over the library; accepting its task reveals an interactive panel.
+        isLibraryVisible = false
         let context = agentComposerContext(text: offer.task)
         guard offer.matches(context, allowsAI: settings.allowsAI(on:)) else {
             context.tab = nil
@@ -1331,6 +1355,7 @@ public enum BrowserWindowKind {
             showAgentPanel(.composer(context))
             return
         }
+        context.applyDefaults(from: agents)
         do {
             let started = try agents.startSession(context.sessionStart(task: offer.task, mode: agents.newSessionMode, allowsAI: settings.allowsAI(on:)))
             showAgentSession(started.id)
@@ -1466,9 +1491,8 @@ public enum BrowserWindowKind {
     public func toggleAgentConversations() {
         if agentPanel == nil {
             // The panel opens with its sidebar already out, so that it draws it from the start.
-            showsAgentConversations = true
             toggleAgentPanel()
-            if agentPanel == nil { showsAgentConversations = false }
+            showsAgentConversations = agentPanel != nil
             return
         }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showsAgentConversations.toggle() }
@@ -1513,7 +1537,11 @@ public enum BrowserWindowKind {
 
     /// Shows agent content in the trailing column and preserves a composer's draft.
     private func showAgentPanel(_ content: AgentPanelContent) {
-        if case .composer(let context) = content { agentDrafts[context.spaceID] = context }
+        if case .composer(let context) = content {
+            agentDrafts[context.spaceID] = context
+            // Release the engine's keyboard focus before the new draft field attaches, as Find does.
+            nsWindow?.makeFirstResponder(nil)
+        }
         if isPageReaderVisible { session.pageReaderDidHide(in: self) }
         withAnimation(SidebarView.pageSpring) {
             isPageReaderVisible = false

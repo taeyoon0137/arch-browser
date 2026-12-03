@@ -315,7 +315,7 @@ struct SpaceTabsView: View {
             .opacity(offersFirstFavorite ? 0 : 1)
             .overlay {
                 if offersFirstFavorite {
-                    Label(localized("Add to Favorites"), systemImage: "star")
+                    Label(localized("Add to Pinned Tabs"), systemImage: "star")
                         .font(.callout)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(RoundedRectangle(cornerRadius: 9).strokeBorder(.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -470,7 +470,7 @@ struct SpaceTabsView: View {
 
     /// A permanent backing under the pinned rows. Revealing it never changes the area's height.
     private func emptyPinTarget(isSlot: Bool) -> some View {
-        Label(localized(isSlot ? "Pin Tab" : "Drag Tabs Here to Pin"), systemImage: "pin")
+        Label(localized(isSlot ? "Add to Favorite Tabs" : "Drag Tabs Here to Favorite"), systemImage: "pin")
             .font(.caption)
             .foregroundStyle(isSlot ? .secondary : .tertiary)
             .lineLimit(1)
