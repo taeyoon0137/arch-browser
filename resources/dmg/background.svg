@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <!-- The DMG window's background: an Arch window as a silhouette, its sidebar on the left and its page on the right. Finder places Arch.app at (288, 200) and the Applications link at (488, 200), in the page. scripts/dmg_background.sh renders it. -->
+  <defs>
+    <linearGradient id="tint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E7ECF2"/>
+      <stop offset="1" stop-color="#C9D7E3"/>
+    </linearGradient>
+    <linearGradient id="brand" gradientUnits="userSpaceOnUse" x1="352" y1="0" x2="426" y2="0">
+      <stop offset="0" stop-color="#F54D8B"/>
+      <stop offset="1" stop-color="#7620E0"/>
+    </linearGradient>
+    <filter id="lift" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="1" stdDeviation="3" flood-color="#000" flood-opacity="0.1"/>
+    </filter>
+  </defs>
+  <rect width="640" height="400" fill="url(#tint)"/>
+  <g fill="#FFFFFF">
+    <!-- The sidebar: window buttons, address bar, pinned tabs, folders and tabs, the selected tab, and the space dots. -->
+    <circle cx="20" cy="22" r="5" fill-opacity="0.75"/>
+    <circle cx="36" cy="22" r="5" fill-opacity="0.75"/>
+    <circle cx="52" cy="22" r="5" fill-opacity="0.75"/>
+    <rect x="10" y="40" width="128" height="26" rx="8" fill-opacity="0.55"/>
+    <rect x="10" y="76" width="60" height="34" rx="9" fill-opacity="0.4"/>
+    <rect x="78" y="76" width="60" height="34" rx="9" fill-opacity="0.4"/>
+    <rect x="10" y="116" width="60" height="34" rx="9" fill-opacity="0.4"/>
+    <rect x="78" y="116" width="60" height="34" rx="9" fill-opacity="0.4"/>
+    <g fill="#8A98A8" fill-opacity="0.3">
+      <rect x="18" y="168" width="10" height="10" rx="3"/>
+      <rect x="34" y="170" width="62" height="6" rx="3"/>
+      <rect x="18" y="194" width="10" height="10" rx="3"/>
+      <rect x="34" y="196" width="78" height="6" rx="3"/>
+      <rect x="18" y="220" width="10" height="10" rx="3"/>
+      <rect x="34" y="222" width="54" height="6" rx="3"/>
+      <rect x="10" y="244" width="128" height="1"/>
+      <rect x="18" y="258" width="10" height="10" rx="5"/>
+      <rect x="34" y="260" width="70" height="6" rx="3"/>
+    </g>
+    <rect x="10" y="278" width="128" height="26" rx="8" fill-opacity="0.85"/>
+    <g fill="#8A98A8" fill-opacity="0.3">
+      <rect x="18" y="286" width="10" height="10" rx="5"/>
+      <rect x="34" y="288" width="58" height="6" rx="3"/>
+      <circle cx="62" cy="382" r="3"/>
+      <circle cx="84" cy="382" r="3"/>
+    </g>
+    <circle cx="73" cy="382" r="3.5" fill="#8A98A8" fill-opacity="0.6"/>
+    <!-- The page, where Arch goes into Applications. -->
+    <rect x="148" y="10" width="482" height="380" rx="12" fill-opacity="0.92" filter="url(#lift)"/>
+  </g>
+  <!-- A tribute, as the README's opening has, along the page's bottom. -->
+  <text x="389" y="368" text-anchor="middle" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif" font-size="9.5" font-weight="400" letter-spacing="0.2"><tspan fill="#8A98A8">In Loving Memory of Arc</tspan></text>
+  <!-- Drag Arch into Applications: a curve that ends in a triangle along its last direction. -->
+  <path d="M352 195 Q385.4 174.5 411.9 188.5" fill="none" stroke="url(#brand)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M424.1 195 L409.5 195.4 L416.2 182.6 Z" fill="url(#brand)" stroke="url(#brand)" stroke-width="6" stroke-linejoin="round"/>
+</svg>
