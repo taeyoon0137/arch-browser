@@ -4,9 +4,11 @@
 # then checks the appcast with Sparkle. The request goes to CloudKit Web Services, signed with a server-to-server key as Apple's CloudKit Web Services Reference
 # describes (Accessing CloudKit Using a Server-to-Server Key): an ECDSA signature with SHA-256 of "date:base64(SHA-256 of the body):subpath", in base64.
 # Usage: scripts/post_release_notice.py [--dry-run] [path/to/Arch.app]   (default build/Arch.app)
+#        scripts/post_release_notice.py [--dry-run] --build N --version V   (no app bundle; .github/workflows/release-notice.yml)
 # Environment: CLOUDKIT_KEY_ID and CLOUDKIT_PRIVATE_KEY (the key's PEM text, EC P-256); CLOUDKIT_ENVIRONMENT, production by default.
 # Without the key it prints a notice and exits 0. The key goes to openssl through a pipe and is never written to a file. An HTTP error or a refused record
-# exits 1. --dry-run prints the request it would send, without the signature, and needs no key.
+# exits 1; an HTTP error also prints the environment and the first 8 characters of the key ID, never the key. --dry-run prints the request it would send,
+# without the signature, and needs no key.
 import base64
 import datetime
 import hashlib
@@ -79,16 +81,41 @@ def app_release(app):
     return build, version
 
 
+def given_release(build, version):
+    if not str(build).isdigit() or not version:
+        sys.exit("error: --build needs a numeric build number and --version a non-empty version")
+    return build, version
+
+
+def parse_arguments(argv):
+    """Returns the dry-run switch, the app path, and the build number and version given with --build and --version, or None for each."""
+    dry_run, paths, given = False, [], {}
+    arguments = iter(argv)
+    for arg in arguments:
+        if arg == "--dry-run":
+            dry_run = True
+        elif arg in ("--build", "--version"):
+            given[arg] = next(arguments, None)
+            if given[arg] is None:
+                sys.exit(f"error: {arg} needs a value")
+        else:
+            paths.append(arg)
+    if given and (len(given) != 2 or paths):
+        sys.exit("error: give --build and --version together, without an app path")
+    if len(paths) > 1:
+        sys.exit("error: give one app path")
+    return dry_run, (paths[0] if paths else None), given.get("--build"), given.get("--version")
+
+
 def main(argv):
-    dry_run = "--dry-run" in argv
-    paths = [arg for arg in argv if arg != "--dry-run"]
-    app = paths[0] if paths else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "Arch.app")
+    dry_run, app, given_build, given_version = parse_arguments(argv)
+    app = app or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "Arch.app")
     environment = os.environ.get("CLOUDKIT_ENVIRONMENT", "production")
     key_id, private_key = os.environ.get("CLOUDKIT_KEY_ID", ""), os.environ.get("CLOUDKIT_PRIVATE_KEY", "")
     if not dry_run and (not key_id or not private_key):
         print("::notice::CLOUDKIT_KEY_ID or CLOUDKIT_PRIVATE_KEY is not set, so no release notice was saved; Arch finds this release at its next check.")
         return 0
-    build, version = app_release(app)
+    build, version = given_release(given_build, given_version) if given_build is not None else app_release(app)
     body = request_body(build, version)
     path = subpath(environment)
     date = request_date()
@@ -109,6 +136,8 @@ def main(argv):
             reply = json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as error:
         print(f"::error::CloudKit refused the release notice with HTTP {error.code}: {error.read().decode(errors='replace')}")
+        # A 401 can mean a key ID from the other environment or a key that does not match it; this names both without the key.
+        print(f"::error::The request used the {environment} environment and the key ID beginning {key_id[:8]}.")
         return 1
     except (urllib.error.URLError, TimeoutError) as error:
         print(f"::error::The release notice could not reach CloudKit: {error}")

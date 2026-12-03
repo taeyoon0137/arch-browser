@@ -1,0 +1,52 @@
+# Saves the release notice again for a published release without building or publishing anything (`docs/updates.md`, Release notice). It reads the build number and version from the release's appcast.xml, checks them against the release's tag `v<version>-<build>`, and runs only scripts/post_release_notice.py with the secrets of the release workflow's notice step.
+name: Release notice
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, such as v0.1.0-202612030323; empty for the latest release"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  notice:
+    # The same runner as the release workflow, so the notice is signed by the same python3 and openssl.
+    runs-on: ${{ vars.ARCH_RELEASE_RUNNER || 'xcode-27' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the release's build number and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          [ -n "$TAG" ] || TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          appcast="$RUNNER_TEMP/notice"
+          mkdir -p "$appcast"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern appcast.xml --dir "$appcast"
+          read -r build version < <(python3 -I -c '
+          import sys, xml.etree.ElementTree as tree
+          ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+          item = tree.parse(sys.argv[1]).find("channel/item")
+          print(item.findtext(ns + "version", "").strip(), item.findtext(ns + "shortVersionString", "").strip())
+          ' "$appcast/appcast.xml")
+          [ "$TAG" = "v$version-$build" ] || { echo "::error::The appcast of $TAG names version '$version' and build '$build', which do not match the tag."; exit 1; }
+          echo "Release $TAG: version $version, build $build"
+          echo "ARCH_NOTICE_BUILD=$build" >> "$GITHUB_ENV"
+          echo "ARCH_NOTICE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Post the release notice
+        env:
+          CLOUDKIT_KEY_ID: ${{ secrets.CLOUDKIT_KEY_ID }}
+          CLOUDKIT_PRIVATE_KEY: ${{ secrets.CLOUDKIT_PRIVATE_KEY }}
+          CLOUDKIT_ENVIRONMENT: production
+        run: |
+          # This workflow exists only to save the notice, so missing secrets fail it instead of skipping.
+          [ -n "$CLOUDKIT_KEY_ID" ] && [ -n "$CLOUDKIT_PRIVATE_KEY" ] || { echo "::error::The repository secrets CLOUDKIT_KEY_ID and CLOUDKIT_PRIVATE_KEY must both be set."; exit 1; }
+          python3 -I scripts/post_release_notice.py --build "$ARCH_NOTICE_BUILD" --version "$ARCH_NOTICE_VERSION"
