@@ -108,6 +108,8 @@ import Foundation
     public private(set) var hasAgreed = false
     /// Whether AppKit waits for `reply`: for a logout's question or for the agent sessions.
     public private(set) var awaitsReply = false
+    /// Whether the agreed quit has run AppKit's quit, or is about to.
+    private var hasProceeded = false
 
     public init(confirmation: QuitConfirmation, effects: Effects) {
         self.confirmation = confirmation
@@ -119,16 +121,23 @@ import Foundation
 
     /// ⌘Q, the menu, or the last window closing: asks while every sheet and prompt stays, and calls `proceed`, which runs AppKit's quit, once the user agrees. Another quit while the question shows or after the yes does nothing.
     public func requestQuit(_ proceed: @escaping () -> Void) {
+        // A Quit Apple Event, which the Dock, a script, and the updater's relaunch send, has AppKit ask `shouldTerminate` first and then call `terminate`: the quit is agreed already, so AppKit's quit runs now, once.
+        if hasAgreed, !awaitsReply, !hasProceeded {
+            hasProceeded = true
+            return proceed()
+        }
         guard !hasAgreed, !confirmation.isAsking else { return }
         let decision = confirmation.start { [weak self] quits in
             // A logout that asked meanwhile answers AppKit itself.
             guard quits, let self, !awaitsReply else { return }
             agree()
+            hasProceeded = true
             // AppKit's quit runs after the card's answer has returned, not inside it.
             DispatchQueue.main.async(execute: proceed)
         }
         if decision == .now(true) {
             agree()
+            hasProceeded = true
             proceed()
         }
     }
@@ -137,6 +146,7 @@ import Foundation
     public func quitDidReturn() {
         guard !awaitsReply else { return }
         hasAgreed = false
+        hasProceeded = false
         effects.endsSheetsAtTerminate(false)
         effects.setQuitting(false)
     }
