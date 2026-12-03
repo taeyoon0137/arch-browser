@@ -1,0 +1,43 @@
+# Onboarding design
+
+## Purpose and scope
+
+- This note describes the onboarding that a new profile shows at Arch's first launch, row 77 of `docs/features.md`. It introduces the project, then leads to the import, the password manager extensions, and an agent connection. After it ends, the agent panel suggests setup tasks for a while.
+- Onboarding adds no flow of its own for these tasks. It opens the existing ones: File ▸ Import from Browser…'s sheet (`docs/import-browsers.md`), the Web Store sheet with its review in Settings ▸ Plugins (`docs/web-store.md`, `docs/password-managers.md`), and Settings ▸ AI ▸ Providers (`docs/ai.md`).
+- It records nothing beyond the local flags below and sends nothing. It uses no private API.
+
+## Showing it
+
+- `OnboardingRecord` keeps `ARCHOnboardingShown` in Arch's defaults. At launch, the app shell first checks whether the profile folder already holds `session.json` (`BrowserSession.hasSavedSession(in:)`), before the session writes one. On the first read of the flag, a new profile shows onboarding. A profile that already had a session is marked without showing it, so updating Arch does not show onboarding to an existing user. Either way the flag is set, so onboarding never shows at a later launch.
+- Help ▸ Welcome to Arch shows it again at any time, from its first step.
+- The default browser question waits until onboarding ends, so that its sheet does not show beside onboarding's window.
+
+## Window and steps
+
+`OnboardingWindowController` shows a closable 620 × 560 window, centered on the last main window. As in the browser windows, its content reaches under a transparent title bar with no visible title, the traffic lights float over it, and the window moves by its background. `OnboardingView` sits on the browser sidebar's glass (`docs/agent-panel-design.md`): the whole window is `SpaceBackgroundView`, the system's `.sidebar` material blending behind the window and following the window's active state, washed with the last main window's space tint at the strength chosen in Settings ▸ Appearance (`SpaceThemeModifier`), and its text, icons, and fills follow the appearance the theme picks for the sidebar (`SidebarAppearance`). The step sits in one 520-point column, centered on the glass below the floating traffic lights, so every step starts on the same leading edge; it scrolls without a scroll bar when it runs long: its illustration on a 64-point tile, a large title, a short body, and its controls in rounded boxes. A row at the foot holds Skip Setup as a quiet button on the left, the step dots in the middle, which read "Step 1 of 4" to accessibility, and Back and Continue on the right. The page draws with the shared controls (`Controls`): the tile and the boxes are boxes (`archBox`), every button is a regular secondary button, and only Continue, which reads Done on the last step, is the prominent one. A step slides and fades in from the side it comes from; Reduce Motion keeps only the fade. Continue moves on without requiring any action, so every step can be skipped. Skip Setup, Done, and the window's close button all end onboarding (`OnboardingFlow`).
+
+1. Welcome: the repository's address, Star on GitHub, which opens the repository so the user can star it, and Open an Issue, which opens its Issues page (`OnboardingLinks`).
+2. Import: the browsers that the import reads, listed from the Import module's definitions (`BrowserSource.importSources()`), each marked by whether its data is on this Mac. This check uses `access(2)` off the main thread, so it shows no prompt. Import from Browser… shows the import's own sheet on onboarding's window. The step says that Merge Space Into… and Merge Persona Into… can combine Spaces and Personas later and that Move to Space moves tabs. It also says that open tabs, the reading list, cookies, site permissions, and extensions from the Web Store can come along, and that passwords, passkeys, cards, and addresses stay with the Passwords app or 1Password.
+3. Passwords: Arch has no password manager of its own, so the user's passwords are not split across apps. iCloud Passwords and 1Password each have Install…, which opens the Web Store sheet and its review in Settings ▸ Plugins for the last main window's Persona, named "Persona / Space" (Persona rule 7 in `docs/windows-personas.md`). With more than one Persona, Install in every Persona copies the extension, once it lands, to every other Persona except the Agents Persona, as Merge Persona Into… copies plugins. The copy keeps the grant the user reviewed and the on or off choice, but not storage or secrets (`BrowserSession.copyStoreExtension(_:from:)`). If the extension is already installed, the button reads Install in Other Personas, and it is dimmed while that extension's copy runs. A copy still waiting for its review or still running when the window closes goes on: `OnboardingWindowController` keeps the closed window's model until its copies finish, then releases it. When the store sheet that Install… started closes without the install, cancelled or failed, Settings ▸ Plugins posts `BrowserSession.webStoreInstallDidEndNotification`, and the model forgets that pending copy, so a closed window's model is released. A Persona that could not take the copy is named, and the step points the user to Settings ▸ Plugins. The iCloud Passwords row says that macOS starts its helper for Arch only once a macOS update lists Arch, and suggests installing the extension now. The step also says that until then, AutoFill ▸ Passwords… in a password field's context menu fills from the Passwords app. The 1Password row says that 1Password asks to allow Arch the first time the extension connects.
+4. Agent: whether an agent model is connected, as the composer decides, and Connect a Provider…, which opens Settings ▸ AI ▸ Providers. There the user adds an API key or signs in to Claude Code or Codex in the built-in terminal. The step names Find's shortcut as the menu shows it, ⌘F by default, and says that pressing it twice starts an agent task.
+
+When onboarding ends, by any of the three ways, the app shell shows the agent panel's new task in the sidebar target, and then asks once whether Arch should be the default browser. When the onboarding shown at launch as a first run ends, it also opens the setup suggestions' window first; onboarding reopened from Help ▸ Welcome to Arch does not open it.
+
+## Setup suggestions
+
+- `AgentSetupSuggestionWindow` keeps the time the first run's onboarding ended (`ARCHSetupSuggestionsStart`) and the number of tasks started from the composer since then (`ARCHSetupSuggestionsTaskCount`). Reopening onboarding neither opens the window nor moves the start.
+- The window stays open for 14 days from the start, or until the user starts 3 tasks from the composer outside private windows and the Agents Persona, whichever comes first. While it is open, the composer outside private windows and the Agents Persona replaces its general suggestions, the ones it shows without an attached page, with setup tasks. These are organizing Spaces and Personas, tidying the Pinned Tabs at the top of the sidebar, grouping the Favorite Tabs in the Spaces into folders, and moving imported Favorite Tabs to the Spaces they fit. The tasks say where Pinned Tabs and Favorite Tabs are, because the sidebar tools call the Persona's grid favorites and each space's saved list pinned. `list_sidebar`'s description also maps the sidebar's names to the tools' names, so that a request in the user's words reaches the right list.
+- A page's suggestions and the ones the model writes are unchanged.
+
+## Placeholders
+
+- No illustration ships. An image named `OnboardingWelcome`, `OnboardingImport`, `OnboardingPasswords`, or `OnboardingAgent` in `Packages/ARCH/Sources/Onboarding/Resources` replaces the step's symbol. Until then the welcome step shows the app icon, and the other steps show an SF Symbol.
+
+## Tests
+
+- `swift test --filter OnboardingTests` (Swift Testing, `OnboardingStateTests`) covers the first-run flag for new and existing profiles, step movement and Skip Setup from every step, Install in Every Persona's pending copies, the password managers' identifiers, the repository links, the setup suggestions' window over days and tasks, and the composer's setup tasks.
+- `BrowsingTests/MergeIntoTests` checks that the copy targets leave out the source and the Agents Persona, that a Persona without the extension copies nothing, and that a new profile folder has no saved session.
+
+## Checks with the app
+
+Not done: the window, the import sheet on it, the Web Store sheet from Install…, the copies to other Personas, the agent panel opening at the end, and the default browser question after it.

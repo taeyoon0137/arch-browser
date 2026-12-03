@@ -38,6 +38,6 @@ public protocol PluginRuntime: AnyObject, Sendable {
     func makePlugin(_ installed: InstalledPlugin) -> any Plugin
     /// Deletes what the runtime keeps of a plugin the user removes, such as a web extension's storage in the engines, except in an engine where the other version of its pair runs under the same engine identifier. An engine that does not run in this launch deletes it in a later one.
     func remove(_ installed: InstalledPlugin)
-    /// The types the open panel accepts for a package of the kind that `engine` runs, for Install <Engine> Version….
+    /// The types the open panel accepts for a package of the kind that `engine` runs, for Install Package for <Engine>….
     func packageTypes(for engine: EngineKind) -> [UTType]
 }

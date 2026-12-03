@@ -113,14 +113,28 @@ import SwiftUI
 
     /// What Import applies, from the included profiles in sheet order.
     struct Selection {
-        /// The profiles that bring favorites, spaces, or history pages, each with its destination and its history pages, which go to the destination Persona. A profile that brings only shortcuts goes to no Persona.
-        var rows: [(row: SidebarImport, destination: SidebarImport.Destination, history: [HistoryEntry])] = []
+        /// The profiles that bring anything to a Persona, each with its destination and what goes to the destination Persona besides the sidebar. A profile that brings only shortcuts or zoom levels goes to no Persona.
+        var rows: [(row: SidebarImport, destination: SidebarImport.Destination, history: [HistoryEntry], extras: PersonaExtras)] = []
         var shortcuts: [SiteSearchShortcut] = []
+        /// The zoom factors by host, which apply in every Persona, as zooming a page does. An earlier profile's factor for a host stays.
+        var zoomFactors: [String: Double] = [:]
         /// The checked profiles' shortcuts that Arch cannot use (`SearchKeywords.skippedCount`).
         var skippedShortcutCount = 0
         var searchEngine: SearchEngine?
         /// Why parts of the included profiles with checked items could not be read, each reason once per profile. A profile with nothing checked and a browser whose profiles cannot be read bring nothing, and the sheet showed why.
         var failures: [String] = []
+    }
+
+    /// What a profile brings to its destination Persona besides the sidebar and the history.
+    struct PersonaExtras {
+        var cookies: CookieJar?
+        var permissions: [ImportedPermission] = []
+        /// The identifiers of the extensions to install from the Web Store.
+        var extensionIDs: [String] = []
+
+        var isEmpty: Bool {
+            cookies == nil && permissions.isEmpty && extensionIDs.isEmpty
+        }
     }
 
     /// The selection as the sheet's choices stand.
@@ -129,7 +143,14 @@ import SwiftUI
         for (browser, profile, choice) in includedProfiles where !choice.parts.isEmpty {
             let row = profile.sidebarImport(of: choice.parts, browserName: browser.source.name)
             let history = choice.parts.contains(.history) ? (try? profile.history?.get()) ?? [] : []
-            if !row.favorites.isEmpty || !row.spaces.isEmpty || !history.isEmpty { selection.rows.append((row, choice.destination, history)) }
+            var extras = PersonaExtras()
+            if choice.parts.contains(.cookies) { extras.cookies = try? profile.cookies?.get() }
+            if choice.parts.contains(.sitePermissions) { extras.permissions = (try? profile.sitePermissions?.get()) ?? [] }
+            if choice.parts.contains(.extensions) { extras.extensionIDs = ((try? profile.extensions?.get()) ?? []).map(\.id) }
+            if !row.favorites.isEmpty || !row.spaces.isEmpty || !history.isEmpty || !extras.isEmpty { selection.rows.append((row, choice.destination, history, extras)) }
+            if choice.parts.contains(.zoomLevels), let factors = try? profile.zoomFactors?.get() {
+                selection.zoomFactors.merge(factors) { kept, _ in kept }
+            }
             if choice.parts.contains(.searchShortcuts), let keywords = try? profile.searchKeywords?.get() {
                 selection.shortcuts += keywords.shortcuts
                 selection.skippedShortcutCount += keywords.skippedCount
@@ -158,12 +179,15 @@ import SwiftUI
         engineChoices.contains { $0.engine == chosenEngine } ? chosenEngine : nil
     }
 
-    /// Includes each profile with its readable parts checked and its default destination.
+    /// The parts that start unchecked: reading cookies can show the Keychain's prompt, and each extension opens a review.
+    static let partsCheckedByUser: Set<ImportedProfile.Part> = [.cookies, .extensions]
+
+    /// Includes each profile with its readable parts checked, other than `partsCheckedByUser`, and its default destination.
     private func setDefaultChoices(for browser: ImportedBrowser) {
         guard case .success(let profiles) = browser.profiles else { return }
         for profile in profiles {
             let parts = Set(ImportedProfile.Part.allCases.filter { part in
-                if case .success? = profile.count(of: part) { return true }
+                if !Self.partsCheckedByUser.contains(part), case .success? = profile.count(of: part) { return true }
                 return false
             })
             let destination = profile.sidebarImport(of: [], browserName: browser.source.name)
@@ -363,7 +387,7 @@ private struct ProfileRow: View {
                 }
                 .toggleStyle(.checkbox)
                 Spacer()
-                // The existing Personas, then the one the import would create. The menu applies only to a checked profile that brings favorites, spaces, bookmark folders, or history; search shortcuts go to every Persona.
+                // The existing Personas, then the one the import would create. The menu applies only to a checked profile that brings something to a Persona (`ImportedProfile.personaParts`); search shortcuts and zoom levels go to every Persona.
                 Picker(localized("Persona"), selection: choice.destination) {
                     ForEach(model.destinations.filter { $0 != .newPersona }, id: \.self) { Text(model.title(of: $0, for: profile)).tag($0) }
                     Divider()
@@ -372,7 +396,7 @@ private struct ProfileRow: View {
                 .labelsHidden()
                 .accessibilityLabel(localized("Persona"))
                 .fixedSize()
-                .disabled(!choice.wrappedValue.isIncluded || choice.wrappedValue.parts.isDisjoint(with: [.favorites, .spaces, .bookmarkFolders, .history]))
+                .disabled(!choice.wrappedValue.isIncluded || choice.wrappedValue.parts.isDisjoint(with: ImportedProfile.personaParts))
             }
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(ImportedProfile.Part.allCases.filter { profile.count(of: $0) != nil }, id: \.self, content: partToggle)
@@ -401,6 +425,17 @@ private struct ProfileRow: View {
             switch part {
             case .spaces: note = localized("Favorite tabs load when you open them.")
             case .bookmarkFolders: note = localized("Each bookmark becomes a favorite tab. It loads when you open it.")
+            case .openTabs: note = localized("Tabs load when you open them. Each window after the first gets a space of its own.")
+            case .readingList: note = localized("Goes into a folder of favorite tabs named Reading List.")
+            case .cookies: note = localized("Keeps you signed in to sites. Cookies that this Persona already has stay. Reading them may ask for your Mac\u{2019}s password.")
+            case .sitePermissions: note = localized("Answers this Persona already gave stay.")
+            case .zoomLevels: note = localized("Applies to every Persona. Sites already zoomed in Arch keep their zoom.")
+            case .extensions:
+                let review = (try? count?.get()) == 0 ? nil : localized("Each extension opens its review in Settings \u{25B8} Plugins.")
+                let leftOut = profile.otherExtensionCount > 0
+                    ? ImportSummary.count(profile.otherExtensionCount, { localized("\($0) extension not from the Web Store is left out.") }, { localized("\($0) extensions not from the Web Store are left out.") })
+                    : nil
+                note = [review, leftOut].compactMap { $0 }.joined(separator: " ")
             case .searchShortcuts: note = localized("Applies to every Persona.")
             case .favorites, .history: note = nil
             }
@@ -420,7 +455,7 @@ private struct ProfileRow: View {
             }
         }
         .toggleStyle(.checkbox)
-        .disabled((try? count?.get()) == nil)
+        .disabled(((try? count?.get()) ?? 0) == 0)
     }
 
     private static func name(of part: ImportedProfile.Part) -> String {
@@ -428,15 +463,21 @@ private struct ProfileRow: View {
         case .favorites: return localized("Pinned Tabs")
         case .spaces: return localized("Spaces")
         case .bookmarkFolders: return localized("Bookmark Folders")
+        case .openTabs: return localized("Open Tabs")
+        case .readingList: return localized("Reading List")
         case .history: return localized("History")
         case .searchShortcuts: return localized("Search Shortcuts")
+        case .cookies: return localized("Cookies")
+        case .sitePermissions: return localized("Site Permissions")
+        case .zoomLevels: return localized("Zoom Levels")
+        case .extensions: return localized("Extensions from the Web Store")
         }
     }
 
     /// Such as "Spaces (3) with 24 favorite tabs" or "History (5,210 pages)".
     private static func title(of part: ImportedProfile.Part, count: Int, pinnedTabCount: Int) -> String {
         switch part {
-        case .favorites, .searchShortcuts: return "\(name(of: part)) (\(count.formatted()))"
+        case .favorites, .openTabs, .readingList, .searchShortcuts, .cookies, .sitePermissions, .zoomLevels, .extensions: return "\(name(of: part)) (\(count.formatted()))"
         case .spaces: return localized("Spaces (\(count.formatted())) with \(ImportSummary.count(pinnedTabCount, { localized("\($0) favorite tab") }, { localized("\($0) favorite tabs") }))")
         case .bookmarkFolders: return localized("Bookmark Folders (\(count.formatted())) with \(ImportSummary.count(pinnedTabCount, { localized("\($0) bookmark") }, { localized("\($0) bookmarks") }))")
         case .history: return localized("History (\(ImportSummary.count(count, { localized("\($0) page") }, { localized("\($0) pages") })))")

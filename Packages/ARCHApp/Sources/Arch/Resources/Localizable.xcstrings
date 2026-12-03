@@ -1330,6 +1330,16 @@
           }
         }
       }
+    },
+    "Welcome to Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에 오신 것을 환영합니다"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

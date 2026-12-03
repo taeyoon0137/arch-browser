@@ -48,7 +48,7 @@ struct WebExtensionAccessPrompt {
 
     /// The question, which names the extension and the version of a pair that asks. What the user allows lasts while the extension stays loaded.
     func question() -> WebExtensionQuestion {
-        let keeps = version.map { localized("Only the \($0.displayName) version gets this access. It keeps it until you quit Arch or switch the extension off.") }
+        let keeps = version.map { localized("Only the package for \($0.displayName) gets this access. It keeps it until you quit Arch or switch the extension off.") }
             ?? localized("The extension keeps this access until you quit Arch or switch the extension off.")
         return WebExtensionQuestion(kind: .access, extensionName: extensionName, version: version, items: sentences,
                                     keeps: keeps)
@@ -59,7 +59,7 @@ struct WebExtensionAccessPrompt {
 enum WebExtensionEnginePrompt {
     /// More access in the engine's sentences, naming the version of a pair that asks. The engine keeps what the user allows until the extension's storage goes, as Chromium keeps the permissions it grants at run time, while sites can go sooner (`EngineExtensionPrompt.Kind.permissions`).
     static func permissionsQuestion(messages: [String], extensionName: String, version: EngineKind?, engine: EngineKind) -> WebExtensionQuestion {
-        let keeper = version.map { localized("Only the \($0.displayName) version gets this access.") } ?? localized("The extension gets this access on \(engine.displayName) tabs.")
+        let keeper = version.map { localized("Only the package for \($0.displayName) gets this access.") } ?? localized("The extension gets this access on \(engine.displayName) tabs.")
         let lasts = localized("\(engine.displayName) keeps it until you remove the extension, though access to websites can end sooner, as after an update that leaves some of the extension\u{2019}s websites out.")
         return WebExtensionQuestion(kind: .enginePermissions, extensionName: extensionName, version: version, items: messages,
                                     keeps: keeper + " " + lasts)

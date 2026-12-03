@@ -219,6 +219,37 @@ struct CRXProofStagingTests {
         manager.close()
     }
 
+    /// A copy to another Persona (`installCopy(_:grant:isEnabled:unless:)`) keeps a Web Store install's origin and proof, so it stays the store's extension there with its updates. The snapshot's temporary folder goes with `removeSnapshot(_:)`, and a copy that finds the plugin present after staging installs nothing and leaves nothing staged.
+    @Test func copiesAWebStoreInstallWithItsProofToAnotherPersona() async throws {
+        let manager = launch()
+        let storeKey = CRXFile.Key.p256()
+        let storeID = WebExtensionManifest.extensionID(ofBytes: storeKey.publicKey)
+        let staged = try await manager.stage(crx("store", #""manifest_version": 3, "name": "Store", "version": "1""#, signedBy: [storeKey, CRXFile.publisher]),
+                                             origin: .webStore(storeID))
+        let id = try manager.install(staged, grant: PluginGrant(requestedBy: staged.manifest), isEnabled: true)
+        let snapshot = try await manager.snapshot(try #require(manager.packageForCopy(of: id)))
+        #expect(FileManager.default.fileExists(atPath: snapshot.folder.path) && snapshot.origin == .webStore(storeID) && snapshot.proof == .webStore)
+
+        let other = UUID()
+        let target = PluginManager(persona: other, directory: folder.url, builtIns: [], runtimes: [WebExtensionRuntime(persona: other, host: host, nativeMessagingHosts: folder.url)],
+                                   secretStore: NoSecrets(), publisherKeyDigest: CRXFile.publisher.digest)
+        let otherStaging = folder.url.appendingPathComponent("Plugins/\(other.uuidString)/Staging")
+        #expect(try await target.installCopy(snapshot, grant: PluginGrant(requestedBy: staged.manifest), isEnabled: true, unless: { true }) == false)
+        #expect(target.plugins.isEmpty && ((try? FileManager.default.contentsOfDirectory(atPath: otherStaging.path)) ?? []).isEmpty)
+        #expect(try await target.installCopy(snapshot, grant: PluginGrant(requestedBy: staged.manifest), isEnabled: true, unless: { false }))
+        let copy = try #require(target.plugins.first)
+        #expect(copy.origin == .webStore(storeID) && copy.proof == .webStore)
+        // A second copy that finds the first one after staging, as two copies at once would, installs nothing more and leaves nothing staged.
+        #expect(try await target.installCopy(snapshot, grant: PluginGrant(requestedBy: staged.manifest), isEnabled: false,
+                                             unless: { target.plugins.contains { $0.manifest.id == staged.manifest.id } }) == false)
+        #expect(target.plugins.count == 1 && target.plugins[0].isEnabled && ((try? FileManager.default.contentsOfDirectory(atPath: otherStaging.path)) ?? []).isEmpty)
+
+        PluginManager.removeSnapshot(snapshot)
+        #expect(!FileManager.default.fileExists(atPath: snapshot.folder.deletingLastPathComponent().path))
+        target.close()
+        manager.close()
+    }
+
     @Test func recordsTheProofInThePluginList() async throws {
         var manager = launch()
         let file = try crx("signed")

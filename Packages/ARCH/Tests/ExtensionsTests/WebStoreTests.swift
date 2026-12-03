@@ -63,6 +63,16 @@ import Testing
         #expect(WebStore.extensionID(from: " \(id.uppercased()) ") == id)
     }
 
+    @Test func recognizesTheUpdateAddressOfStoreExtensions() {
+        let endpoint = WebStore.updateEndpoint.absoluteString
+        for text in [endpoint, endpoint + "/", endpoint.replacingOccurrences(of: "https://", with: "http://"), endpoint.replacingOccurrences(of: "https://", with: "HTTPS://")] {
+            #expect(WebStore.isUpdateURL(text), "\(text)")
+        }
+        for text in ["https://addons.example/crx", endpoint + "/extra", endpoint.replacingOccurrences(of: "https://", with: "ftp://"), "", "update"] {
+            #expect(!WebStore.isUpdateURL(text), "\(text)")
+        }
+    }
+
     @Test func readsTheChromiumVersionInACEFVersion() {
         #expect(WebStoreClient.chromiumVersion(inCEFVersion: "156.0.49-arch-8078.3694+gc51d2f8+chromium-156.0.8078.48") == "156.0.8078.48")
         #expect(WebStoreClient.chromiumVersion(inCEFVersion: "140.1.2+g1234567+chromium-140.0.7339.80+extra") == "140.0.7339.80")

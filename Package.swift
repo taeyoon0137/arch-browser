@@ -44,6 +44,7 @@ let package = Package(
         .library(name: "Preferences", targets: ["Preferences"]),
         .library(name: "History", targets: ["History"]),
         .library(name: "Import", targets: ["Import"]),
+        .library(name: "Onboarding", targets: ["Onboarding"]),
         .library(name: "AI", targets: ["AI"]),
         .library(name: "Plugins", targets: ["Plugins"]),
         .library(name: "Extensions", targets: ["Extensions"]),
@@ -100,9 +101,10 @@ let package = Package(
         // `Agent` gives the agent run's values and the sealed file, `AgentControl` the JSON values that keep a later build's members of `hooks.json`, and `Plugins` the script runtime that JavaScript hooks run in.
         .target(name: "Hooks", dependencies: ["Events", "AI", "Plugins", "Agent", "AgentControl"], path: "Packages/ARCH/Sources/Hooks", resources: [.process("Resources")]),
         .target(name: "Preferences", dependencies: ["ARCHEngine", "Browsing", "AI", "Plugins", "Extensions", "Agent", "AgentControl", "Events", "Hooks", "Sync", "Controls"], path: "Packages/ARCH/Sources/Preferences", resources: [.process("Resources")]),
-        .target(name: "Import", dependencies: ["Browsing", "History"], path: "Packages/ARCH/Sources/Import", resources: [.process("Resources")], linkerSettings: [.linkedLibrary("sqlite3")]),
+        .target(name: "Import", dependencies: ["Browsing", "History", "Extensions"], path: "Packages/ARCH/Sources/Import", resources: [.process("Resources")], linkerSettings: [.linkedLibrary("sqlite3")]),
+        .target(name: "Onboarding", dependencies: ["Browsing", "Import", "Agent", "AI", "Controls"], path: "Packages/ARCH/Sources/Onboarding", resources: [.process("Resources")]),
         // `scripts/bundle_app.sh` copies the scripting definition into the bundle and embeds Sparkle's framework.
-        .executableTarget(name: "Arch", dependencies: ["ARCHEngine", "Browsing", "Preferences", "History", "Import", "Plugins", "Terminal", "Agent", "Hooks", "Sync", "ARCHEngineWebKit", "ARCHEngineChromium", "CEFBridge", .product(name: "Sparkle", package: "Sparkle")], path: "Packages/ARCHApp/Sources/Arch", exclude: ["Arch.sdef"], resources: [.process("Resources")]),
+        .executableTarget(name: "Arch", dependencies: ["ARCHEngine", "Browsing", "Preferences", "History", "Import", "Onboarding", "Plugins", "Terminal", "Agent", "Hooks", "Sync", "ARCHEngineWebKit", "ARCHEngineChromium", "CEFBridge", .product(name: "Sparkle", package: "Sparkle")], path: "Packages/ARCHApp/Sources/Arch", exclude: ["Arch.sdef"], resources: [.process("Resources")]),
         .executableTarget(name: "ArchHelper", dependencies: ["CEFBridge"], path: "Packages/ARCHApp/Sources/ArchHelper"),
         // `scripts/bundle_app.sh` copies it into Contents/Helpers as arch-cli, with arch-mcp as a link to it.
         .executableTarget(name: "ArchCLI", dependencies: ["AgentControl"], path: "Packages/ARCHApp/Sources/ArchCLI"),
@@ -127,7 +129,8 @@ let package = Package(
         // `Fixtures` holds the hook scripts that the JavaScript and shell runners' tests run.
         .testTarget(name: "HooksTests", dependencies: ["Hooks"], path: "Packages/ARCH/Tests/HooksTests", resources: [.copy("Fixtures")]),
         // Links SQLite to build its synthetic databases.
-        .testTarget(name: "ImportTests", dependencies: ["Import", "Browsing", "History"], path: "Packages/ARCH/Tests/ImportTests", linkerSettings: [.linkedLibrary("sqlite3")]),
+        .testTarget(name: "ImportTests", dependencies: ["Import", "Browsing", "History", "Extensions"], path: "Packages/ARCH/Tests/ImportTests", linkerSettings: [.linkedLibrary("sqlite3")]),
+        .testTarget(name: "OnboardingTests", dependencies: ["Onboarding", "Agent", "Browsing"], path: "Packages/ARCH/Tests/OnboardingTests"),
         // `Fixtures` holds a sample script plugin that the tests install and run.
         .testTarget(name: "PluginsTests", dependencies: ["Plugins"], path: "Packages/ARCH/Tests/PluginsTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "PreferencesTests", dependencies: ["Preferences", "Browsing", "Sync"], path: "Packages/ARCH/Tests/PreferencesTests"),

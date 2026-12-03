@@ -8,7 +8,7 @@
 // An unsigned update of a signed package adds another warning. A web extension may join an installed plugin as its other engine version.
 // That join warns when the new version comes from another source under the same identifier and takes over extension data on that engine.
 // After a new web extension installs, the final step may offer to install its other engine version.
-// Install in Another Persona for a pair reviews both versions on one sheet, asking once for the union of their permissions and sites.
+// A review of a new plugin offers Also Install In: after Install, the checked Personas get the same files with the same grant, and the sheet shows the result.
 import ARCHEngine
 import Browsing
 import Extensions
@@ -28,7 +28,7 @@ enum PluginInstallTouchID {
     }
 }
 
-/// What the sheet reviews: a staged package, and, for Install <Engine> Version…, the plugin it joins and the engine it is the version for.
+/// What the sheet reviews: a staged package, and, for Install Package for <Engine>…, the plugin it joins and the engine it is the version for.
 struct PluginReview: Identifiable {
     var id: URL { package.rootURL }
     let package: PluginPackage
@@ -36,7 +36,7 @@ struct PluginReview: Identifiable {
     var engine: EngineKind?
 }
 
-/// The store sheet for a package from the Web Store, then the review, then, for a new plugin that asks for another engine's version, the last step, whose Install <Engine> Version… puts that version's review or the store sheet for it in the sheet's place.
+/// The store sheet for a package from the Web Store, then the review, then, for a new plugin that asks for another engine's version, the last step, whose Install Package for <Engine>… puts that version's review or the store sheet for it in the sheet's place.
 struct PluginInstallSheet: View {
     @ObservedObject var plugins: PluginManager
     /// The sentence that names the Persona the package installs in, with two or more Personas.
@@ -45,37 +45,44 @@ struct PluginInstallSheet: View {
     private let webStore: WebStoreInstaller?
     /// Takes the user back to the composer of a plugin that AI wrote, to ask for a change.
     private let askForChanges: (() -> Void)?
+    /// The other Personas a new plugin can also install in, for Also Install In, or nil for a sheet without that section.
+    private let others: OtherPersonaInstall?
     @Environment(\.dismiss) private var dismiss
     @State private var step: Step
+    /// The Personas checked under Also Install In.
+    @State private var alsoIn: Set<Persona.ID>
 
     /// The sheet's first step.
     enum Start {
         case review(PluginReview)
         /// The store sheet, which stages a package from the Web Store for the review.
         case webStore(WebStoreStart)
-        /// Both staged versions of another Persona's pair, which install together.
-        case pairReview([PluginStagedVersion])
     }
 
     /// The step the sheet shows now: the store sheet, a review, a pair's review, or the offer of the other engine's version after an install.
     private enum Step {
         case webStore(WebStoreStart)
         case review(PluginReview)
-        case pairReview([PluginStagedVersion])
         /// The plugin installed and asks for the engine's version.
         case installed(PluginID, EngineKind)
+        /// The plugin installed here and goes to the Personas checked under Also Install In.
+        case copying
+        /// What the copies did, then the offer of the engine's version, if the plugin asks for one.
+        case copied(PluginCopyResult, versionOffer: (PluginID, EngineKind)?)
     }
 
     /// `webStore` stages the store sheet's packages; a sheet without one starts with a review and offers no package from the Web Store.
-    init(plugins: PluginManager, start: Start, personaSentence: String? = nil, webStore: WebStoreInstaller? = nil, askForChanges: (() -> Void)? = nil) {
+    init(plugins: PluginManager, start: Start, personaSentence: String? = nil, webStore: WebStoreInstaller? = nil, askForChanges: (() -> Void)? = nil,
+         others: OtherPersonaInstall? = nil, alsoIn: [Persona.ID] = []) {
         self.plugins = plugins
         self.personaSentence = personaSentence
         self.webStore = webStore
         self.askForChanges = askForChanges
+        self.others = others
+        _alsoIn = State(initialValue: Set(alsoIn))
         switch start {
         case let .review(review): _step = State(initialValue: .review(review))
         case let .webStore(storeStart): _step = State(initialValue: .webStore(storeStart))
-        case let .pairReview(versions): _step = State(initialValue: .pairReview(versions))
         }
     }
 
@@ -99,29 +106,50 @@ struct PluginInstallSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             case let .review(review):
-                PluginReviewView(plugins: plugins, review: review, personaSentence: personaSentence, askForChanges: askForChanges, close: { dismiss() }) { id, isNewPlugin in
-                    if isNewPlugin, let engine = plugins.missingEngine(of: id) {
-                        step = .installed(id, engine)
-                    } else {
-                        dismiss()
-                    }
+                PluginReviewView(plugins: plugins, review: review, personaSentence: personaSentence, askForChanges: askForChanges, others: others, alsoIn: $alsoIn,
+                                 close: { dismiss() }) { id, outcome in
+                    finish(id, outcome)
                 }
                 // A review that takes the last step's place starts with its own sites and choice.
                 .id(review.id)
                 .frame(height: Self.reviewHeight)
-            case let .pairReview(versions):
-                PluginPairReviewView(plugins: plugins, versions: versions, personaSentence: personaSentence, close: { dismiss() })
-                    .frame(height: Self.reviewHeight)
             case let .installed(id, engine):
                 VersionLastStep(plugins: plugins, plugin: id, engine: engine, offersWebStore: webStore != nil, close: { dismiss() },
                                 review: { step = .review($0) }, storeSheet: { step = .webStore($0) })
                     .padding(20)
                     .fixedSize(horizontal: false, vertical: true)
+            case .copying:
+                OtherPersonasProgress()
+            case let .copied(result, versionOffer):
+                OtherPersonasResult(result: result, name: others?.name ?? { _ in "" }) {
+                    if case let (id, engine)? = versionOffer { step = .installed(id, engine) } else { dismiss() }
+                }
             }
         }
         // A plugin that AI wrote shows its sources wider, as wide as the Settings window, so the sheet stays within it.
         .frame(width: isWrittenByAI ? sectionWidth : 480)
         .interactiveDismissDisabled()
+    }
+
+    /// After an install: for a new plugin or a package for one engine, the copies to the Personas checked under Also Install In and their result, then, for a new plugin, the offer of the package for another engine when the plugin asks for one; otherwise the sheet closes. A package for another engine installed from that offer has Also Install In of its own, for the Personas whose copy it can join.
+    private func finish(_ id: PluginID, _ outcome: PluginReviewOutcome) {
+        let versionOffer = outcome == .newPlugin ? plugins.missingEngine(of: id).map { (id, $0) } : nil
+        let reach: OtherPersonaInstall? = switch outcome {
+        case .newPlugin: others
+        case let .enginePackage(joining, engine): others?.forEnginePackage?(joining, engine)
+        case .update: nil
+        }
+        let targets = reach?.ordered(alsoIn) ?? []
+        // The offer's review starts with nothing checked.
+        alsoIn = []
+        if let reach, !targets.isEmpty {
+            step = .copying
+            Task { step = .copied(await reach.copy(id, targets), versionOffer: versionOffer) }
+        } else if case let (id, engine)? = versionOffer {
+            step = .installed(id, engine)
+        } else {
+            dismiss()
+        }
     }
 
     /// Whether the sheet reviews a plugin that AI wrote.
@@ -131,15 +159,24 @@ struct PluginInstallSheet: View {
     }
 }
 
+/// What a review installed: a new plugin, an update, or a package for `engine` that joined the plugin with the manifest identifier `joining`.
+enum PluginReviewOutcome: Equatable {
+    case newPlugin
+    case update
+    case enginePackage(joining: String, engine: EngineKind)
+}
+
 /// The review of one package. For a web extension that matches an installed plugin, the user chooses whether it installs as that plugin's version for an engine or as an update or a separate plugin; for an update of a pair whose versions share the package's identifier, which version it updates.
 private struct PluginReviewView: View {
     @ObservedObject var plugins: PluginManager
     let review: PluginReview
     let personaSentence: String?
     let askForChanges: (() -> Void)?
+    let others: OtherPersonaInstall?
+    @Binding var alsoIn: Set<Persona.ID>
     let close: () -> Void
-    /// The installed plugin's identifier, and whether it is a new plugin rather than an update or a version.
-    let installed: (PluginID, Bool) -> Void
+    /// The installed plugin's identifier, and what the install was.
+    let installed: (PluginID, PluginReviewOutcome) -> Void
     @State private var choice: Choice
     @State private var updateTarget: PluginID?
     /// The sites the user grants: at first all that the manifest asks for, except, in an update or a version, those that the installed version asked for and the user left out.
@@ -155,12 +192,14 @@ private struct PluginReviewView: View {
         case plugin
     }
 
-    init(plugins: PluginManager, review: PluginReview, personaSentence: String?, askForChanges: (() -> Void)?, close: @escaping () -> Void,
-         installed: @escaping (PluginID, Bool) -> Void) {
+    init(plugins: PluginManager, review: PluginReview, personaSentence: String?, askForChanges: (() -> Void)?, others: OtherPersonaInstall?, alsoIn: Binding<Set<Persona.ID>>,
+         close: @escaping () -> Void, installed: @escaping (PluginID, PluginReviewOutcome) -> Void) {
         self.plugins = plugins
         self.review = review
         self.personaSentence = personaSentence
         self.askForChanges = askForChanges
+        self.others = others
+        _alsoIn = alsoIn
         self.close = close
         self.installed = installed
         let choice = (review.engine ?? review.package.suggestedEngine).map(Choice.version) ?? .plugin
@@ -176,6 +215,13 @@ private struct PluginReviewView: View {
     private var joined: InstalledPlugin? {
         guard case .version = choice else { return nil }
         return plugins.plugins.first { $0.id == review.versionOf ?? package.counterpart }
+    }
+
+    /// The other Personas the install can reach: every other one for a new plugin, those whose copy of the joined plugin has no package for another engine for a package for one engine, and none for an update or a refused install.
+    private var reach: OtherPersonaInstall? {
+        guard let others, refusal == nil else { return nil }
+        if let joined { return choiceEngine.flatMap { others.forEnginePackage?(joined.manifest.id.rawValue, $0) } }
+        return target == nil ? others : nil
     }
 
     /// The installed plugin the package updates.
@@ -220,7 +266,7 @@ private struct PluginReviewView: View {
                         .foregroundStyle(.secondary)
                 }
                 if let match, let engine = choiceEngine ?? package.joinableEngines.first {
-                    Text("This may be the \(engine.displayName) version of \u{201C}\(name(of: match))\u{201D}, which runs on \(EngineKind.tabsList(match.engines)) tabs. Arch can show the two as one plugin.", bundle: .module)
+                    Text("This may be the package for \(engine.displayName) of \u{201C}\(name(of: match))\u{201D}, which runs on \(EngineKind.tabsList(match.engines)) tabs. Arch can show the two as one plugin.", bundle: .module)
                         .foregroundStyle(.secondary)
                 }
                 if let target, let warning = otherSourceWarning(for: target) {
@@ -250,6 +296,8 @@ private struct PluginReviewView: View {
                 }
             }
             .padding([.horizontal, .top], 20)
+            // The form scrolls between the header and the buttons, so its edges show where scrolled content ends, as in the AI editors.
+            Divider()
             Form {
                 if let composition {
                     Section(localized("Requests")) {
@@ -260,7 +308,7 @@ private struct PluginReviewView: View {
                     Section {
                         Picker(localized("Install"), selection: $choice) {
                             ForEach(package.joinableEngines, id: \.self) { engine in
-                                Text("Install as the \(engine.displayName) version", bundle: .module).tag(Choice.version(engine))
+                                Text("Install as the package for \(engine.displayName)", bundle: .module).tag(Choice.version(engine))
                             }
                             Text(package.updates == match.id ? localized("Update \u{201C}\(name(of: match))\u{201D}") : localized("Install as a separate plugin")).tag(Choice.plugin)
                         }
@@ -308,6 +356,10 @@ private struct PluginReviewView: View {
                         }
                     }
                 }
+                // A new plugin goes to other Personas, and a package for one engine to those whose copy of the plugin it can join; an update stays in this one.
+                if let reach, !reach.candidates.isEmpty {
+                    AlsoInstallSection(others: reach, manifestIDs: joined == nil ? [manifest.id.rawValue] : [], joinsPlugin: joined != nil, selection: $alsoIn)
+                }
                 Section(localized("Files")) {
                     ForEach(package.files, id: \.self) { path in
                         if composition == nil {
@@ -325,6 +377,7 @@ private struct PluginReviewView: View {
                 }
             }
             .formStyle(.grouped)
+            Divider()
             if let failure {
                 Text(failure)
                     .foregroundStyle(.red)
@@ -370,10 +423,10 @@ private struct PluginReviewView: View {
 
     private var title: String {
         let name = package.manifest.name
-        if let joined, let engine = choiceEngine { return localized("Install the \(engine.displayName) Version of \u{201C}\(self.name(of: joined))\u{201D}?") }
+        if let joined, let engine = choiceEngine { return localized("Install the Package for \(engine.displayName) of \u{201C}\(self.name(of: joined))\u{201D}?") }
         if let target {
             guard let engine = target.pairEngine else { return localized("Update \u{201C}\(name)\u{201D}?") }
-            return localized("Update the \(engine.displayName) Version of \u{201C}\(self.name(of: target))\u{201D}?")
+            return localized("Update the Package for \(engine.displayName) of \u{201C}\(self.name(of: target))\u{201D}?")
         }
         return localized("Install \u{201C}\(name)\u{201D}?")
     }
@@ -386,7 +439,7 @@ private struct PluginReviewView: View {
     /// "The Chromium Version", for a version of a pair, or the plugin's name.
     private func versionTitle(of id: PluginID) -> String {
         guard let plugin = plugins.plugins.first(where: { $0.id == id }) else { return id.rawValue }
-        return plugin.pairEngine.map { localized("The \($0.displayName) Version") } ?? plugin.manifest.name
+        return plugin.pairEngine.map { localized("The Package for \($0.displayName)") } ?? plugin.manifest.name
     }
 
     /// How AI wrote the package, if it did.
@@ -459,13 +512,13 @@ private struct PluginReviewView: View {
                                 siteAccess: package.kind == .script ? siteAccess : .listedSites, network: package.manifest.network)
         let version = joined?.id
         let engine = choiceEngine
-        let isNewPlugin = version == nil && target == nil
+        let outcome: PluginReviewOutcome = if let joined, let engine { .enginePackage(joining: joined.manifest.id.rawValue, engine: engine) } else if target == nil { .newPlugin } else { .update }
         Task {
             if let reason = PluginInstallTouchID.reason(for: grant, pluginName: package.manifest.name) {
                 guard await Self.authorize(reason) else { return }
             }
             do {
-                installed(try plugins.install(package, grant: grant, isEnabled: isEnabled, asVersionOf: version, for: engine), isNewPlugin)
+                installed(try plugins.install(package, grant: grant, isEnabled: isEnabled, asVersionOf: version, for: engine), outcome)
             } catch {
                 failure = error.localizedDescription
             }
@@ -478,159 +531,12 @@ private struct PluginReviewView: View {
     }
 }
 
-/// The review of both versions of another Persona's pair, which install together as one plugin: each version's package, origin, and engine notes, and once the union of their permissions and sites, from which the user leaves sites out. Each version's grant is the part of the chosen grant that its manifest asks for.
-private struct PluginPairReviewView: View {
-    @ObservedObject var plugins: PluginManager
-    let versions: [PluginStagedVersion]
-    let personaSentence: String?
-    let close: () -> Void
-    /// The sites the user grants: at first all that either manifest asks for.
-    @State private var sites: Set<MatchPattern>
-    /// Why the last install failed.
-    @State private var failure: String?
-
-    init(plugins: PluginManager, versions: [PluginStagedVersion], personaSentence: String?, close: @escaping () -> Void) {
-        self.plugins = plugins
-        self.versions = versions
-        self.personaSentence = personaSentence
-        self.close = close
-        _sites = State(initialValue: Set(versions.flatMap(\.package.manifest.sites)))
-    }
-
-    private var manifests: [PluginManifest] { versions.map(\.package.manifest) }
-
-    /// The sites either manifest asks for, each once, in the order the manifests list them.
-    private var allSites: [MatchPattern] {
-        var seen: Set<MatchPattern> = []
-        return manifests.flatMap(\.sites).filter { seen.insert($0).inserted }
-    }
-
-    /// The permissions either manifest asks for, in a fixed order.
-    private var permissions: [PluginPermission] {
-        PluginPermission.allCases.filter { permission in manifests.contains { $0.permissions.contains(permission) } }
-    }
-
-    /// The network hosts either manifest asks for, each once.
-    private var network: [PluginNetworkHost] {
-        var seen: Set<PluginNetworkHost> = []
-        return manifests.flatMap(\.network).filter { seen.insert($0).inserted }
-    }
-
-    /// The summaries of what the manifests ask for besides permissions and sites, each once.
-    private var otherSummaries: [String] {
-        var seen: Set<String> = []
-        return manifests.flatMap { [$0.aiDataSummary, $0.extensionPermissionsSummary].compactMap { $0 } }.filter { seen.insert($0).inserted }
-    }
-
-    private var name: String { versions.first?.package.manifest.name ?? "" }
-
-    var body: some View {
-        let refusal = plugins.pairInstallRefusal(for: versions)
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Install Both Versions of \u{201C}\(name)\u{201D}?", bundle: .module)
-                    .font(.headline)
-                Text("Installs the \(EngineKind.tabsList(Set(versions.map(\.engine)))) versions together as one plugin.", bundle: .module)
-                    .foregroundStyle(.secondary)
-                if let personaSentence {
-                    Text(personaSentence)
-                        .foregroundStyle(.secondary)
-                }
-                if let refusal {
-                    Text(refusal)
-                        .foregroundStyle(.red)
-                }
-            }
-            .padding([.horizontal, .top], 20)
-            Form {
-                ForEach(versions) { version in
-                    Section(localized("The \(version.engine.displayName) Version")) {
-                        Text("Version \(version.package.manifest.version) \(origin(of: version.package)). \(version.package.manifest.summary)", bundle: .module)
-                        ForEach(plugins.engineNotes(of: version.package), id: \.self) { note in
-                            Text(note)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Section(localized("Access")) {
-                    if permissions.isEmpty && allSites.isEmpty && otherSummaries.isEmpty {
-                        Text("None", bundle: .module)
-                    }
-                    ForEach(permissions, id: \.self) { permission in
-                        Text(permission == .network ? localized("Send requests to \(network.map(\.description).joined(separator: ", "))") : permission.browserSummary)
-                    }
-                    ForEach(otherSummaries, id: \.self) { Text($0) }
-                    ForEach(allSites, id: \.self) { site in
-                        Toggle(isOn: Binding(get: { sites.contains(site) }, set: { if $0 { sites.insert(site) } else { sites.remove(site) } })) {
-                            Text(site.accessSummary)
-                            Text(site.description)
-                        }
-                    }
-                }
-                ForEach(versions) { version in
-                    Section(localized("Files of the \(version.engine.displayName) Version")) {
-                        ForEach(version.package.files, id: \.self) { path in
-                            Text(path).font(.system(.body, design: .monospaced))
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            if let failure {
-                Text(failure)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 20)
-            }
-            HStack {
-                Spacer()
-                Button(localized("Cancel"), role: .cancel) {
-                    versions.forEach { plugins.discard($0.package) }
-                    close()
-                }
-                .keyboardShortcut(.cancelAction)
-                if refusal == nil {
-                    Button(localized("Install")) { install(isEnabled: false) }
-                    Button(localized("Install and Enable")) { install(isEnabled: true) }
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding([.horizontal, .bottom], 20)
-        }
-    }
-
-    /// Where a version came from, as the single review's subtitle says it.
-    private func origin(of package: PluginPackage) -> String {
-        switch package.origin {
-        case .bundled: return localized("built into Arch")
-        case let .file(url): return localized("from \(url.lastPathComponent)")
-        case .webStore: return localized("from the Web Store")
-        case let .generated(composition): return localized("written by AI with \(composition.model)")
-        }
-    }
-
-    /// Installs both versions with every permission and network host either asks for and the chosen sites, after Touch ID for a grant of every website as listed or of native apps while the setting asks for it.
-    private func install(isEnabled: Bool) {
-        let grant = PluginGrant(permissions: Set(permissions), sites: allSites.filter(sites.contains), network: network)
-        Task {
-            if let reason = PluginInstallTouchID.reason(for: grant, pluginName: name) {
-                guard (try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false else { return }
-            }
-            do {
-                try plugins.installPair(versions, grant: grant, isEnabled: isEnabled)
-                close()
-            } catch {
-                failure = error.localizedDescription
-            }
-        }
-    }
-}
-
-/// The install sheet's last step for a new plugin that asks for another engine's version: the note, Install <Engine> Version…, which reviews the chosen package in the sheet's place or, with From the Web Store…, puts the store sheet there, Don't Ask Again, which dismisses the note for the engine, and Done, which leaves the note in Settings and on the engine's tabs.
+/// The install sheet's last step for a new plugin that asks for another engine's version: the note, Install Package for <Engine>…, which reviews the chosen package in the sheet's place or, with From the Web Store…, puts the store sheet there, Don't Ask Again, which dismisses the note for the engine, and Done, which leaves the note in Settings and on the engine's tabs.
 private struct VersionLastStep: View {
     @ObservedObject var plugins: PluginManager
     let plugin: PluginID
     let engine: EngineKind
-    /// Whether Install <Engine> Version… offers From the Web Store….
+    /// Whether Install Package for <Engine>… offers From the Web Store….
     let offersWebStore: Bool
     let close: () -> Void
     let review: (PluginReview) -> Void
@@ -676,10 +582,10 @@ private struct VersionLastStep: View {
 
 /// The note of a plugin that asks for the engine's version, such as "It runs on WebKit tabs. Its developer may offer a separate version for Chromium; install it to use “Reader” on Chromium tabs too."
 func versionNote(for plugin: InstalledPlugin, engine: EngineKind) -> String {
-    localized("It runs on \(EngineKind.tabsList(plugin.engines)) tabs. Its developer may offer a separate version for \(engine.displayName); install it to use \u{201C}\(plugin.manifest.name)\u{201D} on \(engine.displayName) tabs too.")
+    localized("It runs on \(EngineKind.tabsList(plugin.engines)) tabs. Its developer may offer a separate package for \(engine.displayName); install it to use \u{201C}\(plugin.manifest.name)\u{201D} on \(engine.displayName) tabs too.")
 }
 
-/// Where Install <Engine> Version… takes the version's package from.
+/// Where Install Package for <Engine>… takes the version's package from.
 enum PackageSource {
     /// A folder or file that the open panel chooses.
     case file
@@ -687,14 +593,14 @@ enum PackageSource {
     case webStore
 }
 
-/// Install <Engine> Version…: a menu with From a File… and From the Web Store…, or a button for the file alone without the store.
+/// Install Package for <Engine>…: a menu with From a File… and From the Web Store…, or a button for the file alone without the store.
 struct InstallVersionMenu: View {
     let engine: EngineKind
     var offersWebStore = true
     let choose: (PackageSource) -> Void
 
     var body: some View {
-        let title = localized("Install \(engine.displayName) Version\u{2026}")
+        let title = localized("Install Package for \(engine.displayName)\u{2026}")
         if offersWebStore {
             Menu(title) {
                 Button(localized("From a File\u{2026}")) { choose(.file) }
@@ -716,7 +622,7 @@ func chooseVersionPackage(of plugin: InstalledPlugin, for engine: EngineKind, in
     panel.canChooseDirectories = true
     panel.allowedContentTypes = plugins.packageTypes(forVersionOf: plugin.id, for: engine)
     let name = plugins.leadVersion(of: plugin.id)?.manifest.name ?? plugin.manifest.name
-    panel.message = localized("Choose the \(engine.displayName) version of \u{201C}\(name)\u{201D}.")
+    panel.message = localized("Choose the package for \(engine.displayName) of \u{201C}\(name)\u{201D}.")
     panel.prompt = localized("Review")
     let finish = { (response: NSApplication.ModalResponse) in
         guard response == .OK, let url = panel.url else { return staged(nil) }

@@ -195,14 +195,19 @@ extension SRGBColor {
 }
 
 /// Resolves the theme of the space with `tint` in the window's appearance and passes it to the views inside, again whenever the system colors change: the views hold resolved colors, which do not follow a new accent color by themselves.
-struct SpaceThemeModifier: ViewModifier {
+public struct SpaceThemeModifier: ViewModifier {
     let tint: SpaceTint
     var isPrivate = false
     @AppStorage(TintStrength.defaultsKey) private var strength = TintStrength.subtle
     @Environment(\.colorScheme) private var colorScheme
     @State private var systemColorChanges = 0
 
-    func body(content: Content) -> some View {
+    public init(tint: SpaceTint, isPrivate: Bool = false) {
+        self.tint = tint
+        self.isPrivate = isPrivate
+    }
+
+    public func body(content: Content) -> some View {
         // Reading the count makes each change run `body` again, which resolves the accent color anew.
         _ = systemColorChanges
         return content
@@ -214,10 +219,12 @@ struct SpaceThemeModifier: ViewModifier {
 }
 
 /// Draws text and icons in the appearance the current space's theme picks for the sidebar.
-struct SidebarAppearance: ViewModifier {
+public struct SidebarAppearance: ViewModifier {
     @Environment(\.spaceTheme) private var theme
 
-    func body(content: Content) -> some View {
+    public init() {}
+
+    public func body(content: Content) -> some View {
         if theme.isPrivate {
             content
                 .foregroundStyle(SpaceTheme.PrivatePalette.primary.color, SpaceTheme.PrivatePalette.secondary.color, SpaceTheme.PrivatePalette.tertiary.color)

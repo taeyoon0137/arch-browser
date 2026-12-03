@@ -14,7 +14,7 @@ final class ExtensionsLocalizationTests: XCTestCase {
         let strings = try koreanStrings(of: "Extensions")
         XCTAssertEqual(strings["Looking for native apps…"], "네이티브 앱 찾는 중…")
         XCTAssertEqual(strings["No engine on this Mac runs web extensions."], "이 Mac에는 웹 확장 프로그램을 실행하는 엔진이 없습니다.")
-        XCTAssertEqual(strings["Only the %@ version gets this access."], "%@ 버전에만 이 권한이 주어집니다.")
+        XCTAssertEqual(strings["Only the package for %@ gets this access."], "%@용 패키지에만 이 권한이 주어집니다.")
     }
 }
 

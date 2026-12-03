@@ -1,7 +1,7 @@
 // The browser import's way into the session: what one profile of another browser brings to the sidebar, the Persona it goes to, and the record of what earlier imports made, which `imports.json` keeps so that importing a profile again adds only what is not there yet. A `Plan` resolves a row against the session's sidebar without changing it, so tests check it without engines; `BrowserSession.addImport(_:to:record:)` applies it.
 import Foundation
 
-/// What one profile of another browser brings to the sidebar: favorites, and spaces with pinned tabs and folders. Import reads it from the browser's files, with web addresses only.
+/// What one profile of another browser brings to the sidebar: favorites, and spaces with pinned tabs and folders, open tabs, and tab groups. Import reads it from the browser's files, with web addresses only.
 public struct SidebarImport {
     public var profile: Profile
     /// The profile's name in its browser, which a new Persona for it takes.
@@ -29,7 +29,7 @@ public struct SidebarImport {
         }
     }
 
-    /// A bookmark or tab that becomes a favorite or a pinned tab.
+    /// A bookmark or tab that becomes a favorite, a pinned tab, or an open tab.
     public struct Item: Equatable {
         /// The browser's ID for the item, which the record keys on, or nil when its file gives none.
         public var sourceID: String?
@@ -46,7 +46,7 @@ public struct SidebarImport {
         }
     }
 
-    /// A folder that becomes a pinned folder. Browser import keeps folders one level deep (bookmark rule 6), so the name is the source folder's path: the record finds a folder by the source folder's ID, and merging by name, used when the record finds none, compares the whole path, which keeps source folders of the same name in different places apart.
+    /// A folder that becomes a pinned folder, or for a tab group a folder of open tabs. Browser import keeps folders one level deep (bookmark rule 6), so the name is the source folder's path: the record finds a folder by the source folder's ID, and merging by name, used when the record finds none, compares the whole path, which keeps source folders of the same name in different places apart.
     public struct Folder: Equatable {
         public var sourceID: String?
         public var name: String
@@ -59,14 +59,22 @@ public struct SidebarImport {
         }
     }
 
-    /// A space of the browser, or the space that takes the profile's bookmark folders.
+    /// A space of the browser, a window of the browser after its first, or the space named after the browser, which takes the profile's bookmark folders, its reading list, and the tabs of its first window.
     public struct SourceSpace: Equatable {
         /// What the record keys the space on.
         public enum Origin: Hashable {
             /// One of the browser's spaces, by the browser's ID for it.
             case space(String)
-            /// The space for the profile's bookmark folders, named after the browser. A row has at most one.
+            /// The space named after the browser, for the profile's bookmark folders, reading list, and first window. A row has at most one.
             case bookmarks
+            /// A window of the browser after its first, by its place among the windows, which takes a space of its own.
+            case window(Int)
+
+            /// Whether the space takes a window's tabs, which the space named after the browser does for the first window.
+            var isWindow: Bool {
+                if case .space = self { return false }
+                return true
+            }
         }
 
         public var origin: Origin
@@ -77,13 +85,19 @@ public struct SidebarImport {
         /// The pinned tabs outside folders, in sidebar order.
         public var pinnedItems: [Item]
         public var folders: [Folder]
+        /// The open tabs outside tab groups, which become the space's tabs below its pinned ones, in the browser's order.
+        public var openItems: [Item]
+        /// The tab groups, which become folders of open tabs.
+        public var openFolders: [Folder]
 
-        public init(origin: Origin, name: String?, tint: SpaceTint?, pinnedItems: [Item], folders: [Folder]) {
+        public init(origin: Origin, name: String?, tint: SpaceTint?, pinnedItems: [Item], folders: [Folder], openItems: [Item] = [], openFolders: [Folder] = []) {
             self.origin = origin
             self.name = name
             self.tint = tint
             self.pinnedItems = pinnedItems
             self.folders = folders
+            self.openItems = openItems
+            self.openFolders = openFolders
         }
     }
 
@@ -101,6 +115,8 @@ public struct SidebarImport {
         /// The spaces made from the row's spaces. A new Persona's Personal space does not count.
         public var spaces = 0
         public var pinnedTabs = 0
+        /// The open tabs added to spaces, inside and outside tab groups' folders.
+        public var openTabs = 0
         public var favorites = 0
         /// The row's favorites that the Persona has already.
         public var presentFavorites = 0
@@ -210,7 +226,7 @@ extension SidebarImport {
             }
         }
 
-        /// The Arch IDs of what a profile brought to one Persona, by the source's IDs: spaces by the browser's space IDs, the bookmarks space on its own, pinned folders by folder IDs, and favorites and pinned tabs by item IDs. A space or folder that an imported one merged into counts as brought; a favorite or pinned tab skipped for its address does not.
+        /// The Arch IDs of what a profile brought to one Persona, by the source's IDs: spaces by the browser's space IDs or, for a window after the first, `window-<n>`, the bookmarks space on its own, pinned folders and tab groups' folders by folder IDs, and favorites, pinned tabs, and open tabs by item IDs. A space or folder that an imported one merged into counts as brought; a favorite or tab skipped for its address does not.
         struct Items: Codable, Equatable {
             var personaID: Persona.ID
             var spaces: [String: UUID] = [:]
@@ -218,9 +234,26 @@ extension SidebarImport {
             var folders: [String: UUID] = [:]
             var favorites: [String: UUID] = [:]
             var pinnedTabs: [String: UUID] = [:]
+            var openTabs: [String: UUID] = [:]
+
+            init(personaID: Persona.ID) {
+                self.personaID = personaID
+            }
+
+            /// Reads an entry that an earlier version wrote without open tabs as having none.
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                personaID = try container.decode(Persona.ID.self, forKey: .personaID)
+                spaces = try container.decode([String: UUID].self, forKey: .spaces)
+                bookmarksSpace = try container.decodeIfPresent(UUID.self, forKey: .bookmarksSpace)
+                folders = try container.decode([String: UUID].self, forKey: .folders)
+                favorites = try container.decode([String: UUID].self, forKey: .favorites)
+                pinnedTabs = try container.decode([String: UUID].self, forKey: .pinnedTabs)
+                openTabs = try container.decodeIfPresent([String: UUID].self, forKey: .openTabs) ?? [:]
+            }
 
             var isEmpty: Bool {
-                spaces.isEmpty && bookmarksSpace == nil && folders.isEmpty && favorites.isEmpty && pinnedTabs.isEmpty
+                spaces.isEmpty && bookmarksSpace == nil && folders.isEmpty && favorites.isEmpty && pinnedTabs.isEmpty && openTabs.isEmpty
             }
 
             /// The IDs among `existing` only.
@@ -231,6 +264,7 @@ extension SidebarImport {
                 items.folders = folders.filter { existing.contains($0.value) }
                 items.favorites = favorites.filter { existing.contains($0.value) }
                 items.pinnedTabs = pinnedTabs.filter { existing.contains($0.value) }
+                items.openTabs = openTabs.filter { existing.contains($0.value) }
                 return items
             }
         }
@@ -258,19 +292,19 @@ extension SidebarImport {
             var savedURL: URL?
         }
 
-        /// The IDs of the Persona's spaces, pinned folders, favorites, and tabs. A recorded item counts only while it is among them, so an item the user removed imports again.
+        /// The IDs of the Persona's spaces, pinned folders, folders of open tabs other than agents', favorites, and tabs. A recorded item counts only while it is among them, so an item the user removed imports again.
         func itemIDs(in personaID: Persona.ID) -> Set<UUID> {
             let spaceIDs = Set(spaces.filter { $0.resolvedPersonaID == personaID }.map(\.id))
             return spaceIDs
-                .union(folders.filter { $0.isPinned && spaceIDs.contains($0.spaceID) }.map(\.id))
+                .union(folders.filter { ($0.isPinned || $0.agentSessionID == nil) && spaceIDs.contains($0.spaceID) }.map(\.id))
                 .union(favorites.filter { $0.resolvedPersonaID == personaID }.map(\.id))
                 .union(tabs.filter { spaceIDs.contains($0.spaceID) }.map(\.id))
         }
     }
 
-    /// What a row adds to the session: its Persona, and the spaces, folders, favorites, and pinned tabs that are not there yet, resolved against the sidebar and the row's record entry without changing either.
+    /// What a row adds to the session: its Persona, and the spaces, folders, favorites, pinned tabs, and open tabs that are not there yet, resolved against the sidebar and the row's record entry without changing either.
     ///
-    /// A recorded item counts while it is in the Persona, wherever the user moved it, and keeps out the source item it came from. Without a recorded item, names and addresses decide: a space merges into one of the Persona's with its name, a folder into an ordinary pinned folder of the space with its name, and favorites and pinned tabs come once per address in the Persona's favorites or in the space's pinned tabs, inside or outside folders, where a pinned tab's saved page counts as well as its current address.
+    /// A recorded item counts while it is in the Persona, wherever the user moved it, and keeps out the source item it came from. Without a recorded item, names and addresses decide: a space merges into one of the Persona's with its name, a folder into an ordinary pinned folder of the space with its name, a tab group into a folder of open tabs of the space with its name, favorites and pinned tabs come once per address in the Persona's favorites or in the space's pinned tabs, inside or outside folders, where a pinned tab's saved page counts as well as its current address, and an open tab comes once per address among all the space's tabs.
     struct Plan {
         /// The Persona to add, for a new destination or for one deleted since the user picked it.
         let newPersona: Persona?
@@ -282,6 +316,8 @@ extension SidebarImport {
         let favorites: [Favorite]
         /// The pinned tabs to open, in sidebar order within each space and folder.
         let pinnedTabs: [PinnedTab]
+        /// The open tabs to add without their pages, in the browser's order within each space and folder.
+        let openTabs: [OpenTab]
         let counts: Counts
         /// The row's entry with the Persona as the last one used and the IDs of what the row brought to it.
         let entry: Record.Entry
@@ -292,6 +328,15 @@ extension SidebarImport {
             let url: URL
             let title: String
             let customTitle: String?
+            let spaceID: UUID
+            let folderID: UUID?
+        }
+
+        /// An open tab to add, which loads its imported address when the user opens it.
+        struct OpenTab: Equatable {
+            let id: UUID
+            let url: URL
+            let title: String
             let spaceID: UUID
             let folderID: UUID?
         }
@@ -314,6 +359,7 @@ extension SidebarImport {
             folders = builder.folders
             favorites = builder.favorites
             pinnedTabs = builder.pinnedTabs
+            openTabs = builder.openTabs
             var counts = builder.counts
             counts.personas = newPersona == nil ? 0 : 1
             self.counts = counts
@@ -332,15 +378,22 @@ extension SidebarImport {
             private(set) var folders: [TabFolder] = []
             private(set) var favorites: [Favorite] = []
             private(set) var pinnedTabs: [PinnedTab] = []
+            private(set) var openTabs: [OpenTab] = []
             private(set) var counts = Counts()
             /// Every space, for the next "Space <n>" name and tint.
             private var allSpaces: [Space]
             /// The Persona's spaces and pinned folders, which imported ones merge into.
             private var personaSpaces: [Space]
             private var pinnedFolders: [TabFolder]
+            /// The Persona's folders of open tabs, other than agents', which imported tab groups merge into.
+            private var openFolders: [TabFolder]
             private var favoriteAddresses: Set<URL>
             /// The addresses pinned in each space, inside or outside folders: each pinned tab's current address and saved page.
             private var pinnedAddresses: [UUID: Set<URL>] = [:]
+            /// The addresses of each space's tabs, pinned or not: each tab's current address and a pinned tab's saved page.
+            private var tabAddresses: [UUID: Set<URL>] = [:]
+            /// The addresses open in the spaces that windows went to, the space named after the browser and each window's space: of tabs not pinned, and of open tabs an import brought that the user pinned since. A window's place among the windows changes when the user closes an earlier one, so importing again can map it to another window's space; a tab whose address is open in any of them is left out.
+            private var windowTabAddresses: Set<URL> = []
 
             init(personaID: Persona.ID, recorded: Record.Items?, in sidebar: Sidebar) {
                 self.personaID = personaID
@@ -349,10 +402,16 @@ extension SidebarImport {
                 let personaSpaces = sidebar.spaces.filter { $0.resolvedPersonaID == personaID }
                 self.personaSpaces = personaSpaces
                 pinnedFolders = sidebar.folders.filter { folder in folder.isPinned && personaSpaces.contains { $0.id == folder.spaceID } }
+                openFolders = sidebar.folders.filter { folder in !folder.isPinned && folder.agentSessionID == nil && personaSpaces.contains { $0.id == folder.spaceID } }
                 favoriteAddresses = Set(sidebar.favorites.filter { $0.resolvedPersonaID == personaID }.map(\.url))
-                for tab in sidebar.tabs where tab.isPinned {
-                    pinnedAddresses[tab.spaceID, default: []].formUnion([tab.url, tab.savedURL].compactMap { $0 })
+                for tab in sidebar.tabs {
+                    let addresses = [tab.url, tab.savedURL].compactMap { $0 }
+                    tabAddresses[tab.spaceID, default: []].formUnion(addresses)
+                    if tab.isPinned { pinnedAddresses[tab.spaceID, default: []].formUnion(addresses) }
                 }
+                let windowSpaceIDs = Set([made.bookmarksSpace].compactMap { $0 } + made.spaces.filter { $0.key.hasPrefix(Self.windowKeyPrefix) }.map(\.value))
+                let importedTabIDs = Set(made.openTabs.values)
+                windowTabAddresses = Set(sidebar.tabs.filter { tab in windowSpaceIDs.contains(tab.spaceID) && (!tab.isPinned || importedTabIDs.contains(tab.id)) }.compactMap(\.url))
             }
 
             mutating func addFavorites(_ items: [Item]) {
@@ -368,22 +427,85 @@ extension SidebarImport {
                 }
             }
 
-            /// Adds the space's pinned tabs and folders to its recorded space, or else to one of the Persona's with its name, or else to a new space. Like a folder, a new space is made only once a pinned tab or folder goes into it, so that a space with nothing left to add does not come back empty after the user deleted it and its tabs and folders moved to another space.
+            /// Adds the space's pinned tabs and folders, then its open tabs and tab groups, to its recorded space, or else to one of the Persona's with its name, or else to a new space. Like a folder, a new space is made only once a tab or folder goes into it, so that a space with nothing left to add does not come back empty after the user deleted it and its tabs and folders moved to another space.
             mutating func add(_ source: SourceSpace) {
                 let recordedID: UUID?
                 switch source.origin {
                 case .space(let id): recordedID = made.spaces[id]
                 case .bookmarks: recordedID = made.bookmarksSpace
+                case .window(let index): recordedID = made.spaces[Self.windowKey(index)]
                 }
                 let space = personaSpaces.first { $0.id == recordedID } ?? source.name.flatMap { name in personaSpaces.first { $0.name == name } } ?? newSpace(for: source)
                 let items = itemsToPin(source.pinnedItems, in: space.id)
                 if !items.isEmpty { make(space) }
                 pin(items, in: space.id, folderID: nil)
                 source.folders.forEach { add($0, to: space) }
+                let isWindow = source.origin.isWindow
+                let originKey = Self.recordKey(of: source.origin)
+                let openItems = itemsToOpen(source.openItems, in: space.id, acrossWindows: isWindow)
+                if !openItems.isEmpty { make(space) }
+                open(openItems, in: space.id, folderID: nil, originKey: originKey)
+                source.openFolders.forEach { addGroup($0, to: space, acrossWindows: isWindow, originKey: originKey) }
                 guard personaSpaces.contains(where: { $0.id == space.id }) else { return }
                 switch source.origin {
                 case .space(let id): made.spaces[id] = space.id
                 case .bookmarks: made.bookmarksSpace = space.id
+                case .window(let index): made.spaces[Self.windowKey(index)] = space.id
+                }
+            }
+
+            private static let windowKeyPrefix = "window-"
+
+            /// The key of a source space for an open tab without a source ID: the browser's space ID, `bookmarks`, or `window-<n>`.
+            private static func recordKey(of origin: SourceSpace.Origin) -> String {
+                switch origin {
+                case .space(let id): return id
+                case .bookmarks: return "bookmarks"
+                case .window(let index): return windowKey(index)
+                }
+            }
+
+            /// The record's key for a window's space.
+            private static func windowKey(_ index: Int) -> String {
+                "\(windowKeyPrefix)\(index)"
+            }
+
+            /// Adds a tab group's tabs to its recorded folder, wherever in the Persona the user moved it, or else to a folder of open tabs of the space with its name, or else to a new one when any are left to add, making the space for it if need be.
+            private mutating func addGroup(_ source: Folder, to space: Space, acrossWindows: Bool, originKey: String) {
+                let recordedID = source.sourceID.flatMap { made.folders[$0] }
+                var folder = openFolders.first { $0.id == recordedID } ?? openFolders.first { $0.spaceID == space.id && $0.name == source.name }
+                let items = itemsToOpen(source.items, in: folder?.spaceID ?? space.id, acrossWindows: acrossWindows)
+                if folder == nil, !items.isEmpty {
+                    make(space)
+                    let created = TabFolder(spaceID: space.id, name: source.name, isPinned: false)
+                    openFolders.append(created)
+                    folders.append(created)
+                    folder = created
+                }
+                guard let folder else { return }
+                if let id = source.sourceID { made.folders[id] = folder.id }
+                open(items, in: folder.spaceID, folderID: folder.id, originKey: originKey)
+            }
+
+            /// The open items that are neither recorded nor among the space's tabs already, nor earlier in the row. For a window, also those not open in any space that windows went to.
+            private mutating func itemsToOpen(_ items: [Item], in spaceID: UUID, acrossWindows: Bool) -> [Item] {
+                var kept: [Item] = []
+                for item in items {
+                    guard item.sourceID.flatMap({ made.openTabs[$0] }) == nil, !acrossWindows || !windowTabAddresses.contains(item.url),
+                          tabAddresses[spaceID, default: []].insert(item.url).inserted else { continue }
+                    if acrossWindows { windowTabAddresses.insert(item.url) }
+                    kept.append(item)
+                }
+                return kept
+            }
+
+            private mutating func open(_ items: [Item], in spaceID: UUID, folderID: UUID?, originKey: String) {
+                for item in items {
+                    let tab = OpenTab(id: UUID(), url: item.url, title: item.customTitle ?? item.title, spaceID: spaceID, folderID: folderID)
+                    openTabs.append(tab)
+                    counts.openTabs += 1
+                    // A tab without a source ID, as a session file's, is recorded by its source space and address, so that a later import knows it as one an import brought, and the same address in two source spaces keeps two entries.
+                    made.openTabs[item.sourceID ?? "address:\(originKey):\(item.url.absoluteString)"] = tab.id
                 }
             }
 
@@ -431,6 +553,7 @@ extension SidebarImport {
                 var kept: [Item] = []
                 for item in items {
                     guard item.sourceID.flatMap({ made.pinnedTabs[$0] }) == nil, pinnedAddresses[spaceID, default: []].insert(item.url).inserted else { continue }
+                    tabAddresses[spaceID, default: []].insert(item.url)
                     kept.append(item)
                 }
                 return kept

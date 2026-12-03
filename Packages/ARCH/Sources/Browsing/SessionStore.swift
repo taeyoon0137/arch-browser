@@ -282,8 +282,13 @@ final class SessionStore {
     private let seal: SessionStateSeal
 
     init(directory: URL, seal: SessionStateSeal) {
-        fileURL = directory.appendingPathComponent("session.json")
+        fileURL = Self.fileURL(in: directory)
         self.seal = seal
+    }
+
+    /// The session file in the profile folder `directory`.
+    static func fileURL(in directory: URL) -> URL {
+        directory.appendingPathComponent("session.json")
     }
 
     /// Where `load()` sets aside a file that does not decode.

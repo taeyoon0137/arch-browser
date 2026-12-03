@@ -54,6 +54,12 @@ import Testing
         #expect(home.folders.map { $0.items.map(\.title) } == [["Two"], ["Three"]])
         #expect(profiles[0].favorites.map(\.title) == ["Named", "Untitled Page"])
         #expect(profiles[0].favorites.allSatisfy { $0.customTitle == nil })
+        // The unpinned container's tabs come in as the space's open tabs; an empty one brings no open space.
+        #expect(profiles[0].openSpaces.map(\.origin) == [.space("home")])
+        #expect(profiles[0].openSpaces.first?.name == "Home")
+        #expect(profiles[0].openSpaces.first?.openItems.map(\.sourceID) == ["today"])
+        #expect(profiles[0].openSpaces.first?.pinnedItems.isEmpty == true)
+        #expect(profiles[1].openSpaces.isEmpty)
 
         let work = try #require(profiles[1].spaces.first)
         #expect(work.name == nil)
@@ -96,6 +102,7 @@ import Testing
         let data = try SidebarItems.file(containers: [["items": items, "spaces": SidebarItems.flat([space])]])
         let read = try #require(SidebarFile(data: data)?.profiles.first?.spaces.first)
         #expect(read.pinnedItems.map(\.title) == ["Tab"])
+        #expect(SidebarFile(data: data)?.profiles.first?.openSpaces.first?.openItems.map(\.title) == ["Today"])
     }
 
     @Test func spacesWithoutAPinnedContainerCannotBeRead() throws {

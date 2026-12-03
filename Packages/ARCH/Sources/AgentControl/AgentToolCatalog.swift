@@ -368,7 +368,7 @@ public enum AgentToolCatalog {
         AgentTool("guide", .reads, [], "Returns Arch's guide for agents, or one of its topics.", [
             AgentToolParameter("topic", .choice(AgentGuideTopic.allCases.map(\.rawValue)), "A topic; the guide itself when absent."),
         ]),
-        AgentTool("list_sidebar", .reads, [.waitsForUser], "Lists the user's own tabs and folders in the allowed spaces as the sidebar shows them: each space's pinned and open lists, folders with their handles (f1, f2) and nested contents, and tabs with handles, titles, and addresses. An outside client's first sidebar call asks the user once. Agent folders and private tabs are left out.", [
+        AgentTool("list_sidebar", .reads, [.waitsForUser], "Lists the user's own tabs and folders in the allowed spaces as the sidebar shows them: each space's pinned and open lists, folders with their handles (f1, f2) and nested contents, and tabs with handles, titles, and addresses. The sidebar's names differ from these tools': the user's Pinned Tabs, the grid at the top, are the favorites here, and each space's Favorite Tabs are its pinned list. An outside client's first sidebar call asks the user once. Agent folders and private tabs are left out.", [
             AgentToolParameter("space", .string, "A space handle from list_spaces; every allowed space when absent."),
         ]),
         AgentTool("move_tab", .interacts, [.waitsForUser], "Moves one of the user's tabs from list_sidebar, or one of your own agent tabs, which then becomes the user's tab outside your agent folder: next to another tab (before or after), into a folder, or to the end of a space's pinned or open list; pinned alone pins or unpins it in place.", [

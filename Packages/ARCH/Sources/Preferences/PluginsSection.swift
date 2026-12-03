@@ -3,12 +3,13 @@
 // Check for Updates appears for Personas with store extensions. The section checks once per Persona per run when shown and displays the time or failure.
 // A newer version offers Review Update… in its plugin section. New Feature with AI… appears when a provider can write a plugin for review.
 // Installed plugins can be removed. A failed `plugins.json` write shows its reason and Try Again. An installed plugin's permissions and sites each have Revoke.
-// Two web extension versions of one extension share a section, with a row for each. An unpaired version offers Join With… and Install <Engine> Version….
+// Two web extension versions of one extension share a section, with a row for each. An unpaired version offers Join With… and Install Package for <Engine>….
 // The latter menu offers From a File… and From the Web Store…. Extensions that may reach native apps list those apps and their Arch requirements (`NativeAppGuide`).
 import AI
 import AppKit
 import ARCHEngine
 import Browsing
+import Combine
 import Extensions
 import Plugins
 import SwiftUI
@@ -25,13 +26,116 @@ struct PluginsRequest: Equatable {
     let persona: Persona.ID
     let space: Space.ID?
     let action: Action
+    /// The other Personas that the review checks under Also Install In, as for an extension a browser import brings to several.
+    var alsoIn: [Persona.ID] = []
 }
 
-/// The request Settings ▸ Plugins has yet to answer, which the Settings window sets.
+/// The request Settings ▸ Plugins has yet to answer, which the Settings window sets, the requests waiting behind it, and the one whose sheet shows.
 @MainActor
 final class PluginsRequests: ObservableObject {
     static let shared = PluginsRequests()
-    @Published var pending: PluginsRequest?
+    @Published private(set) var pending: PluginsRequest?
+    /// Requests that wait for `pending` to be answered, oldest first, such as the store sheets for the extensions a browser import brings: each becomes `pending` as the one before it is answered, and its list answers it once the sheet before it has closed.
+    @Published private(set) var queued: [PluginsRequest] = []
+    /// The request whose sheet or open panel a list shows, from when the list starts answering it until the list is no longer busy. While it is set the section shows no other Persona, so that the next request does not replace the list before its sheet counts as busy.
+    @Published private(set) var answering: PluginsRequest?
+    /// Whether `answering` came from the waiting requests rather than from the user, which lets its sheet skip the rest.
+    private(set) var answeringIsQueued = false
+    /// The requests the user started that have not been answered yet, pending or put back behind another, which Skip Remaining and closing the Settings window keep.
+    private var started: [PluginsRequest] = []
+    private var personasSubscription: AnyCancellable?
+
+    /// Drops the requests for Personas that `personas` no longer lists, whether or not Settings shows.
+    func follow(_ personas: some Publisher<[Persona], Never>) {
+        personasSubscription = personas.sink { [weak self] in self?.dropRequests(keeping: Set($0.map(\.id))) }
+    }
+
+    /// Adds `requests` after the ones waiting, leaving out any already pending, shown, or waiting, and makes the first `pending` when none is.
+    func enqueue(_ requests: [PluginsRequest]) {
+        for request in requests where !isKnown(request) { queued.append(request) }
+        if pending == nil { takeNext() }
+    }
+
+    /// Ends the pending request as its list answers it, and makes the next waiting one pending.
+    func takeNext() {
+        pending = queued.isEmpty ? nil : queued.removeFirst()
+    }
+
+    /// Starts answering `request`, the pending one, after its list has set up its sheet or open panel: marks it shown, then makes the next waiting one pending.
+    func beginAnswering(_ request: PluginsRequest) {
+        answeringIsQueued = !started.contains(request)
+        started.removeAll { $0 == request }
+        answering = request
+        takeNext()
+    }
+
+    /// Drops `request`, the pending one, which its list cannot answer, as a version request whose plugin is gone, and makes the next waiting one pending. A request the user started is no longer kept.
+    func abandon(_ request: PluginsRequest) {
+        started.removeAll { $0 == request }
+        if pending == request { takeNext() }
+    }
+
+    /// Ends the answer that `beginAnswering` started, once its list is no longer busy.
+    func endAnswering() {
+        answeringIsQueued = false
+        answering = nil
+    }
+
+    /// Makes `request`, which the user just started, pending at once. A request it displaces goes back to the front of the waiting ones, so that it still comes after, and one the user started stays the user's. The same request already shown or pending is not asked again, and one waiting moves up instead of showing twice.
+    func request(_ request: PluginsRequest) {
+        guard request != answering, request != pending else { return }
+        queued.removeAll { $0 == request }
+        if let displaced = pending { queued.insert(displaced, at: 0) }
+        if !started.contains(request) { started.append(request) }
+        pending = request
+    }
+
+    /// The waiting requests that Skip Remaining drops: those not started by the user, the pending one among them.
+    var skippableCount: Int {
+        ([pending].compactMap { $0 } + queued).filter { !started.contains($0) }.count
+    }
+
+    /// Drops the waiting requests that the user did not start, pending or queued, for Skip Remaining in a sheet that a waiting request opened and when the Settings window closes. Each store request dropped reports its end, as its sheet's close would.
+    func skipQueued() {
+        drop { !started.contains($0) }
+    }
+
+    /// Drops the requests for Personas that are gone, waiting or pending, and makes the next waiting one pending in place of a dropped one. Each store request dropped reports its end.
+    func dropRequests(keeping personas: Set<Persona.ID>) {
+        drop { !personas.contains($0.persona) }
+    }
+
+    private func drop(where shouldDrop: (PluginsRequest) -> Bool) {
+        // Decided once for every request, before any list changes, since the predicate may read those lists.
+        let dropped = ([pending].compactMap { $0 } + queued).filter(shouldDrop)
+        let goneStarted = started.filter(shouldDrop)
+        guard !dropped.isEmpty || !goneStarted.isEmpty else { return }
+        queued.removeAll { dropped.contains($0) }
+        started.removeAll { goneStarted.contains($0) }
+        if let pending, dropped.contains(pending) { takeNext() }
+        for request in dropped { Self.reportEnd(of: request) }
+    }
+
+    /// Posts `BrowserSession.webStoreInstallDidEndNotification` for a store request that ends without its sheet, so that those waiting for it, as onboarding's copies to other Personas, stop waiting.
+    static func reportEnd(of request: PluginsRequest) {
+        guard case let .installFromWebStore(id) = request.action else { return }
+        NotificationCenter.default.post(name: BrowserSession.webStoreInstallDidEndNotification, object: nil, userInfo: ["storeID": id, "persona": request.persona])
+    }
+
+    private func isKnown(_ request: PluginsRequest) -> Bool {
+        request == answering || request == pending || queued.contains(request)
+    }
+}
+
+/// What keeps a plugin list busy, so that a request waits and the section shows no other Persona: a review or store sheet, New Feature with AI…, an open panel or its staging, a store sheet that a request started until its close is reported, and Install in Other Personas….
+struct PluginListActivity {
+    var showsSheet = false
+    var isComposing = false
+    var isChoosing = false
+    var awaitsStoreClose = false
+    var installsElsewhere = false
+
+    var isBusy: Bool { showsSheet || isComposing || isChoosing || awaitsStoreClose || installsElsewhere }
 }
 
 /// With two or more Personas, a picker chooses whose plugins the section shows. The list scrolls in a section of fixed height.
@@ -76,14 +180,15 @@ struct PluginsSection: View {
         // The AI section's height, so that the review sheet, 520 points tall, stays within the window.
         .frame(width: sectionWidth, height: 540)
         .onReceive(session.$personas) { personas = $0 }
-        // The publisher sends a request before `pending` holds it.
-        .onReceive(PluginsRequests.shared.$pending) { showPersona(of: $0) }
-        .onChange(of: listIsBusy) { showPersona(of: PluginsRequests.shared.pending) }
+        // The publishers send a value before the model holds it.
+        .onReceive(PluginsRequests.shared.$pending) { showPersona(of: $0, answering: PluginsRequests.shared.answering) }
+        .onReceive(PluginsRequests.shared.$answering) { showPersona(of: PluginsRequests.shared.pending, answering: $0) }
+        .onChange(of: listIsBusy) { showPersona(of: PluginsRequests.shared.pending, answering: PluginsRequests.shared.answering) }
     }
 
-    /// Shows the Persona of a request for another one, whose list then answers it, once the shown list is not busy, so that switching lists closes none of its sheets.
-    private func showPersona(of request: PluginsRequest?) {
-        guard let request, request.persona != personaID, !listIsBusy, session.personas.contains(where: { $0.id == request.persona }) else { return }
+    /// Shows the Persona of a request for another one, whose list then answers it, once no list answers a request and the shown list is not busy, so that switching lists closes none of its sheets.
+    private func showPersona(of request: PluginsRequest?, answering: PluginsRequest?) {
+        guard let request, answering == nil, request.persona != personaID, !listIsBusy, session.personas.contains(where: { $0.id == request.persona }) else { return }
         personaID = request.persona
     }
 
@@ -105,6 +210,8 @@ private struct PluginList: View {
     @ObservedObject private var aiSettings = AIService.shared.settings
     /// The install sheet: a staged package's review, or the store sheet.
     @State private var sheet: InstallSheet?
+    /// The extension identifier of the store sheet a request started, which its close reports.
+    @State private var requestedStoreID: String?
     /// Whether the sheet of New Feature with AI shows.
     @State private var isComposing = false
     /// Whether an open panel shows or the package it chose is staging, whose review would replace a sheet shown meanwhile.
@@ -113,14 +220,20 @@ private struct PluginList: View {
     @State private var failure: String?
 
     /// Whether a sheet of the list shows, or an open panel or its staging is under way, which a request waits for.
-    private var isBusy: Bool { sheet != nil || isComposing || isChoosing }
+    /// A store sheet that a request started counts until its close is reported, so that the next request's sheet does not take the identifier that the close reports.
+    private var isBusy: Bool {
+        PluginListActivity(showsSheet: sheet != nil, isComposing: isComposing, isChoosing: isChoosing, awaitsStoreClose: requestedStoreID != nil,
+                           installsElsewhere: installingElsewhere != nil).isBusy
+    }
+    /// The plugin whose Install in Other Personas… sheet shows, which keeps the list busy like its other sheets.
+    @State private var installingElsewhere: InstalledPlugin?
 
-    /// How the install sheet starts, with the sentence of its review that names the Persona.
+    /// How the install sheet starts, with the sentence of its review that names the Persona and the other Personas checked under Also Install In.
     private struct InstallSheet: Identifiable {
         let id = UUID()
         let start: PluginInstallSheet.Start
         let personaSentence: String?
-        var target: PluginManager?
+        var alsoIn: [Persona.ID] = []
     }
 
     var body: some View {
@@ -167,8 +280,14 @@ private struct PluginList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .sheet(item: $sheet) { sheet in
-            PluginInstallSheet(plugins: sheet.target ?? plugins, start: sheet.start, personaSentence: sheet.personaSentence, webStore: session.webStore)
+        .sheet(item: $installingElsewhere) { plugin in
+            InstallInPersonasSheet(others: OtherPersonaInstall(session: session, source: personaID), plugin: plugin,
+                                   manifestIDs: ([plugin] + plugins.plugins.filter { $0.id == plugin.counterpart }).map(\.manifest.id.rawValue))
+        }
+        .sheet(item: $sheet, onDismiss: endStoreRequest) { sheet in
+            PluginInstallSheet(plugins: plugins, start: sheet.start, personaSentence: sheet.personaSentence, webStore: session.webStore,
+                               others: OtherPersonaInstall(session: session, source: personaID), alsoIn: sheet.alsoIn)
+                .safeAreaInset(edge: .bottom, spacing: 0) { SkipQueuedRow(requests: PluginsRequests.shared) }
         }
         // Each Persona's list is a view of its own, so this runs as the section first shows the Persona, which the installer checks once in the run. The installer records the outcome, which `UpdateCheckRow` shows.
         .onAppear {
@@ -177,15 +296,22 @@ private struct PluginList: View {
         // A request waits while the list is busy. The publisher sends a request before `pending` holds it.
         .onReceive(PluginsRequests.shared.$pending) { answer($0) }
         .onChange(of: isBusy, initial: true) { listIsBusy = $1 }
-        .onChange(of: isBusy) { answer(PluginsRequests.shared.pending) }
+        .onChange(of: isBusy) {
+            if !isBusy, PluginsRequests.shared.answering?.persona == personaID { PluginsRequests.shared.endAnswering() }
+            answer(PluginsRequests.shared.pending)
+        }
+        // A list that goes away with its Persona answers nothing more. Its store sheet may close without `onDismiss`, so the close is reported here.
+        .onDisappear {
+            if PluginsRequests.shared.answering?.persona == personaID { PluginsRequests.shared.endAnswering() }
+            if requestedStoreID != nil { endStoreRequest() }
+        }
         ForEach(plugins.pendingSyncItems) { item in
             SyncedPluginRow(session: session, sync: session.pluginSync, plugins: plugins, item: item,
                             isBusy: isBusy, choosePackage: { choosePackage(for: item) })
         }
         ForEach(plugins.plugins.filter { plugins.leadVersion(of: $0.id)?.id == $0.id }) { plugin in
             PluginSection(session: session, plugins: plugins, personaID: personaID, plugin: plugin, reviewUpdate: reviewUpdate(of:),
-                          installVersion: { installVersion(of: $0, for: $1, from: $2, space: nil) },
-                          installAnotherPersona: { copy($0, to: $1) })
+                          installVersion: { installVersion(of: $0, for: $1, from: $2, space: nil) }, installInOtherPersonas: { installingElsewhere = $0 })
                 .id(plugin.id)
         }
     }
@@ -196,48 +322,32 @@ private struct PluginList: View {
         // After the window shows the section, and outside the request's own publishing.
         DispatchQueue.main.async {
             guard PluginsRequests.shared.pending == request, !isBusy else { return }
-            PluginsRequests.shared.pending = nil
+            // The sheet or open panel is set up first, so that the list counts as busy before the next request becomes pending.
             switch request.action {
             case let .installVersion(id, engine):
-                guard let plugin = plugins.leadVersion(of: id) else { return }
+                guard let plugin = plugins.leadVersion(of: id) else { return PluginsRequests.shared.abandon(request) }
                 proxy.scrollTo(plugin.id, anchor: .top)
                 installVersion(of: plugin, for: engine, from: .file, space: request.space)
             case let .installFromWebStore(id):
-                showSheet(.webStore(WebStoreStart(text: id, startsAtOnce: true)), space: request.space)
+                showSheet(.webStore(WebStoreStart(text: id, startsAtOnce: true)), space: request.space, alsoIn: request.alsoIn)
+                requestedStoreID = id
             }
+            PluginsRequests.shared.beginAnswering(request)
         }
+    }
+
+    /// Reports that the store sheet a request started closed, whether it installed the extension or not.
+    private func endStoreRequest() {
+        guard let id = requestedStoreID else { return }
+        requestedStoreID = nil
+        NotificationCenter.default.post(name: BrowserSession.webStoreInstallDidEndNotification, object: nil, userInfo: ["storeID": id, "persona": personaID])
     }
 
     /// Shows the install sheet, whose review names the Persona with `space`, the tab's or the window's for a request, or alone for a start in this section.
-    private func showSheet(_ start: PluginInstallSheet.Start, space: Space.ID?) {
+    private func showSheet(_ start: PluginInstallSheet.Start, space: Space.ID?, alsoIn: [Persona.ID] = []) {
         let space = space.flatMap { id in session.spaces.first { $0.id == id } }
-        sheet = InstallSheet(start: start, personaSentence: PluginInstallSheet.personaSentence(persona: personaID, space: space, among: session.personas))
+        sheet = InstallSheet(start: start, personaSentence: PluginInstallSheet.personaSentence(persona: personaID, space: space, among: session.personas), alsoIn: alsoIn)
         failure = nil
-    }
-
-    /// Stages only the package files in the chosen Persona, then opens that Persona's normal install review; for a pair, both versions, with their proofs, for one review that installs them together.
-    private func copy(_ plugin: InstalledPlugin, to persona: Persona.ID) {
-        let pair = plugins.pairForCopy(of: plugin.id)
-        let package = pair == nil ? plugins.packageForCopy(of: plugin.id) : nil
-        guard pair != nil || package != nil, session.personas.contains(where: { $0.id == persona }) else { return }
-        let target = session.plugins(in: persona)
-        isChoosing = true
-        Task {
-            do {
-                let start: PluginInstallSheet.Start
-                if let pair {
-                    start = .pairReview(try await target.stage(pair))
-                } else if let package {
-                    start = .review(PluginReview(package: try await target.stage(package)))
-                } else {
-                    return
-                }
-                sheet = InstallSheet(start: start,
-                                     personaSentence: PluginInstallSheet.personaSentence(persona: persona, space: nil, among: session.personas), target: target)
-                failure = nil
-            } catch { failure = error.localizedDescription }
-            isChoosing = false
-        }
     }
 
     /// Review Update…: the store sheet downloads the update that the last check found and puts its review in its place.
@@ -245,7 +355,7 @@ private struct PluginList: View {
         showSheet(.webStore(WebStoreStart(update: plugin, startsAtOnce: true)), space: nil)
     }
 
-    /// Install <Engine> Version…: asks for the package with an open panel on the Settings window, or in the store sheet, then reviews it as the plugin's version for the engine.
+    /// Install Package for <Engine>…: asks for the package with an open panel on the Settings window, or in the store sheet, then reviews it as the plugin's version for the engine.
     private func installVersion(of plugin: InstalledPlugin, for engine: EngineKind, from source: PackageSource, space: Space.ID?) {
         guard source == .file else { return showSheet(.webStore(WebStoreStart(versionOf: plugin.id, engine: engine)), space: space) }
         isChoosing = true
@@ -348,7 +458,7 @@ private struct SyncedPluginRow: View {
     }
 }
 
-/// The plugin's switch with its summary, its grant, a newer version from the Web Store with Review Update…, its settings, which work while it is on, Reload Matching Tabs for a plugin with page scripts, which start with each page's next load, and Remove… for an installed plugin. An unpaired web extension plugin adds Install <Engine> Version…, a menu with From a File… and From the Web Store…, for each engine that runs extensions but not the plugin while the plugin runs on another, and Join With… while another unpaired one is installed and every engine that a pair divides runs web extensions on this Mac. A pair has one switch for both versions, a row for each version with its access, where it runs, why it is off or could not start, and Remove Version…, Separate Versions unless its versions share an identifier, and Remove…, which removes both. The footer says where the plugin came from, on which engines' tabs a web extension runs, why the plugin cannot run on this Mac, if it cannot, why the manager switched it off, if it did, while it is on, why it could not start on an engine, for a web extension whose grant has `nativeMessaging`, its native app lines, and, while it asks for another engine's version, the note with Install <Engine> Version… and Dismiss.
+/// The plugin's switch with its summary, its grant, a newer version from the Web Store with Review Update…, its settings, which work while it is on, Reload Matching Tabs for a plugin with page scripts, which start with each page's next load, and Remove… for an installed plugin. An unpaired web extension plugin adds Install Package for <Engine>…, a menu with From a File… and From the Web Store…, for each engine that runs extensions but not the plugin while the plugin runs on another, and Join With… while another unpaired one is installed and every engine that a pair divides runs web extensions on this Mac. A pair has one switch for both versions, a row for each version with its access, where it runs, why it is off or could not start, and Remove Package…, Separate Packages unless its versions share an identifier, and Remove…, which removes both. The footer says where the plugin came from, on which engines' tabs a web extension runs, why the plugin cannot run on this Mac, if it cannot, why the manager switched it off, if it did, while it is on, why it could not start on an engine, for a web extension whose grant has `nativeMessaging`, its native app lines, and, while it asks for another engine's version, the note with Install Package for <Engine>… and Dismiss.
 private struct PluginSection: View {
     let session: BrowserSession
     @ObservedObject var plugins: PluginManager
@@ -357,7 +467,8 @@ private struct PluginSection: View {
     /// Review Update… of the plugin or of a version of the pair.
     let reviewUpdate: (PluginID) -> Void
     let installVersion: (InstalledPlugin, EngineKind, PackageSource) -> Void
-    let installAnotherPersona: (InstalledPlugin, Persona.ID) -> Void
+    /// Install in Other Personas…, whose sheet the list shows.
+    let installInOtherPersonas: (InstalledPlugin) -> Void
     /// Why the last change to a setting, the removal, or a separation failed.
     @State private var failure: String?
     @State private var isConfirmingRemoval = false
@@ -388,7 +499,7 @@ private struct PluginSection: View {
         let canJoin = !isPair && plugin.kind == .webExtension && !joinCandidates.isEmpty
         let separable = versions.first { $0.id != plugin.id }.map { $0.manifest.id != plugin.manifest.id } ?? false
         let removable = plugin.origin != .bundled
-        let copyable = (plugins.packageForCopy(of: plugin.id) != nil || plugins.pairForCopy(of: plugin.id) != nil) && session.personas.contains { $0.id != personaID }
+        let copyable = (plugins.packageForCopy(of: plugin.id) != nil || plugins.pairForCopy(of: plugin.id) != nil) && !session.pluginInstallTargets(besides: personaID).isEmpty
         Section {
             Toggle(isOn: Binding(get: { versions.contains(where: \.isEnabled) }, set: { plugins.setEnabled($0, for: plugin.id) })) {
                 Text(plugin.manifest.name)
@@ -419,11 +530,7 @@ private struct PluginSection: View {
             if reloadable || !versionEngines.isEmpty || canJoin || separable || removable || copyable || plugin.manifest.settingsPage != nil {
                 CommandRowLayout {
                     if copyable {
-                        Menu(localized("Install in Another Persona")) {
-                            ForEach(session.personas.filter { $0.id != personaID }) { target in
-                                Button("\(target.name)…") { installAnotherPersona(plugin, target.id) }
-                            }
-                        }
+                        Button(localized("Install in Other Personas\u{2026}")) { installInOtherPersonas(plugin) }
                     }
                     if plugin.kind == .script, plugin.manifest.settingsPage != nil {
                         Button(localized("Open Settings…")) {
@@ -446,7 +553,7 @@ private struct PluginSection: View {
                             .sheet(isPresented: $isJoining) { JoinSheet(plugins: plugins, plugin: plugin, candidates: joinCandidates) }
                     }
                     if separable {
-                        Button(localized("Separate Versions")) {
+                        Button(localized("Separate Packages")) {
                             do {
                                 try plugins.separate(plugin.id)
                             } catch {
@@ -458,7 +565,7 @@ private struct PluginSection: View {
                         Button(localized("Remove\u{2026}"), role: .destructive) { isConfirmingRemoval = true }
                             .windowCard(isPresented: $isConfirmingRemoval, card: {
                                 .confirm(title: localized("Remove \u{201C}\(plugin.manifest.name)\u{201D}?"),
-                                         message: isPair ? localized("Both versions\u{2019} files, storage, and saved secrets in this Persona are deleted.") : localized("Its files, storage, and saved secrets in this Persona are deleted."),
+                                         message: isPair ? localized("Both packages\u{2019} files, storage, and saved secrets in this Persona are deleted.") : localized("Its files, storage, and saved secrets in this Persona are deleted."),
                                          action: localized("Remove"), isDestructive: true, symbol: "trash")
                             }, onAnswer: { answer in
                                 if answer?.isAction == true { remove() }
@@ -533,9 +640,9 @@ private struct PluginSection: View {
             .onDisappear { (page.controller as? PluginEndingPanel)?.onEnd = nil }
         }
         .windowCard(item: $removingVersion, card: { version in
-            .confirm(title: localized("Remove the \(version.pairEngine?.displayName ?? "") Version of \u{201C}\(plugin.manifest.name)\u{201D}?"),
-                     message: localized("Its files, storage, and saved secrets in this Persona are deleted. The other version stays installed."),
-                     action: localized("Remove Version"), isDestructive: true, symbol: "trash")
+            .confirm(title: localized("Remove the Package for \(version.pairEngine?.displayName ?? "") of \u{201C}\(plugin.manifest.name)\u{201D}?"),
+                     message: localized("Its files, storage, and saved secrets in this Persona are deleted. The other package stays installed."),
+                     action: localized("Remove Package"), isDestructive: true, symbol: "trash")
         }, onAnswer: { version, answer in
             if answer?.isAction == true { remove([version.id]) }
         })
@@ -798,7 +905,7 @@ private struct NativeAppNotes: View {
     }
 }
 
-/// One version of a pair: its engine, its version and origin, where it runs or why it does not, its access, and Remove Version….
+/// One version of a pair: its engine, its version and origin, where it runs or why it does not, its access, and Remove Package….
 private struct VersionRow: View {
     @ObservedObject var plugins: PluginManager
     let version: InstalledPlugin
@@ -806,9 +913,9 @@ private struct VersionRow: View {
 
     var body: some View {
         LabeledContent {
-            Button(localized("Remove Version\u{2026}"), action: remove)
+            Button(localized("Remove Package\u{2026}"), action: remove)
         } label: {
-            Text("\(version.pairEngine?.displayName ?? "") version", bundle: .module)
+            Text("Package for \(version.pairEngine?.displayName ?? "")", bundle: .module)
             Text([localized("Version \(version.manifest.version), \(origin(of: version))."), plugins.enginesNote(of: version.id)].compactMap { $0 }.joined(separator: " "))
         }
         AccessRow(plugins: plugins, plugin: version)
@@ -844,7 +951,7 @@ private struct JoinSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Join \u{201C}\(plugin.manifest.name)\u{201D} With Another Plugin", bundle: .module)
                     .font(.headline)
-                Text("Arch shows the two as one plugin with a version for each engine, and each engine runs only its version. Each version keeps its own access and storage.", bundle: .module)
+                Text("Arch shows the two as one plugin with a package for each engine, and each engine runs only its package. Each package keeps its own access and storage.", bundle: .module)
                     .foregroundStyle(.secondary)
             }
             .padding([.horizontal, .top], 20)
@@ -853,7 +960,7 @@ private struct JoinSheet: View {
                     ForEach(candidates) { Text(title(of: $0)).tag($0.id) }
                 }
                 ForEach(PluginEngineVersions.engines, id: \.self) { engine in
-                    Picker(localized("\(engine.displayName) version"), selection: Binding(get: { versions[engine] ?? plugin.id }, set: { versions[engine] = $0 })) {
+                    Picker(localized("Package for \(engine.displayName)"), selection: Binding(get: { versions[engine] ?? plugin.id }, set: { versions[engine] = $0 })) {
                         ForEach([plugin] + candidates.filter { $0.id == other }) { Text(title(of: $0)).tag($0.id) }
                     }
                 }
@@ -1030,5 +1137,22 @@ extension InstalledPlugin {
 private extension Double {
     func clamped(_ range: ClosedRange<Double>) -> Double {
         Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
+    }
+}
+
+/// Skip Remaining in a sheet that a waiting request opened, while more wait behind it, such as the next store sheets of a browser import: the waiting requests go, and the sheet stays.
+private struct SkipQueuedRow: View {
+    @ObservedObject var requests: PluginsRequests
+
+    var body: some View {
+        if requests.answeringIsQueued, requests.skippableCount > 0 {
+            HStack {
+                Spacer()
+                Button(localized("Skip \(requests.skippableCount) Remaining")) { requests.skipQueued() }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+        }
     }
 }

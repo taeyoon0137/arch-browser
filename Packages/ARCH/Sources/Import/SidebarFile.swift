@@ -1,4 +1,4 @@
-// Reads `StorableSidebar.json`, the sidebar file of a Chromium-format browser with spaces: each space with its pinned tabs and folders, and each profile's favorites, grouped by the profile folder they belong to. Only the file's `sidebar` key matches the sidebar the browser shows; the sync copies beside it list other spaces and items.
+// Reads `StorableSidebar.json`, the sidebar file of a Chromium-format browser with spaces: each space with its pinned tabs and folders and its unpinned tabs, and each profile's favorites, grouped by the profile folder they belong to. Only the file's `sidebar` key matches the sidebar the browser shows; the sync copies beside it list other spaces and items.
 import Browsing
 import Foundation
 
@@ -10,6 +10,8 @@ struct SidebarFile: Equatable {
         var folderName: String
         /// The spaces with their pinned tabs outside folders, and their pinned folders named by their paths as `BookmarkTree.split()` names them, in sidebar order.
         var spaces: [SidebarImport.SourceSpace] = []
+        /// The same spaces with their unpinned tabs as open tabs, and the folders among them as tab groups, in sidebar order. A space without unpinned tabs is left out.
+        var openSpaces: [SidebarImport.SourceSpace] = []
         var favorites: [SidebarImport.Item] = []
     }
 
@@ -26,8 +28,8 @@ struct SidebarFile: Equatable {
             (container[key] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
         }
         let spaces = objects("spaces")
-        // The unpinned container holds the day's tabs, which the browser archives on its own, so only the pinned one comes in.
-        let pinnedIDs = spaces.map(Self.pinnedContainerID)
+        // The unpinned container holds the space's open tabs, which the browser archives on its own after a while; they come in as open tabs.
+        let pinnedIDs = spaces.map { Self.containerID(labeled: "pinned", of: $0) }
         guard spaces.isEmpty || pinnedIDs.contains(where: { $0 != nil }) else { return nil }
         var itemsByID: [String: [String: Any]] = [:]
         for item in objects("items") {
@@ -52,6 +54,15 @@ struct SidebarFile: Equatable {
             let title = (space["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let imported = SidebarImport.SourceSpace(origin: .space(id), name: title.isEmpty ? nil : title, tint: Self.tint(of: space), pinnedItems: pinned.barItems, folders: pinned.folders)
             add(to: folderName) { $0.spaces.append(imported) }
+            // Read like the pinned container: its own tabs are the open tabs, and any folders in it become tab groups.
+            if let unpinnedID = Self.containerID(labeled: "unpinned", of: space) {
+                let unpinned = BookmarkTree(roots: [BookmarkTree.Folder(name: "", kind: .bar, children: items.nodes(in: unpinnedID))]).split()
+                if !unpinned.barItems.isEmpty || !unpinned.folders.isEmpty {
+                    let open = SidebarImport.SourceSpace(origin: .space(id), name: imported.name, tint: imported.tint, pinnedItems: [], folders: [],
+                                                         openItems: unpinned.barItems, openFolders: unpinned.folders)
+                    add(to: folderName) { $0.openSpaces.append(open) }
+                }
+            }
         }
         // `topAppsContainerIDs` pairs each profile reference with the ID of that profile's favorites container.
         for pair in Self.pairs(container["topAppsContainerIDs"] as? [Any] ?? []) {
@@ -100,10 +111,10 @@ struct SidebarFile: Equatable {
         return ((reference["custom"] as? [String: Any])?["_0"] as? [String: Any])?["directoryBasename"] as? String
     }
 
-    /// The ID of the space's pinned container. `containerIDs` pairs a label, `pinned` or `unpinned`, with that container's ID, in no fixed order. `newContainerIDs` pairs the same IDs with labels as objects, such as `{"pinned": {}}`; it is read when `containerIDs` names no pinned container.
-    private static func pinnedContainerID(of space: [String: Any]) -> String? {
-        if let id = pairs(space["containerIDs"] as? [Any] ?? []).first(where: { $0.key as? String == "pinned" })?.value as? String { return id }
-        return pairs(space["newContainerIDs"] as? [Any] ?? []).first { ($0.key as? [String: Any])?["pinned"] != nil }?.value as? String
+    /// The ID of the space's container labeled `label`, `pinned` or `unpinned`. `containerIDs` pairs a label with that container's ID, in no fixed order. `newContainerIDs` pairs the same IDs with labels as objects, such as `{"pinned": {}}` or `{"unpinned": {"_0": {"shared": {}}}}`; it is read when `containerIDs` names no such container.
+    private static func containerID(labeled label: String, of space: [String: Any]) -> String? {
+        if let id = pairs(space["containerIDs"] as? [Any] ?? []).first(where: { $0.key as? String == label })?.value as? String { return id }
+        return pairs(space["newContainerIDs"] as? [Any] ?? []).first { ($0.key as? [String: Any])?[label] != nil }?.value as? String
     }
 
     /// The tint nearest to the middle tone of the space's theme, `customInfo.windowTheme.primaryColorPalette.midTone`, or nil for a space without one.

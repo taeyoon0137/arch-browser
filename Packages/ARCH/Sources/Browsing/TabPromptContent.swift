@@ -170,7 +170,7 @@ enum TabPromptContent {
             var notes: [PromptNote] = []
             if let keeps = question.keeps { notes.append(PromptNote(id: "keeps", symbol: "clock", text: keeps, tone: .info)) }
             let extensionIdentity = PromptIdentity(icon: icon.map(PromptIcon.image) ?? .symbol("puzzlepiece.extension"), name: question.extensionName, isSecure: false,
-                                                   tag: question.version.map { localized("\($0.displayName) version") })
+                                                   tag: question.version.map { localized("Package for \($0.displayName)") })
             return PromptContent(kind: .extensionAccess, identity: extensionIdentity, glyph: .symbol("hand.raised.fill", tint: .accent, label: localized("Extension Access")),
                                  title: localized("Allow this extension more access?"), message: question.message, items: question.items, notes: notes,
                                  buttons: [PromptButton(id: "deny", title: localized("Don\u{2019}t Allow")), PromptButton(id: "allow", title: localized("Allow"), needsArming: true)],

@@ -141,7 +141,31 @@ import Testing
             "INSERT INTO history_items (id, url, visit_count) VALUES (1, 'https://a.example/', 3)",
             "INSERT INTO history_visits (history_item, visit_time, title, load_successful) VALUES (1, 100, 'A', 1)",
         ])
-        let source = BrowserSource(name: "Test Browser", bundleIdentifier: "test.webkit", layout: .webKit(bookmarks: bookmarksFile, history: historyFile), privacySetting: .fullDiskAccess)
+        // Two windows, the second closed, with the first window's unnamed group, the pinned list, a named group, a private group, and a deleted tab.
+        let tabsFile = try folder.database("Tabs.db", [
+            "CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, special_id INTEGER DEFAULT 0, parent INTEGER, type INTEGER, title TEXT, url TEXT, hidden INTEGER DEFAULT 0, order_index INTEGER NOT NULL, external_uuid TEXT, deleted INTEGER DEFAULT 0, subtype INTEGER DEFAULT 0)",
+            "CREATE TABLE windows (id INTEGER PRIMARY KEY, date_closed REAL DEFAULT NULL, local_tab_group_id INTEGER, private_tab_group_id INTEGER)",
+            "INSERT INTO bookmarks (id, parent, type, title, hidden, order_index, external_uuid) VALUES (0, NULL, 1, 'Root', 0, 0, 'Root')",
+            "INSERT INTO bookmarks (id, parent, type, title, hidden, order_index, external_uuid) VALUES (1, 0, 1, 'pinned', 1, 0, 'pinned')",
+            "INSERT INTO bookmarks (id, parent, type, title, hidden, order_index, external_uuid) VALUES (10, NULL, 1, 'Local', 1, 0, 'local')",
+            "INSERT INTO bookmarks (id, parent, type, title, hidden, order_index, external_uuid) VALUES (11, NULL, 1, 'Private', 1, 0, 'private')",
+            "INSERT INTO bookmarks (id, parent, type, title, hidden, order_index, external_uuid) VALUES (12, NULL, 1, 'Local', 1, 0, 'closed')",
+            "INSERT INTO bookmarks (id, parent, type, title, order_index, external_uuid, subtype) VALUES (20, 0, 1, 'Profile', 1, 'profile', 2)",
+            "INSERT INTO bookmarks (id, parent, type, title, order_index, external_uuid) VALUES (30, 0, 1, 'Trip', 2, 'group-trip')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (100, 10, 0, 'Second', 'https://second.example/', 1, 'tab-2')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (101, 10, 0, 'First', 'https://first.example/', 0, 'tab-1')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid, deleted) VALUES (102, 10, 0, 'Gone', 'https://gone.example/', 2, 'tab-gone', 1)",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (103, 10, 0, 'Start', 'about:blank', 3, 'tab-blank')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (110, 11, 0, 'Secret', 'https://private.example/', 0, 'tab-private')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (120, 12, 0, 'Closed', 'https://closed.example/', 0, 'tab-closed')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (130, 1, 0, 'Pinned', 'https://pinned.example/', 0, 'tab-pinned')",
+            "INSERT INTO bookmarks (id, parent, type, title, url, order_index, external_uuid) VALUES (140, 30, 0, 'Map', 'https://map.example/', 0, 'tab-map')",
+            "INSERT INTO windows (id, date_closed, local_tab_group_id, private_tab_group_id) VALUES (1, NULL, 10, 11)",
+            "INSERT INTO windows (id, date_closed, local_tab_group_id, private_tab_group_id) VALUES (2, 5, 12, NULL)",
+        ])
+        let source = BrowserSource(name: "Test Browser", bundleIdentifier: "test.webkit",
+                                   layout: .webKit(bookmarks: bookmarksFile, history: historyFile, tabs: tabsFile, cookies: folder.url.appendingPathComponent("Missing.binarycookies")),
+                                   privacySetting: .fullDiskAccess)
 
         let browser = ImportedBrowser.read(source)
         let profiles = try browser.profiles.get()
@@ -153,5 +177,15 @@ import Testing
         #expect(try profiles[0].count(of: .history)?.get() == 1)
         #expect(profiles[0].searchKeywords == nil)
         #expect(browser.defaultEngine == nil)
+        #expect(try profiles[0].readingList?.get().map(\.url) == [Self.url("r.example")])
+        #expect(profiles[0].cookies == nil)
+        let open = try #require(try profiles[0].openTabs?.get())
+        #expect(open.map(\.origin) == [.bookmarks])
+        #expect(open[0].name == "Test Browser")
+        #expect(open[0].openItems.map(\.url) == [Self.url("first.example"), Self.url("second.example")])
+        #expect(open[0].openItems.map(\.sourceID) == ["tab-1", "tab-2"])
+        #expect(open[0].pinnedItems.map(\.url) == [Self.url("pinned.example")])
+        #expect(open[0].openFolders == [SidebarImport.Folder(sourceID: "group-trip", name: "Trip", items: [SidebarImport.Item(sourceID: "tab-map", url: Self.url("map.example"), title: "Map")])])
+        #expect(try profiles[0].count(of: .openTabs)?.get() == 4)
     }
 }

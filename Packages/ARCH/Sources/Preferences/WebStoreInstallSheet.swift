@@ -5,7 +5,7 @@ import Extensions
 import Plugins
 import SwiftUI
 
-/// What the store sheet starts with: the field's text, and, for From the Web Store… in Install <Engine> Version…, the plugin and the engine whose version the package becomes.
+/// What the store sheet starts with: the field's text, and, for From the Web Store… in Install Package for <Engine>…, the plugin and the engine whose version the package becomes.
 struct WebStoreStart {
     var text = ""
     var versionOf: PluginID?
@@ -116,7 +116,7 @@ struct WebStoreInstallSheet: View {
             return localized("Update \u{201C}\(plugin.manifest.name)\u{201D} from the Web Store")
         }
         guard let engine = start.engine, let plugin = start.versionOf.flatMap(plugins.leadVersion(of:)) else { return localized("Install from the Web Store") }
-        return localized("Install the \(engine.displayName) Version of \u{201C}\(plugin.manifest.name)\u{201D} from the Web Store")
+        return localized("Install the Package for \(engine.displayName) of \u{201C}\(plugin.manifest.name)\u{201D} from the Web Store")
     }
 
     /// Whether Continue has something to stage: the update, or the extension that the field names.

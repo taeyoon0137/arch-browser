@@ -82,7 +82,7 @@ struct EngineVersionsTests {
         return file
     }
 
-    /// Install in Another Persona stages both versions of a pair for one review. Each keeps its origin and proof. The review's grant combines their permissions and sites. Installation pairs them in the other Persona. Each gets the part of the grant its manifest asks for. A Persona that already has either version refuses the pair. An unpaired plugin offers no pair.
+    /// Install in Other Personas… stages both versions of a pair in another Persona. Each keeps its origin and proof. A grant that combines their permissions and sites pairs them there. Each gets the part of the grant its manifest asks for. A Persona that already has either version refuses the pair. An unpaired plugin offers no pair.
     @Test func copiesBothVersionsOfAPairToAnotherPersonaWithTheirProofs() async throws {
         chromium.refusedNames.insert("Reader")
         webKit.refusedNames.insert("Reader for Chromium")
@@ -124,6 +124,69 @@ struct EngineVersionsTests {
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: target.stagingDirectory.path)) ?? []).isEmpty)
         let unpaired = try await source.installEverything(from: package("tool", name: "Tool"))
         #expect(source.pairForCopy(of: unpaired.id) == nil)
+        target.close()
+    }
+
+    /// A copy of a pair installs both versions, each with its own grant (`installCopy(_:grants:isEnabled:unless:)`). When the other version cannot join, the lead installed first is removed again, so the Persona has neither.
+    @Test func copiesAPairWithEachGrantAndRemovesTheLeadWhenTheOtherCannotJoin() async throws {
+        let (source, _) = launch()
+        chromium.refusedNames.insert("Reader")
+        webKit.refusedNames.insert("Reader for Chromium")
+        let reader = try await source.installEverything(from: package("reader", name: "Reader", key: key, action: true)).id
+        let manifest: [String: Any] = ["manifest_version": 3, "name": "Reader for Chromium", "version": "1", "key": key, "host_permissions": ["https://b.example/*"]]
+        let other = try await source.stage(folder.package("reader-chromium-hosts", ["manifest.json": String(decoding: try JSONSerialization.data(withJSONObject: manifest), as: UTF8.self)]))
+        let version = try source.install(other, grant: PluginGrant(requestedBy: other.manifest), isEnabled: false, asVersionOf: reader, for: .chromium)
+        let grants = try [plugin(reader, in: source).grant, plugin(version, in: source).grant]
+        #expect(grants[0] != grants[1])
+        let snapshot = try await source.snapshot(try #require(source.pairForCopy(of: reader)))
+        defer { PluginManager.removeSnapshot(snapshot) }
+
+        let otherPersona = UUID()
+        let target = PluginManager(persona: otherPersona, directory: folder.url, builtIns: [], runtimes: [WebExtensionRuntime(persona: otherPersona, host: host, nativeMessagingHosts: folder.url)],
+                                   secretStore: NoSecrets())
+        // The other version, unchecked on its engine, cannot join, so the lead goes again.
+        let staged = try await target.stage(snapshot)
+        var unchecked = staged[1].package
+        unchecked.engineChecks[staged[1].engine] = nil
+        #expect(target.pairInstallRefusal(for: [staged[0], PluginStagedVersion(package: unchecked, engine: staged[1].engine)]) == nil)
+        #expect(throws: PluginError.self) {
+            try target.installPair([staged[0], PluginStagedVersion(package: unchecked, engine: staged[1].engine)], grants: grants, isEnabled: true)
+        }
+        #expect(target.plugins.isEmpty && target.engineVersions.isEmpty)
+        staged.forEach { target.discard($0.package) }
+
+        // A pair's copy that finds the plugin after staging installs neither version and leaves nothing staged.
+        #expect(try await target.installCopy(snapshot, grants: grants, isEnabled: false, unless: { true }) == false)
+        #expect(target.plugins.isEmpty && ((try? FileManager.default.contentsOfDirectory(atPath: target.stagingDirectory.path)) ?? []).isEmpty)
+        #expect(try await target.installCopy(snapshot, grants: grants, isEnabled: false, unless: { false }))
+        #expect(target.engineVersions.count == 1 && target.plugins.count == 2)
+        #expect(try plugin(reader, in: target).grant == grants[0])
+        #expect(try #require(target.plugins.first { $0.id != reader }).grant == grants[1])
+        target.close()
+    }
+
+    /// A pair's package for one engine joins another Persona's copy of the plugin (`joinCopy(_:toManifestID:for:grant:)`, for Also Install In of Install Package for \<Engine>…): the copy there becomes a pair with the package's grant. A Persona whose copy is in a pair already, or that has none, is skipped.
+    @Test func joinsAPairsPackageForOneEngineToAnotherPersonasCopy() async throws {
+        let (source, _) = launch()
+        let (reader, version) = try await installComplementaryPair(in: source, chromiumPermissions: ["storage"])
+        #expect(source.enginePackageForCopy(of: reader) != nil && source.packageForCopy(of: version) == nil)
+        let snapshot = try await source.snapshot(try #require(source.enginePackageForCopy(of: version)))
+        defer { PluginManager.removeSnapshot(snapshot) }
+        let grant = try plugin(version, in: source).grant
+        let manifestID = try plugin(reader, in: source).manifest.id.rawValue
+
+        let otherPersona = UUID()
+        let target = PluginManager(persona: otherPersona, directory: folder.url, builtIns: [], runtimes: [WebExtensionRuntime(persona: otherPersona, host: host, nativeMessagingHosts: folder.url)],
+                                   secretStore: NoSecrets())
+        #expect(try await target.joinCopy(snapshot, toManifestID: manifestID, for: .chromium, grant: grant) == false)
+        let alone = try await target.installEverything(from: package("reader", name: "Reader", key: key, action: true))
+        #expect(try await target.joinCopy(snapshot, toManifestID: manifestID, for: .chromium, grant: grant))
+        #expect(target.engineVersions.count == 1 && target.plugins.count == 2)
+        let joined = try #require(target.plugins.first { $0.id != alone.id })
+        #expect(joined.pairEngine == .chromium && joined.counterpart == alone.id && joined.grant == grant)
+        // Now in a pair, the copy takes no second package.
+        #expect(try await target.joinCopy(snapshot, toManifestID: manifestID, for: .chromium, grant: grant) == false)
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: target.stagingDirectory.path)) ?? []).isEmpty)
         target.close()
     }
 
@@ -269,7 +332,7 @@ struct EngineVersionsTests {
         let (reader, version) = try await installComplementaryPair(in: manager)
         // A script plugin may name itself `extension.<identifier>.chromium`, which the Chromium version's entry has while its package names `extension.<identifier>`.
         let script = try folder.package("script", ["plugin.json": #"{"id": "\#(version.rawValue)", "name": "Tools", "version": "1", "apiVersion": 1, "summary": "T."}"#])
-        await #expect(throws: PluginError.invalidPackage("A version of an installed plugin has the identifier \(version.rawValue).")) { try await manager.stage(script) }
+        await #expect(throws: PluginError.invalidPackage("A package of an installed plugin has the identifier \(version.rawValue).")) { try await manager.stage(script) }
         #expect(try plugin(version, in: manager).kind == .webExtension && manager.engineVersions == [PluginEngineVersions([.webKit: reader, .chromium: version])])
     }
 
@@ -286,7 +349,7 @@ struct EngineVersionsTests {
         let staged = try await manager.stage(package("elsewhere", name: "Reader", version: "2", key: key))
         #expect(staged.joinableEngines == [.webKit, .chromium])
         #expect(manager.versionTakeover(for: staged, joining: reader.id, for: .chromium)
-            == "\u{201C}Reader\u{201D}, which you installed from reader, has this package\u{2019}s identifier, so as its Chromium version the package takes over the data that \u{201C}Reader\u{201D} keeps on Chromium tabs. Join only if both come from the same developer.")
+            == "\u{201C}Reader\u{201D}, which you installed from reader, has this package\u{2019}s identifier, so as its package for Chromium this package takes over the data that \u{201C}Reader\u{201D} keeps on Chromium tabs. Join only if both come from the same developer.")
         let id = try manager.install(staged, grant: PluginGrant(requestedBy: staged.manifest), isEnabled: true, asVersionOf: reader.id, for: .chromium)
         await runtime.waitForEngines()
         // Chromium runs the version under the identifier it knew "Reader" by, with the data that "Reader"'s copy left there.
@@ -327,7 +390,7 @@ struct EngineVersionsTests {
         // From the Chromium version's place, but a package that Chromium refuses.
         let update = try await manager.stage(package("reader-chromium", name: "Reader", version: "2", key: key))
         #expect(update.updates == version)
-        let refusal = "Chromium cannot run this package, and the other version of \u{201C}Reader\u{201D} runs on WebKit tabs."
+        let refusal = "Chromium cannot run this package, and the other package of \u{201C}Reader\u{201D} runs on WebKit tabs."
         #expect(manager.updateRefusal(for: update) == refusal)
         #expect(throws: PluginError.invalidPackage(refusal)) { try manager.install(update, grant: PluginGrant(requestedBy: update.manifest), isEnabled: true) }
         #expect(try plugin(version, in: manager).manifest.version == "1")
@@ -495,7 +558,7 @@ struct EngineVersionsTests {
         let a = try await alone.installEverything(from: package("a", name: "A"))
         let b = try await alone.installEverything(from: package("b", name: "B"))
         #expect(alone.joinCandidates(of: a.id).isEmpty && alone.joinCandidates(of: b.id).isEmpty)
-        #expect(throws: PluginError.invalidVersions("Chromium runs no web extensions on this Mac, so no version can run on it.")) {
+        #expect(throws: PluginError.invalidVersions("Chromium runs no web extensions on this Mac, so no package can run on it.")) {
             try alone.join(PluginEngineVersions([.webKit: b.id, .chromium: a.id]))
         }
         #expect(alone.engineVersions.isEmpty && alone.plugins.allSatisfy { $0.engines == [.webKit] })
@@ -505,7 +568,7 @@ struct EngineVersionsTests {
         host.engines = [.webKit: webKit, .chromium: chromium]
         let (manager, runtime) = launch()
         #expect(manager.joinCandidates(of: a.id).map(\.id) == [b.id])
-        #expect(throws: PluginError.invalidVersions("Chromium has not checked \u{201C}A\u{201D} yet, so it cannot be the Chromium version.")) {
+        #expect(throws: PluginError.invalidVersions("Chromium has not checked \u{201C}A\u{201D} yet, so it cannot be the package for Chromium.")) {
             try manager.join(PluginEngineVersions([.webKit: b.id, .chromium: a.id]))
         }
         await runtime.waitForEngines()

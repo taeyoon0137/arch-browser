@@ -2,7 +2,7 @@
 // On a Web Store page, its first row installs the extension or names its installed copy. Then enabled extensions with actions show their tab icon, label, and badge.
 // An extension without an action can appear once with its paired version while the engine keeps it from the tab's site.
 // A click closes the popover and runs the action, opening a popup or telling the extension. An extension held back from the site can offer Allow on This Site.
-// If this engine runs extensions but none of a plugin's versions, the row says where it runs and can offer Install <Engine> Version… and Dismiss.
+// If this engine runs extensions but none of a plugin's versions, the row says where it runs and can offer Install Package for <Engine>… and Dismiss.
 // Those two commands sit beside each other or stack when they do not fit.
 import ARCHEngine
 import Controls
@@ -106,11 +106,11 @@ struct WebExtensionActionsSection: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             if item.asksForVersion {
                                 let engine = tab.engineKind
-                                Text("Its developer may offer a separate version for \(engine.displayName).", bundle: .module)
+                                Text("Its developer may offer a separate package for \(engine.displayName).", bundle: .module)
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
-                                let install = Button(localized("Install \(engine.displayName) Version\u{2026}")) {
+                                let install = Button(localized("Install Package for \(engine.displayName)\u{2026}")) {
                                     close()
                                     session.installEngineVersion?(tab.personaID, tabSpace, item.id, engine)
                                 }
