@@ -101,22 +101,18 @@ jobs:
           ARCH_PROVISIONING_PROFILE="$ARCH_SECRETS/Arch.provisionprofile" \
             ./scripts/bundle_app.sh release
 
-      - name: Notarize and publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # Notarizes the app and the DMG and signs the DMG for Sparkle; it publishes nothing.
+      - name: Notarize and sign the update
         run: |
           ARCH_NOTARY_PROFILE=arch-release \
           ARCH_NOTARY_KEYCHAIN="$ARCH_KEYCHAIN" \
           ARCH_SPARKLE_KEY_FILE="$ARCH_SECRETS/sparkle.key" \
-            ./scripts/release_app.sh --publish
+            ./scripts/release_app.sh
 
-      # After the release is published, so that a failed notice never holds a release back. It saves only the build number and version in the CloudKit public database, which wakes each Arch with automatic update checks on to check with Sparkle (`docs/updates.md`, Release notice). Without the key it skips with a notice; an HTTP error fails the step.
-      - name: Post the release notice
+      - name: Publish the release
         env:
-          CLOUDKIT_KEY_ID: ${{ secrets.CLOUDKIT_KEY_ID }}
-          CLOUDKIT_PRIVATE_KEY: ${{ secrets.CLOUDKIT_PRIVATE_KEY }}
-          CLOUDKIT_ENVIRONMENT: production
-        run: python3 -I scripts/post_release_notice.py build/Arch.app
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/publish_release.sh
 
       - name: Remove the keychain and keys
         if: always()

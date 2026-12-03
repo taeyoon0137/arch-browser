@@ -1,4 +1,4 @@
-# Saves the release notice again for a published release without building or publishing anything (`docs/updates.md`, Release notice). It reads the build number and version from the release's appcast.xml, checks them against the release's tag `v<version>-<build>`, and runs only scripts/post_release_notice.py with the secrets of the release workflow's notice step.
+# Saves the release notice for a published release without building or publishing anything (`docs/updates.md`, Release notice). It runs on its own after each successful Release run, so a failed notice shows as this workflow's failure and never as the release's, and from the Actions tab to save a notice again. It reads the build number and version from the release's appcast.xml, checks them against the release's tag `v<version>-<build>`, and runs only scripts/post_release_notice.py with the repository's CloudKit secrets.
 name: Release notice
 
 on:
@@ -8,12 +8,18 @@ on:
         description: "Release tag, such as v0.1.0-202612030323; empty for the latest release"
         required: false
         default: ""
+  # A release published with the job's GITHUB_TOKEN starts no `release` event, so the notice follows the Release run's completion.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
 
 permissions:
   contents: read
 
 jobs:
   notice:
+    # After a Release run, only one that published a release.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     # The same runner as the release workflow, so the notice is signed by the same python3 and openssl.
     runs-on: ${{ vars.ARCH_RELEASE_RUNNER || 'xcode-27' }}
     timeout-minutes: 15
@@ -24,8 +30,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          RELEASED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -eu
+          # After a Release run, the release tag on the commit that run built.
+          if [ -n "$RELEASED_SHA" ]; then
+            TAG="$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq ".[] | select(.commit.sha == \"$RELEASED_SHA\" and (.name | startswith(\"v\"))) | .name" | head -n 1)"
+            [ -n "$TAG" ] || { echo "::error::No release tag points to $RELEASED_SHA."; exit 1; }
+          fi
           [ -n "$TAG" ] || TAG="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           appcast="$RUNNER_TEMP/notice"
           mkdir -p "$appcast"
@@ -47,6 +59,9 @@ jobs:
           CLOUDKIT_PRIVATE_KEY: ${{ secrets.CLOUDKIT_PRIVATE_KEY }}
           CLOUDKIT_ENVIRONMENT: production
         run: |
-          # This workflow exists only to save the notice, so missing secrets fail it instead of skipping.
-          [ -n "$CLOUDKIT_KEY_ID" ] && [ -n "$CLOUDKIT_PRIVATE_KEY" ] || { echo "::error::The repository secrets CLOUDKIT_KEY_ID and CLOUDKIT_PRIVATE_KEY must both be set."; exit 1; }
+          # Run by hand it exists only to save the notice, so missing secrets fail it; after a release, where the secrets are optional, it skips with a notice.
+          if [ -z "$CLOUDKIT_KEY_ID" ] || [ -z "$CLOUDKIT_PRIVATE_KEY" ]; then
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::notice::CLOUDKIT_KEY_ID or CLOUDKIT_PRIVATE_KEY is not set, so no release notice was saved; Arch finds this release at its next check."; exit 0; }
+            echo "::error::The repository secrets CLOUDKIT_KEY_ID and CLOUDKIT_PRIVATE_KEY must both be set."; exit 1
+          fi
           python3 -I scripts/post_release_notice.py --build "$ARCH_NOTICE_BUILD" --version "$ARCH_NOTICE_VERSION"
