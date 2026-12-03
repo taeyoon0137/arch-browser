@@ -168,7 +168,7 @@ struct AIAgentSendable: @unchecked Sendable {
 /// Runs CLI agent turns and translates their output into session events.
 @MainActor
 public final class AIAgentSession {
-    /// Ends when the session ends: without an error after `end(keepingThread:)`, and with one when no model produced output in the first turn or a start check or the stream watcher refused the tool.
+    /// Ends when the session ends: without an error after `end(keepingThread:)`, and with one when no model produced output in the first turn or a start check refused the tool.
     public nonisolated let events: AsyncThrowingStream<AIAgentEvent, any Error>
     public let id: UUID
     public let folder: URL
@@ -437,7 +437,7 @@ public final class AIAgentSession {
     private enum TurnOutcome {
         case finished(AIAgentTurnEnd)
         case failed(AIError)
-        /// A start check or the watcher refused the tool; after `ready` this ends the session.
+        /// A start check refused the tool; after `ready` this ends the session.
         case refused(AIError)
     }
 
@@ -677,8 +677,7 @@ public final class AIAgentSession {
         var pluginFolders = userSkills?.plugins ?? [:]
         if let skills = request.skills { pluginFolders[skills.plugin] = skills.folder }
         skillSources = (pluginFolders, tool)
-        let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills, userPlugins: userSkills?.plugins ?? [:],
-                                                                               usesToolServers: request.usesToolServers))
+        let check = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offeredTools, skills: request.skills, usesToolServers: request.usesToolServers))
         claude = ClaudeCodeStreamDecoder(check: check, provider: candidate.provider.id)
         codex = nil
         // The tool's conversation ended with the previous process, so the new one starts from Arch's transcript.
@@ -791,7 +790,7 @@ public final class AIAgentSession {
             events.forEach(handle)
             if codex?.hasStartedTurn == true, threadID != nil { threadIsResumable = true }
         } catch {
-            // A start check or the watcher refused the tool: its process group ends at once.
+            // A start check refused the tool: its process group ends at once.
             endProcess()
             let error = AIError(error)
             if let turn, turn.outcome == nil { complete(.refused(error)) } else { fail(error) }

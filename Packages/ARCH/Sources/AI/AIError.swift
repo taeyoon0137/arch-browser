@@ -36,7 +36,7 @@ public enum AIPolicyReason: Sendable {
     case siteExcluded(String)
     case dataNotDeclared(AIDataKind)
     case commandLineToolWithPageData
-    /// Claude Code or Codex showed a tool, server, skill, or item that Arch did not ask for, so Arch ended it. The text says what, in a sentence.
+    /// Claude Code's start check failed, as when Arch's tools did not connect, so Arch ended the session. The text says what, in a sentence.
     case agentUsedOwnTools(String)
     /// The hook's approved provider destination no longer matches its route or settings.
     case unknownProvider

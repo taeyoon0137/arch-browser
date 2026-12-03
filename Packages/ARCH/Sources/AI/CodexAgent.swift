@@ -1,4 +1,4 @@
-// Codex's `codex` as Arch runs it: the exact arguments of a session's first and resumed turns, of an ordinary request, and of deleting a thread; the feature derivation and its keep list, the effort levels from the bundled catalog, and the configuration probe, all in an empty `CODEX_HOME`; and the stream watcher (`docs/agents.md`, Codex). The recorded streams and `codex-features-list.txt` in `AITests/Fixtures/Agent` are the reference for what is read here.
+// Codex's `codex` as Arch runs it: the exact arguments of a session's first and resumed turns, of an ordinary request, and of deleting a thread; the feature derivation and its keep list, the effort levels from the bundled catalog, and the configuration probe, all in an empty `CODEX_HOME`; and the stream decoder (`docs/agents.md`, Codex). The recorded streams and `codex-features-list.txt` in `AITests/Fixtures/Agent` are the reference for what is read here.
 import Darwin
 import Foundation
 
@@ -243,12 +243,10 @@ enum CodexAgent {
     }
 }
 
-// MARK: - Stream watcher
+// MARK: - Stream decoder
 
-/// Turns Codex's JSON lines into the runner's events and watches them. Codex has no start event that lists tools, so only the item types `agent_message`, `reasoning`, `mcp_tool_call` to Arch's server in a session, `todo_list`, and `error` pass; any other item, or a call to another server, throws `blockedByPolicy(.agentUsedOwnTools)` at once.
+/// Turns Codex's JSON lines into the runner's events. Codex's own commands, file changes, searches, and other servers' tools are left to the tool and the user, as Claude Code's are.
 struct CodexStreamDecoder {
-    static let acceptedItems: Set<String> = ["agent_message", "reasoning", "mcp_tool_call", "todo_list", "error"]
-
     /// A session turn may call Arch's server; an ordinary request calls nothing and skips the code-mode error item.
     let isSession: Bool
     let provider: AIProviderID
@@ -271,7 +269,6 @@ struct CodexStreamDecoder {
             return []
         case "item.started", "item.updated", "item.completed":
             let item = object["item"] as? [String: Any] ?? [:]
-            try watch(item)
             // Any item but an error is the model's output.
             let output: [AIAgentStreamEvent] = item["type"] as? String == "error" ? [] : [.output]
             guard object["type"] as? String == "item.completed" else { return output }
@@ -292,16 +289,6 @@ struct CodexStreamDecoder {
         }
     }
 
-    private func watch(_ item: [String: Any]) throws {
-        let type = item["type"] as? String ?? "unknown"
-        guard Self.acceptedItems.contains(type) else { throw AIError.blockedByPolicy(.agentUsedOwnTools(Self.sentence(forItem: type))) }
-        guard type == "mcp_tool_call" else { return }
-        let server = item["server"] as? String ?? "?"
-        guard isSession, server == CodexAgent.serverName else {
-            throw AIError.blockedByPolicy(.agentUsedOwnTools(localized("Codex called a tool of the server \(server), which Arch did not ask for.")))
-        }
-    }
-
     private mutating func completed(_ item: [String: Any]) -> [AIAgentStreamEvent] {
         switch item["type"] as? String {
         case "agent_message":
@@ -316,15 +303,6 @@ struct CodexStreamDecoder {
             return [.notice(message)]
         default:
             return []
-        }
-    }
-
-    static func sentence(forItem type: String) -> String {
-        switch type {
-        case "command_execution": return localized("Codex ran a command.")
-        case "file_change": return localized("Codex changed a file.")
-        case "web_search": return localized("Codex searched the web.")
-        default: return localized("Codex used \(type.replacingOccurrences(of: "_", with: " ")), which Arch did not ask for.")
         }
     }
 

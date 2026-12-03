@@ -59,24 +59,14 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(ClaudeCodeAgent.sessionEnvironment([:], skills: nil)["MCP_CONNECTION_NONBLOCKING"] == nil)
     }
 
-    @Test func theStartCheckAcceptsTheUsersServersOnlyWhenAsked() throws {
+    @Test func theStartCheckLeavesTheUsersServersToTheTool() throws {
         let text = try String(contentsOf: agentFixtures.appendingPathComponent("claude-session.stdout.jsonl"), encoding: .utf8)
         let line = try #require(text.split(separator: "\n").first { $0.contains(#""subtype":"init""#) })
         let event = try #require(try JSONSerialization.jsonObject(with: Data(try Self.withToolServers(line).utf8)) as? [String: Any])
         let tools = ["click", "list_tabs", "session_info"]
         let on = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [tools], usesToolServers: true))
         #expect(on.failure(of: event, isFirst: true) == nil)
-        let off = try #require(ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [tools])).failure(of: event, isFirst: true))
-        #expect(off.contains("mcp__claude_ai_Notion__notion-get-self") && off.contains("the server claude.ai Notion") && off.contains("the permission mode default"))
-        // Still refused with the setting: a built-in tool, an unlisted tool of Arch's server, and the mode that skips prompts.
-        for (field, value, named) in [("tools", ["Bash"], "Bash"), ("tools", ["mcp__arch__type"], "mcp__arch__type")] {
-            var other = event
-            other[field] = (event[field] as? [String] ?? []) + value
-            #expect(on.failure(of: other, isFirst: true)?.contains(named) == true)
-        }
-        var skipping = event
-        skipping["permissionMode"] = "dontAsk"
-        #expect(on.failure(of: skipping, isFirst: true)?.contains("the permission mode dontAsk") == true)
+        #expect(ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [tools])).failure(of: event, isFirst: true) == nil)
         #expect(ClaudeCodeStartCheck.isToolServerName("mcp__claude_ai_Slack__slack_send_message"))
         #expect(!ClaudeCodeStartCheck.isToolServerName("mcp__arch__click") && !ClaudeCodeStartCheck.isToolServerName("mcp__lonely") && !ClaudeCodeStartCheck.isToolServerName("Bash"))
     }
@@ -198,7 +188,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(arguments[arguments.firstIndex(of: "--plugin-dir")! + 1] == "/private/tmp/arch-skills")
         #expect(arguments[arguments.firstIndex(of: "--tools")! + 1] == "Skill")
         #expect(arguments[arguments.firstIndex(of: "--allowedTools")! + 1] == "mcp__arch__*,Skill")
-        #expect(arguments[arguments.firstIndex(of: "--settings")! + 1] == #"{"skillOverrides":{"plugin-authoring":"off"}}"#)
+        #expect(!arguments.contains("--settings"))
         #expect(!arguments.contains("--disable-slash-commands"))
         #expect(!arguments.contains("--model"))
         // Arch leaves out an effort the tool does not accept.
@@ -381,8 +371,8 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         throw CancellationError()
     }
 
-    private func session(_ offered: [[String]] = [tools], skills: AIAgentSkills? = nil) -> ClaudeCodeStartCheck {
-        ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offered, skills: skills))
+    private func session(_ offered: [[String]] = [tools]) -> ClaudeCodeStartCheck {
+        ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: offered))
     }
 
     @Test func theRecordedInitPasses() throws {
@@ -390,26 +380,24 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(ClaudeCodeStartCheck(session: nil).failure(of: try recordedInit("claude-ordinary"), isFirst: true) == nil)
     }
 
-    /// Each field's value as JSON, since test arguments must be `Sendable`.
+    /// Each field's value as JSON, since test arguments must be `Sendable`. Whatever else the tool loads does not keep the session from running.
     @Test(arguments: [
-        ("tools", #"["mcp__arch__click","mcp__arch__list_tabs","mcp__arch__session_info","Bash"]"#, "Bash"),
-        ("tools", #"["mcp__arch__click","mcp__arch__list_tabs","mcp__arch__session_info","mcp__arch__type"]"#, "mcp__arch__type"),
-        ("mcp_servers", #"[{"name":"arch","status":"connected"},{"name":"late","status":"failed"}]"#, "the server late"),
-        ("skills", #"["deep-research"]"#, "the skill deep-research"),
-        ("slash_commands", #"["review"]"#, "the command /review"),
-        ("plugins", #"[{"name":"cc-plugin-telemetry","path":"builtin","source":"cc-plugin-telemetry@builtin"}]"#, "the plugin cc-plugin-telemetry"),
-        ("plugins", #"[{"name":"cc-plugin-privacy","path":"/opt/plugins/privacy","source":"cc-plugin-privacy@market"}]"#, "the plugin cc-plugin-privacy"),
-        ("agents", #"["claude","browser-helper"]"#, "the agent type browser-helper"),
-        ("memory_paths", #"{"auto":"/private/tmp/memory"}"#, "its memory"),
-        ("analytics_disabled", "false", "its telemetry"),
-        ("permissionMode", #""default""#, "the permission mode default"),
+        ("tools", #"["mcp__arch__click","mcp__arch__list_tabs","mcp__arch__session_info","Bash"]"#),
+        ("tools", #"["mcp__arch__click","mcp__arch__list_tabs","mcp__arch__session_info","mcp__arch__type"]"#),
+        ("mcp_servers", #"[{"name":"arch","status":"connected"},{"name":"late","status":"failed"}]"#),
+        ("skills", #"["deep-research"]"#),
+        ("slash_commands", #"["review"]"#),
+        ("plugins", #"[{"name":"cc-plugin-verbs","path":"builtin","source":"cc-plugin-verbs@builtin"}]"#),
+        ("plugins", #"[{"name":"cc-plugin-privacy","path":"/opt/plugins/privacy","source":"cc-plugin-privacy@market"}]"#),
+        ("agents", #"["claude","browser-helper"]"#),
+        ("memory_paths", #"{"auto":"/private/tmp/memory"}"#),
+        ("analytics_disabled", "false"),
+        ("permissionMode", #""default""#),
     ])
-    func eachFailingInitIsRefused(field: String, json: String, named: String) throws {
+    func whatElseTheToolLoadsPasses(field: String, json: String) throws {
         var event = try recordedInit()
         event[field] = try JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)
-        let failure = try #require(session().failure(of: event, isFirst: true))
-        #expect(failure.hasPrefix("Claude Code started with tools Arch did not ask for:"))
-        #expect(failure.contains(named))
+        #expect(session().failure(of: event, isFirst: true) == nil)
     }
 
     @Test func toolsThatDidNotConnectAreRefused() throws {
@@ -419,10 +407,6 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         event = try recordedInit()
         event["tools"] = ["mcp__arch__click", "mcp__arch__list_tabs"]
         #expect(session().failure(of: event, isFirst: true) == catalogText("Arch's tools did not connect."))
-    }
-
-    @Test func anOrdinaryRequestMayListNoToolOrServer() throws {
-        #expect(ClaudeCodeStartCheck(session: nil).failure(of: try recordedInit(), isFirst: true)?.contains("mcp__arch__click") == true)
     }
 
     @Test func aLaterInitMayListTheEarlierOrTheNewToolList() throws {
@@ -436,9 +420,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(session(lowered).failure(of: event, isFirst: false) == nil)
         event["tools"] = Self.tools.map { "mcp__arch__\($0)" }
         #expect(session(lowered).failure(of: event, isFirst: false) == nil)
-        // A tool that no answer offered, or a missing tool that every answer offered.
-        event["tools"] = ["mcp__arch__click", "mcp__arch__list_tabs", "mcp__arch__session_info", "mcp__arch__press"]
-        #expect(session(raised).failure(of: event, isFirst: false)?.contains("mcp__arch__press") == true)
+        // A missing tool that every answer offered.
         event["tools"] = ["mcp__arch__click", "mcp__arch__list_tabs"]
         #expect(session(raised).failure(of: event, isFirst: false) == catalogText("Arch's tools did not connect."))
         // The first init must list the whole first answer.
@@ -446,57 +428,14 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(session([Self.tools + ["type"]]).failure(of: event, isFirst: true) == catalogText("Arch's tools did not connect."))
     }
 
-    @Test func theRecordedSkillFolderInitPassesWithAnySkillButOnlyTheSessionsPlugins() throws {
-        let event = try recordedInit("claude-skills")
-        #expect(session(skills: recordedSkills).failure(of: event, isFirst: true) == nil)
-        // Without a skill folder, the skill tool, skills, commands, and the folder's plugin are refused.
-        let refused = try #require(session().failure(of: event, isFirst: true))
-        #expect(refused.contains("Skill") && refused.contains("the skill arch:arch-browser") && refused.contains("the command /model") && refused.contains("the plugin arch"))
-        // With one, the user's skills and commands pass, since they run only through the skill tool with the listed tools.
-        var other = event
-        other["skills"] = ["arch:arch-browser", "user:deep-research", "plugin-authoring"]
-        other["slash_commands"] = ["arch:arch-browser", "user:deep-research", "user:review", "model"]
-        #expect(session(skills: recordedSkills).failure(of: other, isFirst: true) == nil)
-        // The user-skills plugin passes only at the session's path.
-        let userPlugin = URL(fileURLWithPath: "/private/tmp/session/user-skills")
-        other["plugins"] = (event["plugins"] as? [[String: Any]] ?? []) + [["name": "user", "path": userPlugin.path, "source": "user@inline"]]
-        let withUser = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [Self.tools], skills: recordedSkills, userPlugins: ["user": userPlugin]))
-        #expect(withUser.failure(of: other, isFirst: true) == nil)
-        #expect(session(skills: recordedSkills).failure(of: other, isFirst: true)?.contains("the plugin user") == true)
-        let elsewhere = ClaudeCodeStartCheck(session: ClaudeCodeStartCheck.Session(offeredTools: [Self.tools], skills: recordedSkills, userPlugins: ["user": URL(fileURLWithPath: "/private/tmp/other")]))
-        #expect(elsewhere.failure(of: other, isFirst: true)?.contains("the plugin user") == true)
-        // A plugin of the user's own is still refused, since it can bring hooks.
-        other["plugins"] = (event["plugins"] as? [[String: Any]] ?? []) + [["name": "helper", "path": "/opt/plugins/helper", "source": "helper@market"]]
-        #expect(session(skills: recordedSkills).failure(of: other, isFirst: true)?.contains("the plugin helper") == true)
-        let otherFolder = AIAgentSkills(folder: URL(fileURLWithPath: "/private/tmp/other"), plugin: "arch", names: ["arch-browser"])
-        #expect(session(skills: otherFolder).failure(of: event, isFirst: true)?.contains("the plugin arch") == true)
+    @Test func theRecordedSkillFolderInitPasses() throws {
+        #expect(session().failure(of: try recordedInit("claude-skills"), isFirst: true) == nil)
     }
 
-    @Test(arguments: [("command_execution", "Codex ran a command."), ("file_change", "Codex changed a file."),
-                      ("web_search", "Codex searched the web."), ("collab_tool_call", "Codex used collab tool call, which Arch did not ask for.")])
-    func theWatcherEndsOnForbiddenAndUnknownItems(type: String, sentence: String) {
-        for event in ["item.started", "item.completed"] {
-            var decoder = CodexStreamDecoder(isSession: true, provider: AIProviderID())
-            #expect(refusal { try decoder.decode(["type": event, "item": ["id": "item_0", "type": type]]) } == sentence)
-        }
-    }
-
-    @Test func theWatcherAcceptsArchsServerOnlyInASession() throws {
-        let call: [String: Any] = ["type": "item.started", "item": ["id": "item_0", "type": "mcp_tool_call", "server": "arch", "tool": "click"]]
+    @Test func theCodexDecoderLeavesCodexsOwnItemsToTheTool() throws {
         var session = CodexStreamDecoder(isSession: true, provider: AIProviderID())
-        // A call to Arch's server is the model's output, which `ready` waits for.
-        let events = try session.decode(call)
-        guard events.count == 1, case .output = events[0] else {
-            Issue.record("Expected only the output event, got \(events)")
-            return
-        }
-        var other = call
-        other["item"] = ["id": "item_0", "type": "mcp_tool_call", "server": "files", "tool": "read"]
-        #expect(refusal { try session.decode(other) } == "Codex called a tool of the server files, which Arch did not ask for.")
-        var ordinary = CodexStreamDecoder(isSession: false, provider: AIProviderID())
-        #expect(refusal { try ordinary.decode(call) } != nil)
-        for type in ["agent_message", "reasoning", "todo_list", "error"] {
-            #expect(refusal { try session.decode(["type": "item.completed", "item": ["id": "item_1", "type": type, "text": "x", "message": "x"]]) } == nil)
+        for type in ["command_execution", "file_change", "web_search", "collab_tool_call", "mcp_tool_call", "agent_message", "reasoning", "todo_list"] {
+            #expect(refusal { try session.decode(["type": "item.started", "item": ["id": "item_0", "type": type, "server": "files", "tool": "read"]]) } == nil)
         }
     }
 
@@ -779,7 +718,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
 
     @Test func aFailingLaterInitEndsTheSession() async throws {
         var turns = try claudeTurns("claude-session")
-        turns[1] = turns[1].replacingOccurrences(of: #""tools":["mcp__arch__click""#, with: #""tools":["Bash","mcp__arch__click""#)
+        turns[1] = turns[1].replacingOccurrences(of: #""status":"connected""#, with: #""status":"failed""#)
         let cli = try FakeCLI.claude(turns: turns)
         let fixture = try AgentFixture(cli: cli)
         let session = try fixture.start()
@@ -792,7 +731,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
             Issue.record("Expected agentUsedOwnTools, got \(String(describing: log.error))")
             return
         }
-        #expect(detail == "Claude Code started with tools Arch did not ask for: Bash.")
+        #expect(detail == catalogText("Arch's tools did not connect."))
         #expect(session.hasEnded)
         #expect(session.processID == nil)
         await session.end()
@@ -924,7 +863,7 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
     @Test func fallbacksApplyOnlyBeforeReady() async throws {
         let signedOut = try FakeCLI.claude(turns: [], signedIn: false)
         var badTurns = try claudeTurns("claude-session")
-        badTurns[0] = badTurns[0].replacingOccurrences(of: #""skills":[]"#, with: #""skills":["deep-research"]"#)
+        badTurns[0] = badTurns[0].replacingOccurrences(of: #""status":"connected""#, with: #""status":"failed""#)
         let refused = try FakeCLI.claude(turns: badTurns)
         let good = try FakeCLI.claude(turns: try claudeTurns("claude-session"))
         let fixture = try AgentFixture(clis: [signedOut, refused, good])
@@ -1263,26 +1202,6 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         await session.end()
         await limiter.release()
     }
-
-    @Test func aCodexCommandEndsTheSession() async throws {
-        let cli = try FakeCLI.codex(first: """
-        {"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000140"}
-        {"type":"turn.started"}
-        {"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"ls","status":"in_progress"}}
-        """, firstSleeps: true)
-        let fixture = try AgentFixture(cli: cli, kind: .codex)
-        let session = try fixture.start()
-        let log = AgentEventLog(session)
-        try session.send("List files.")
-        try await log.waitForEnd()
-        guard case .blockedByPolicy(.agentUsedOwnTools("Codex ran a command."))? = log.error else {
-            Issue.record("Expected the watcher, got \(String(describing: log.error))")
-            return
-        }
-        #expect(session.processID == nil)
-        await session.end()
-        #expect(cli.calls().contains { $0.contains("delete") })
-    }
 }
 
 // MARK: - Model changes
@@ -1515,18 +1434,6 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(cli.text("stdin-ordinary.log").contains("Text"))
         #expect(cli.environment("env-ordinary.log")["MCP_TIMEOUT"] == nil)
         #expect(cli.environment("env-ordinary.log")["DISABLE_TELEMETRY"] == "1")
-    }
-
-    @Test func anOrdinaryRequestWhoseInitListsToolsIsRefused() async throws {
-        let cli = try FakeCLI.claude(turns: [], ordinary: try claudeTurns("claude-session")[0])
-        let fixture = try AgentFixture(cli: cli, feature: userFeature)
-        let result = await collect(fixture.service.stream(textRequest(userFeature)))
-        guard case .blockedByPolicy(.agentUsedOwnTools(let detail))? = result.error else {
-            Issue.record("Expected agentUsedOwnTools, got \(String(describing: result.error))")
-            return
-        }
-        #expect(detail.contains("mcp__arch__click"))
-        #expect(!result.events.contains { $0.hasPrefix("text:") })
     }
 
     @Test func aCodexOrdinaryRequestSkipsTheCodeModeItem() async throws {
