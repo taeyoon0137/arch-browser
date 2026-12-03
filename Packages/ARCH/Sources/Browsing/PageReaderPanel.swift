@@ -6,7 +6,12 @@ import SwiftUI
 
 /// Places the reader beside the page while it is open, a provider can serve it, and no internal page covers the tab. The page narrows to make room.
 struct PageReaderColumn: View {
-    static let width: CGFloat = 340
+    /// The trailing column's width, shared by the page reader and the agent panel, which the user sets by dragging its leading edge.
+    static let defaultWidth: CGFloat = 340
+    static let minWidth: CGFloat = 340
+    static let maxWidth: CGFloat = 640
+    static let widthKey = "ARCHTrailingColumnWidth"
+    static func clampedWidth(_ width: Double) -> CGFloat { min(max(CGFloat(width), minWidth), maxWidth) }
 
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -16,11 +21,28 @@ struct PageReaderColumn: View {
     var body: some View {
         if windowModel.isPageReaderVisible, service.isAvailable(.pageReader), windowModel.internalPage == nil {
             PageReaderPanel(assistant: session.pageAssistant, tab: windowModel.selectedTab)
-                .frame(width: Self.width)
+                .modifier(TrailingColumnWidth())
                 // The page's own margin separates it from the panel.
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(.move(edge: .trailing))
         }
+    }
+}
+
+/// Lays out the page reader or the agent panel at the trailing column's width, with a resize handle along its leading edge, in the page's margin beside it. Mirrors the sidebar's handle: the column's own content keeps every click.
+struct TrailingColumnWidth: ViewModifier {
+    /// The width, set by dragging the column's leading edge, the same in every window.
+    @AppStorage(PageReaderColumn.widthKey) private var storedWidth = Double(PageReaderColumn.defaultWidth)
+
+    func body(content: Content) -> some View {
+        let width = PageReaderColumn.clampedWidth(storedWidth)
+        content
+            .frame(width: width)
+            .overlay(alignment: .leading) {
+                SidebarResizeHandle(width: width, edge: .leading) { storedWidth = Double(PageReaderColumn.clampedWidth($0)) }
+                    .frame(width: BrowserWindowView.pageMargin)
+                    .offset(x: -BrowserWindowView.pageMargin)
+            }
     }
 }
 

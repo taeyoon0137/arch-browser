@@ -1,5 +1,6 @@
 // Tracks two-finger horizontal trackpad swipes over the sidebar and reports how far the fingers have moved, so the sidebar's space pages can follow them. A local event monitor sees the scroll events before the sidebar's views do, so the swipe also works over the tab list, and vertical scrolling passes through untouched.
 import AppKit
+import Controls
 import SwiftUI
 
 /// Puts a `SpaceSwipeNSView` behind part of the sidebar, which reports horizontal swipes that switch spaces or open and close the library.
@@ -127,6 +128,8 @@ final class SpaceSwipeNSView: NSView {
     static func canScrollHorizontally(from view: NSView?, delta: CGFloat) -> Bool {
         var candidate = view
         while let current = candidate {
+            // A view that scrolls sideways in its own way, as an HTML output's page, says so itself.
+            if let owner = current as? ArchHorizontalScrolling, owner.canScrollHorizontally(delta: delta) { return true }
             if let scroll = current as? NSScrollView, scroll.documentView != nil {
                 let clip = scroll.contentView
                 let document = clip.documentRect

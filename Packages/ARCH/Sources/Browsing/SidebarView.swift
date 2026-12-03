@@ -562,21 +562,25 @@ extension EnvironmentValues {
     }
 }
 
-/// A strip along the sidebar's trailing edge that shows the resize pointer and reports the new width during a drag.
+/// A strip along the sidebar's trailing edge that shows the resize pointer and reports the new width during a drag. The trailing column's leading edge uses it too, where a drag toward the leading edge widens the column.
 struct SidebarResizeHandle: NSViewRepresentable {
     let width: CGFloat
+    /// The edge of the resized view that the handle sits on.
+    var edge: HorizontalEdge = .trailing
     let onResize: (CGFloat) -> Void
 
     func makeNSView(context: Context) -> HandleView { HandleView() }
 
     func updateNSView(_ view: HandleView, context: Context) {
         view.width = width
+        view.edge = edge
         view.onResize = onResize
     }
 
     /// The view of `SidebarResizeHandle`: it shows the resize pointer and turns a drag into new widths for `onResize`.
     final class HandleView: NSView {
         var width: CGFloat = 0
+        var edge: HorizontalEdge = .trailing
         var onResize: ((CGFloat) -> Void)?
         /// The starting position in the window and sidebar width.
         private var dragStart: (x: CGFloat, width: CGFloat)?
@@ -594,7 +598,8 @@ struct SidebarResizeHandle: NSViewRepresentable {
 
         override func mouseDragged(with event: NSEvent) {
             guard let dragStart else { return }
-            onResize?(dragStart.width + event.locationInWindow.x - dragStart.x)
+            let travel = event.locationInWindow.x - dragStart.x
+            onResize?(dragStart.width + (edge == .trailing ? travel : -travel))
         }
 
         override func mouseUp(with event: NSEvent) {

@@ -520,7 +520,7 @@ struct AgentMathLabelView: NSViewRepresentable {
 
 // MARK: HTML output
 
-/// What an HTML block or an `html` fence produces, in a web view of its own the height of its page: its scripts and styles run there, with no storage that lasts, no link to Arch's pages or data, and links opening in Arch. Vertical scrolling goes on to the panel.
+/// What an `html-preview` fence produces, in a web view of its own the height of its page: its scripts and styles run there, with no storage that lasts, no link to Arch's pages or data, and links opening in Arch. Vertical scrolling goes on to the panel.
 struct AgentHTMLOutput: View {
     let html: String
     @Environment(\.openURL) private var openURL
@@ -557,7 +557,12 @@ final class AgentHTMLText {
     var value = ""
 }
 
-final class AgentHTMLWKWebView: WKWebView {
+final class AgentHTMLWKWebView: WKWebView, ArchHorizontalScrolling {
+    /// Whether the page, or an element in it, is wider than its box, as the page last reported; while it is, sideways scrolls belong to the page and not to the panel's swipe.
+    var scrollsHorizontally = false
+
+    func canScrollHorizontally(delta: CGFloat) -> Bool { scrollsHorizontally }
+
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
     }
@@ -569,10 +574,24 @@ struct AgentHTMLWebView: NSViewRepresentable {
     @Binding var height: CGFloat
     var text = AgentHTMLText()
 
-    /// The page reports its height whenever it changes.
+    /// The page reports its height whenever it changes, and whether anything in it scrolls sideways: the page itself or an element whose content is wider than its box and may scroll.
     static let heightScript = """
     (() => {
-      const report = () => window.webkit.messageHandlers.height.postMessage(Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)));
+      const scrollsSideways = () => {
+        const root = document.scrollingElement || document.documentElement;
+        if (root.scrollWidth > root.clientWidth + 1) return true;
+        for (const element of document.querySelectorAll("*")) {
+          if (element.scrollWidth <= element.clientWidth + 1) continue;
+          const overflow = getComputedStyle(element).overflowX;
+          if (overflow === "auto" || overflow === "scroll") return true;
+        }
+        return false;
+      };
+      const report = () => {
+        const sideways = window.webkit.messageHandlers.horizontal;
+        if (sideways) sideways.postMessage(scrollsSideways() ? 1 : 0);
+        window.webkit.messageHandlers.height.postMessage(Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)));
+      };
       new ResizeObserver(report).observe(document.documentElement);
       addEventListener("load", report);
       report();
@@ -603,6 +622,7 @@ struct AgentHTMLWebView: NSViewRepresentable {
         controller.addUserScript(WKUserScript(source: Self.baseStyleScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: Self.heightScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         controller.add(context.coordinator.handler, name: "height")
+        controller.add(context.coordinator.horizontalHandler, name: "horizontal")
         configuration.userContentController = controller
         let view = AgentHTMLWKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
@@ -624,17 +644,22 @@ struct AgentHTMLWebView: NSViewRepresentable {
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "height")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "horizontal")
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: AgentHTMLWebView
         var loaded = ""
         weak var webView: WKWebView?
-        lazy var handler = AgentHTMLHeightHandler { [weak self] value in
+        lazy var handler = AgentHTMLNumberHandler { [weak self] value in
             guard let self else { return }
             let height = min(max(value, 20), 4000)
             if abs(height - self.parent.height) > 0.5 { self.parent.height = height }
             self.readText()
+        }
+
+        lazy var horizontalHandler = AgentHTMLNumberHandler { [weak self] value in
+            (self?.webView as? AgentHTMLWKWebView)?.scrollsHorizontally = value > 0
         }
 
         init(_ parent: AgentHTMLWebView) { self.parent = parent }
@@ -687,8 +712,8 @@ enum AgentHTMLTransparency {
     }
 }
 
-/// Receives the page's height; the content controller keeps its handler, so this one holds nothing else.
-final class AgentHTMLHeightHandler: NSObject, WKScriptMessageHandler {
+/// Receives a number the page posts, as its height or whether it scrolls sideways; the content controller keeps its handler, so this one holds nothing else.
+final class AgentHTMLNumberHandler: NSObject, WKScriptMessageHandler {
     let receive: @MainActor (CGFloat) -> Void
     init(_ receive: @escaping @MainActor (CGFloat) -> Void) { self.receive = receive }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
