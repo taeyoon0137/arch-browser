@@ -133,17 +133,9 @@ XML
 echo "$ARCHIVE ($LENGTH bytes)"
 echo "$APPCAST"
 
-# The release's tag points at the build's commit, which must be on GitHub. A build of uncommitted changes, whose commit ends in +, is not published.
-case "$COMMIT" in
-  "" | unknown | *+) TARGET="" ;;
-  *) TARGET="$(git -C "$ROOT" rev-parse --verify --quiet "$COMMIT^{commit}" || true)" ;;
-esac
-NOTES="Arch $VERSION, build $BUILD, from commit ${COMMIT:-unknown}."
+# Publishing is its own script, so the release workflow shows it as its own step.
 if [ "$PUBLISH" -eq 1 ]; then
-  [ -n "$TARGET" ] || fail "the build's commit (${COMMIT:-unknown}) is not a commit of this repository, or the tree had uncommitted changes; build a committed tree to publish"
-  gh release create "$TAG" "$ARCHIVE" "$APPCAST" --repo "$REPO" --target "$TARGET" --title "Arch $VERSION ($BUILD)" --notes "$NOTES" --latest
+  "$ROOT/scripts/publish_release.sh" "$SOURCE"
 else
-  [ -n "$TARGET" ] || echo "warning: the build's commit (${COMMIT:-unknown}) is not a commit of this repository, or the tree had uncommitted changes, so --publish would stop" >&2
-  echo "dry run; with --publish, this uploads the DMG and the appcast as the latest release of $REPO:"
-  echo "  gh release create $TAG $ARCHIVE $APPCAST --repo $REPO --target ${TARGET:-<commit>} --title \"Arch $VERSION ($BUILD)\" --notes \"$NOTES\" --latest"
+  "$ROOT/scripts/publish_release.sh" --dry-run "$SOURCE"
 fi
