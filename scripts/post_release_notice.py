@@ -69,6 +69,20 @@ def sign(message, private_key_pem):
     return base64.b64encode(result.stdout).decode()
 
 
+def public_key(private_key_pem):
+    """The public key of the private key, in PEM, through openssl and a pipe; empty if openssl cannot read the key. The public key is not secret, so a refused request prints it for comparison with the one in CloudKit Console."""
+    read_end, write_end = os.pipe()
+    try:
+        os.write(write_end, private_key_pem.encode())
+    finally:
+        os.close(write_end)
+    try:
+        result = subprocess.run(["openssl", "pkey", "-in", f"/dev/fd/{read_end}", "-pubout"], capture_output=True, pass_fds=(read_end,))
+    finally:
+        os.close(read_end)
+    return result.stdout.decode().strip() if result.returncode == 0 else ""
+
+
 def app_release(app):
     try:
         with open(os.path.join(app, "Contents", "Info.plist"), "rb") as file:
@@ -111,7 +125,8 @@ def main(argv):
     dry_run, app, given_build, given_version = parse_arguments(argv)
     app = app or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "Arch.app")
     environment = os.environ.get("CLOUDKIT_ENVIRONMENT", "production")
-    key_id, private_key = os.environ.get("CLOUDKIT_KEY_ID", ""), os.environ.get("CLOUDKIT_PRIVATE_KEY", "")
+    # A key ID is 64 hexadecimal characters; a secret pasted with a newline or spaces around it still names the same key.
+    key_id, private_key = os.environ.get("CLOUDKIT_KEY_ID", "").strip(), os.environ.get("CLOUDKIT_PRIVATE_KEY", "")
     if not dry_run and (not key_id or not private_key):
         print("::notice::CLOUDKIT_KEY_ID or CLOUDKIT_PRIVATE_KEY is not set, so no release notice was saved; Arch finds this release at its next check.")
         return 0
@@ -136,8 +151,9 @@ def main(argv):
             reply = json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as error:
         print(f"::error::CloudKit refused the release notice with HTTP {error.code}: {error.read().decode(errors='replace')}")
-        # A 401 can mean a key ID from the other environment or a key that does not match it; this names both without the key.
-        print(f"::error::The request used the {environment} environment and the key ID beginning {key_id[:8]}.")
+        # A 401 can mean a key ID from the other environment or a key that does not match it; this names both without the private key.
+        print(f"::error::The request used the {environment} environment and the key ID beginning {key_id[:8]}, {len(key_id)} characters long.")
+        print(f"The public key of CLOUDKIT_PRIVATE_KEY, which must match the key's public key in CloudKit Console:\n{public_key(private_key) or '(openssl could not read the private key)'}")
         return 1
     except (urllib.error.URLError, TimeoutError) as error:
         print(f"::error::The release notice could not reach CloudKit: {error}")
