@@ -42,6 +42,11 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      # dmgbuild, which lays out the DMG window, needs Python 3.11 or later.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Select Xcode 27
         run: |
           [ "$(uname -m)" = arm64 ] || { echo "::error::The release runner must be Apple silicon; CEF is built for arm64 only."; exit 1; }

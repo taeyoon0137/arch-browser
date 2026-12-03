@@ -64,7 +64,6 @@ STAGING="$OUT/dmg"
 mkdir -p "$STAGING"
 APP="$STAGING/Arch.app"
 ditto "$SOURCE" "$APP"
-ln -s /Applications "$STAGING/Applications"
 
 if [ -n "${ARCH_NOTARY_PROFILE:-}" ]; then
   ditto -c -k --keepParent "$APP" "$OUT/notarization.zip"
@@ -77,7 +76,19 @@ else
   echo "warning: ARCH_NOTARY_PROFILE is not set, so the app is not notarized, and Gatekeeper blocks a copy downloaded from the release page; docs/updates.md says how to make the profile" >&2
 fi
 
-hdiutil create -volname "Arch" -srcfolder "$STAGING" -format UDZO "$ARCHIVE"
+# dmgbuild lays out the window, its background, the app, and the Applications link (scripts/dmg_settings.py) without Finder, so it runs on the release runner as well. Its pinned version lives in a virtual environment under build/.
+DMGBUILD="$ROOT/build/dmgbuild"
+if ! "$DMGBUILD/bin/dmgbuild" --help >/dev/null 2>&1; then
+  PYTHON=""
+  for candidate in python3 python3.13 python3.12 python3.11; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then PYTHON="$candidate"; break; fi
+  done
+  [ -n "$PYTHON" ] || fail "dmgbuild needs Python 3.11 or later; install it and run again"
+  rm -rf "$DMGBUILD"
+  "$PYTHON" -I -m venv "$DMGBUILD"
+  "$DMGBUILD/bin/pip" install --quiet --disable-pip-version-check dmgbuild==2.0.0 ds_store==1.3.4 mac_alias==2.2.4
+fi
+"$DMGBUILD/bin/dmgbuild" -s "$ROOT/scripts/dmg_settings.py" -D app="$APP" -D background="$ROOT/resources/dmg/background.tiff" "Arch" "$ARCHIVE"
 rm -rf "$STAGING"
 # Disable timestamping for a dry run without notarization to avoid contacting Apple.
 TIMESTAMP="--timestamp"
