@@ -457,6 +457,49 @@ import Testing
         }
     }
 
+    /// A tab whose page moves to another tab in a sync ends the page's passkey request with its card, so no card stays without a page to answer and the page does not wait for one that never shows.
+    @Test func aPageThatMovesInASyncEndsItsPasskeyRequest() async throws {
+        try await temporarySession { session, _ in
+            let initial = session.sidebarSyncState, space = try #require(initial.spaces.first)
+            let page = PageStub(engine: .webKit, url: nil)
+            let openTab = session.adopt(page, spaceID: space.id, personaID: space.resolvedPersonaID, pinned: false, select: false)
+            var answers: [EnginePasskeyAnswer] = []
+            #expect(openTab.webContents(page, showPasskeyStep: EnginePasskeyStep(kind: .securityKey, relyingPartyID: "example.org")) { answers.append($0) })
+            #expect(session.prompts.current(for: openTab.id)?.content.kind == .passkey)
+            let pin = SidebarSyncState.PinnedTab(id: openTab.id, personaID: space.resolvedPersonaID, spaceID: space.id, folderID: nil,
+                                                 savedPage: nil, customTitle: "Claimed", engine: .webKit)
+            session.applySidebarSync(SidebarSyncState(personas: initial.personas, spaces: initial.spaces, folders: [], favorites: [], pinnedTabs: [pin]),
+                                     deletions: SidebarSyncDeletions())
+            #expect(answers == [.cancel])
+            #expect(session.prompts.current(for: openTab.id) == nil)
+            let moved = try #require(session.tabs.first { ($0.webContents as AnyObject) === page })
+            #expect(session.prompts.current(for: moved.id) == nil)
+        }
+    }
+
+    /// A first sync that matches a loaded local pin to the server's pin moves the local pin's page to the server's tab and closes the local tab, and the page's passkey request ends with the local tab's card, so no card stays on a closed tab and the moved page does not wait for one.
+    @Test func aPinsPageThatMovesInAFirstSyncEndsItsPasskeyRequest() async throws {
+        try await temporarySession { session, _ in
+            let initial = session.sidebarSyncState, space = try #require(initial.spaces.first)
+            let page = PageStub(engine: .webKit, url: URL(string: "about:blank#pin"))
+            let pin = session.adopt(page, spaceID: space.id, personaID: space.resolvedPersonaID, pinned: true, select: false)
+            var answers: [EnginePasskeyAnswer] = []
+            #expect(pin.webContents(page, showPasskeyStep: EnginePasskeyStep(kind: .securityKey, relyingPartyID: "example.org")) { answers.append($0) })
+            #expect(session.prompts.current(for: pin.id)?.content.kind == .passkey)
+            let serverPin = SidebarSyncState.PinnedTab(id: UUID(), personaID: space.resolvedPersonaID, spaceID: space.id, folderID: nil,
+                                                       savedPage: SavedPage(url: URL(string: "about:blank#pin")!, title: "Pin"), customTitle: nil, engine: .webKit)
+            var replacements = SidebarSyncReplacements()
+            replacements.tabs[pin.id] = serverPin.id
+            session.applyFirstSidebarSync(SidebarSyncState(personas: initial.personas, spaces: initial.spaces, folders: [], favorites: [], pinnedTabs: [serverPin]),
+                                          replacements: replacements)
+            let moved = try #require(session.tabs.first { $0.id == serverPin.id })
+            #expect(moved.webContents === page)
+            #expect(!session.tabs.contains { $0.id == pin.id })
+            #expect(answers == [.cancel])
+            #expect(session.prompts.current(for: pin.id) == nil && session.prompts.current(for: moved.id) == nil)
+        }
+    }
+
     /// A first sync whose server folder this Mac keeps inside the local folder it matched, and which the apply leaves where it is, as when its server parent does not apply here: moving the local folder's children into the server folder would make that folder its own parent, and every walk down the sidebar's tree would recurse until the app stops. The local folder stays instead.
     @Test func aFirstSyncReplacementNeverMakesAFolderItsOwnParent() async throws {
         try await temporarySession { session, _ in

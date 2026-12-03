@@ -757,6 +757,30 @@ extension AgentTabTests {
         putBack()
         #expect(window.shows(tab) && session.tabs.contains { $0 === tab })
     }
+
+    /// An agent hears of each passkey request once. A request ends for the tab with its card ending without the user, or with its page's replacement, whose end the old page no longer reports, so the next request is new to the agent.
+    @Test func anAgentHearsOfEachPasskeyRequestOnce() {
+        let folders = Folders()
+        let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
+        folders.folders = [agentFolder]
+        let (agentTab, page) = tab(in: agentFolder, folders: folders)
+        let monitor = MonitorDouble()
+        monitor.dialogDecision = .allow
+        agentTab.agentMonitor = monitor
+        var cardAnswer: ((PromptResponse) -> Void)?
+        agentTab.presentPrompt = { _, completion in cardAnswer = completion }
+        var answers: [EnginePasskeyAnswer] = []
+        let step = EnginePasskeyStep(kind: .securityKey, relyingPartyID: "example.org")
+        #expect(agentTab.webContents(page, showPasskeyStep: step) { answers.append($0) })
+        #expect(agentTab.webContents(page, showPasskeyStep: step) { answers.append($0) })
+        cardAnswer?(.dismissed)
+        #expect(answers == [.cancel])
+        #expect(agentTab.webContents(page, showPasskeyStep: step) { answers.append($0) })
+        agentTab.replaceWebContents(with: PageDouble(url: URL(string: "https://example.org/next")))
+        #expect(agentTab.webContents(agentTab.webContents, showPasskeyStep: step) { answers.append($0) })
+        let waiting = AgentTabReport.dialogWaiting(.passkey, message: "example.org")
+        #expect(monitor.reports.filter { $0 == waiting } == [waiting, waiting, waiting] && monitor.reports.count == 4)
+    }
 }
 
 /// Answers nothing; the tests give a challenge a sender only because one is required.

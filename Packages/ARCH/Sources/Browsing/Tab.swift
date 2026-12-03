@@ -108,6 +108,12 @@ import Foundation
     let didLoadDocument = PassthroughSubject<Void, Never>()
     /// The session sets this callback to end the prompts of a page whose dialogs no longer apply.
     var didCancelDialogs: (() -> Void)?
+    /// The session sets this callback to end the card of the page's passkey request, as its next step replaces it or the request ends.
+    var endPasskeyPrompts: (() -> Void)?
+    /// Counts the steps of the page's passkey requests, so that the card of a step that a later step or the request's end replaced gives no answer.
+    fileprivate var passkeyStepCount = 0
+    /// Whether a step of the page's passkey request shows, so that an agent hears of a request once.
+    fileprivate var isPasskeyRequestShown = false
     /// The session sets this callback to bring the tab forward, so that a prompt it needs can show.
     var requestSelection: (() -> Void)?
     /// The session sets this callback to show the tab and bring its window and the app forward, as the return button of the page's picture-in-picture window asks.
@@ -489,6 +495,9 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         webContents.uiDelegate = nil
         webContents.navigationDelegate = nil
         webContents.pageScriptDelegate = nil
+        // The old page's passkey request ends with it, though its end no longer reaches the tab.
+        passkeyStepCount += 1
+        isPasskeyRequestShown = false
         documentID = UUID()
         if isAudioMuted, replacement.canSetAudioMuted { replacement.setAudioMuted(true) }
         webContents = replacement
@@ -787,6 +796,45 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         let identity = PromptSiteIdentity.signIn(space, tabURL: url, favicon: favicon)
         let content = TabPromptContent.signIn(space, proposedUser: challenge.proposedCredential?.user, failed: challenge.previousFailureCount > 0, identity: identity)
         showPrompt(content) { answerOnce(TabPromptContent.signInCredential($0)) }
+    }
+
+    // MARK: Passkeys
+
+    /// Shows a step of the page's passkey request on the Chromium engine in a card under the page's identity, in place of the step before. A PIN the card's own check refuses shows the step again with what was wrong. The card ends with the request; one that ends without the user, as when the tab closes or its page is replaced, cancels the request. Read Only cancels the request without showing it; in other modes an agent hears that it waits for the user, who alone can use a passkey (rule P9). The tab takes every step.
+    public func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool {
+        passkeyStepCount += 1
+        endPasskeyPrompts?()
+        let owner = dialogOwnerID
+        if Self.refuses(dialogDecision(of: owner)) {
+            isPasskeyRequestShown = false
+            reportDialog(.dialogDismissed(.passkey, message: step.relyingPartyID), to: owner)
+            answer(.cancel)
+            return true
+        }
+        if !isPasskeyRequestShown {
+            isPasskeyRequestShown = true
+            reportDialog(.dialogWaiting(.passkey, message: step.relyingPartyID), to: owner)
+        }
+        showPasskeyStep(step, problem: nil, count: passkeyStepCount, answer: answer)
+        return true
+    }
+
+    public func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents) {
+        passkeyStepCount += 1
+        isPasskeyRequestShown = false
+        endPasskeyPrompts?()
+    }
+
+    private func showPasskeyStep(_ step: EnginePasskeyStep, problem: TabPromptContent.PasskeyPINProblem?, count: Int, answer: @escaping (EnginePasskeyAnswer) -> Void) {
+        showPrompt(TabPromptContent.passkey(step, problem: problem, identity: pageIdentity)) { [weak self] response in
+            guard let self, self.passkeyStepCount == count else { return }
+            // A card that ends without the user cancels the request, so the next request is new to an agent.
+            if response == .dismissed { self.isPasskeyRequestShown = false }
+            if let problem = TabPromptContent.passkeyPINProblem(response, step: step) {
+                return self.showPasskeyStep(step, problem: problem, count: count, answer: answer)
+            }
+            answer(TabPromptContent.passkeyAnswer(response))
+        }
     }
 
     /// Answers the waiting HTTP sign-in with the agent's user name and password, for this session only; false when none waits for the agent.

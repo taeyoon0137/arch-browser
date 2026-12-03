@@ -1,4 +1,4 @@
-// A tab's prompt appears on Arch's card surface. It shows the requester, glyph, question, explanation, page words, extension access, fields, notes, and buttons.
+// A tab's prompt appears on Arch's card surface. It shows the requester, glyph, question, explanation, page words, extension access, a picture, choices, fields, notes, and buttons.
 // The card holds keyboard focus for its prompt and binds Return and Escape there. It knows nothing about the queue and reports its answer once.
 import SwiftUI
 
@@ -62,7 +62,7 @@ struct PromptCard: View {
         .accessibilityLabel("\(content.kind.accessibilityName), \(content.identity.name)")
         .onChange(of: focus) { previous, current in
             // A button that goes while it has the focus, as Open System Settings once Arch's notifications are on, leaves the focus on the card.
-            if current == nil, case let .button(id)? = previous, !content.buttons.contains(where: { $0.id == id }) {
+            if current == nil, case let .button(id)? = previous, !content.buttons.contains(where: { $0.id == id }), !content.choices.contains(where: { $0.id == id }) {
                 focus = .card
                 return
             }
@@ -95,6 +95,17 @@ struct PromptCard: View {
             if !content.items.isEmpty {
                 items
                     .padding(.top, layout.spacing(8))
+            }
+            if let picture = content.picture {
+                Image(nsImage: picture.image)
+                    .interpolation(.none)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(picture.label)
+                    .padding(.top, layout.spacing(12))
+            }
+            if !content.choices.isEmpty {
+                PromptChoiceList(choices: content.choices, focus: $focus, pick: pick)
+                    .padding(.top, layout.spacing(12))
             }
             if !content.fields.isEmpty {
                 PromptFieldStack(fields: content.fields, values: $state.fieldValues, focus: $focus, onSubmit: { press(PromptKeys.returnButton(in: content)) })
@@ -198,6 +209,15 @@ struct PromptCard: View {
         guard let id, !hasAnswered, PromptKeys.canPress(id, in: content, fieldValues: state.fieldValues, isArmed: isArmed) else { return }
         hasAnswered = true
         onAnswer(PromptAnswer(buttonID: id, fieldValues: state.fieldValues))
+        state.clearPINs()
+    }
+
+    /// Reports the choice the user picked, once, as the answer's button.
+    private func pick(_ id: PromptChoice.ID) {
+        guard !hasAnswered, content.choices.contains(where: { $0.id == id }) else { return }
+        hasAnswered = true
+        onAnswer(PromptAnswer(buttonID: id, fieldValues: state.fieldValues))
+        state.clearPINs()
     }
 
     /// Escape and ⌘. press the cancel button, unless they wait for the card to arm (`PromptKeys.escapeWaits`).

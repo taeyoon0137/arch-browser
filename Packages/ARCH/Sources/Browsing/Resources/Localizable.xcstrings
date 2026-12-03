@@ -6630,6 +6630,756 @@
           }
         }
       }
+    },
+    "Passkey" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키"
+          }
+        }
+      }
+    },
+    "Choose a passkey for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 패스키 선택"
+          }
+        }
+      }
+    },
+    "Save a new passkey for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 새 패스키 저장"
+          }
+        }
+      }
+    },
+    "Sign in to %@ with a passkey" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키로 %@에 로그인"
+          }
+        }
+      }
+    },
+    "Choose where to keep the new passkey." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 패스키를 보관할 위치를 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose where your passkey is." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키가 있는 위치를 선택하세요."
+          }
+        }
+      }
+    },
+    "Other Options" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 옵션"
+          }
+        }
+      }
+    },
+    "Security Key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키"
+          }
+        }
+      }
+    },
+    "Plug in your security key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키를 연결하세요"
+          }
+        }
+      }
+    },
+    "Then touch its button or sensor." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그다음 보안 키의 버튼 또는 센서를 터치하세요."
+          }
+        }
+      }
+    },
+    "Touch the security key once more" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키를 한 번 더 터치하세요"
+          }
+        }
+      }
+    },
+    "One more touch finishes the request." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 더 터치하면 요청이 끝납니다."
+          }
+        }
+      }
+    },
+    "QR Code" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR 코드"
+          }
+        }
+      }
+    },
+    "Scan with your phone or tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿으로 스캔"
+          }
+        }
+      }
+    },
+    "Scan this QR code with the camera of the phone or tablet that has your passkey." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키가 있는 휴대폰 또는 태블릿의 카메라로 이 QR 코드를 스캔하세요."
+          }
+        }
+      }
+    },
+    "QR code to scan with a phone or tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿으로 스캔할 QR 코드"
+          }
+        }
+      }
+    },
+    "You can also insert your security key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키를 연결해도 됩니다."
+          }
+        }
+      }
+    },
+    "Phone or Tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿"
+          }
+        }
+      }
+    },
+    "Reaching your phone or tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿에 연결하는 중"
+          }
+        }
+      }
+    },
+    "Keep it near this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac 가까이에 두세요."
+          }
+        }
+      }
+    },
+    "Go on with your phone or tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿에서 이어서 진행"
+          }
+        }
+      }
+    },
+    "Follow what it shows to finish." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면의 안내를 따라 마무리하세요."
+          }
+        }
+      }
+    },
+    "Security Key PIN" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키 PIN"
+          }
+        }
+      }
+    },
+    "Enter your security key’s PIN" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키의 PIN 입력"
+          }
+        }
+      }
+    },
+    "PIN" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계속"
+          }
+        }
+      }
+    },
+    "Create a PIN for your security key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키의 PIN 만들기"
+          }
+        }
+      }
+    },
+    "Use at least %lld characters." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld자 이상 사용하세요."
+          }
+        }
+      }
+    },
+    "Confirm PIN" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN 확인"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        }
+      }
+    },
+    "Security key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키"
+          }
+        }
+      }
+    },
+    "Phone or tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿"
+          }
+        }
+      }
+    },
+    "Scan a QR code" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR 코드 스캔"
+          }
+        }
+      }
+    },
+    "Arch on this Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 Arch"
+          }
+        }
+      }
+    },
+    "Attempts left: %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 시도 횟수: %lld"
+          }
+        }
+      }
+    },
+    "The PINs don’t match." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN이 일치하지 않습니다."
+          }
+        }
+      }
+    },
+    "The PIN is too short." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN이 너무 짧습니다."
+          }
+        }
+      }
+    },
+    "The PIN was incorrect." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN이 올바르지 않습니다."
+          }
+        }
+      }
+    },
+    "The PIN contains characters that aren’t allowed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIN에 허용되지 않는 문자가 있습니다."
+          }
+        }
+      }
+    },
+    "Choose a PIN different from the current one." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 PIN과 다른 PIN을 선택하세요."
+          }
+        }
+      }
+    },
+    "Your fingerprint couldn’t be used, so enter the PIN instead." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지문을 사용할 수 없으니 PIN을 입력하세요."
+          }
+        }
+      }
+    },
+    "No passkey found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키를 찾을 수 없음"
+          }
+        }
+      }
+    },
+    "None of your passkeys is for %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 패스키가 없습니다."
+          }
+        }
+      }
+    },
+    "No way to use a passkey" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키를 사용할 방법이 없음"
+          }
+        }
+      }
+    },
+    "None of the ways this website accepts is available on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 웹사이트가 허용하는 방법 중 이 Mac에서 사용할 수 있는 것이 없습니다."
+          }
+        }
+      }
+    },
+    "The passkey request ran out of time" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키 요청 시간이 지남"
+          }
+        }
+      }
+    },
+    "The website stopped waiting. Try again from the page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트가 더 이상 기다리지 않습니다. 페이지에서 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "This security key isn’t registered" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키는 등록되지 않음"
+          }
+        }
+      }
+    },
+    "It has no passkey for %@. Try another security key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키에는 %@의 패스키가 없습니다. 다른 보안 키를 사용해 보세요."
+          }
+        }
+      }
+    },
+    "This security key is already registered" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키는 이미 등록됨"
+          }
+        }
+      }
+    },
+    "It already has a passkey for %@. Try another security key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키에는 이미 %@의 패스키가 있습니다. 다른 보안 키를 사용해 보세요."
+          }
+        }
+      }
+    },
+    "This security key can’t be used" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키를 사용할 수 없음"
+          }
+        }
+      }
+    },
+    "It doesn’t support what %@ asks for." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키는 %@에서 요구하는 기능을 지원하지 않습니다."
+          }
+        }
+      }
+    },
+    "It has no room for another passkey." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보안 키에 패스키를 더 저장할 공간이 없습니다."
+          }
+        }
+      }
+    },
+    "Too many incorrect PINs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잘못된 PIN 입력이 너무 많음"
+          }
+        }
+      }
+    },
+    "Remove your security key, insert it again, and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키를 뺐다가 다시 연결한 후 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "The security key locked itself" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키가 스스로 잠김"
+          }
+        }
+      }
+    },
+    "It took too many incorrect PINs. Reset the security key to use it again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잘못된 PIN이 너무 많이 입력되었습니다. 다시 사용하려면 보안 키를 재설정하세요."
+          }
+        }
+      }
+    },
+    "Security key removed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키가 제거됨"
+          }
+        }
+      }
+    },
+    "Insert your security key and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 키를 연결하고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "Couldn’t connect to your device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기에 연결할 수 없음"
+          }
+        }
+      }
+    },
+    "Keep your phone or tablet nearby and try again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿을 가까이 두고 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "Passkey not recognized" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키를 인식할 수 없음"
+          }
+        }
+      }
+    },
+    "Try another passkey or security key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 패스키 또는 보안 키를 사용해 보세요."
+          }
+        }
+      }
+    },
+    "Working on your passkey" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키 요청 처리 중"
+          }
+        }
+      }
+    },
+    "This can take a moment. Answer any request from your security key or from macOS." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잠시 걸릴 수 있습니다. 보안 키 또는 macOS의 요청이 있으면 응답하세요."
+          }
+        }
+      }
+    },
+    "Kept on this Mac only" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에만 보관됨"
+          }
+        }
+      }
+    },
+    "Apple Passwords" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 암호"
+          }
+        }
+      }
+    },
+    "Synced with iCloud Keychain" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 키체인으로 동기화됨"
+          }
+        }
+      }
+    },
+    "Passkey service" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패스키 서비스"
+          }
+        }
+      }
+    },
+    "Kept by an account you signed in to" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인한 계정에 보관됨"
+          }
+        }
+      }
+    },
+    "Use a saved password" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 암호 사용"
+          }
+        }
+      }
+    },
+    "Another way" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기타 방법"
+          }
+        }
+      }
+    },
+    "On a phone or tablet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "휴대폰 또는 태블릿에 있음"
+          }
+        }
+      }
+    },
+    "Saved password" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 암호"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

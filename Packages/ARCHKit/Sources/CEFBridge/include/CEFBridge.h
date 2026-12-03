@@ -346,6 +346,91 @@ typedef NS_ENUM(NSInteger, ARCHCEFMediaAction) {
 @property (nonatomic, readonly, copy) NSArray<NSString *> *spellingSuggestions;
 @end
 
+/// What a step of a page's passkey request asks of the user, in the order of CEF's `cef_webauthn_step_t`.
+typedef NS_ENUM(NSInteger, ARCHCEFPasskeyStepKind) {
+    ARCHCEFPasskeyStepKindSelectAccount,
+    ARCHCEFPasskeyStepKindSelectMechanism,
+    ARCHCEFPasskeyStepKindSecurityKey,
+    ARCHCEFPasskeyStepKindTouchAgain,
+    ARCHCEFPasskeyStepKindQRCode,
+    ARCHCEFPasskeyStepKindDeviceConnecting,
+    ARCHCEFPasskeyStepKindDeviceConnected,
+    ARCHCEFPasskeyStepKindPINEntry,
+    ARCHCEFPasskeyStepKindPINSetup,
+    ARCHCEFPasskeyStepKindError,
+    ARCHCEFPasskeyStepKindWaiting,
+};
+
+/// What a choice of a passkey step is, in the order of CEF's `cef_webauthn_mechanism_t`.
+typedef NS_ENUM(NSInteger, ARCHCEFPasskeyChoiceKind) {
+    ARCHCEFPasskeyChoiceKindPasskey,
+    ARCHCEFPasskeyChoiceKindSecurityKey,
+    ARCHCEFPasskeyChoiceKindDevice,
+    ARCHCEFPasskeyChoiceKindBrowserProfile,
+    ARCHCEFPasskeyChoiceKindOther,
+    ARCHCEFPasskeyChoiceKindICloudKeychain,
+    ARCHCEFPasskeyChoiceKindCloudService,
+    ARCHCEFPasskeyChoiceKindPassword,
+};
+
+/// Why the PIN the user entered last was refused, in the order of CEF's `cef_webauthn_pin_error_t`.
+typedef NS_ENUM(NSInteger, ARCHCEFPasskeyPINError) {
+    ARCHCEFPasskeyPINErrorNone,
+    ARCHCEFPasskeyPINErrorInternalVerificationLocked,
+    ARCHCEFPasskeyPINErrorWrongPIN,
+    ARCHCEFPasskeyPINErrorTooShort,
+    ARCHCEFPasskeyPINErrorInvalidCharacters,
+    ARCHCEFPasskeyPINErrorSameAsCurrent,
+};
+
+/// Why a passkey request failed, in the order of CEF's `cef_webauthn_error_t`.
+typedef NS_ENUM(NSInteger, ARCHCEFPasskeyFailure) {
+    ARCHCEFPasskeyFailureNone,
+    ARCHCEFPasskeyFailureNoPasskeys,
+    ARCHCEFPasskeyFailureNoTransports,
+    ARCHCEFPasskeyFailureTimedOut,
+    ARCHCEFPasskeyFailureKeyNotRegistered,
+    ARCHCEFPasskeyFailureKeyAlreadyRegistered,
+    ARCHCEFPasskeyFailureMissingCapability,
+    ARCHCEFPasskeyFailureStorageFull,
+    ARCHCEFPasskeyFailurePINSoftBlocked,
+    ARCHCEFPasskeyFailurePINHardBlocked,
+    ARCHCEFPasskeyFailureKeyRemoved,
+    ARCHCEFPasskeyFailureDeviceFailed,
+    ARCHCEFPasskeyFailureUnrecognized,
+};
+
+/// One choice of a passkey step: an account, or a way to authenticate.
+@interface ARCHCEFPasskeyChoice : NSObject
+@property (nonatomic, readonly, copy) NSString *name;
+@property (nonatomic, readonly, copy) NSString *detail;
+@property (nonatomic, readonly) ARCHCEFPasskeyChoiceKind kind;
+/// Where a passkey is kept, or `ARCHCEFPasskeyChoiceKindOther` when unknown and for choices that are not passkeys.
+@property (nonatomic, readonly) ARCHCEFPasskeyChoiceKind store;
+@end
+
+/// A step of a page's passkey request that the app shows in place of Chromium's dialog, and its answers. The answers apply while the step is the request's current one, and `selectChoiceAtIndex:`, `submitPIN:`, and `startOver` apply once.
+@interface ARCHCEFPasskeyStep : NSObject
+@property (nonatomic, readonly) ARCHCEFPasskeyStepKind kind;
+/// YES when the page creates a passkey, NO when it signs in with one.
+@property (nonatomic, readonly) BOOL isRegistration;
+@property (nonatomic, readonly, copy) NSString *relyingPartyID;
+@property (nonatomic, readonly, copy) NSArray<ARCHCEFPasskeyChoice *> *choices;
+/// The text the QR code encodes, or empty.
+@property (nonatomic, readonly, copy) NSString *qrCode;
+@property (nonatomic, readonly) BOOL acceptsSecurityKey;
+/// The PIN or fingerprint attempts left, or -1 when unknown.
+@property (nonatomic, readonly) NSInteger attemptsLeft;
+@property (nonatomic, readonly) NSInteger minimumPINLength;
+@property (nonatomic, readonly) ARCHCEFPasskeyPINError pinError;
+@property (nonatomic, readonly) ARCHCEFPasskeyFailure failure;
+@property (nonatomic, readonly) BOOL canStartOver;
+- (void)selectChoiceAtIndex:(NSInteger)index;
+- (void)submitPIN:(NSString *)pin NS_SWIFT_NAME(submitPIN(_:));
+- (void)startOver;
+- (void)cancel;
+@end
+
 @class ARCHCEFBrowser;
 
 @protocol ARCHCEFBrowserDelegate <NSObject>
@@ -439,6 +524,10 @@ typedef NS_ENUM(NSInteger, ARCHCEFMediaAction) {
                                                   originURL:(NSString *)originURL
                                                     isProxy:(BOOL)isProxy
                                                  completion:(void (^)(NSString *_Nullable user, NSString *_Nullable password))completion;
+/// Shows a step of the page's passkey request in place of Chromium's dialog, replacing the request's step shown before, and returns YES; NO leaves this step and the rest of the request to Chromium's dialog. Only a distribution with Arch's passkey handler calls this.
+- (BOOL)cefBrowserShowPasskeyStep:(ARCHCEFPasskeyStep *)step NS_SWIFT_NAME(cefBrowserShowPasskeyStep(_:));
+/// Reports that the passkey request has no step for the app to show anymore: it finished, was canceled, or went to Chromium's dialog.
+- (void)cefBrowserDidEndPasskeyRequest;
 /// Reports a value, as JSON text, that a page script sent through the channel of `world` from the frame whose document is at `frameURL`. Call `reply` with the reply's JSON text, or nil for none; the first call settles the script's promise.
 - (void)cefBrowserDidReceivePageScriptMessage:(NSString *)json
                                         world:(NSString *)world
