@@ -54,7 +54,8 @@ import WebKit
         #expect(blocks[8] == .image(alt: "chart", url: URL(string: "https://example.com/chart.png")!))
         #expect(blocks[9] == .code(language: "", code: "indented code"))
         #expect(blocks[10] == .code(language: "swift", code: "let a = 1"))
-        #expect(blocks[11] == .html("<div>raw</div>"))
+        // HTML outside a fence is code: only an `html-preview` fence runs.
+        #expect(blocks[11] == .code(language: "html", code: "<div>raw</div>"))
         #expect(blocks.count == 12)
     }
 
@@ -78,6 +79,10 @@ import WebKit
         <b>bold</b>
         ```
 
+        ```html-preview
+        <i>shown</i>
+        ```
+
         [^t]: Time note.
         [^e]: Energy note.
         """
@@ -87,8 +92,9 @@ import WebKit
         #expect(blocks[2] == .math("\n\\int_0^1 x\\,dx\n"))
         #expect(blocks[3] == .math("\\sum_{i=1}^n i"))
         #expect(blocks[4] == .math("\\frac{1}{2}"))
+        // An `html` fence is code; an `html-preview` fence is its output alone.
         #expect(blocks[5] == .code(language: "html", code: "<b>bold</b>"))
-        #expect(blocks[6] == .html("<b>bold</b>"))
+        #expect(blocks[6] == .html("<i>shown</i>"))
         #expect(blocks[7] == .footnotes(["Energy note.", "Time note."]))
         #expect(blocks.count == 8)
     }
@@ -302,7 +308,9 @@ import WebKit
 
         ![Alt](https://example.invalid/a.png)
 
+        ```html-preview
         <p>Hello</p>
+        ```
 
         Note[^n]
 

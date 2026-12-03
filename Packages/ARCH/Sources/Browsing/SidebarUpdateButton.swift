@@ -13,9 +13,11 @@ public struct ReadyAppUpdate {
     }
 }
 
-/// Relaunch to Update, above the bottom bar while an update is ready. Clicking it installs the update and relaunches Arch; otherwise the update installs when Arch quits.
+/// Relaunch to Update, above the bottom bar while an update is ready. Clicking it installs the update and relaunches Arch; otherwise the update installs when Arch quits. It stands out from the sidebar on the selected row's white fill with a soft shadow, stronger than a selected tab's.
 struct SidebarUpdateButton: View {
     let update: ReadyAppUpdate
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button(action: update.install) {
@@ -29,6 +31,11 @@ struct SidebarUpdateButton: View {
             }
         }
         .buttonStyle(.archRow())
+        .background {
+            RoundedRectangle(cornerRadius: ArchRowSize.cornerRadius, style: .continuous)
+                .fill(colors.rowSelectedFill(in: colorScheme))
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 4, y: 1)
+        }
         .help(localized("Version \(update.version) is ready. Arch installs it when it relaunches or quits."))
         .accessibilityLabel(localized("Relaunch to Update"))
     }

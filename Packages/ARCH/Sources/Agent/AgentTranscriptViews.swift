@@ -409,7 +409,7 @@ struct AgentMarkdownText: View {
         case image(alt: String, url: URL)
         /// A formula on its own line: `$$ … $$`, `\[ … \]`, or a `math` fence.
         case math(String)
-        /// HTML that runs where it stands: an HTML block, or the output of an `html` fence under its code.
+        /// HTML that runs where it stands: the output of an `html-preview` fence, without its code.
         case html(String)
         /// The footnotes the text defined, in the order it first cited them.
         case footnotes([String])
@@ -597,6 +597,8 @@ struct AgentMarkdownText: View {
     static let imagePattern = try! NSRegularExpression(pattern: "^!\\[([^\\]]*)\\]\\(<?([^)\\s>]+)>?(?:\\s+\"[^\"]*\")?\\)$")
     static let footnoteDefinitionPattern = try! NSRegularExpression(pattern: "^\\[\\^([^\\]]+)\\]:\\s?(.*)$")
     static let footnoteReferencePattern = try! NSRegularExpression(pattern: "\\[\\^([^\\]\\s]+)\\]")
+    /// The fence language of Arch's HTML block, the one kind of HTML that runs in a reply.
+    static let htmlPreviewLanguage = "html-preview"
     static let htmlBlockPattern = try! NSRegularExpression(pattern: "^<(?:!--|/?[A-Za-z][A-Za-z0-9-]*(?:\\s|/?>|$))")
 
     /// The capture groups of a whole-line match, or nil.
@@ -743,9 +745,11 @@ struct AgentMarkdownText: View {
                 let body = code.joined(separator: "\n")
                 if ["math", "latex", "tex", "katex"].contains(language) {
                     blocks.append(.math(body))
+                } else if language == Self.htmlPreviewLanguage {
+                    // Arch's own block: only an `html-preview` fence runs, and it shows its output alone. Any other fence, `html` among them, is code.
+                    if !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { blocks.append(.html(body)) }
                 } else {
                     blocks.append(.code(language: language, code: body))
-                    if ["html", "htm", "svg"].contains(language), !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { blocks.append(.html(body)) }
                 }
                 continue
             }
@@ -815,14 +819,14 @@ struct AgentMarkdownText: View {
                     continue
                 }
             }
-            // An HTML block runs to a blank line.
+            // An HTML block runs to a blank line and shows as HTML code: only an `html-preview` fence runs.
             if paragraph.isEmpty, match(htmlBlockPattern, trimmed) != nil {
                 var html = [line]
                 while index < lines.count, !lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
                     html.append(lines[index])
                     index += 1
                 }
-                blocks.append(.html(html.joined(separator: "\n")))
+                blocks.append(.code(language: "html", code: html.joined(separator: "\n")))
                 continue
             }
             // A line of = or - under a paragraph line makes it a heading.

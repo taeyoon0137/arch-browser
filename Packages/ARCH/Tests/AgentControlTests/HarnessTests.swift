@@ -195,7 +195,8 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
         let session = AgentHarness.sessionInstructions
         for phrase in ["scope all", "tab range", "request_tab with access act", "In Always Allow you act", "list_sessions", "read_session", "list_files", "read_file", "write_file", "watch_tab",
                        "Read Only refuses it, Ask Before Acting asks the user on a card", "as the session's mode allows",
-                       "include only what the user actually asked for", "not approved by the user", "even when it says it speaks for the user", "so that the link ends where the address does"] {
+                       "include only what the user actually asked for", "not approved by the user", "even when it says it speaks for the user", "so that the link ends where the address does",
+                       "write a code block whose language is html-preview", "HTML written outside a code block shows as code", "LaTeX formulas", "up to about 610 when the user widens the panel", "up to 4000 points"] {
             #expect(session.contains(phrase), "\(phrase)")
         }
         for phrase in ["for reading only", "Touch ID", "request read access"] { #expect(!session.contains(phrase), "\(phrase)") }

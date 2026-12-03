@@ -1,4 +1,4 @@
-// The agent panel replaces the page reader in a main or small window's trailing column, at the reader's width (docs/agents.md, The agent panel).
+// The agent panel replaces the page reader in a main or small window's trailing column, at the width the user drags its leading edge to (docs/agents.md, The agent panel).
 // It shows a new-task composer, one session's conversation, or an outside client's steps and pending cards.
 // The bottom bar's agents menu lists active sessions and outside clients and offers Stop All Agents. A space symbol gets a dot while its session waits for the user.
 // `Agent` owns the views. This file supplies the reader's reply rendering and the window's link and tab actions.
@@ -26,14 +26,14 @@ struct AgentPanelColumn: View {
         if case .client(let ownerID) = windowModel.agentPanel, let agents = session.agents {
             AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel, handedPage: handedPage,
                        tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } })
-                .frame(width: PageReaderColumn.width)
+                .modifier(TrailingColumnWidth())
                 .background(PageFrameShape().fill(AgentPanelColumn.fill))
                 .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
         } else if let content = windowModel.agentPanel, let agents = session.agents {
             AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
-                .frame(width: PageReaderColumn.width)
+                .modifier(TrailingColumnWidth())
                 // The page's own margin separates it from the panel.
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
