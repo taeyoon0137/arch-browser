@@ -10,9 +10,12 @@ public enum LoginKeychainGuard {
         #endif
     }
 
-    /// A test process: one that `swift test` runs, or one whose environment sets `ARCH_NO_LOGIN_KEYCHAIN`.
+    /// A test process: one that `swift test` runs, one that Xcode runs tests in, which has XCTest loaded or a test configuration in its environment, or one whose environment sets `ARCH_NO_LOGIN_KEYCHAIN`.
     public static var isTestProcess: Bool {
         let process = ProcessInfo.processInfo
-        return process.environment["ARCH_NO_LOGIN_KEYCHAIN"] != nil || ["xctest", "swiftpm-testing-helper"].contains(process.processName)
+        let environment = process.environment
+        return environment["ARCH_NO_LOGIN_KEYCHAIN"] != nil || environment["XCTestConfigurationFilePath"] != nil
+            || environment["XCTestBundlePath"] != nil || NSClassFromString("XCTestCase") != nil
+            || ["xctest", "swiftpm-testing-helper"].contains(process.processName)
     }
 }
