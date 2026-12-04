@@ -620,4 +620,62 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
     }];
 }
 
+- (void)forgetIdentityProviderSignOutForCookieDomains:(NSArray<NSString *> *)cookieDomains {
+    if (cookieDomains.count == 0) {
+        return;
+    }
+    NSArray<NSString *> *domains = [cookieDomains copy];
+    [self whenReady:^{
+        if (!self->_context) {
+            return;
+        }
+        // The profile keeps one record per provider origin under the content setting's preference, keyed `<origin pattern>,<secondary pattern>`, as `https://accounts.example:443,*`.
+        CefRefPtr<CefValue> records = self->_context->GetPreference("profile.content_settings.exceptions.fedcm_idp_signin");
+        if (!records || records->GetType() != VTYPE_DICTIONARY) {
+            return;
+        }
+        CefDictionaryValue::KeyList keys;
+        records->GetDictionary()->GetKeys(keys);
+        // Chromium keeps the status as a granted object of the origin: `{"chosen-objects": [{"idp-origin": ..., "idp-signin-status": false}]}`. Removing the setting leaves the status unknown, which Chromium treats as before the provider ever answered.
+        const cef_content_setting_types_t type = CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_IDENTITY_PROVIDER_SIGNIN_STATUS;
+        for (const CefString &key : keys) {
+            NSString *pattern = [[NSString stringWithUTF8String:key.ToString().c_str()] componentsSeparatedByString:@","].firstObject;
+            NSURLComponents *components = pattern ? [NSURLComponents componentsWithString:pattern] : nil;
+            NSString *host = components.host.lowercaseString;
+            if (![components.scheme isEqualToString:@"https"] || host.length == 0) {
+                continue;
+            }
+            BOOL reached = NO;
+            // A domain cookie, with its leading dot, reaches the domain and its subdomains; a host-only cookie reaches its host alone.
+            for (NSString *domain in domains) {
+                BOOL isDomainCookie = [domain hasPrefix:@"."];
+                NSString *bare = isDomainCookie ? [domain substringFromIndex:1] : domain;
+                if ([host isEqualToString:bare] || (isDomainCookie && [host hasSuffix:domain])) {
+                    reached = YES;
+                    break;
+                }
+            }
+            if (!reached) {
+                continue;
+            }
+            CefString url(pattern.UTF8String);
+            CefRefPtr<CefValue> value = self->_context->GetWebsiteSetting(url, url, type);
+            if (!value || value->GetType() != VTYPE_DICTIONARY) {
+                continue;
+            }
+            CefRefPtr<CefListValue> objects = value->GetDictionary()->GetList("chosen-objects");
+            bool signedOut = false;
+            for (size_t index = 0; objects && index < objects->GetSize(); index++) {
+                CefRefPtr<CefDictionaryValue> object = objects->GetDictionary(index);
+                if (object && object->GetType("idp-signin-status") == VTYPE_BOOL && !object->GetBool("idp-signin-status")) {
+                    signedOut = true;
+                }
+            }
+            if (signedOut) {
+                self->_context->SetWebsiteSetting(url, url, type, nullptr);
+            }
+        }
+    }];
+}
+
 @end

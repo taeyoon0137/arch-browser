@@ -44,11 +44,20 @@ struct PageAreaView: View {
             .animation(reduceMotion ? nil : .spring(response: isCoveredByPreview ? 0.225 : 0.245,
                                                    dampingFraction: isCoveredByPreview ? 0.895 : 0.865,
                                                    blendDuration: 0), value: isCoveredByPreview)
+            // A page that changed its view while it receded can keep the receded size, which the engine corrects once the page is back at its own size. The pages are those the page area shows when the animation ends, including a tab selected or opened meanwhile and the page waiting behind it for a swipe.
+            .transaction(value: isCoveredByPreview) { transaction in
+                guard !isCoveredByPreview else { return }
+                let model = windowModel
+                transaction.addAnimationCompletion(criteria: .removed) { [weak model] in
+                    guard let model else { return }
+                    Self.pagesShown(in: model).forEach { $0.webContents.viewDidEndScale() }
+                }
+            }
             .accessibilityHidden(windowModel.preview != nil)
             // A preview floats over the whole page area, whatever its panes.
             .overlay {
                 if let preview = windowModel.preview {
-                    PagePreviewOverlay(preview: preview)
+                    PagePreviewOverlay(preview: preview, prompts: session.prompts)
                         .id(ObjectIdentifier(preview))
                 }
             }
@@ -97,7 +106,18 @@ struct PageAreaView: View {
     }
 
     private func paneTabs(isPageFullscreen: Bool) -> [Tab] {
+        Self.paneTabs(in: windowModel, isPageFullscreen: isPageFullscreen)
+    }
+
+    private static func paneTabs(in windowModel: BrowserWindowModel, isPageFullscreen: Bool) -> [Tab] {
         isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.paneTabs
+    }
+
+    /// The tabs whose pages the page area holds now: its panes' tabs, and the tab waiting behind the selected page for a swipe.
+    static func pagesShown(in windowModel: BrowserWindowModel) -> [Tab] {
+        let panes = paneTabs(in: windowModel, isPageFullscreen: windowModel.isPageFullscreen)
+        guard let standby = windowModel.standby.tab, !panes.contains(where: { $0 === standby }) else { return panes }
+        return panes + [standby]
     }
 
     private func panes(isPageFullscreen: Bool) -> some View {
@@ -247,7 +267,7 @@ private struct PagePaneView: View {
                 }
             }
             .overlay {
-                PanePromptLayer(prompts: prompts, tab: tab, isOnScreen: isOnScreen, isFocusedPane: isSelected, isCovered: isCovered,
+                PanePromptLayer(prompts: prompts, promptID: tab.id, pageView: tab.webContents.view, isOnScreen: isOnScreen, isFocusedPane: isSelected, isCovered: isCovered,
                                 cornerRadius: cornerRadius, leadingClearance: isSplit ? PaneCloseButton.clearance : 0, selectPane: selectTab)
             }
             .overlay(alignment: .topLeading) {

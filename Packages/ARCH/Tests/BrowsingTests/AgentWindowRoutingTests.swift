@@ -117,6 +117,27 @@ import Testing
         }
     }
 
+    /// Once Peek's recede ends, the engine checks the pages the page area holds then: a tab selected meanwhile, every pane of a split view, and the page waiting for a swipe.
+    @Test func theRecedesEndReachesThePagesShownWhenItEnds() throws {
+        try withWindows { session, main, _, home, _ in
+            let first = try #require(main.selectedTab)
+            #expect(PageAreaView.pagesShown(in: main).map(\.id) == [first.id])
+            let switched = session.openTab(url: URL(string: "about:blank#switched"), in: home.id, select: false, engine: .webKit)
+            main.selectTab(switched.id)
+            #expect(PageAreaView.pagesShown(in: main).map(\.id) == [switched.id])
+            main.openInSplitView(first)
+            #expect(Set(PageAreaView.pagesShown(in: main).map(\.id)) == [first.id, switched.id])
+            let side = session.makeSpace(in: main.personaID)
+            let waiting = session.openTab(url: URL(string: "about:blank#waiting"), in: side.id, select: false, engine: .webKit)
+            main.prepareStandby(forSpace: side.id)
+            let standby = try #require(main.standby.tab)
+            #expect(standby === waiting)
+            #expect(PageAreaView.pagesShown(in: main).map(\.id) == main.paneTabs.map(\.id) + [waiting.id])
+            main.prepareStandby(forSpace: nil)
+            #expect(!PageAreaView.pagesShown(in: main).contains { $0 === waiting })
+        }
+    }
+
     @Test func revealingAnInactiveSplitSourcePreservesBothPanes() throws {
         try withWindows { session, main, small, home, _ in
             let source = try #require(main.selectedTab)

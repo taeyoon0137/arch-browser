@@ -98,6 +98,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFCookieSameSite) {
 - (void)clearHTTPCacheWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(clearHTTPCache(completion:));
 /// Sets the answer the profile keeps from Chromium's own permission prompt, which it gives without asking again, for `origin` and each of `permissions` that the prompt can ask for. Screen capture never reaches the prompt, so nothing is kept for it.
 - (void)setPermissionSetting:(ARCHCEFPermissionSetting)setting forPermissions:(ARCHCEFPermission)permissions origin:(NSString *)origin;
+/// Forgets the sign-out that the profile recorded for an identity provider of federated sign-in (FedCM) whose origin a cookie of one of `cookieDomains` reaches: a domain with a leading dot reaches the domain and its subdomains, as `.example.com` reaches `https://idp.example.com`, and one without reaches its host alone, as a host-only cookie does, so that the next request asks the provider for its accounts again instead of opening its sign-in page at once. Only the providers that the profile keeps a record for are read; a recorded sign-in, and a provider no domain reaches, stay as they are.
+- (void)forgetIdentityProviderSignOutForCookieDomains:(NSArray<NSString *> *)cookieDomains NS_SWIFT_NAME(forgetIdentityProviderSignOut(forCookieDomains:));
 @end
 
 #pragma mark - Extensions

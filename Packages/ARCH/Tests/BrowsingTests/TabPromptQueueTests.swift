@@ -1,4 +1,4 @@
-// The tabs' prompt queue: each tab's prompts wait in order apart from other tabs', an answer reaches its prompt once, after the prompt has left the queue, closing a tab, a navigation that cancels page dialogs, and quitting end the prompts without the user, oldest first, and let go of them, a close the user asks for ends the tab's prompts unless its leave-page card is the question, and a prompt queued with a maker makes its content again as a card shows it.
+// The tabs' prompt queue: each tab's prompts wait in order apart from other tabs', an answer reaches its prompt once, after the prompt has left the queue, closing a tab, a navigation that cancels page dialogs, and quitting end the prompts without the user, oldest first, and let go of them, a close the user asks for ends the tab's prompts unless it has a leave-page card, which shows before the others, and a prompt queued with a maker makes its content again as a card shows it.
 import Foundation
 import AppKit
 import Testing
@@ -136,6 +136,20 @@ import Testing
 
         // A tab without prompts closes.
         #expect(queue.endForClose(tabID: otherTab))
+    }
+
+    @Test func aLeavePageCheckShowsBeforeTheDownloadQuestionThatACloseKeeps() throws {
+        let queue = TabPromptQueue()
+        var ended: [PromptKind] = []
+        queue.enqueue(Self.content(.pageDownloads), for: tab) { _ in ended.append(.pageDownloads) }
+        // The close keeps the download question, and the page's leave-page check comes behind it.
+        #expect(queue.endForClose(tabID: tab))
+        queue.enqueue(Self.content(.leavePage), for: tab) { _ in ended.append(.leavePage) }
+        // The check is the question the card shows, so a second close changes nothing.
+        #expect(queue.current(for: tab)?.content.kind == .leavePage)
+        #expect(!queue.endForClose(tabID: tab))
+        #expect(queue.waiting[tab]?.map(\.content.kind) == [.pageDownloads, .leavePage])
+        #expect(ended.isEmpty)
     }
 
     @Test func aCancellationOfPageDialogsLeavesTheTabsOtherPrompts() {

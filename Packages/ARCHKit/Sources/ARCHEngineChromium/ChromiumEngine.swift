@@ -141,6 +141,10 @@ public final class ChromiumApplication: EngineApplication {
         guard let requestContext else { return completion(.failure(ChromiumEngine.StartError.profileUnavailable)) }
         let context = ChromiumBrowserContext(requestContext: requestContext)
         context.application = self
+        // A session can reach the profile without Chromium seeing the provider's sign-in, as cookies copied from WebKit or an import do, and a sign-out that Chromium recorded earlier would then hide it from every federated sign-in.
+        requestContext.visitAllCookies { [weak requestContext] cookies in
+            requestContext?.forgetIdentityProviderSignOut(forCookieDomains: ChromiumBrowser.identityProviderCookieDomains(of: cookies.map(ChromiumBrowser.engineCookie)))
+        }
         // The extensions start with the profile, so that what Chromium kept from an earlier run follows the app from the start.
         _ = context.extensions
         completion(.success(context))
@@ -252,9 +256,23 @@ public final class ChromiumBrowser: EngineBrowser {
     public func allCookies(completion: @escaping ([EngineCookie]) -> Void) {
         requestContext.visitAllCookies { cookies in completion(cookies.map(Self.engineCookie)) }
     }
+    /// Cookies set here, as WebKit's copied by the Persona's cookie sync, can carry a session with an identity provider whose sign-in Chromium never saw, so a sign-out that the profile recorded for it is forgotten (`identityProviderCookieDomains(of:)`).
     public func setCookies(_ cookies: [EngineCookie], completion: @escaping () -> Void) {
         let addressed = cookies.compactMap { cookie in cookie.originURL.map { (Self.bridgeCookie(cookie), $0.absoluteString) } }
-        requestContext.setCookies(addressed.map(\.0), forURLs: addressed.map(\.1), completion: completion)
+        requestContext.setCookies(addressed.map(\.0), forURLs: addressed.map(\.1)) { [requestContext] in
+            requestContext.forgetIdentityProviderSignOut(forCookieDomains: Self.identityProviderCookieDomains(of: cookies))
+            completion()
+        }
+    }
+    /// The domains of the cookies that can carry a session with an identity provider, once each, lowercased: cookies that are secure, unexpired, and `SameSite=None`, the only ones that a federated sign-in's request for the provider's accounts carries. A domain cookie keeps its leading dot and reaches the domain's subdomains too; a host-only cookie, without the dot, reaches its host alone. A provider that a cookie like that reaches may still have the user signed in, so a sign-out the profile recorded for it is forgotten; one that no such cookie reaches keeps its record.
+    static func identityProviderCookieDomains(of cookies: [EngineCookie], now: Date = Date()) -> [String] {
+        var seen = Set<String>()
+        return cookies.compactMap { cookie in
+            guard cookie.isSecure, cookie.sameSite == .noRestriction, cookie.expires.map({ $0 > now }) ?? true else { return nil }
+            let domain = cookie.domain.lowercased()
+            guard !domain.isEmpty, domain != "." else { return nil }
+            return seen.insert(domain).inserted ? domain : nil
+        }
     }
     public func removeCookies(where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) {
         requestContext.deleteCookies(passingTest: { shouldRemove(Self.engineCookie($0)) }, completion: completion)
@@ -537,6 +555,43 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
                                        injectionTime: .documentStart, mainFrameOnly: false)
         return ([geometry] + scripts).map { ARCHCEFPageScript(world: $0.world, source: $0.source, runsAtDocumentEnd: $0.injectionTime == .documentEnd, mainFrameOnly: $0.mainFrameOnly) }
     }
+    /// Chromium sizes a page from its view's rectangle in the window, which an ancestor's scale shrinks, as when the view changes size or a page commits in a view of its own meanwhile, and does not size it again when the scale ends: the page keeps a smaller viewport, with a band on the right and the bottom, while every view keeps its frame. Once the view is at its own size in the window, a page whose viewport, read in a world of the adapter's own, does not match its view, or that cannot be read, is sized again: CEF's view changes size and returns, as when the window resizes. A page whose viewport reads at its size sees no change; one that cannot be read, such as a crashed renderer, an internal page, or a page with no document yet, is sized once more, with one `resize` event.
+    public func viewDidEndScale() {
+        guard isAtOwnSizeInWindow else { return }
+        executeJavaScript(Self.viewportScript, inWorld: Self.viewportWorld) { [weak self] result in
+            guard let self, self.isAtOwnSizeInWindow else { return }
+            let bounds = view.bounds
+            if case .success(let text?) = result, let size = Self.viewportSize(text),
+               Self.viewport(size, fits: bounds.size, zoom: zoomFactor) { return }
+            for host in view.subviews {
+                host.setFrameSize(NSSize(width: bounds.width, height: max(0, bounds.height - 1)))
+                host.frame = bounds
+            }
+        }
+    }
+
+    private var isAtOwnSizeInWindow: Bool {
+        let bounds = view.bounds
+        guard view.window != nil, !bounds.isEmpty else { return false }
+        let shown = view.convert(bounds, to: nil).size
+        return abs(shown.width - bounds.width) < 0.5 && abs(shown.height - bounds.height) < 0.5
+    }
+
+    static let viewportWorld = "ARCHViewport"
+    static let viewportScript = "() => `${innerWidth} ${innerHeight}`"
+
+    /// The page's layout viewport in CSS pixels from `viewportScript`'s answer.
+    static func viewportSize(_ text: String) -> CGSize? {
+        let parts = text.split(separator: " ").compactMap { Double($0) }
+        return parts.count == 2 ? CGSize(width: parts[0], height: parts[1]) : nil
+    }
+
+    /// Whether a viewport of `size` CSS pixels at `zoom` fills a view of `viewSize` points: compared in CSS pixels, it may differ from the view's size by the rounding of a CSS pixel only, less than one.
+    static func viewport(_ size: CGSize, fits viewSize: CGSize, zoom: Double) -> Bool {
+        let zoom = zoom > 0 ? zoom : 1
+        return abs(size.width - viewSize.width / zoom) < 1 && abs(size.height - viewSize.height / zoom) < 1
+    }
+
     public func captureViewport(completion: @escaping (NSImage?) -> Void) {
         captureScreenshot(beyondViewport: false, completion: completion)
     }

@@ -125,6 +125,20 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         return action.modifierFlags.contains(.shift) ? .newForegroundTab : .newBackgroundTab
     }
 
+    /// Whether a script asks for a popup window, as Chromium decides for `window.open` (`create_window.cc`): naming any feature but `noopener`, `noreferrer`, `opener`, or `attributionsrc` turns off the bars it does not name, scroll bars among them, and a window without all of its toolbar, menu bar, scroll bars, and status bar, or that may not resize, is a popup. WebKit reports only the features a page names, as a size, a position, a bar, or resizing, and none of `popup`, `scrollbars`, or an unknown one, so a page that names only those opens as a tab here. Since WebKit cannot tell whether scroll bars were turned on, every reported feature makes a popup, the toolbar, menu bar, and status bar turned on included, as Chromium decides without `scrollbars`; a page that also turns scroll bars on gets a tab in Chromium and a popup here. A link's new window, or a script's window without features, opens as a tab.
+    static func requestsPopup(navigationType: WKNavigationType, x: NSNumber? = nil, y: NSNumber? = nil, width: NSNumber?, height: NSNumber?, toolbars: NSNumber?, menuBar: NSNumber?,
+                              statusBar: NSNumber?, resizing: NSNumber?) -> Bool {
+        guard navigationType == .other else { return false }
+        return [x, y, width, height, toolbars, menuBar, statusBar, resizing].contains { $0 != nil }
+    }
+
+    /// A script's new window opened from a click with Command, or with the middle button, opens as a tab, behind or with Shift in front, as Chromium takes the click's modifiers for `window.open` (`NavigationPolicyForCreateWindow`).
+    static func scriptTabDisposition(navigationType: WKNavigationType, modifiers: NSEvent.ModifierFlags, buttonNumber: Int) -> EngineNavigationDisposition? {
+        let middleButtonMask = 1 << CGMouseButton.center.rawValue
+        guard navigationType == .other, modifiers.contains(.command) || buttonNumber == middleButtonMask else { return nil }
+        return modifiers.contains(.shift) ? .newForegroundTab : .newBackgroundTab
+    }
+
     /// A link clicked with Shift and without Command asks for a new window, as Chromium reads the click, so both engines report it alike. A link marked for download is not one. Other navigations open in place or, without a target frame, in a new tab.
     private static func disposition(of navigationAction: WKNavigationAction) -> EngineNavigationDisposition {
         let modifiers = navigationAction.modifierFlags
@@ -218,7 +232,11 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let delegate = owner.uiDelegate else { return nil }
-        let disposition = Self.linkTabDisposition(of: navigationAction) ?? .newForegroundTab
+        let disposition = Self.linkTabDisposition(of: navigationAction)
+            ?? Self.scriptTabDisposition(navigationType: navigationAction.navigationType, modifiers: navigationAction.modifierFlags, buttonNumber: navigationAction.buttonNumber)
+            ?? (Self.requestsPopup(navigationType: navigationAction.navigationType, x: windowFeatures.x, y: windowFeatures.y, width: windowFeatures.width, height: windowFeatures.height,
+                                   toolbars: windowFeatures.toolbarsVisibility, menuBar: windowFeatures.menuBarVisibility,
+                                   statusBar: windowFeatures.statusBarVisibility, resizing: windowFeatures.allowsResizing) ? .newPopup : .newForegroundTab)
         let isUserInitiatedLink = Self.isUserInitiatedLink(navigationType: navigationAction.navigationType, buttonNumber: navigationAction.buttonNumber, shouldPerformDownload: navigationAction.shouldPerformDownload, requiresOpener: requiresNativeOpener(navigationAction))
         // A new window for a link that belongs to another app opens no tab, as on the Chromium engine.
         if let url = navigationAction.request.url, Self.opensExternally(url) {

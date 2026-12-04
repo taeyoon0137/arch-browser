@@ -30,7 +30,7 @@ public enum PeekPolicy {
     }
 }
 
-/// A page in the preview panel. It reports the page's title, address, and loading state to the panel and passes the page's requests to open a tab, to use a permission, or to close on to its window. Dialogs and sign-in requests get the engine protocol's safe answers, so a preview asks the user nothing, and downloads are refused.
+/// A page in the preview panel. It reports the page's title, address, and loading state to the panel and passes the page's requests to open a tab, to use a permission, or to close on to its window. A link's or favorite's preview asks the user nothing: dialogs and sign-in requests get the engine protocol's safe answers, and downloads are refused. A popup that a tab's page opened (`hostTab`) asks as its tab's page would, under its own site, on a card over the panel.
 final class PagePreview: ObservableObject {
     let webContents: any EngineWebContents
     /// The Persona whose profile the page uses, as the tab or favorite it came from does.
@@ -52,12 +52,28 @@ final class PagePreview: ObservableObject {
     /// The page's address, which follows the page as the user moves around in it.
     @Published private(set) var url: URL
     @Published private(set) var isLoading: Bool
-    /// The window that shows the preview sets this callback to open a page that the previewed page opens, such as a link to a new window, as a tab. The previewed page becomes a tab as well, which then reports to the tab instead.
-    var openNewTab: ((any EngineWebContents) -> Void)?
+    /// The window that shows the preview sets this callback to open a page that the previewed page opens, with where the page asked to open it and its address: a script's popup shows in Peek over this page, and another page, such as a link to a new window, opens as a tab, with the previewed page as a tab as well, which then reports to the tab instead.
+    var openNewTab: ((any EngineWebContents, EngineNavigationDisposition, URL?) -> Void)?
     /// The window that shows the preview sets this callback to answer the page's permission requests. Without it every request is denied.
     var requestPermission: ((EnginePermissionRequest, @escaping (Bool) -> Void) -> Void)?
     /// The window that shows the preview sets this callback to close the panel when the page closes itself.
     var didClose: (() -> Void)?
+    /// The tab whose page opened the popup, directly or through the popups between, for a popup of a tab's page; nil for a link's or favorite's preview and the popups it opens. The panel shows only while its tab is selected (`BrowserWindowModel`), and the tab's rules answer the popup's dialogs, sign-ins, file choosers, links for other apps, and passkeys, on the popup's own card.
+    weak var hostTab: Tab?
+    /// The tab `hostTab` names, kept after the tab has gone, so the window can tell which tab the panel waits for.
+    var hostTabID: UUID?
+    /// The key of the popup's own prompts in the session's queue, which a card over the panel shows.
+    let promptID = UUID()
+    /// The address of the document the main frame last committed, which the popup's prompts name as their page.
+    private(set) var committedURL: URL?
+    /// The window sets these for a popup of a tab's page: to show a prompt on the popup's card, to end the popup's prompts of some kinds, and to show a file chooser's panel.
+    var presentPrompt: ((PromptContent, @escaping (PromptResponse) -> Void) -> Void)?
+    var dismissPrompts: ((@escaping (PromptKind) -> Bool) -> Void)?
+    var chooseFiles: ((EngineFileChooserRequest, @escaping ([URL]?) -> Void) -> Void)?
+    /// The state of the page's own requests, which its tab reads for a popup (`Tab`), apart from the tab's page's.
+    let requests = PageRequestState()
+    /// Set when a popup of a tab's page turned out to point only at a file: its panel closes once the download starts.
+    private(set) var isDownloadOnly = false
 
     init(webContents: any EngineWebContents, personaID: Persona.ID, requestedEngine: EngineKind, openedURL: URL) {
         self.webContents = webContents
@@ -72,6 +88,9 @@ final class PagePreview: ObservableObject {
 
     /// The site as the address pill names it.
     var host: String { AddressPillView.siteName(of: url) }
+
+    /// Whether the preview is a popup of a tab's page rather than a link's or favorite's preview.
+    var isTabPopup: Bool { hostTabID != nil }
 }
 
 extension PagePreview {
@@ -199,6 +218,14 @@ extension PagePreview {
         presentationPreparationID = nil
     }
 
+    /// A preview that leaves the panel to show again later, as under a popup it opened or while its tab is not selected, shows again at once in its place, without the motion from its link and without waiting for a preparation that the panel's leaving ended.
+    @MainActor func settlePresentation() {
+        cancelPresentationPreparation()
+        presentationSourceRectInWindow = nil
+        presentationSourceImage = nil
+        isPresentationReady = true
+    }
+
     private struct SourceRect: Decodable {
         let x: CGFloat
         let y: CGFloat
@@ -215,20 +242,67 @@ extension PagePreview {
 
 extension PagePreview: EngineWebContentsUIDelegate {
     func webContentsDidChangeTitle(_ webContents: any EngineWebContents) { title = webContents.title }
+    /// A popup's page that moves to another site may offer another app again, as a tab's does.
     func webContentsDidChangeURL(_ webContents: any EngineWebContents) {
         if let url = webContents.url { self.url = url }
+        if Tab.declineSite(of: webContents.url) != requests.declinedExternalAppSite { requests.declinedExternalAppSite = nil }
     }
     func webContentsDidChangeLoadingState(_ webContents: any EngineWebContents) { isLoading = webContents.isLoading }
+    func webContents(_ webContents: any EngineWebContents, didCommitDocumentAt url: URL?) { committedURL = url }
     func webContentsDidClose(_ webContents: any EngineWebContents) { didClose?() }
     func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool = false) {
-        openNewTab?(newWebContents)
+        openNewTab?(newWebContents, disposition, targetURL)
     }
+    /// The window answers: a popup of a tab's page asks on its card as the tab would, and a link's preview is denied without asking.
     func webContents(_ webContents: any EngineWebContents, requestPermission request: EnginePermissionRequest, completion: @escaping (Bool) -> Void) {
         guard let requestPermission else { return completion(false) }
         requestPermission(request, completion)
     }
-    /// A preview's page does not download. Dismissal closes it after the panel fades; once a tab takes the page, the tab decides.
-    func webContents(_ webContents: any EngineWebContents, shouldDownload url: URL, hasPage: Bool) -> Bool { false }
+    /// A link's preview does not download: dismissal closes it after the panel fades, and once a tab takes the page, the tab decides. A popup of a tab's page downloads as its tab's page would, through the tab's gate (`BrowserSession`); one that only pointed at a file closes once its download starts.
+    func webContents(_ webContents: any EngineWebContents, shouldDownload url: URL, hasPage: Bool) -> Bool {
+        guard isTabPopup, hostTab != nil else { return false }
+        if !hasPage, committedURL == nil { isDownloadOnly = true }
+        return true
+    }
+
+    // A popup of a tab's page passes its dialogs, sign-ins, file choosers, links for other apps, and passkeys to its tab, which answers them by its own rules under the popup's site, on the popup's card. A link's preview gives the engine protocol's safe answers. The engines call these on the main thread.
+    func webContents(_ webContents: any EngineWebContents, runJavaScriptAlert message: String, frameOrigin: URL?, completion: @escaping () -> Void) {
+        guard let hostTab else { return completion() }
+        MainActor.assumeIsolated { hostTab.webContents(webContents, runJavaScriptAlert: message, frameOrigin: frameOrigin, completion: completion) }
+    }
+    func webContents(_ webContents: any EngineWebContents, runJavaScriptConfirm message: String, frameOrigin: URL?, completion: @escaping (Bool) -> Void) {
+        guard let hostTab else { return completion(false) }
+        MainActor.assumeIsolated { hostTab.webContents(webContents, runJavaScriptConfirm: message, frameOrigin: frameOrigin, completion: completion) }
+    }
+    func webContents(_ webContents: any EngineWebContents, runJavaScriptPrompt message: String, defaultText: String?, frameOrigin: URL?, completion: @escaping (String?) -> Void) {
+        guard let hostTab else { return completion(nil) }
+        MainActor.assumeIsolated { hostTab.webContents(webContents, runJavaScriptPrompt: message, defaultText: defaultText, frameOrigin: frameOrigin, completion: completion) }
+    }
+    func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
+        guard let hostTab else { return completion(true) }
+        MainActor.assumeIsolated { hostTab.webContents(webContents, runBeforeUnloadPanel: message, completion: completion) }
+    }
+    func webContentsDidCancelDialogs(_ webContents: any EngineWebContents) {
+        MainActor.assumeIsolated { hostTab?.webContentsDidCancelDialogs(webContents) }
+    }
+    func webContents(_ webContents: any EngineWebContents, runFileChooser request: EngineFileChooserRequest, completion: @escaping ([URL]?) -> Void) {
+        guard let hostTab else { return completion(nil) }
+        MainActor.assumeIsolated { hostTab.webContents(webContents, runFileChooser: request, completion: completion) }
+    }
+    func webContents(_ webContents: any EngineWebContents, openExternally url: URL, isUserInitiated: Bool) {
+        MainActor.assumeIsolated { hostTab?.webContents(webContents, openExternally: url, isUserInitiated: isUserInitiated) }
+    }
+    func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void) {
+        guard let hostTab else { return completion(nil) }
+        MainActor.assumeIsolated { hostTab.webContents(webContents, didReceiveAuthenticationChallenge: challenge, completion: completion) }
+    }
+    func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool {
+        guard let hostTab else { return false }
+        return MainActor.assumeIsolated { hostTab.webContents(webContents, showPasskeyStep: step, answer: answer) }
+    }
+    func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents) {
+        MainActor.assumeIsolated { hostTab?.webContentsDidEndPasskeyRequest(webContents) }
+    }
     /// Places the items the engine hands as a tab's menu places them, in the order of WebKit's own menu. The tab's own items, which open tabs, ask about the selection, or move in the tab's history, and the plugins' items, stay out, as a preview belongs to no tab.
     func webContents(_ webContents: any EngineWebContents, willShowContextMenuFor element: EngineContextMenuElement, menu: NSMenu) {
         let handed = PageContextMenuSections(takingItemsOf: menu, for: element)
@@ -238,20 +312,44 @@ extension PagePreview: EngineWebContentsUIDelegate {
 
 // MARK: Panel
 
-/// Presentation stays separate from the page's lifetime so a closing page remains visible through its fade.
+/// Presentation stays separate from the page's lifetime so a closing page remains visible through its fade. A click on the page around the panel closes a link's preview; a popup of a tab's page stays, as a sign-in or a payment in it must not end by a stray click.
 struct PagePreviewOverlay: View {
     static let fadeDuration = 0.3
     @EnvironmentObject private var windowModel: BrowserWindowModel
     let preview: PagePreview
+    let prompts: TabPromptQueue
 
     var body: some View {
         ZStack {
-            PageFrameShape().fill(Color.clear)
-                .contentShape(PageFrameShape())
-                .onTapGesture { windowModel.dismissPreview() }
-            PagePreviewPanel(preview: preview)
+            if preview.isTabPopup {
+                // A tab's popup stays, and a click of any button on its backdrop ends there.
+                BackdropClickSink()
+                    .clipShape(PageFrameShape())
+            } else {
+                PageFrameShape().fill(Color.clear)
+                    .contentShape(PageFrameShape())
+                    .onTapGesture { windowModel.dismissPreview() }
+            }
+            PagePreviewPanel(preview: preview, prompts: prompts)
         }
     }
+}
+
+/// The backdrop of a tab's popup in Peek: it takes every click on it, of any button, so that none reaches the page under it, its menu, or the window's, and the popup stays.
+struct BackdropClickSink: NSViewRepresentable {
+    final class SinkView: NSView {
+        override func mouseDown(with event: NSEvent) {}
+        override func rightMouseDown(with event: NSEvent) {}
+        override func otherMouseDown(with event: NSEvent) {}
+        override func menu(for event: NSEvent) -> NSMenu? { nil }
+        /// Only the page frame's shape takes clicks, the same continuous rounded rectangle that clips the page area; its corners pass them on. The shape is symmetric, so it needs no flip from SwiftUI's coordinates.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            PageFrameShape().path(in: bounds).contains(convert(point, from: superview)) ? super.hitTest(point) : nil
+        }
+    }
+
+    func makeNSView(context: Context) -> SinkView { SinkView() }
+    func updateNSView(_ view: SinkView, context: Context) {}
 }
 
 /// A page card with its controls outside the page, leaving the page's viewport uninterrupted.
@@ -277,6 +375,8 @@ struct PagePreviewPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.spaceTheme) private var theme
     @ObservedObject var preview: PagePreview
+    /// Observed so that Escape leaves a popup's card to the card.
+    @ObservedObject var prompts: TabPromptQueue
     @State private var sourceRectInPanel: CGRect?
     @State private var appeared = false
     @State private var menuAnchor = PreviewMenuAnchor()
@@ -338,6 +438,14 @@ struct PagePreviewPanel: View {
                             .allowsHitTesting(false)
                     }
                     .shadow(color: .black.opacity(isExpanded ? 0.3 : 0), radius: 4, y: 1)
+                    // A popup of a tab's page asks on a card over its own page, as a tab's page does over its pane.
+                    .overlay {
+                        if preview.isTabPopup {
+                            PanePromptLayer(prompts: prompts, promptID: preview.promptID, pageView: preview.webContents.view, isOnScreen: true, isFocusedPane: true,
+                                            isCovered: !preview.isPresentationReady || windowModel.isPreviewDismissing,
+                                            cornerRadius: Self.cornerRadius, leadingClearance: 0, selectPane: {})
+                        }
+                    }
                     .allowsHitTesting(preview.isPresentationReady && !windowModel.isPreviewDismissing)
                 controls
                     .frame(width: Self.controlSize)
@@ -357,9 +465,16 @@ struct PagePreviewPanel: View {
             .opacity(preview.isPresentationReady && (sourceRectInPanel != nil || preview.presentationSourceRectInWindow == nil)
                      && (isExpanded || preview.presentationSourceImage != nil) ? 1 : 0)
             .animation(motion, value: isExpanded)
+            // A page that changed its view during the opening animation can keep that size, which the engine corrects once the page is at its own size.
+            .transaction(value: isExpanded) { transaction in
+                guard isExpanded else { return }
+                let webContents = preview.webContents
+                transaction.addAnimationCompletion(criteria: .removed) { webContents.viewDidEndScale() }
+            }
             // The dismissal boundary includes the rail, so its buttons do not count as outside clicks.
             .background(PreviewDismissal(close: windowModel.dismissPreview,
-                                         ignoresEscape: { windowModel.isTabSwitcherVisible },
+                                         ignoresEscape: { windowModel.isTabSwitcherVisible || prompts.current(for: preview.promptID) != nil },
+                                         closesOnOutsideClick: !preview.isTabPopup,
                                          cardTrailingInset: railWidth,
                                          controlsSize: CGSize(width: Self.controlSize, height: Self.controlSize * 3 + 20),
                                          blocksContent: { !preview.isPresentationReady || windowModel.isPreviewDismissing },
@@ -588,11 +703,13 @@ private struct PreviewSourceSnapshot: View {
     }
 }
 
-/// Closes the preview on Escape or a click outside the panel. The dismissal click is consumed so the covered page cannot act on it. App fields retain Escape, and clicks in other windows leave the panel open.
+/// Closes the preview on Escape or a click outside the panel. The dismissal click is consumed so the covered page cannot act on it. App fields retain Escape, and clicks in other windows leave the panel open. A popup of a tab's page closes only on Escape.
 struct PreviewDismissal: NSViewRepresentable {
     let close: () -> Void
-    /// Whether something above the panel that has no field, such as the tab switcher, takes Escape first.
+    /// Whether something above the panel that has no field, such as the tab switcher or a popup's card, takes Escape first.
     let ignoresEscape: () -> Bool
+    /// Whether a click outside the panel closes it, as for a link's preview; a popup of a tab's page stays.
+    var closesOnOutsideClick = true
     /// A detached control rail leaves backdrop between and below its controls.
     var cardTrailingInset: CGFloat = 0
     var controlsSize: CGSize = .zero
@@ -606,6 +723,7 @@ struct PreviewDismissal: NSViewRepresentable {
     func updateNSView(_ view: MonitorView, context: Context) {
         view.close = close
         view.ignoresEscape = ignoresEscape
+        view.closesOnOutsideClick = closesOnOutsideClick
         view.cardTrailingInset = cardTrailingInset
         view.controlsSize = controlsSize
         view.blocksContent = blocksContent
@@ -619,6 +737,7 @@ struct PreviewDismissal: NSViewRepresentable {
     final class MonitorView: NSView {
         var close: (() -> Void)?
         var ignoresEscape: (() -> Bool)?
+        var closesOnOutsideClick = true
         var cardTrailingInset: CGFloat = 0
         var controlsSize: CGSize = .zero
         var blocksContent: () -> Bool = { false }
@@ -649,6 +768,8 @@ struct PreviewDismissal: NSViewRepresentable {
             }
             let click = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
                 if let self, self.closesOnClick(event) {
+                    // A popup's panel stays, and a click outside it goes on to the sidebar or the window, as to select another tab, or to the backdrop, which takes it (`BackdropClickSink`); only its opening presentation holds clicks.
+                    guard self.closesOnOutsideClick else { return self.blocksContent() ? nil : event }
                     self.close?()
                     return nil
                 }

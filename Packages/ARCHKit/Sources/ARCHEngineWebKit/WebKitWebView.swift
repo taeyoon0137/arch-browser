@@ -71,6 +71,18 @@ final class WebKitPageView: NSView {
         return nil
     }
 
+    /// The web view follows the page view by its changes in size, which can leave it a fraction of a point short when the page view changes size under an ancestor's scale, as when a page moves from Peek to a tab; WebKit then lays the page out a point narrower or shorter. After each change the web view fills the page view exactly, unless the Web Inspector shares the view.
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        fillWithWebView()
+    }
+
+    /// Sets the web view to the page view's bounds while it is the only subview.
+    func fillWithWebView() {
+        guard subviews == [webView], webView.frame != bounds else { return }
+        webView.frame = bounds
+    }
+
     // Focusing the page focuses its web view, which takes the keys.
     override var acceptsFirstResponder: Bool { true }
 
