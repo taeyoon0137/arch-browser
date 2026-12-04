@@ -200,6 +200,8 @@ import Terminal
         self.agents = agents
         PreferencesWindowController.agents = agents
         session.agents = agents
+        // The settings tools reach Settings' own setters through it; the browser host serves the keychain tools itself.
+        agents.settingsHost = SettingsAgentHost()
         // The new-task greeting refreshes in the background, so a draft never changes it while it is shown.
         AgentGreeting.shared.start(service: agents)
         // Grants with Watch Browser Events read the session's events through the outside view.
@@ -207,7 +209,6 @@ import Terminal
         agents.attachPrivateEvents(session.privateEvents)
         session.signInToAgentTool = { PreferencesWindowController.signInToAgentTool($0) }
         // Before the windows open, so that it hears the first tabs' events once `hooks.json` is read. It shares the AI hook center's scheduler, so one event's hooks run in one chain. JavaScript hooks run in the plugin sandbox, and shell hooks run their trusted copies with the bundle's tools first on PATH, binding `arch-cli` through the agents' socket.
-        let settings = AIService.shared.settings
         let scriptHost = session.pluginBrowserHost
         // A script's agent runs, `arch.agent.run` and a shell script's `arch-cli agent run`, rename under the hooks' rules with the run's cause.
         // A run on a private window's event keeps nothing: no activity entry, no kept session, and no content in the AI interface's records.
@@ -223,8 +224,8 @@ import Terminal
                 scriptHost.renameTab(tab, to: name, showing: document, cause: invocation.cause, applying: applying)
             }
         }
-        let javaScript = HookScriptRunner(host: scriptHost, allowsAI: { settings.allowsAI(on: $0) }, runAgent: runAgent)
-        let shell = ShellHookRunner(host: scriptHost, allowsAI: { settings.allowsAI(on: $0) }, channel: agents, helpers: HookShellScript.appHelpers, runAgent: runAgent)
+        let javaScript = HookScriptRunner(host: scriptHost, runAgent: runAgent)
+        let shell = ShellHookRunner(host: scriptHost, channel: agents, helpers: HookShellScript.appHelpers, runAgent: runAgent)
         self.shellHooks = shell
         let hooks = HookRegistry(directory: supportDirectory, bus: session.events, host: BrowserHookHost(session: session),
                                  javaScript: javaScript, shell: shell)

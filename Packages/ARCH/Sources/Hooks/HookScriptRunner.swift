@@ -17,7 +17,6 @@ public final class HookScriptRunner: HookScriptRunning {
     public typealias AgentCall = @MainActor (AgentRunRequest, HookInvocation) async -> AgentRunResult
     private let runAgent: AgentCall?
     private let host: any PluginBrowserHost
-    private let allowsAI: (URL) -> Bool
     private let idleLimit: TimeInterval
     /// The kept instances of each hook in each Persona.
     private var instances: [InstanceKey: [Instance]] = [:]
@@ -26,11 +25,10 @@ public final class HookScriptRunner: HookScriptRunning {
     /// The digests of scripts that passed the check, which a script's next runs need not parse again.
     private var parsedDigests: Set<String> = []
 
-    /// `host` reaches the tabs, and `allowsAI` is the AI interface's site check, which a hook with `agent` applies to the titles and addresses it lists. Tests give a shorter `idleLimit`.
-    public init(host: any PluginBrowserHost, allowsAI: @escaping (URL) -> Bool, idleLimit: TimeInterval = 30, runAgent: AgentCall? = nil) {
+    /// `host` reaches the tabs. Tests give a shorter `idleLimit`.
+    public init(host: any PluginBrowserHost, idleLimit: TimeInterval = 30, runAgent: AgentCall? = nil) {
         self.runAgent = runAgent
         self.host = host
-        self.allowsAI = allowsAI
         self.idleLimit = idleLimit
     }
 
@@ -155,7 +153,7 @@ public final class HookScriptRunner: HookScriptRunning {
         let package = PluginPackage(manifest: manifest, background: "hook.js", source: invocation.script, rootURL: URL(string: "arch-plugin://\(id.rawValue)/")!)
         // The runner's watchdog ends a run at the hook's timeout; the hang limit only backs it up.
         let plugin = ScriptPlugin(package: package, limits: ScriptPluginLimits(hang: hook.timing.timeout.hookSeconds + 1, idle: idleLimit))
-        let context = HookScriptContext(hook: hook, personaID: invocation.personaID, host: host, allowsAI: allowsAI, runAgent: runAgent)
+        let context = HookScriptContext(hook: hook, personaID: invocation.personaID, host: host, runAgent: runAgent)
         let instance = Instance(key: key, configuration: configuration, plugin: plugin, context: context)
         plugin.onStop = { [weak self, weak instance] reason in
             guard let self, let instance else { return }

@@ -26,8 +26,13 @@ import Testing
             ("move_favorite", .interacts, [.waitsForUser]), ("show_tab", .interacts, [.waitsForUser]), ("reopen_closed_tab", .interacts, [.waitsForUser]),
             ("split_view", .interacts, [.waitsForUser]), ("end_split_view", .interacts, [.waitsForUser]), ("set_tab_engine", .interacts, [.waitsForUser]),
             ("control_media", .interacts, [.waitsForUser]), ("set_appearance", .interacts, [.waitsForUser]),
+            ("list_plugins", .reads, []), ("set_plugin_enabled", .interacts, [.waitsForUser]), ("remove_plugin", .interacts, [.waitsForUser, .destructive]),
+            ("set_plugin_private_windows", .interacts, [.waitsForUser]), ("revoke_plugin_access", .interacts, [.waitsForUser]),
+            ("allow_extension_on_site", .interacts, [.waitsForUser]), ("run_extension_action", .interacts, [.waitsForUser]),
+            ("set_plugin_setting", .interacts, [.waitsForUser]), ("install_web_store_extension", .interacts, [.waitsForUser]),
         ]
-        #expect(AgentToolCatalog.tools.map(\.name) == expected.map(\.0))
+        // The core and plugin tools come first; each later area's tests check its own tools.
+        #expect(Array(AgentToolCatalog.tools.map(\.name).prefix(expected.count)) == expected.map(\.0))
         for (name, toolClass, traits) in expected {
             let tool = AgentToolCatalog.tool(named: name)
             #expect(tool?.toolClass == toolClass, "\(name)")
@@ -67,11 +72,13 @@ import Testing
     }
 
     @Test func annotationsFollowTheClasses() {
+        #expect(AgentToolCatalog.tools.prefix(while: { $0.name != "set_appearance" }).filter { $0.traits.contains(.destructive) }.map(\.name)
+                == ["close_tab", "delete_cookies", "delete_folder", "close_sidebar_tab", "delete_space", "remove_favorite"])
         for tool in AgentToolCatalog.tools {
             let annotations = tool.annotations
             #expect(annotations["readOnlyHint"] == .bool(tool.toolClass == .reads), "\(tool.name)")
             #expect(annotations["openWorldHint"] == .bool(tool.toolClass == .navigates || tool.toolClass == .interacts), "\(tool.name)")
-            #expect(annotations["destructiveHint"] == .bool(["close_tab", "delete_cookies", "delete_folder", "close_sidebar_tab", "delete_space", "remove_favorite"].contains(tool.name)), "\(tool.name)")
+            #expect(annotations["destructiveHint"] == .bool(tool.traits.contains(.destructive)), "\(tool.name)")
             #expect(tool.mcpDefinition["name"] == .string(tool.name))
             #expect(tool.mcpDefinition["inputSchema"] == tool.inputSchema)
         }
@@ -107,16 +114,12 @@ import Testing
         #expect(select.inputSchema["properties"]?["values"]?["minItems"] == 1)
     }
 
-    @Test func pageCodeAndCookiesHaveTheirOwnToolsAndNoToolReadsFilesOrChangesSettings() throws {
-        // Page code and cookies come only through run_script and the cookie tools, and files through choose_files and the file tools of in-app sessions; no tool reads passwords or the clipboard, or changes settings, grants, plugins, or Personas.
+    @Test func pageCodeAndCookiesHaveTheirOwnTools() throws {
+        // Page code and cookies come through run_script and the cookie tools, and files through choose_files and the file tools. The mode and the tab range decide every other change to Arch, its plugins among them (docs/agents.md, Modes).
         let fileTools = ["choose_files", "list_files", "read_file", "write_file"]
-        let forbidden = ["eval", "javascript", "file", "password", "clipboard", "setting", "grant", "plugin", "persona"]
         #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("file") } == fileTools)
-        // install_plugin installs only a package the session wrote, in its Persona, as the session's mode allows; no tool changes another plugin's grant.
-        for tool in AgentToolCatalog.tools where !fileTools.contains(tool.name) && tool.name != "install_plugin" {
-            #expect(!forbidden.contains { tool.name.contains($0) }, "\(tool.name)")
-        }
-        #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("script") || $0.contains("cookie") } == ["run_script", "read_cookies", "set_cookie", "delete_cookies"])
+        #expect(AgentToolCatalog.tools.map(\.name).filter { $0.contains("script") || $0.contains("cookie") } == ["run_script", "read_cookies", "set_cookie", "delete_cookies"]
+            + ["list_persona_cookies", "set_persona_cookie", "delete_persona_cookies", "copy_cookies", "export_cookies", "import_cookies"])
         let scriptWait = try #require(AgentToolCatalog.tool(named: "run_script")?.parameters.first { $0.name == "timeout_ms" })
         #expect(scriptWait.minimum == 1 && scriptWait.maximum == nil)
         #expect(AgentToolCatalog.tool(named: "list_tabs")?.inputSchema["properties"]?["scope"]?["enum"] == ["agent", "shared", "all"])

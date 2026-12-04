@@ -1,4 +1,4 @@
-// Shows a tab's oldest prompt as a card over the tab's pane, in either kind of window and in each pane of a split view. The card hangs from 3 points above the page frame, in the window's margin, which a page cannot draw in, and comes down from behind that line; the dimming takes the page's events while the rest of the window works on. The tab's next prompt follows once the card has left, under the same dimming. A card that shows again, as after the user comes back to its tab, shows at once with its page. A page's file chooser shows its open or save panel as a sheet on the window instead, without the dimming.
+// Shows a tab's oldest prompt as a card over the tab's pane, in either kind of window and in each pane of a split view. The card hangs from 3 points above the page frame, in the window's margin, which a page cannot draw in, and comes down from behind that line; the dimming takes the page's events while the rest of the window works on. The tab's next prompt follows once the card has left, under the same dimming. A card that shows again, as after the user comes back to its tab, shows at once with its page. A page's file chooser shows its open or save panel as a sheet on the window instead, without the dimming. A prompt that the page does not wait for (`PromptContent.blocksPage`) shows at the pane's top trailing corner without the dimming, and leaves the page its events and keys.
 import AppKit
 import Combine
 import SwiftUI
@@ -51,8 +51,13 @@ struct PanePromptLayer: View {
         isFocusedPane && !hasFocus && !windowModel.focusedPageFields.isEmpty
     }
 
+    /// Whether the card that shows holds its page, with the dimming and the keys.
+    private var holdsPage: Bool {
+        displayed?.content.blocksPage == true
+    }
+
     var body: some View {
-        let isDimmed = cardTarget != nil
+        let isDimmed = cardTarget?.content.blocksPage == true
         GeometryReader { proxy in
             ZStack(alignment: .top) {
                 ZStack {
@@ -69,8 +74,9 @@ struct PanePromptLayer: View {
                                maxHeight: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height), isFocusedPane: isFocusedPane,
                                isArriving: isArriving, takesFocusOnAppear: takesFocusOnShow, focusRequests: focusRequests,
                                onFocusChange: focusDidChange, onAnswer: { prompts.answer(displayed.id, with: $0) })
-                        // Centered in the pane, as the page frame and the dimming are, and moved toward the trailing edge only as far as the leading room needs.
-                        .offset(x: max(0, leadingClearance - (proxy.size.width - cardWidth) / 2))
+                        // Centered in the pane, as the page frame and the dimming are, or at its trailing edge for a card that leaves the page working, and moved toward the trailing edge as far as the leading room needs.
+                        .offset(x: PromptLayout.cardOffset(inPaneWidth: proxy.size.width, cardWidth: cardWidth, leadingClearance: leadingClearance,
+                                                           atTrailingEdge: !displayed.content.blocksPage))
                         .simultaneousGesture(TapGesture().onEnded { if !isFocusedPane { activate() } })
                         .id(displayed.id)
                         .transition(PromptMotion.transition(reduceMotion: reduceMotion))
@@ -82,7 +88,7 @@ struct PanePromptLayer: View {
             .clipped()
             .offset(y: -Self.edgeOverlap)
         }
-        .background(PromptFocusGuard(isEngaged: displayed != nil, pageView: tab.webContents.view, isPageFieldFocused: isPageFieldFocused,
+        .background(PromptFocusGuard(isEngaged: holdsPage, pageView: tab.webContents.view, isPageFieldFocused: isPageFieldFocused,
                                      requestCardFocus: requestFocus).allowsHitTesting(false))
         .onAppear {
             sync()
@@ -99,10 +105,10 @@ struct PanePromptLayer: View {
             syncPanel()
         }
         .onChange(of: isFocusedPane) { _, isFocused in
-            if isFocused, displayed != nil { requestFocus() }
+            if isFocused, holdsPage { requestFocus() }
         }
         .onChange(of: windowModel.promptFocusRequests) {
-            if isFocusedPane, displayed != nil { requestFocus() }
+            if isFocusedPane, holdsPage { requestFocus() }
         }
         // The buttons that grant something arm again after the window comes forward.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
@@ -139,11 +145,9 @@ struct PanePromptLayer: View {
         withAnimation(PromptMotion.departure(reduceMotion: reduceMotion)) { displayed = nil }
         let departure = PromptMotion.departureDuration(reduceMotion: reduceMotion)
         DispatchQueue.main.asyncAfter(deadline: .now() + departure) { current.fieldValues = [:] }
-        guard let next else {
-            // The tab has no more prompts, so the keys return to its page.
-            if hadFocus { windowModel.focusPage() }
-            return
-        }
+        // With no more prompts, or a next card that leaves the page working, the keys return to the page.
+        if PromptPresentation.returnsKeysToPage(hadFocus: hadFocus, next: next) { windowModel.focusPage() }
+        guard let next else { return }
         let work = DispatchWorkItem { [prompts, tab] in
             guard prompts.current(for: tab.id)?.id == next.id else { return }
             show(next, afterFocusedCard: hadFocus)
@@ -162,7 +166,8 @@ struct PanePromptLayer: View {
         }
         state.remake()
         state.arming.restart(at: Date())
-        let takesFocus = afterFocusedCard || canTakeFocus()
+        // A card that leaves its page working leaves it the keys too.
+        let takesFocus = state.content.blocksPage && (afterFocusedCard || canTakeFocus())
         isArriving = isFirst
         takesFocusOnShow = takesFocus
         if isFirst {

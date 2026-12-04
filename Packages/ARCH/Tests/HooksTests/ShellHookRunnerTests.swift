@@ -120,7 +120,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
 
     private func runner(searchPath: String? = nil, helpers: URL? = nil) -> ShellHookRunner {
         let path = searchPath ?? self.searchPath
-        return ShellHookRunner(host: plugins, allowsAI: { _ in true }, channel: channel, helpers: helpers, temporaryFolder: temporary, loginPath: { path })
+        return ShellHookRunner(host: plugins, channel: channel, helpers: helpers, temporaryFolder: temporary, loginPath: { path })
     }
 
     /// Creates a shell hook with its script's interpreter resolved and recorded as the trust sheet does.
@@ -134,7 +134,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
     private func invocation(of hook: Hook, script: Data, loading tab: BrowserTabRef, timeout: Duration = .seconds(20)) -> HookInvocation {
         let event = BrowserEvent(id: UUID(), sequence: 1, date: Date(), payload: .pageLoaded(tab: tab, isRestore: false, isFirstLoadAfterOpen: true), cause: nil)
         let run = UUID()
-        let view = event.view(.hook(tabs: hook.grant.permissions.contains(.tabs), allowsAI: nil))!
+        let view = event.view(.hook(tabs: hook.grant.permissions.contains(.tabs)))
         return HookInvocation(hook: hook, run: run, personaID: tab.personaID, event: view, cause: BrowserEventCause(origin: .hookRun(hook: hook.id, run: run), hookChain: [hook.id]),
                               deadline: .now + timeout, appliesActions: true, script: script, tabs: [tab.id], eventTab: tab.id,
                               documents: [tab.id: tab.url!], closedTab: nil, knownProviders: [:], requestDidEnd: { _ in })
@@ -312,7 +312,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
 
     @Test func aRunWithoutTheLoginShellsPathFailsWithoutStartingOrPausingTheHook() async throws {
         defer { harness.cleanUp() }
-        let recorder = RecordingShellRunner(ShellHookRunner(host: plugins, allowsAI: { _ in true }, channel: channel, helpers: nil, temporaryFolder: temporary, loginPath: { nil }))
+        let recorder = RecordingShellRunner(ShellHookRunner(host: plugins, channel: channel, helpers: nil, temporaryFolder: temporary, loginPath: { nil }))
         harness.shellRunner = recorder
         let registry = try await harness.start()
         registry.setAllowsShellScripts(true)
@@ -335,7 +335,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         var run = invocation(of: try shellHook(script), script: script, loading: tab)
         let download = BrowserDownloadRef(id: UUID(), personaID: tab.personaID, tabID: tab.id, filename: "report.pdf", mediaType: "application/pdf", byteCount: 10,
                                           sourceURL: nil, pageURL: nil, isNamedByUser: false)
-        run.event = try #require(BrowserEvent(id: UUID(), sequence: 2, date: Date(), payload: .downloadFinished(download: download), cause: nil).view(.hook(tabs: false, allowsAI: nil)))
+        run.event = try #require(BrowserEvent(id: UUID(), sequence: 2, date: Date(), payload: .downloadFinished(download: download), cause: nil)).view(.hook(tabs: false))
         let input = try AgentJSON.decode(ShellHookRunner.input(of: run, handles: [tab.id: "t1"]))
         #expect(input["download"]?["handle"] == "t1" && input["download"]?["tabId"]?.stringValue == tab.id.uuidString && input["tab"] == nil)
     }
@@ -466,8 +466,10 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         registry.resume(hook.id)
         #expect(registry.hooks.first { $0.id == hook.id }?.state == .paused(.shellScriptsOff))
         #expect(throws: HookRegistryError.shellScriptsOff) { try registry.add(try shellHook(script), script: script) }
+        // The count an agent's card names: the shell hooks the switch paused, which turning it on resumes.
+        #expect(registry.shellHooksWaitingForShellScripts == 1)
         registry.setAllowsShellScripts(true)
-        #expect(registry.hooks.first { $0.id == hook.id }?.state == .active)
+        #expect(registry.hooks.first { $0.id == hook.id }?.state == .active && registry.shellHooksWaitingForShellScripts == 0)
         // A shell hook with an outside program's origin follows Allow Shell Scripts as the user's do.
         // The registry immediately refuses a file the runner would refuse.
         var outside = try shellHook(script)
@@ -559,7 +561,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         run.tabs = [event.id, other.id]
         run.documents[other.id] = other.url
         run.documentIDs = [event.id: event.documentID!]
-        var tools = ShellHookRunTools(invocation: run, host: plugins, allowsAI: { _ in true })
+        var tools = ShellHookRunTools(invocation: run, host: plugins)
         #expect(tools.handles == [event.id: "t1", other.id: "t2"])
         let listed = tools.call(AgentToolCall(name: "list_tabs"))
         // Without `tabs`, a tab shows no title or address.
@@ -585,7 +587,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         hook.grant.permissions = [.tabs]
         run.hook = hook
         harness.host.show(event)
-        tools = ShellHookRunTools(invocation: run, host: plugins, allowsAI: { _ in true })
+        tools = ShellHookRunTools(invocation: run, host: plugins)
         #expect(tools.names == ["list_tabs"])
         #expect(tools.call(AgentToolCall(name: "list_tabs")).structured?["tabs"] == .array([
             ["handle": "t1", "kind": "open", "engine": "webKit", "pinned": false, "selected": false, "title": "Title of /event", "url": .string(event.url!.absoluteString)],
@@ -612,7 +614,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         run.tabs = [event.id, other.id]
         run.documents[other.id] = other.url
         var requests: [AgentRunRequest] = []
-        let tools = ShellHookRunTools(invocation: run, host: plugins, allowsAI: { _ in true }) { request, _ in
+        let tools = ShellHookRunTools(invocation: run, host: plugins) { request, _ in
             requests.append(request)
             return AgentRunResult(status: .completed, actions: [.renamedTab(tab: event.id, name: "Named")], reply: "Done")
         }
@@ -633,7 +635,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         // Without `agent`, or without a runner, the run starts no agent.
         hook.grant = HookGrant(permissions: [.tabsRename])
         run.hook = hook
-        #expect(!ShellHookRunTools(invocation: run, host: plugins, allowsAI: { _ in true }) { _, _ in AgentRunResult(status: .completed) }.permitsAgentRuns)
+        #expect(!ShellHookRunTools(invocation: run, host: plugins) { _, _ in AgentRunResult(status: .completed) }.permitsAgentRuns)
     }
 
     @Test func aTestRunReportsItsRenamesWithoutApplyingThem() throws {
@@ -643,7 +645,7 @@ private func values(_ prefix: String, in output: String?) -> [String] {
         var run = invocation(of: try shellHook(try shellFixture("input.sh")), script: try shellFixture("input.sh"), loading: tab)
         run.isTest = true
         run.appliesActions = false
-        let tools = ShellHookRunTools(invocation: run, host: plugins, allowsAI: { _ in true })
+        let tools = ShellHookRunTools(invocation: run, host: plugins)
         let result = tools.call(AgentToolCall(name: "rename_tab", arguments: ["tab": "t1", "name": "Preview"]))
         #expect(result.status == .ok && result.text == "Would rename t1 to \u{201C}Preview\u{201D}.")
         #expect(plugins.renames.last?.applying == false && plugins.suggested[tab.id] == nil && tools.actions == [.renamedTab(tab: tab.id, name: "Preview")])

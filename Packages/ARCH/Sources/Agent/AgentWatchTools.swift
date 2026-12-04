@@ -92,7 +92,7 @@ enum AgentWatchFailure: Equatable {
     case tabClosed
     /// The tab is no longer one the session may read, as when the user took it back or stopped sharing it: the watch ends without waking the agent.
     case tabLeftSession
-    /// The page did not answer, changed during the read, or shows a page agents do not read now, or the session is taken over or between turns: the next check tries again.
+    /// The page did not answer or changed during the read, or the session is taken over or between turns: the next check tries again.
     case retry
 
     /// `isCurrent` is whether the session still runs the check's client, which a take-over, Stop, or a new turn changes.
@@ -163,7 +163,7 @@ extension AgentToolHost {
         }
     }
 
-    /// The tab's page now, or why it could not be read: the tab closed or left the session (`AgentWatchFailure`), or shows a page agents do not read, does not answer, or changed pages during the read. A tab without its page loads it first, as a tool call on it does.
+    /// The tab's page now, or why it could not be read: the tab closed or left the session (`AgentWatchFailure`), or does not answer, or changed pages during the read. A tab without its page loads it first, as a tool call on it does.
     func watchPage(_ tabID: UUID, handle: String, client: AgentToolClient, state: AgentGrantState) async -> Resolved<AgentWatchPage> {
         guard var current = host.tabs(withIDs: [tabID]).first else { return .outcome(Self.error("tabNotFound", "\(handle) closed.")) }
         if !current.isLoaded, mayStillRead(current, client, state: state) {

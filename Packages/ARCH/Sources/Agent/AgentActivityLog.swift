@@ -53,7 +53,7 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
     /// The page's site, a host and never an address.
     public var site: String?
     public var decision: Decision?
-    /// The rule that refused, such as `P16`.
+    /// The rule that refused, such as `P17`.
     public var rule: String?
     /// The result's status, or the refusal's reason.
     public var outcome: String?

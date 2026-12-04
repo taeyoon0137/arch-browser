@@ -101,8 +101,18 @@ public protocol EngineWebContents: AnyObject {
     /// An engine that can deliver only with a gesture sends nothing and throws `EngineUserGestureError`, since listeners and page handlers for their events would receive user activation.
     /// With no listeners, nothing happens. WebKit uses private evaluation only while the private API flags allow plugin page runs.
     func postPageScriptMessage(_ json: String, toWorld world: String) throws
+    /// Blocks the requests that `encodedRules`, a content blocker rule list in WebKit's JSON format, blocks, for every load of this web contents, its subresources and navigations included, and replaces the rules set before; nil removes them. Completes on the main thread with whether the engine applied them: WebKit compiles them into a `WKContentRuleList`, and an engine without content rules, as Chromium, completes with false (the default implementation).
+    func setBlockingRules(_ encodedRules: String?, completion: @escaping (Bool) -> Void)
+    /// Whether the engine applies `EngineRequestRule`s itself (`setRequestRules(_:)`), to every request from the start of each document, so that feature code needs no page script for them: Chromium does, in its browser process; WebKit does not (the default).
+    var appliesRequestRules: Bool { get }
+    /// Replaces the request rules, from the next request on; an empty list removes them. Nothing happens on an engine that does not apply them.
+    func setRequestRules(_ rules: [EngineRequestRule])
+    /// The requests that the request rules matched since the main frame's current document committed, oldest first, each once it finished; `clearing` empties the list after reading. None on an engine that does not apply them.
+    func requestRecords(clearing: Bool) -> [EngineRequestRecord]
     /// Reads the main frame's visible text, up to `limit` characters, with its address, title, language, and selection. Fields and editable areas are never read. Fails with `EngineReadableContentError.unreadable` when the page has no document a script can read.
     func readableContent(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void)
+    /// Reads as `readableContent(limit:completion:)` and also reads the engine's own pages, such as `chrome://version`, which that read refuses where an engine refuses them, for an agent's step, which the session's mode alone decides on. An engine's error page stays unreadable. An engine that refuses no page of its own reads as `readableContent(limit:completion:)` (the default implementation).
+    func readableContentIncludingEnginePages(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void)
     func captureViewport(completion: @escaping (NSImage?) -> Void)
     func captureFullPage(completion: @escaping (NSImage?) -> Void)
     /// Renders the page as a paginated PDF on the system's default paper with the page's print styles, for printing and export.
@@ -130,6 +140,9 @@ public protocol EngineWebContents: AnyObject {
 public extension EngineWebContents {
     /// A web contents that cannot run a click with the user's gesture runs none.
     func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) { completion(false) }
+    func readableContentIncludingEnginePages(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {
+        readableContent(limit: limit, completion: completion)
+    }
     var canSetAudioMuted: Bool { false }
     var isAudioMuted: Bool { false }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool { false }
@@ -456,5 +469,88 @@ public struct EngineKeyStroke: Hashable, Sendable {
         self.characters = characters
         self.charactersIgnoringModifiers = charactersIgnoringModifiers
         self.typesCharacter = typesCharacter
+    }
+}
+
+extension EngineWebContents {
+    /// An engine without content rules blocks nothing this way.
+    public func setBlockingRules(_ encodedRules: String?, completion: @escaping (Bool) -> Void) {
+        completion(false)
+    }
+
+    public var appliesRequestRules: Bool { false }
+    public func setRequestRules(_ rules: [EngineRequestRule]) {}
+    public func requestRecords(clearing: Bool) -> [EngineRequestRecord] { [] }
+}
+
+/// A rule for the requests of a web contents that the engine applies itself (`EngineWebContents.setRequestRules(_:)`). Every rule that matches a request applies to it: any block blocks it, the first mock answers it, the first redirect sends it on, modifications add up, and an observe rule records it, as every matching rule does.
+public struct EngineRequestRule: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        case observe(bodies: Bool)
+        case block
+        case redirect(to: String)
+        case mock(status: Int, headers: [String: String], body: String)
+        /// Sets and removes request headers, and replaces the request body when `body` is given.
+        case modify(setHeaders: [String: String], removeHeaders: [String], body: String?)
+    }
+
+    /// The name the records carry.
+    public var id: String
+    /// A regular expression for the request's address, matched case-insensitively.
+    public var urlFilter: String
+    /// The host of the documents whose requests it matches, with its subdomains; nil for every document.
+    public var site: String?
+    /// The methods it matches, uppercased; every method when empty.
+    public var methods: [String]
+    public var action: Action
+
+    public init(id: String, urlFilter: String, site: String?, methods: [String], action: Action) {
+        self.id = id
+        self.urlFilter = urlFilter
+        self.site = site
+        self.methods = methods
+        self.action = action
+    }
+}
+
+/// A request that request rules matched, as the engine saw it.
+public struct EngineRequestRecord: Equatable, Sendable {
+    public var url: String
+    public var method: String
+    /// The kind of resource, as `document`, `subdocument`, `stylesheet`, `script`, `image`, `font`, `media`, `xhr` (also for `fetch`), `ping`, `worker`, or `other`.
+    public var resourceType: String
+    public var rules: [String]
+    public var date: Date
+    public var blocked: Bool
+    public var mocked: Bool
+    /// Whether a worker without a tab, such as a service worker, sent it.
+    public var fromWorker: Bool
+    public var redirectedTo: String?
+    /// The response's status, or nil without a response.
+    public var status: Int?
+    public var requestHeaders: [String: String]
+    public var responseHeaders: [String: String]
+    public var requestBody: String?
+    public var responseBody: String?
+    public var error: String?
+
+    public init(url: String, method: String, resourceType: String, rules: [String], date: Date, blocked: Bool = false, mocked: Bool = false, fromWorker: Bool = false,
+                redirectedTo: String? = nil, status: Int? = nil, requestHeaders: [String: String] = [:], responseHeaders: [String: String] = [:],
+                requestBody: String? = nil, responseBody: String? = nil, error: String? = nil) {
+        self.url = url
+        self.method = method
+        self.resourceType = resourceType
+        self.rules = rules
+        self.date = date
+        self.blocked = blocked
+        self.mocked = mocked
+        self.fromWorker = fromWorker
+        self.redirectedTo = redirectedTo
+        self.status = status
+        self.requestHeaders = requestHeaders
+        self.responseHeaders = responseHeaders
+        self.requestBody = requestBody
+        self.responseBody = responseBody
+        self.error = error
     }
 }

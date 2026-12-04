@@ -8,10 +8,10 @@ import QuartzCore
 import SwiftUI
 
 /// Automatic Peek applies to confirmed links from a pinned tab or favorite to another site, whether the link opens in the tab or in a new one. Sites are hosts as `SiteEquivalents` compares them, so `a.example.com` and `b.example.com` are two sites and peek, while `www.example.com` and `example.com`, or the hosts of one listed group such as `api.slack.com` and `app.slack.com`, are one site and never peek. Explicit Peek does not depend on the setting.
-enum PeekPolicy {
-    static let automaticPeekKey = "ARCHAutomaticPeek"
-    static let automaticPeekByDefault = true
-    static var automaticallyPeeks: Bool {
+public enum PeekPolicy {
+    public static let automaticPeekKey = "ARCHAutomaticPeek"
+    public static let automaticPeekByDefault = true
+    public static var automaticallyPeeks: Bool {
         UserDefaults.standard.object(forKey: automaticPeekKey) as? Bool ?? automaticPeekByDefault
     }
 

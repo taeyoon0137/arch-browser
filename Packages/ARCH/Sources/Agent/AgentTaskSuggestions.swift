@@ -1,4 +1,4 @@
-// The new-task composer's suggestions (docs/agents.md, The agent panel ▸ Suggestions): four tasks that suit the moment, which show at once from the attached tab's title and address and are then replaced by four the chosen model writes from the same title and address, never the page's text. A site excluded from AI attaches no tab, so it gets the general suggestions and no request. While Arch is new to the user (`AgentSetupSuggestionWindow`), setup tasks take the general suggestions' place.
+// The new-task composer's suggestions (docs/agents.md, The agent panel ▸ Suggestions): four tasks that suit the moment, which show at once from the attached tab's title and address and are then replaced by four the chosen model writes from the same title and address, never the page's text. A tab on a site excluded from AI or on an internal page attaches as any other and shows the page's suggestions at once, but no request goes, so its title and address reach no model, since suggestions run on their own rather than as a step the user asked for. While Arch is new to the user (`AgentSetupSuggestionWindow`), setup tasks take the general suggestions' place.
 import AgentControl
 import AI
 import Foundation
@@ -60,9 +60,9 @@ public enum AgentTaskSuggestions {
 }
 
 extension AgentService {
-    /// Four tasks the composer's model writes for the attached page, from its title and address alone; nil when no page is attached, the model gives no usable reply, or the request fails. The reply for a page address lasts the launch.
+    /// Four tasks the composer's model writes for the attached page, from its title and address alone; nil when no page is attached, the page is on a site excluded from AI or an internal page, since suggestions run on their own rather than as a step the user asked for, the model gives no usable reply, or the request fails. The reply for a page address lasts the launch.
     public func suggestTasks(for tab: AgentTabInfo?, model: AIModelRef?) async -> [String]? {
-        guard let tab, let url = tab.url, let client = dependencies.titleClient else { return nil }
+        guard let tab, let url = tab.url, dependencies.suggestsTasks(url), let client = dependencies.titleClient else { return nil }
         let key = url.absoluteString
         if let kept = suggestionCache[key] { return kept }
         let language = Locale.preferredLanguages.first.flatMap { Locale.current.localizedString(forIdentifier: $0) } ?? "English"

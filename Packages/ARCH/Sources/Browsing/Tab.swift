@@ -114,6 +114,12 @@ import Foundation
     fileprivate var passkeyStepCount = 0
     /// Whether a step of the page's passkey request shows, so that an agent hears of a request once.
     fileprivate var isPasskeyRequestShown = false
+    /// The session sets this callback to end the card of the page's federated sign-in request, as its next step replaces it or the request ends.
+    var endSignInPrompts: (() -> Void)?
+    /// Counts the steps of the page's federated sign-in requests, so that the card of a step that a later step or the request's end replaced gives no answer.
+    fileprivate var signInStepCount = 0
+    /// Whether a step of the page's federated sign-in request shows, so that an agent hears of a request once.
+    fileprivate var isSignInRequestShown = false
     /// The session sets this callback to bring the tab forward, so that a prompt it needs can show.
     var requestSelection: (() -> Void)?
     /// The session sets this callback to show the tab and bring its window and the app forward, as the return button of the page's picture-in-picture window asks.
@@ -163,7 +169,7 @@ import Foundation
     /// Whether the page may start downloads without asking (`BrowserSession`'s download delegate).
     var pageDownloads = PageDownloadGate()
     /// Downloads the user asked for in this tab, from the page's context menu or File ▸ Save Page As…, each until the engine asks for its file name or the tab commits another document. The session admits a matching download outside `pageDownloads`, so that a refusal of the page's own downloads does not stop the user's and the page cannot use the user's up first.
-    private var userDownloadRequests: [(url: URL, savesPage: Bool)] = []
+    private var userDownloadRequests: [(url: URL, savesPage: Bool, destination: URL?)] = []
     /// The address of the document the main frame last committed, as the engine reports the commit, or nil before the web contents commits one. A page's dialogs name it as their page: `url` can already be the address of a navigation the page started and has not committed, as WebKit gives it. The tab's events and a hook's name go by `committedURL` instead.
     private var engineCommittedURL: URL?
     /// The session sets this to name the agent whose agent folder has the given ID, or nil for a folder of the user's.
@@ -348,7 +354,7 @@ import Foundation
 @MainActor protocol AgentTabMonitor: AnyObject {
     func userDocumentDidEnd(in tabID: UUID, document: UUID)
     func userTabAddressDidChange(_ tabID: UUID)
-    /// Whether the agent tab's main frame may load `url`, asked before each navigation, again before each redirect hop's request, and for a popup's first address, which `kind` tells apart (rules P13 and P16).
+    /// Whether the agent tab's main frame may load `url`, asked before each navigation, again before each redirect hop's request, and for a popup's first address, which `kind` tells apart (rule P13).
     func agentTab(_ tab: Tab, owner: UUID, mayLoad url: URL, kind: AgentLoadKind) -> Bool
     /// Whether a download the agent tab's page started from `url` may go ahead, because the user allowed it (rule P6).
     func agentTab(_ tab: Tab, owner: UUID, mayDownload url: URL) -> Bool
@@ -498,6 +504,9 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         // The old page's passkey request ends with it, though its end no longer reaches the tab.
         passkeyStepCount += 1
         isPasskeyRequestShown = false
+        // So does its federated sign-in request.
+        signInStepCount += 1
+        isSignInRequestShown = false
         documentID = UUID()
         if isAudioMuted, replacement.canSetAudioMuted { replacement.setAudioMuted(true) }
         webContents = replacement
@@ -702,17 +711,18 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         return EngineActionMenuItem(title) { [weak self] in self?.download(url, savingPage: false) }
     }
 
-    /// Downloads the address for the user through the tab's engine. Saving the page always asks where to save it.
-    func download(_ url: URL, savingPage: Bool) {
-        userDownloadRequests.append((url, savingPage))
+    /// Downloads the address for the user through the tab's engine. Saving the page asks where to save it, unless `destination` names the file, as an agent's `save_page` does.
+    func download(_ url: URL, savingPage: Bool, to destination: URL? = nil) {
+        userDownloadRequests.append((url, savingPage, destination))
         webContents.download(url)
     }
 
-    /// Takes the user's request that the download answers, matched by the address the download was requested at, and returns whether it saves the page; nil when the user asked for no such download.
-    func takeUserDownloadRequest(for item: any EngineDownloadItem) -> Bool? {
+    /// Takes the user's request that the download answers, matched by the address the download was requested at, and returns whether it saves the page and the file it names; nil when the user asked for no such download.
+    func takeUserDownloadRequest(for item: any EngineDownloadItem) -> (savesPage: Bool, destination: URL?)? {
         guard item.webContents === webContents,
               let index = userDownloadRequests.firstIndex(where: { $0.url == item.requestURL || $0.url == item.sourceURL }) else { return nil }
-        return userDownloadRequests.remove(at: index).savesPage
+        let request = userDownloadRequests.remove(at: index)
+        return (request.savesPage, request.destination)
     }
 
     /// Puts the address on the pasteboard as a URL and as text, for Copy Link, Copy Image Address, and Copy Address.
@@ -837,6 +847,46 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         }
     }
 
+    // MARK: Federated sign-in
+
+    /// Shows a step of the page's federated sign-in request (FedCM) on the Chromium engine in a card under the page's identity, in place of the step before. A request that the user's click on the page's button started dims the page as other prompts do; one that the page started by itself, as it loads, shows at the pane's top trailing corner and leaves the page working (`PromptContent.blocksPage`). Signing in to another account of a provider opens the provider's page in a popup and shows the step again, so the user may still choose an account. The card ends with the request. The user closing it ends the request as a close, after which the engine holds back a site that asked by itself for a while, except for the error step, which closes as acknowledged, and the step that signs in by itself, which only hides; one that ends without the user, as when the tab closes or its page is replaced, dismisses the request without holding the site back. Read Only declines every step without showing it, the one that signs in by itself included, which ends the request without holding the site back; in other modes an agent hears that it waits for the user, who alone chooses which of their accounts signs in, as for a passkey (rule P9).
+    public func webContents(_ webContents: any EngineWebContents, showSignInStep step: EngineSignInStep, answer: @escaping (EngineSignInAnswer) -> Void) -> Bool {
+        signInStepCount += 1
+        endSignInPrompts?()
+        let owner = dialogOwnerID
+        if Self.refuses(dialogDecision(of: owner)) {
+            isSignInRequestShown = false
+            reportDialog(.dialogDismissed(.federatedSignIn, message: step.relyingParty), to: owner)
+            return false
+        }
+        if !isSignInRequestShown {
+            isSignInRequestShown = true
+            reportDialog(.dialogWaiting(.federatedSignIn, message: step.relyingParty), to: owner)
+        }
+        showSignInStep(step, count: signInStepCount, answer: answer)
+        return true
+    }
+
+    public func webContentsDidEndSignInRequest(_ webContents: any EngineWebContents) {
+        signInStepCount += 1
+        isSignInRequestShown = false
+        endSignInPrompts?()
+    }
+
+    private func showSignInStep(_ step: EngineSignInStep, count: Int, answer: @escaping (EngineSignInAnswer) -> Void) {
+        showPrompt(TabPromptContent.signIn(step, identity: pageIdentity)) { [weak self] response in
+            guard let self, self.signInStepCount == count else { return }
+            // A card that ends without the user dismisses the request, so the next request is new to an agent.
+            if response == .dismissed { self.isSignInRequestShown = false }
+            let reply = TabPromptContent.signInAnswer(response)
+            answer(reply)
+            // The accounts stay on offer while the provider's page signs in to another account.
+            if case .signIn = reply, step.kind == .accounts {
+                self.showSignInStep(step, count: count, answer: answer)
+            }
+        }
+    }
+
     /// Answers the waiting HTTP sign-in with the agent's user name and password, for this session only; false when none waits for the agent.
     func answerAgentSignIn(user: String, password: String) -> Bool {
         guard let agentSignIn else { return false }
@@ -889,7 +939,7 @@ extension Tab: @preconcurrency EnginePageScriptDelegate {
 // MARK: Navigation checks and link previews
 
 extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
-    /// An agent's tab loads each address in its main frame, and each redirect hop, only once the agent monitor allows it (rules P13 and P16), whoever started the navigation; a link or window that opens elsewhere is asked about as a popup, not as a hop of the tab's navigation. A web or file link clicked with Command or the middle button goes back to the engine, which opens it in a new web contents with the page's referrer and reports it as the page's new tab (`openNewTab`), on both engines; an agent's tab opens none. A Shift-clicked web link opens a preview after the engine's policy callback returns.
+    /// An agent's tab loads each address in its main frame, and each redirect hop, only once the agent monitor allows it (rule P13), whoever started the navigation; a link or window that opens elsewhere is asked about as a popup, not as a hop of the tab's navigation. A web or file link clicked with Command or the middle button goes back to the engine, which opens it in a new web contents with the page's referrer and reports it as the page's new tab (`openNewTab`), on both engines; an agent's tab opens none. A Shift-clicked web link opens a preview after the engine's policy callback returns.
     public func webContents(_ webContents: any EngineWebContents, decidePolicyFor action: EngineNavigationAction) -> EngineNavigationPolicy {
         guard webContents === self.webContents else { return .cancel }
         let kind: AgentLoadKind = action.disposition != .currentTab ? .popup : action.isRedirect ? .redirect : .navigation

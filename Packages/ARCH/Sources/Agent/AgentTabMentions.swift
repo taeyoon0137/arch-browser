@@ -31,7 +31,7 @@ import Foundation
     /// Validate every document before granting any tab, then use the panel's existing sharing path.
     @discardableResult func shareMentions(_ choices: [AgentTabInfo], with session: AgentSession) -> Bool {
         guard canEditAttachments(of: session), session.privateSessionID.map(host.hasPrivateSession) ?? true,
-              let current = reviewedMentions(choices, among: userTabsInRange(of: session).filter { $0.canShareWithAgent(allowsAI: dependencies.allowsAI) }) else { return false }
+              let current = reviewedMentions(choices, among: userTabsInRange(of: session).filter { $0.canShareWithAgent }) else { return false }
         for tab in current where !session.handles.sharedTabIDs.contains(tab.id) {
             guard share(tab, with: session) else { return false }
         }
@@ -40,7 +40,7 @@ import Foundation
 
     private func orderedMentionCandidates(_ tabs: [AgentTabInfo], currentTabID: UUID?, excluding tabIDs: Set<UUID>) -> [AgentTabInfo] {
         var seen = tabIDs
-        var result = tabs.filter { $0.canShareWithAgent(allowsAI: dependencies.allowsAI) && seen.insert($0.id).inserted }
+        var result = tabs.filter { $0.canShareWithAgent && seen.insert($0.id).inserted }
         if let index = result.firstIndex(where: { $0.id == currentTabID }), index != 0 {
             result.insert(result.remove(at: index), at: 0)
         }

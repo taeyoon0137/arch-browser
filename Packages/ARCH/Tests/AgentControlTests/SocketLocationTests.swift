@@ -1,4 +1,4 @@
-// The socket location rule: the home folder's `Library/Application Support/Arch/Agent/control.sock` while it fits `sun_path` with its terminating NUL, the per-user temporary folder's `xyz.taeyoon.arch/control.sock` for a longer home, and no location when neither fits; the test variable that only a client outside an app bundle follows; and the bundle layout both ends read their expected code from.
+// The socket location rule: the home folder's `Library/Application Support/Arch/Agent/control.sock` while it fits `sun_path` with its terminating NUL, the per-user temporary folder's `xyz.taeyoon.arch/Agent/control.sock` for a longer home, in a folder of Arch's own below one that WebKit may have made with mode 0755, and no location when neither fits; the test variable that only a client outside an app bundle follows; and the bundle layout both ends read their expected code from.
 import AgentControl
 import Darwin
 import Foundation
@@ -24,7 +24,8 @@ import Testing
 
         let tooLong = fitting + "a"
         let moved = try #require(AgentSocketLocation.resolve(homeFolder: tooLong, temporaryFolder: temporary))
-        #expect(moved == AgentSocketLocation(path: temporary + "xyz.taeyoon.arch/control.sock", isInTemporaryFolder: true))
+        #expect(moved == AgentSocketLocation(path: temporary + "xyz.taeyoon.arch/Agent/control.sock", isInTemporaryFolder: true))
+        #expect(moved.folder == temporary + "xyz.taeyoon.arch/Agent")
         #expect(AgentSocketLocation.resolve(homeFolder: tooLong, temporaryFolder: String(temporary.dropLast()))?.path == moved.path)
     }
 

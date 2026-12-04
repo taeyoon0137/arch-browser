@@ -6,6 +6,8 @@ enum PromptKind: Equatable {
     case sitePermission, pageAlert, pageConfirm, pageTextInput, leavePage, signIn, openInApp, extensionAccess, extensionReload, clearSiteData, pageDownloads, notice
     /// A step of a page's passkey request on the Chromium engine, which the engine's next step or the request's end replaces (`Tab.webContents(_:showPasskeyStep:answer:)`).
     case passkey
+    /// A step of a page's federated sign-in request on the Chromium engine, which the engine's next step or the request's end replaces (`Tab.webContents(_:showSignInStep:answer:)`).
+    case federatedSignIn
     /// A page's file chooser, which waits in the tab's queue as the others do, and which Arch's open or save panel answers as a sheet on the window instead of a card (`PromptState.panel`).
     case fileChooser
     /// A question Arch asks about a whole window, or with no window, which a `WindowCard` shows over the window or in a small panel of its own.
@@ -19,8 +21,8 @@ enum PromptKind: Equatable {
         }
     }
 
-    /// A permission or file request belongs to the document that asked, including when its address reloads.
-    var endsWithDocument: Bool { self == .sitePermission || self == .fileChooser }
+    /// A permission, file, or federated sign-in request belongs to the document that asked, including when its address reloads. A sign-in card that ends so dismisses its request, as the engine's own dialog closes when its page navigates.
+    var endsWithDocument: Bool { self == .sitePermission || self == .fileChooser || self == .federatedSignIn }
 
     /// The first words VoiceOver reads for the card.
     var accessibilityName: String {
@@ -36,6 +38,7 @@ enum PromptKind: Equatable {
         case .pageDownloads: localized("Multiple Downloads")
         case .notice: localized("Notice")
         case .passkey: localized("Passkey")
+        case .federatedSignIn: localized("Sign In")
         case .fileChooser: localized("Choose Files")
         case .windowQuestion: localized("Question")
         }
@@ -127,6 +130,8 @@ struct PromptChoice: Equatable, Identifiable {
     var title: String
     /// A second line, such as an account's display name.
     var detail: String?
+    /// A picture drawn round in place of `symbol`, such as an account's.
+    var image: NSImage? = nil
 }
 
 /// A picture the user acts on, such as a QR code to scan with a phone, drawn at its size below the message.
@@ -178,6 +183,8 @@ struct PromptContent: Equatable {
     var cancelButtonID: String?
     /// Shakes once as it shows, as after a failed login.
     var shakesOnArrival = false
+    /// Whether the page waits for the answer: the card dims the page, takes its events and keys, and comes before the tab's prompts that do not. A prompt that does not, as a sign-in that a page offers by itself, shows at the pane's top trailing corner while the page goes on working, waits behind the tab's other prompts, and takes the keys only when the user clicks it (`PanePromptLayer`).
+    var blocksPage = true
     /// Whether the title wraps to more lines, as a window card's question does, where a page's prompt keeps one line.
     var wrapsTitle = false
 

@@ -4,7 +4,7 @@ import AgentControl
 import Foundation
 
 extension AgentToolHost {
-    /// install_plugin: a folder with `plugin.json` or `manifest.json`, outside Arch's data folder.
+    /// install_plugin: a folder with `plugin.json` or `manifest.json`, wherever it is; the mode alone decides.
     func installPlugin(_ arguments: [String: AgentJSON], _ client: AgentToolClient, box: AgentCallBox) async -> Outcome {
         guard let install = pluginInstaller else { return Self.error("notAvailable", "Arch cannot install plugins now.") }
         let folder: URL

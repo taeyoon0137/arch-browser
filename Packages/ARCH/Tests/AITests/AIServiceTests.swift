@@ -287,6 +287,28 @@ import Testing
         #expect(log.requests.isEmpty)
     }
 
+    /// A feature that does not keep to the sites AI may read, as Agent Tasks, sends a page on an excluded site and an internal page; an undeclared kind is still blocked.
+    @Test func aFeatureThatDoesNotKeepToAISitesSendsAnySitesData() async throws {
+        let log = ProviderLog()
+        let service = service(log: log)
+        var feature = userFeature
+        feature.data.keepsToAISites = false
+        service.register(feature)
+        service.settings.excludedSites.append(AISitePattern("example.org"))
+        let internalPage = AIPageContent(url: URL(string: "chrome://version")!, title: "Version", text: "Engine")
+        #expect(await collect(service.stream(AIRequest(feature: feature.id, messages: [AIMessage(role: .user, parts: [.page(page), .page(internalPage)])]))).error == nil)
+        let parts = try #require(log.requests.first?.messages.first?.parts)
+        let urls = parts.compactMap { part -> String? in
+            if case .page(let sent) = part { return sent.url.absoluteString }
+            return nil
+        }
+        #expect(urls == ["https://news.example.org/story", "chrome://version"])
+        guard case .blockedByPolicy(.dataNotDeclared(.download)) = await collect(service.stream(AIRequest(feature: feature.id, messages: [AIMessage(role: .user, parts: [.download(AIDownloadInfo(filename: "a.zip"))])]))).error else {
+            Issue.record("Expected dataNotDeclared")
+            return
+        }
+    }
+
     @Test func cutsPageTextToTheScopeAndTheModelLimit() async throws {
         let log = ProviderLog()
         let service = service(limit: 120, log: log)

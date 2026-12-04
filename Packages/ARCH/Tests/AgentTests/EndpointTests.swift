@@ -1,4 +1,4 @@
-// The control endpoint (docs/agents.md, Local control channel): a connection from a program that is not Arch's tool, another user, or a process that took over the peer's end is closed before its `hello` is answered and logged as refused; an injected check that expects this test process's code accepts; the socket's folder must be this user's, not a link, and of mode 0700; a stale socket is replaced only when nothing answers; the socket exists only while outside access is on or a session needs it; a client refuses a listener whose code does not match; Arch sends `ready` first; and with outside access off, a `hello` without a ticket is refused without a grant sheet, and one with a ticket that names no session is refused for its ticket.
+// The control endpoint (docs/agents.md, Local control channel): a connection from a program that is not Arch's tool, another user, or a process that took over the peer's end is closed before its `hello` is answered and logged as refused; an injected check that expects this test process's code accepts; the socket's folder must be this user's, not a link, and of mode 0700; in the temporary folder, Arch listens in an `Agent` folder of its own below an `xyz.taeyoon.arch` that WebKit made with mode 0755; a stale socket is replaced only when nothing answers; the socket exists only while outside access is on or a session needs it; a client refuses a listener whose code does not match; Arch sends `ready` first; and with outside access off, a `hello` without a ticket is refused without a grant sheet, and one with a ticket that names no session is refused for its ticket.
 import AgentControl
 import Darwin
 import Foundation
@@ -37,6 +37,26 @@ import Testing
         }))
         await #expect(throws: AgentClientError.closedBeforeAnswer) { try await TestClient(harness.location).hello() }
         try await waitUntil { service.activity.entries.contains { $0.event == .refusedPeer && $0.outcome == "the peer runs as user \(geteuid() + 1)" } }
+    }
+
+    @Test func aLongHomeListensInAPrivateFolderBelowWebKitsTemporaryFolder() throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        // WebKit makes `xyz.taeyoon.arch` in the per-user temporary folder with mode 0755 before Arch listens.
+        let shared = harness.folder.appendingPathComponent("xyz.taeyoon.arch")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])
+        let longHome = "/Users/" + String(repeating: "a", count: 100)
+        let location = try #require(AgentSocketLocation.resolve(homeFolder: longHome, temporaryFolder: harness.folder.path))
+        #expect(location.isInTemporaryFolder)
+        #expect(location.folder == shared.appendingPathComponent("Agent").path)
+        let endpoint = AgentEndpoint(location: location, checks: harness.checks(expectedHash: nil))
+        try endpoint.start()
+        defer { endpoint.stop() }
+        var status = stat()
+        #expect(lstat(location.folder, &status) == 0 && status.st_mode & 0o777 == 0o700 && status.st_uid == geteuid())
+        #expect(lstat(location.path, &status) == 0 && status.st_mode & S_IFMT == S_IFSOCK && status.st_mode & 0o777 == 0o600)
+        // WebKit's folder keeps the mode it had.
+        #expect(lstat(shared.path, &status) == 0 && status.st_mode & 0o777 == 0o755)
     }
 
     @Test func theFolderMustBeThisUsersPrivateFolder() throws {

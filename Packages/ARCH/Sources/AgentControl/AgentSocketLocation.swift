@@ -1,4 +1,4 @@
-// Where the control socket lives, by the rule both ends follow (docs/agents.md, Local control channel ▸ Transport): `~/Library/Application Support/Arch/Agent/control.sock`, with the home folder from the account database, never `$HOME`, so that an environment cannot move it. A path too long for `sun_path` moves to the per-user temporary folder. A client outside an app bundle, whose check of any listener fails, follows `ARCH_AGENT_TEST_SOCKET` when it is set, so that tests of the built `arch-cli` reach no running Arch.
+// Where the control socket lives, by the rule both ends follow (docs/agents.md, Local control channel ▸ Transport): `~/Library/Application Support/Arch/Agent/control.sock`, with the home folder from the account database, never `$HOME`, so that an environment cannot move it. A path too long for `sun_path` moves to an `Agent` folder of Arch's own inside `xyz.taeyoon.arch` in the per-user temporary folder, since other code in the app, such as WebKit, may already have made `xyz.taeyoon.arch` with mode 0755. A client outside an app bundle, whose check of any listener fails, follows `ARCH_AGENT_TEST_SOCKET` when it is set, so that tests of the built `arch-cli` reach no running Arch.
 import Darwin
 import Foundation
 
@@ -19,6 +19,8 @@ public struct AgentSocketLocation: Equatable, Sendable {
 
     static let fileName = "control.sock"
     static let temporaryFolderName = "xyz.taeyoon.arch"
+    /// The folder of Arch's own inside `temporaryFolderName`, which Arch creates with mode 0700 and checks like the primary `Agent` folder; `xyz.taeyoon.arch` itself may belong to WebKit with another mode.
+    static let agentFolderName = "Agent"
 
     /// `sun_path`'s size: 104 bytes on macOS, the terminating NUL included.
     public static let addressCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
@@ -27,7 +29,7 @@ public struct AgentSocketLocation: Equatable, Sendable {
     public static func resolve(homeFolder: String, temporaryFolder: String) -> AgentSocketLocation? {
         let primary = ((homeFolder as NSString).appendingPathComponent("Library/Application Support/Arch/Agent") as NSString).appendingPathComponent(fileName)
         if fits(primary) { return AgentSocketLocation(path: primary, isInTemporaryFolder: false) }
-        let fallback = ((temporaryFolder as NSString).appendingPathComponent(temporaryFolderName) as NSString).appendingPathComponent(fileName)
+        let fallback = (((temporaryFolder as NSString).appendingPathComponent(temporaryFolderName) as NSString).appendingPathComponent(agentFolderName) as NSString).appendingPathComponent(fileName)
         if fits(fallback) { return AgentSocketLocation(path: fallback, isInTemporaryFolder: true) }
         return nil
     }

@@ -45,7 +45,7 @@ public struct Hook: Identifiable, Codable, Sendable {
         case id, name, trigger, filter, script, grant, agent, record, timing, state, origin, created
     }
 
-    /// Whether the hook may reach a model: its runs then get no event from a site excluded from AI (hook decision 14), and it has its own AI feature.
+    /// Whether the hook may reach a model through agent runs, which have their own AI feature and, as agent steps, keep to no excluded sites (hook decision 14).
     public var usesAgent: Bool { grant.permissions.contains(.agent) }
 
     /// The scheduler's owner of the hook's steps.

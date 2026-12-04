@@ -68,6 +68,8 @@ import Testing
         var controller: SyncController!
         var engine: FakeSyncEngine!
         var firstFetches = 0
+        /// The remote tabs debounce, which ends only when a test opens it, so that a slow run cannot publish this Mac's tabs partway through a test.
+        let debounce = ManualDebounce()
 
         init(zone: Zone) throws {
             self.zone = zone
@@ -107,7 +109,7 @@ import Testing
                         return changes.map(SyncEvent.fetchedChanges)
                     }
                     engine.onSavedBatch = { [weak self] batch in self?.zone.accept(batch) }
-                })
+                }, sleep: { [debounce] _ in try await debounce.sleep() })
         }
         func flush() async throws {
             try session.saveNow().get()

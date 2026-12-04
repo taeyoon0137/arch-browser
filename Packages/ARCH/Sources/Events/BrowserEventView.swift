@@ -16,23 +16,20 @@ public struct BrowserEventScriptAccess {
     public var showsAddress: (URL) -> Bool
     /// Whether a download shows its name, type, size, and addresses; otherwise it shows its identifiers only.
     public var showsDownloadDetails: Bool
-    /// For a consumer that can reach a model, a hook with `agent`: whether AI may receive data from an address. An event with an address it refuses never reaches the consumer, and a refused previous address stays out (hook decision 14). nil for every other consumer.
-    public var allowsAI: ((URL) -> Bool)?
 
-    public init(showsAddress: @escaping (URL) -> Bool, showsDownloadDetails: Bool, allowsAI: ((URL) -> Bool)?) {
+    public init(showsAddress: @escaping (URL) -> Bool, showsDownloadDetails: Bool) {
         self.showsAddress = showsAddress
         self.showsDownloadDetails = showsDownloadDetails
-        self.allowsAI = allowsAI
     }
 
-    /// A hook script: addresses and download details with `tabs`. A hook with `agent` passes the AI interface's site check as `allowsAI`.
-    public static func hook(tabs: Bool, allowsAI: ((URL) -> Bool)?) -> Self {
-        Self(showsAddress: { _ in tabs }, showsDownloadDetails: tabs, allowsAI: allowsAI)
+    /// A hook script: addresses and download details with `tabs`, on any site (hook decision 14).
+    public static func hook(tabs: Bool) -> Self {
+        Self(showsAddress: { _ in tabs }, showsDownloadDetails: tabs)
     }
 
     /// A script plugin: addresses with `tabs` or on the pages its granted sites cover, as with plugin tabs, and download details with `downloads`.
     public static func plugin(tabs: Bool, downloads: Bool, covers: @escaping (URL) -> Bool) -> Self {
-        Self(showsAddress: { tabs || covers($0) }, showsDownloadDetails: downloads, allowsAI: nil)
+        Self(showsAddress: { tabs || covers($0) }, showsDownloadDetails: downloads)
     }
 }
 
@@ -99,11 +96,10 @@ public struct BrowserEventScriptView: Codable, Hashable, Sendable {
 }
 
 extension BrowserEvent {
-    /// The event as a hook script or a script plugin sees it, or nil when it does not reach that consumer: a consumer with `allowsAI` gets no event from an address it refuses.
-    public func view(_ access: BrowserEventScriptAccess) -> BrowserEventScriptView? {
-        if let allowsAI = access.allowsAI, !urls.allSatisfy(allowsAI) { return nil }
+    /// The event as a hook script or a script plugin sees it.
+    public func view(_ access: BrowserEventScriptAccess) -> BrowserEventScriptView {
         func address(_ url: URL?) -> URL? {
-            guard let url, access.showsAddress(url), access.allowsAI?(url) ?? true else { return nil }
+            guard let url, access.showsAddress(url) else { return nil }
             return url
         }
         func tabView(_ tab: BrowserTabRef) -> BrowserEventScriptView.Tab {
@@ -174,8 +170,6 @@ public protocol BrowserEventOutsideReader: AnyObject {
     func handle(ofSpace id: UUID) -> String
     /// `win1`, `win2`, and so on.
     func handle(ofWindow id: UUID) -> String
-    /// The AI interface's site check: an address it refuses shows neither its host nor its path.
-    func allowsAI(on url: URL) -> Bool
 }
 
 /// An event as an outside program with the events scope receives it: one JSON line of `arch-cli events --json`, or one entry of `watch_events`.
@@ -193,8 +187,6 @@ public struct BrowserEventOutsideView: Codable, Hashable, Sendable {
         public var url: URL?
         /// A watched tab's host.
         public var site: String?
-        /// The tab's address is on a site excluded from AI, so neither its host nor its address shows.
-        public var excluded: Bool?
     }
 
     /// A download started by one of the client's own agent tabs.
@@ -207,7 +199,6 @@ public struct BrowserEventOutsideView: Codable, Hashable, Sendable {
         public var site: String?
         /// The handle of the agent tab it started from.
         public var tab: String
-        public var excluded: Bool?
     }
 
     /// One side of a space switch: a space of the grant's Persona by its handle, or another Persona without an identifier.
@@ -270,7 +261,7 @@ extension BrowserEvent {
                 view.isRestore = isRestore
                 view.isFirstLoadAfterOpen = isFirstLoadAfterOpen
             case .addressChanged(_, let previousURL):
-                guard let previousURL, reader.allowsAI(on: previousURL) else { break }
+                guard let previousURL else { break }
                 if case .watched = name {
                     view.previousSite = previousURL.host
                 } else {
@@ -289,12 +280,8 @@ extension BrowserEvent {
         case .downloadFinished(let download):
             guard download.personaID == reader.personaID, let tabID = download.tabID, case .own(let handle) = reader.name(ofTab: tabID) else { return nil }
             var shown = BrowserEventOutsideView.Download(mediaType: download.mediaType, byteCount: download.byteCount, tab: handle)
-            if urls.allSatisfy(reader.allowsAI(on:)) {
-                shown.name = AgentUntrusted.wrap(download.filename, url: nil)
-                shown.site = download.sourceURL?.host
-            } else {
-                shown.excluded = true
-            }
+            shown.name = AgentUntrusted.wrap(download.filename, url: nil)
+            shown.site = download.sourceURL?.host
             view.download = shown
         case .spaceSwitched(let windowID, let spaceID, let personaID, let previousSpaceID, let previousPersonaID):
             guard personaID == reader.personaID || previousPersonaID == reader.personaID else { return nil }
@@ -307,7 +294,7 @@ extension BrowserEvent {
         return view
     }
 
-    /// Reduces or hides a tab's address according to its grant handle and AI site access.
+    /// Reduces a tab's address according to its grant handle: a watched tab shows its host only.
     @MainActor
     private static func outsideTab(_ tab: BrowserTabRef, named name: BrowserEventOutsideTab, reader: some BrowserEventOutsideReader) -> BrowserEventOutsideView.Tab {
         var shown = BrowserEventOutsideView.Tab(space: tab.spaceID.map(reader.handle(ofSpace:)), kind: tab.kind, engine: tab.engine.viewName)
@@ -316,10 +303,6 @@ extension BrowserEvent {
         case .watched(let watch): shown.watch = watch
         }
         guard let url = tab.url else { return shown }
-        guard reader.allowsAI(on: url) else {
-            shown.excluded = true
-            return shown
-        }
         if case .watched = name {
             shown.site = url.host
         } else {

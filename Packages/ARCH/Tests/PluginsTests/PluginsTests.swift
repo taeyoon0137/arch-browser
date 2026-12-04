@@ -333,8 +333,7 @@ import WebKit
         let storage = PluginStorageFile(fileURL: fileURL)
         try storage.setValue(.bool(true), forKey: "a")
         #expect(!FileManager.default.fileExists(atPath: fileURL.path))
-        try await Task.sleep(for: .seconds(1))
-        #expect(PluginStorageFile(fileURL: fileURL).value(forKey: "a") == .bool(true))
+        #expect(await eventually { PluginStorageFile(fileURL: fileURL).value(forKey: "a") == .bool(true) })
     }
 
     @Test func writesWhileChangesKeepComing() async throws {
@@ -641,7 +640,7 @@ import WebKit
         #expect(throws: PluginError.stopped) { try Recorder.contexts[0].storage.setValue(.number(1), forKey: "key") }
         await manager.run(ref, PluginInvocation(tab: nil))
         #expect(Recorder.activations.count == 1)
-        // The change that had not reached the file never does.
+        // The change that had not reached the file never does; checks that nothing happens.
         try await Task.sleep(for: .seconds(1))
         #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("Plugins/\(persona.uuidString)/org.example.recording/storage.json").path))
     }
@@ -751,6 +750,23 @@ import WebKit
         #expect(try self.manager([SettingsPlugin.self]).hasSecret(setting, for: id) == false)
         try await manager.setSecret(nil, of: setting, for: id)
         #expect(secrets.items.isEmpty)
+    }
+
+    /// The agent's keychain tools list, read, write, and delete a plugin's secrets by key: its secret settings' and the ones it keeps itself, in its own Persona only.
+    @Test func listsReadsAndWritesEverySecretOfThePluginByKey() async throws {
+        let persona = UUID()
+        let manager = manager(persona: persona, [SettingsPlugin.self])
+        let id = SettingsPlugin.manifest.id
+        #expect(try manager.secretKeys(for: id).isEmpty)
+        try await context(for: SettingsPlugin.self, in: manager).secrets.setSecret("kept", forKey: "own/token")
+        try await manager.setSecret("token", forKey: "secret", for: id)
+        #expect(try manager.secretKeys(for: id) == ["own/token", "secret"])
+        #expect(try await manager.secret(forKey: "own/token", for: id) == "kept")
+        #expect(try await manager.secret(forKey: "secret", for: id) == "token")
+        #expect(try self.manager([SettingsPlugin.self]).secretKeys(for: id).isEmpty)
+        try await manager.setSecret(nil, forKey: "own/token", for: id)
+        try await manager.setSecret(nil, forKey: "secret", for: id)
+        #expect(try manager.secretKeys(for: id).isEmpty && secrets.items.isEmpty)
     }
 
     @Test func setsBadgesOnlyOnThePluginsOwnSidebarItems() throws {
@@ -989,10 +1005,7 @@ import WebKit
         if let userScript { configuration.userContentController.addUserScript(userScript) }
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
         webView.loadHTMLString("<!doctype html><html><head><title>Page</title><style>\(pageStyle)</style></head><body><p>Text</p></body></html>", baseURL: address)
-        for _ in 0 ..< 100 where webView.isLoading || webView.url != address {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try #require(!webView.isLoading && webView.url == address)
+        try #require(await eventually { !webView.isLoading && webView.url == address })
         return webView
     }
 
@@ -1062,6 +1075,10 @@ final class MemorySecretStore: PluginSecretStore, @unchecked Sendable {
 
     func secretCount(service: String, accountPrefix: String) throws -> Int {
         lock.withLock { stored.keys.filter { $0.hasPrefix(service + " " + accountPrefix) }.count }
+    }
+
+    func secretAccounts(service: String, accountPrefix: String) throws -> [String] {
+        lock.withLock { stored.keys.filter { $0.hasPrefix(service + " " + accountPrefix) }.map { String($0.dropFirst(service.count + 1)) } }
     }
 
     func removeSecrets(service: String?, accountPrefix: String) throws {
@@ -1254,4 +1271,16 @@ private final class PanelPlugin: RecordingPlugin {
         panel.title = sidebarItemID
         return panel
     }
+}
+
+/// Polls the main actor until the condition holds or sixty seconds pass.
+@MainActor
+private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
 }

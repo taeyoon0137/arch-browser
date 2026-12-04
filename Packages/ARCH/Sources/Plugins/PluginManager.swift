@@ -1593,7 +1593,7 @@ public final class PluginManager: ObservableObject {
     // MARK: Folders
 
     /// The Persona's folder, `Plugins/<persona id>/` in `directory`, the app's Application Support folder.
-    nonisolated private static func folder(ofPersona persona: PersonaID, in directory: URL) -> URL {
+    nonisolated static func folder(ofPersona persona: PersonaID, in directory: URL) -> URL {
         directory.appendingPathComponent("Plugins", isDirectory: true).appendingPathComponent(persona.uuidString, isDirectory: true)
     }
 
@@ -1874,7 +1874,7 @@ public final class PluginManager: ObservableObject {
             let grant = installed.grant
             // Only a plugin that reaches its sites `whenInvoked` needs the tab, whose access its addresses need.
             let tab = grant.siteAccess == .whenInvoked ? eventTab(event) : nil
-            guard let view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) })) else { continue }
+            let view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
             if installed.runsHooks, ai != nil {
                 steps.append(hookStep(for: installed.id, view: view, tab: event.tab?.id, document: Self.document(of: event)))
             } else {
@@ -1984,6 +1984,25 @@ public final class PluginManager: ObservableObject {
     /// Whether the Keychain holds a value for a secret setting. It reads only whether the item exists, so macOS does not ask for the keychain password.
     public func hasSecret(_ setting: PluginSetting, for id: PluginID) throws -> Bool {
         try secrets(for: id).containsSecret(forKey: setting.key)
+    }
+
+    /// The keys of the plugin's secrets in the Persona: its secret settings' and the ones it keeps itself. It reads only the items' attributes, so macOS does not ask for the keychain password; the agent's keychain tools list them.
+    public func secretKeys(for id: PluginID) throws -> [String] {
+        try secrets(for: id).keys()
+    }
+
+    /// A secret's value as the Keychain keeps it, nil for none, read as the plugin's own context reads it; the agent's keychain tools read it here.
+    public func secret(forKey key: String, for id: PluginID) async throws -> String? {
+        try await secrets(for: id).secret(forKey: key)
+    }
+
+    /// Writes or, for nil, deletes one of the plugin's secrets: through `setSecret(_:of:for:)` for a secret setting, so that the plugin hears of it, and as the plugin's own context writes it for a secret it keeps itself. Throws `PluginError.closed` once the manager is closed.
+    public func setSecret(_ secret: String?, forKey key: String, for id: PluginID) async throws {
+        if let setting = plugins.first(where: { $0.id == id })?.manifest.contributions.settings.first(where: { $0.key == key && $0.kind == .secret }) {
+            return try await setSecret(secret, of: setting, for: id)
+        }
+        guard !isClosed else { throw PluginError.closed }
+        try await secrets(for: id).setSecret(secret, forKey: key)
     }
 
     /// nil deletes the Keychain item. Throws as `PluginSecrets.setSecret(_:forKey:)` does, and `PluginError.closed` once the manager is closed. A plugin that asks for its setting changes hears of it once the Keychain has the change.

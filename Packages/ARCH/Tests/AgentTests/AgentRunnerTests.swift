@@ -31,7 +31,7 @@ private final class RunnerBox {
         AgentRunner(host: host, client: client, activity: activity, resolve: { feature, route in
             #expect(feature == .agentHook(hook) && route == .tier(.fast))
             return [AIModelRef(provider: provider.id, model: "selected")]
-        }, provider: { $0 == provider.id ? provider : nil }, allowsAI: { $0.host != "private.example" }, reserve: { _, _ in reserve() })
+        }, provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in reserve() })
     }
 
     @Test func anUnknownRunToolFailsExplicitlyBeforeStartingTheModel() async {
@@ -317,7 +317,7 @@ private final class RunnerBox {
         let model = AIModelRef(provider: preset.id, model: "chosen")
         req.knownProviders = [preset.id: preset.hookDestination]
         let client = ScriptedClient { _ in [] }
-        let runner = AgentRunner(host: host, client: client, resolve: { _, _ in [model] }, provider: { _ in preset }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        let runner = AgentRunner(host: host, client: client, resolve: { _, _ in [model] }, provider: { _ in preset }, reserve: { _, _ in true })
         runner.startCLI = { try service.startHookCLI($0, feature: $1, models: $2, turns: $3, instructions: $4) }
         runner.finishCLI = { service.finishHookCLI($0) }
         let task = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false } }
@@ -361,13 +361,14 @@ private final class RunnerBox {
         req = request()
         req.knownProviders = [:]
         #expect(await attempt(req) == "unknownProvider")
+        #expect(reserves == 0)
+        // A site the user excluded from AI is no refusal: the run reaches the daily limit as any other does, and the runs' feature keeps to no excluded sites.
+        #expect(!AIFeature.agentRun.data.keepsToAISites)
         req = request()
         let excluded = URL(string: "https://private.example/account")!
         host.tabs[0].url = excluded
         req.documents[tab] = excluded
-        #expect(await attempt(req) == "P16")
-        #expect(reserves == 0)
-        #expect(await attempt(request()) == "dailyRuns")
+        #expect(await attempt(req) == "dailyRuns")
         #expect(reserves == 1 && client.requests.isEmpty)
     }
 
@@ -377,7 +378,7 @@ private final class RunnerBox {
         if missing { req.documentIDs = [:] } else { host.tabs[0].documentID = UUID() }
         let client = ScriptedClient { _ in [] }
         let result = await runner(client).run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }
-        // `stale` means the tab shows a different page from the event's, not an excluded site.
+        // `stale` means the tab shows a different page from the event's.
         #expect(result.status == .refused && result.code == "stale" && client.requests.isEmpty)
     }
 
@@ -572,8 +573,7 @@ private final class RunnerBox {
         req.grant.tools = ["read_text"]
         req.grant.tabAccess = .page
         let client = ScriptedClient { _ in [] }
-        let runner = AgentRunner(host: host, client: client, activity: service.activity, resolve: { _, _ in [model] }, provider: { _ in preset },
-                                 allowsAI: { _ in true }, reserve: { _, _ in true })
+        let runner = AgentRunner(host: host, client: client, activity: service.activity, resolve: { _, _ in [model] }, provider: { _ in preset }, reserve: { _, _ in true })
         var binding: AgentHookCLIRun?
         runner.startCLI = {
             binding = $0
@@ -613,7 +613,7 @@ private final class RunnerBox {
         var req = request()
         req.knownProviders = [preset.id: preset.hookDestination]
         req.options.dryRun = false
-        let runner = AgentRunner(host: host, client: ScriptedClient { _ in [] }, resolve: { _, _ in [model] }, provider: { _ in preset }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        let runner = AgentRunner(host: host, client: ScriptedClient { _ in [] }, resolve: { _, _ in [model] }, provider: { _ in preset }, reserve: { _, _ in true })
         var binding: AgentHookCLIRun?
         runner.startCLI = {
             binding = $0
@@ -644,7 +644,7 @@ private final class RunnerBox {
         req.options.record = level
         req.knownProviders = [preset.id: preset.hookDestination]
         let client = ScriptedClient { _ in [] }
-        let runner = AgentRunner(host: host, client: client, activity: service.activity, resolve: { _, _ in [model] }, provider: { _ in preset }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        let runner = AgentRunner(host: host, client: client, activity: service.activity, resolve: { _, _ in [model] }, provider: { _ in preset }, reserve: { _, _ in true })
         runner.startCLI = { try service.startHookCLI($0, feature: $1, models: $2, turns: $3, instructions: $4) }
         runner.finishCLI = { service.finishHookCLI($0) }
         let task = Task { await runner.run(req, personaID: FakeHost.defaultPersona.id) { id, suggestion, _, applies in
@@ -710,7 +710,7 @@ private final class RunnerBox {
         let client = ScriptedClient { _ in [.event(.finished(.completed))] }
         let runner = AgentRunner(host: host, client: client, resolve: { _, _ in
             [AIModelRef(provider: provider.id, model: "selected"), AIModelRef(provider: cli.id, model: "cli")]
-        }, provider: { id in [provider, cli].first { $0.id == id } }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        }, provider: { id in [provider, cli].first { $0.id == id } }, reserve: { _, _ in true })
         var req = request()
         req.knownProviders = [provider.id: provider.hookDestination, cli.id: cli.hookDestination]
         let result = await runner.run(req, personaID: FakeHost.defaultPersona.id) { _, _, _, _ in false }

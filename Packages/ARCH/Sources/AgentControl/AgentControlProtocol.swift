@@ -333,9 +333,7 @@ public enum AgentEventLine {
         words.append(event["kind"]?.stringValue ?? "event")
         if let tab = event["tab"] {
             words.append(tab["handle"]?.stringValue ?? tab["watch"]?.stringValue ?? "tab")
-            if tab["excluded"] == .bool(true) {
-                words.append("(excluded site)")
-            } else if let place = tab["url"]?.stringValue ?? tab["site"]?.stringValue {
+            if let place = tab["url"]?.stringValue ?? tab["site"]?.stringValue {
                 words.append(place)
             }
             let details = [tab["engine"]?.stringValue, tab["kind"]?.stringValue].compactMap { $0 }
@@ -343,12 +341,8 @@ public enum AgentEventLine {
         }
         if let download = event["download"] {
             words.append(download["tab"]?.stringValue ?? "tab")
-            if download["excluded"] == .bool(true) {
-                words.append("(excluded site)")
-            } else {
-                if let name = download["name"]?.stringValue { words.append(name) }
-                if let site = download["site"]?.stringValue { words.append("from \(site)") }
-            }
+            if let name = download["name"]?.stringValue { words.append(name) }
+            if let site = download["site"]?.stringValue { words.append("from \(site)") }
         }
         if let window = event["window"]?.stringValue {
             func side(_ value: AgentJSON?) -> String? {

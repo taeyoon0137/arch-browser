@@ -152,13 +152,21 @@ extension AgentService {
         let outcome = await executePluginCall(call, access: access)
         if let waiting = outcome.waitingCall {
             waiting.whenFinished { [weak self, weak access] outcome in
-                guard let self, let access, access.isCurrent() else { return }
-                self.recordCall(outcome, of: call, for: access.grant, client: name, privateSessionID: access.privateSessionID)
-                self.recordStep(outcome, of: call, for: access.grant)
+                if let self, let access, access.isCurrent() {
+                    self.recordCall(outcome, of: call, for: access.grant, client: name, privateSessionID: access.privateSessionID)
+                    self.recordStep(outcome, of: call, for: access.grant)
+                }
+                // A call that ran goes on to what waits for its record even when the plugin's access ended meanwhile; an approval_wait waiting on it runs that after its answer.
+                waiting.runOrHold(outcome.afterRecord)
             }
-        } else if access.isCurrent() {
-            recordCall(outcome, of: call, for: access.grant, client: name, privateSessionID: access.privateSessionID)
-            recordStep(outcome, of: call, for: access.grant)
+        } else {
+            if access.isCurrent() {
+                recordCall(outcome, of: call, for: access.grant, client: name, privateSessionID: access.privateSessionID)
+                recordStep(outcome, of: call, for: access.grant)
+            }
+            outcome.afterRecord?()
+            // An approval_wait runs what its call held for it.
+            outcome.waitedCall?.takeAfterRecord()?()
         }
         guard isPluginAccessCurrent(access), !Task.isCancelled else { return AgentToolHost.ended.result }
         return outcome.result

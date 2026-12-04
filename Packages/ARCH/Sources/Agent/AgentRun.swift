@@ -343,7 +343,7 @@ extension AIFeature {
     /// Agent Runs from Programs: automatic and `perRequest`, since each run names its tier or models, and requiring `agent`.
     public static let agentRun = AIFeature(id: .agentRun, name: localized("Agent Runs from Programs"),
                                            summary: localized("Runs one agent for a program you allowed, on the tabs it opened or you shared with it, within its grant."),
-                                           trigger: .automatic, data: AIDataScope(kinds: [.page]), requirements: [.agent], routing: .perRequest)
+                                           trigger: .automatic, data: AIDataScope(kinds: [.page], keepsToAISites: false), requirements: [.agent], routing: .perRequest)
 }
 
 extension AgentRunGrant {
@@ -367,7 +367,7 @@ extension AgentPolicy {
     public static let wouldAskSentence = "This run cannot ask the user, so Arch refused the step."
     public static let wouldAskCode = "wouldAsk"
 
-    /// A run's decision from an outside client's: P16, P17, and the other refusals stand, and every card becomes a refusal with `wouldAsk`.
+    /// A run's decision from an outside client's: P17 and the other refusals stand, and every card becomes a refusal with `wouldAsk`.
     static func runDecision(_ decision: AgentDecision) -> AgentDecision {
         if case .ask = decision { return .refuse(nil, wouldAskSentence) }
         return decision

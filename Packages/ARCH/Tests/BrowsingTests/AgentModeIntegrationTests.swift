@@ -25,7 +25,7 @@ import Testing
             space = try #require(session.spaces.first)
             host = BrowserAgentHost(session: session)
             session.agentMonitor = host
-            tools = AgentToolHost(host: host, allowsAI: { _ in true })
+            tools = AgentToolHost(host: host)
             // The test engine's pages do not finish loading, so a call waits only briefly for them.
             tools.loadWait = 0.1
             tools.settleWait = 0.1

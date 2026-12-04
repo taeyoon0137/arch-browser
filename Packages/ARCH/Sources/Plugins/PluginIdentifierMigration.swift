@@ -20,6 +20,8 @@ public struct PluginIdentifierMigration {
     var servicePrefix: String
     /// The defaults that hold the user's shortcuts and `secretsMovedKey`.
     var defaults: UserDefaults
+    /// The Keychain whose plugin secrets `moveSecrets` moves. The tests give one in memory.
+    var keychain = PluginKeychain()
 
     /// The app calls it with its Application Support folder after `BundleIdentifierMigration`, which moves the preferences it reads, and before any `PluginManager` exists.
     public static func runAtLaunch(in directory: URL) {
@@ -95,7 +97,6 @@ public struct PluginIdentifierMigration {
     /// Adds each plugin secret under `previousServicePrefix` to its plugin's service under `servicePrefix`, with the plugin's new identifier, unless that service has the account already, then deletes the previous item. Reading a secret shows the login keychain prompt only when the build that saved it had another code signature, as an ad hoc signed build has after each rebuild; an item whose secret cannot be read stays for the next launch. Once every item has moved, `secretsMovedKey` records it, so that later launches do not list the Keychain's items again.
     func moveSecrets() {
         guard !defaults.bool(forKey: Self.secretsMovedKey) else { return }
-        let keychain = PluginKeychain()
         guard let items = try? keychain.items(withServicePrefix: previousServicePrefix) else { return }
         var isFinished = true
         for item in items {

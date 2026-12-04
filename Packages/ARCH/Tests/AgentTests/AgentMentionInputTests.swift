@@ -227,6 +227,7 @@ private struct MentionInputFixture: View {
         editor.keyDown(with: try mentionEvent(53, characters: "\u{1b}", window: window))
         #expect(values.escapes == 0 && values.text == "@")
         window.contentView?.layoutSubtreeIfNeeded()
+        // Checks that the view's pending refresh does not reopen the closed list during this period.
         try await Task.sleep(for: .milliseconds(40))
         editor.keyDown(with: try mentionEvent(53, characters: "\u{1b}", window: window))
         #expect(values.escapes == 1)

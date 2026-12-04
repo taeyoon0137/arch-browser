@@ -292,6 +292,9 @@ public struct PluginContributionIndex: Sendable {
         }
     }
 
+    /// Every command the plugins contribute, in registration order, as the palette searches them.
+    public var allCommands: [Attributed<PluginCommand>] { commands }
+
     /// The commands for which every word of `text` starts a word of the title or of a keyword, ignoring case and diacritics. Text without words matches none.
     public func paletteCommands(matching text: String) -> [Attributed<PluginCommand>] {
         let query = Self.words(in: text)

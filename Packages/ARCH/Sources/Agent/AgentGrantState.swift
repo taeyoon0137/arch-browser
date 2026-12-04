@@ -15,6 +15,10 @@ struct AgentGrantHandles {
     var folders = AgentHandleTable(prefix: "f")
     /// `v1`, `v2` for the user's favorites that `list_sidebar` named.
     var favorites = AgentHandleTable(prefix: "v")
+    /// `w1`, `w2` for the windows that `list_windows` named.
+    var windows = AgentHandleTable(prefix: "w")
+    /// `d1`, `d2` for the downloads that `list_all_downloads` named.
+    var downloads = AgentHandleTable(prefix: "d")
     /// Whether the user allowed the sidebar tools on their card for this session or grant's launch.
     var organizesSidebar = false
     var sharedTabIDs: [UUID] = []
@@ -72,6 +76,21 @@ struct AgentSnapshotRecord {
     var approvalID: UUID?
     var pluginDecision: AgentActivityEntry.Decision?
     private var finished: [(AgentToolHost.Outcome) -> Void] = []
+    /// The `approval_wait` calls that wait on this call now.
+    var waiters = 0
+    /// What waits for the record, such as Relaunch, held for the `approval_wait` that takes the outcome, so that it runs after that call's reply.
+    private var heldAfterRecord: (@MainActor () -> Void)?
+
+    /// Runs what waits for the record now, or, while an `approval_wait` waits on this call, holds it for that call to run after its reply.
+    func runOrHold(_ afterRecord: (@MainActor () -> Void)?) {
+        if waiters > 0 { heldAfterRecord = afterRecord } else { afterRecord?() }
+    }
+
+    /// What an `approval_wait` that took the outcome runs after its reply, once.
+    func takeAfterRecord() -> (@MainActor () -> Void)? {
+        defer { heldAfterRecord = nil }
+        return heldAfterRecord
+    }
 
     init(connectionID: UUID?, callID: Int? = nil) {
         self.connectionID = connectionID
@@ -144,8 +163,6 @@ struct AgentEvent: Equatable {
     /// What happened.
     enum Kind: Equatable {
         case report(AgentTabReport)
-        /// Rule P16 stopped a navigation, redirect hop, or popup at this address.
-        case refused(URL)
         /// Rule P13 stopped a redirect hop of a written address's navigation to a site outside the session's scope, since no call waited to ask the user.
         case hopStopped
         /// The user answered a card about a download, a link to another app, or a file chooser that a page started, with the sentence to say.
@@ -175,7 +192,6 @@ struct AgentTabActivity: Equatable {
     /// The address the last page counted, without its fragment.
     var address: URL?
     var stops = 0
-    var refusals = 0
     var isGone = false
 }
 
@@ -235,7 +251,6 @@ struct AgentTabActivity: Equatable {
             tab.address = url.map(Self.withoutFragment)
         case .report(.stoppedLoading): tab.stops += 1
         case .report(.closed), .report(.takenOver): tab.isGone = true
-        case .refused: tab.refusals += 1
         case .report, .decided, .hopStopped, .fileChooserAsked, .fileChooserForAgent, .fileChooserEnded, .watchFired: break
         }
         activity[tabID] = tab

@@ -79,15 +79,15 @@ import Testing
         #expect(watched["tab"]?["site"] == .string("news.example"))
         #expect(watched["tab"]?["url"] == nil)
         #expect(watched["date"]?.stringValue.flatMap { ISO8601DateFormatter().date(from: $0) } != nil)
-        // An excluded site shows neither its host nor its address.
+        // A site excluded from AI shows its host as any site does.
         // The same tab keeps its watch ID.
         bus.post(.addressChanged(tab: tab(users, "https://excluded.example/inbox"), previousURL: URL(string: "https://news.example/story/12")))
         let excluded = try await nextEvent(client)
         #expect(excluded["tab"]?["watch"] == .string("w1"))
-        #expect(excluded["tab"]?["excluded"] == .bool(true))
-        #expect(excluded["tab"]?["site"] == nil)
+        #expect(excluded["tab"]?["excluded"] == nil)
+        #expect(excluded["tab"]?["site"] == .string("excluded.example"))
         #expect(excluded["previousSite"] == .string("news.example"))
-        #expect(AgentEventLine.text(for: excluded).contains("addressChanged w1 (excluded site) (chromium, open)"))
+        #expect(AgentEventLine.text(for: excluded).contains("addressChanged w1 excluded.example (chromium, open)"))
         // A switch into another Persona names neither side's identifier.
         let space = try #require(harness.host.spaces(in: Self.persona).first)
         bus.post(.spaceSwitched(windowID: UUID(), spaceID: UUID(), personaID: FakeHost.workPersona.id, previousSpaceID: space.id, previousPersonaID: Self.persona))
@@ -211,7 +211,9 @@ import Testing
         // This refuses a kind Arch does not know, as events/subscribe does.
         #expect(try await client.callTool("watch_events", ["after": 0, "kinds": ["tabClosd"], "timeout_ms": 50]).code == "invalidArguments")
         // A later call waits for the next event after its cursor.
-        let waiting = Task { try await client.callTool("watch_events", ["after": .number(last), "timeout_ms": 5_000]) }
+        // A limit far past the test's run, so that only the event ends the wait.
+        let waiting = Task { try await client.callTool("watch_events", ["after": .number(last), "timeout_ms": 600_000], timeout: 600) }
+        // A head start for the wait only: an event posted before the call starts is still found after its cursor, so the result does not depend on this period.
         try await Task.sleep(for: .milliseconds(200))
         bus.post(.tabSelected(tab: tab(UUID(), "https://c.example/"), windowID: UUID()))
         let next = try await waiting.value

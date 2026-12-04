@@ -273,7 +273,6 @@ public final class ShellHookRunner: HookScriptRunning {
     public static let errorOutputLimit = 4 * 1024
 
     private let host: any PluginBrowserHost
-    private let allowsAI: (URL) -> Bool
     private let channel: (any AgentHookRunChannel)?
     private let helpers: URL?
     private let temporaryFolder: URL
@@ -283,13 +282,12 @@ public final class ShellHookRunner: HookScriptRunning {
     private var running: [UUID: Running] = [:]
     private var errorOutputs: [UUID: String] = [:]
 
-    /// `host` reaches the tabs, `allowsAI` is the AI interface's site check for a hook with `agent`, and `channel` binds `arch-cli`'s tickets; `helpers` is the bundle's `Contents/Helpers`, which leads the script's PATH. Tests give their own folder and PATH.
-    public init(host: any PluginBrowserHost, allowsAI: @escaping (URL) -> Bool, channel: (any AgentHookRunChannel)?, helpers: URL?,
+    /// `host` reaches the tabs, and `channel` binds `arch-cli`'s tickets; `helpers` is the bundle's `Contents/Helpers`, which leads the script's PATH. Tests give their own folder and PATH.
+    public init(host: any PluginBrowserHost, channel: (any AgentHookRunChannel)?, helpers: URL?,
                 temporaryFolder: URL = FileManager.default.temporaryDirectory, loginPath: @escaping @Sendable () async -> String? = { await AILoginShell.path() },
                 runAgent: HookScriptRunner.AgentCall? = nil) {
         self.runAgent = runAgent
         self.host = host
-        self.allowsAI = allowsAI
         self.channel = channel
         self.helpers = helpers
         self.temporaryFolder = temporaryFolder
@@ -324,7 +322,7 @@ public final class ShellHookRunner: HookScriptRunning {
         guard mkdir(folder.path, 0o700) == 0 else { return .failed(code: "notStarted", message: localized("Arch could not make the run's folder: \(String(cString: strerror(errno))).")) }
         defer { try? FileManager.default.removeItem(at: folder) }
         state.folder = folder
-        let tools = ShellHookRunTools(invocation: invocation, host: host, allowsAI: allowsAI, runAgent: runAgent)
+        let tools = ShellHookRunTools(invocation: invocation, host: host, runAgent: runAgent)
         var agentRun: (@MainActor ([String: AgentJSON]) async -> AgentRunResult)?
         if tools.permitsAgentRuns {
             agentRun = { @MainActor fields in await tools.runAgent(fields) }
@@ -467,7 +465,7 @@ public final class ShellHookRunner: HookScriptRunning {
 
 // MARK: - The run's tools
 
-/// What `arch-cli` reaches through a shell hook run's ticket (`docs/hooks.md`, Shell scripts ▸ Acting): the run's tabs under the hook's grant, with the event's tab as `t1` and the other run tabs as `t2`, `t3`, and on in sidebar order. `list_tabs` lists them, with titles and addresses only under `tabs`, and for a hook with `agent` none for a tab on a site excluded from AI; `rename_tab` needs `tabs.rename`, sets the suggested name for the run's document of the tab under the suggested name rules with the run's cause, and in a test reports what it would do. Calls after the run ends are refused.
+/// What `arch-cli` reaches through a shell hook run's ticket (`docs/hooks.md`, Shell scripts ▸ Acting): the run's tabs under the hook's grant, with the event's tab as `t1` and the other run tabs as `t2`, `t3`, and on in sidebar order. `list_tabs` lists them, with titles and addresses only under `tabs`, on any site, one excluded from AI included; `rename_tab` needs `tabs.rename`, sets the suggested name for the run's document of the tab under the suggested name rules with the run's cause, and in a test reports what it would do. Calls after the run ends are refused.
 @MainActor
 final class ShellHookRunTools {
     let invocation: HookInvocation
@@ -477,15 +475,13 @@ final class ShellHookRunTools {
     /// The model and usage of the agent runs the script started.
     private(set) var agentUse: HookAgentUse?
     private let host: any PluginBrowserHost
-    private let allowsAI: (URL) -> Bool
     private let callAgent: HookScriptRunner.AgentCall?
     private var hasEnded = false
     private var pendingRuns: [UUID: Task<AgentRunResult, Never>] = [:]
 
-    init(invocation: HookInvocation, host: any PluginBrowserHost, allowsAI: @escaping (URL) -> Bool, runAgent: HookScriptRunner.AgentCall? = nil) {
+    init(invocation: HookInvocation, host: any PluginBrowserHost, runAgent: HookScriptRunner.AgentCall? = nil) {
         self.invocation = invocation
         self.host = host
-        self.allowsAI = allowsAI
         callAgent = runAgent
         var handles: [UUID: String] = [:]
         if let tab = invocation.eventTab, invocation.tabs.contains(tab) { handles[tab] = "t1" }
@@ -588,10 +584,9 @@ final class ShellHookRunTools {
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["tabs": .array(rows)])
     }
 
-    /// The tab's title and the run's document for it under `tabs`; for a hook with `agent` nothing for a tab whose shown address or document is on a site excluded from AI.
+    /// The tab's title and the run's document for it under `tabs`, on any site.
     private func titleAndAddress(of tab: PluginTab) -> (String, URL)? {
         guard invocation.hook.grant.permissions.contains(.tabs), let document = invocation.documents[tab.id] else { return nil }
-        if invocation.hook.usesAgent, [tab.url, document].contains(where: { $0.map { !allowsAI($0) } ?? false }) { return nil }
         return (tab.title ?? "", document)
     }
 

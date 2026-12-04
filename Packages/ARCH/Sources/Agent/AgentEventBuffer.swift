@@ -106,14 +106,14 @@ struct AgentBufferedEvent {
     }
 
     /// Queues the event for each subscription that takes it.
-    func enqueue(_ event: AgentBufferedEvent, allowsAI: (URL) -> Bool) {
-        for (id, filter) in filters.sorted(by: { $0.key < $1.key }) where filter.matches(event.event, allowsAI: allowsAI) {
+    func enqueue(_ event: AgentBufferedEvent) {
+        for (id, filter) in filters.sorted(by: { $0.key < $1.key }) where filter.matches(event.event) {
             queue.append((id, event.view))
         }
     }
 }
 
-/// An `AgentEventFilter` resolved for one grant: the kinds, the spaces of its Persona, the sites, the engines, and the tab kinds. An empty set matches every value, the client's own agent tabs included, since the outside view shows no other agent's tabs. Site lists match only addresses AI may read, so that a filter cannot tell an excluded site's host.
+/// An `AgentEventFilter` resolved for one grant: the kinds, the spaces of its Persona, the sites, the engines, and the tab kinds. An empty set matches every value, the client's own agent tabs included, since the outside view shows no other agent's tabs.
 struct AgentEventMatch: Equatable {
     var kinds: Set<BrowserEventKind> = []
     /// nil: the grant's whole Persona.
@@ -161,12 +161,11 @@ struct AgentEventMatch: Equatable {
         return .success(match)
     }
 
-    func matches(_ event: BrowserEvent, allowsAI: (URL) -> Bool) -> Bool {
+    func matches(_ event: BrowserEvent) -> Bool {
         guard kinds.isEmpty || kinds.contains(event.kind) else { return false }
         if let spaceIDs, !(event.spaceID.map(spaceIDs.contains) ?? false) { return false }
-        let readable = event.urls.filter(allowsAI)
-        guard sites.isEmpty || readable.contains(where: { url in sites.contains { $0.matches(url) } }),
-              !readable.contains(where: { url in exceptSites.contains { $0.matches(url) } }) else { return false }
+        guard sites.isEmpty || event.urls.contains(where: { url in sites.contains { $0.matches(url) } }),
+              !event.urls.contains(where: { url in exceptSites.contains { $0.matches(url) } }) else { return false }
         if let tab = event.tab {
             guard engines.isEmpty || engines.contains(tab.engine) else { return false }
             return tabKinds.isEmpty || tabKinds.contains(tab.kind)
@@ -184,17 +183,15 @@ struct AgentEventMatch: Equatable {
     private let buffer: AgentEventBuffer
     /// The grant's agent tabs as the host lists them, and the event's own tab when its folder is the grant's, since a tab's `tabOpened` comes before the host lists it.
     private var ownTabs: Set<UUID>
-    private let check: (URL) -> Bool
     private let allowsPlace: (UUID, UUID?) -> Bool
     private let hasExplicitScope: Bool
 
-    init(grant: AgentGrant, state: AgentGrantState, buffer: AgentEventBuffer, ownTabs: Set<UUID>, allowsAI: @escaping (URL) -> Bool, personaID: UUID? = nil, allowsPlace: ((UUID, UUID?) -> Bool)? = nil) {
+    init(grant: AgentGrant, state: AgentGrantState, buffer: AgentEventBuffer, ownTabs: Set<UUID>, personaID: UUID? = nil, allowsPlace: ((UUID, UUID?) -> Bool)? = nil) {
         grantID = grant.id
         self.personaID = personaID ?? grant.personaID
         self.state = state
         self.buffer = buffer
         self.ownTabs = ownTabs
-        check = allowsAI
         self.allowsPlace = allowsPlace ?? { persona, _ in persona == grant.personaID }
         hasExplicitScope = grant.scope != nil
     }
@@ -208,8 +205,6 @@ struct AgentEventMatch: Equatable {
     func handle(ofSpace id: UUID) -> String { state.handles.spaces.handle(for: id) }
 
     func handle(ofWindow id: UUID) -> String { buffer.windows.handle(for: id) }
-
-    func allowsAI(on url: URL) -> Bool { check(url) }
 
     /// The event as this grant sees it, as JSON with ISO 8601 dates, or nil when it does not reach the grant, as another agent's tab's events do not.
     func view(of event: BrowserEvent) -> AgentJSON? {

@@ -12,6 +12,9 @@ final class WebKitUserContentController: WKUserContentController {
     private var openWorlds: Set<String> = []
     /// The page scripts the controller runs.
     private(set) var pageScripts: [EnginePageScript] = []
+    /// The rule list `setBlockingRules` put on the controller, and the count of its calls, so that rules that finish compiling after a later call stay off.
+    var blockingRules: WKContentRuleList?
+    var blockingRulesGeneration = 0
 
     /// Replaces the page scripts and keeps the controller's other scripts. WebKit removes user scripts only all at once, so the page scripts are told apart by the marker their sources start with.
     func setPageScripts(_ scripts: [EnginePageScript]) {

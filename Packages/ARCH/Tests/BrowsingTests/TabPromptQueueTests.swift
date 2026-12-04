@@ -30,6 +30,26 @@ import Testing
         #expect(queue.current(for: otherTab)?.content.kind == .notice)
     }
 
+    /// A prompt that leaves its page working waits behind the tab's prompts that hold the page, which a card shows first, and it neither marks the tab nor holds its page alone.
+    @Test func aPromptThatLeavesThePageWorkingWaitsBehindOnesThatHoldIt() throws {
+        let queue = TabPromptQueue()
+        var log: [String] = []
+        var passive = Self.content(.federatedSignIn)
+        passive.blocksPage = false
+        queue.enqueue(passive, for: tab) { _ in log.append("passive") }
+        #expect(queue.current(for: tab)?.content.kind == .federatedSignIn && !queue.hasPrompt(for: tab))
+        queue.enqueue(Self.content(.pageAlert), for: tab) { _ in log.append("alert") }
+        #expect(queue.current(for: tab)?.content.kind == .pageAlert && queue.hasPrompt(for: tab))
+
+        let passiveID = try #require(queue.waiting[tab]?.first?.id)
+        queue.answer(passiveID, with: PromptAnswer(buttonID: "ok"))
+        #expect(log.isEmpty)
+        queue.answer(try #require(queue.current(for: tab)).id, with: PromptAnswer(buttonID: "ok"))
+        #expect(log == ["alert"] && queue.current(for: tab)?.id == passiveID)
+        queue.answer(passiveID, with: PromptAnswer(buttonID: "ok"))
+        #expect(log == ["alert", "passive"] && queue.waiting[tab] == nil)
+    }
+
     @Test func anAnswerReachesItsPromptOnceAfterThePromptLeftTheQueue() throws {
         let queue = TabPromptQueue()
         var responses: [PromptResponse] = []

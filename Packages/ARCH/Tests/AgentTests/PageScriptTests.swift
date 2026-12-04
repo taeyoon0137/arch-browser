@@ -92,9 +92,6 @@ import Testing
         let current = AgentToolCall(name: "snapshot", arguments: ["tab": .string(handle)])
         fixture.host.userTabIDs = []
         #expect(await fixture.toolHost.run(current, in: session, searchesHistory: false).code == "P17")
-        fixture.host.userTabIDs = [fixture.tabID]
-        let excluded = AgentToolHost(host: fixture.host, allowsAI: { _ in false })
-        #expect(await excluded.run(current, in: session, searchesHistory: false).code == "P16")
     }
 
     @Test func cancellingASessionOutlineReleasesASilentPageWithoutCreatingRefs() async throws {
@@ -286,7 +283,7 @@ import Testing
         #expect(cut.structured?["limits"]?["leftOutLines"] != nil)
     }
 
-    @Test(arguments: ["reload", "closed", "excluded", "takenOver"])
+    @Test(arguments: ["reload", "closed", "navigated", "takenOver"])
     func anImageNeverLeavesATabThatChangesDuringTheCapture(_ change: String) async throws {
         let fixture = try await PageFixture()
         let host = fixture.host
@@ -294,7 +291,7 @@ import Testing
             switch change {
             case "reload": host.tabs[0].documentID = UUID()
             case "closed": host.tabs.removeAll()
-            case "excluded": host.tabs[0].url = URL(string: "https://excluded.example/")
+            case "navigated": host.tabs[0].url = URL(string: "https://other.example/")
             default: host.tabs[0].agentOwnerID = nil
             }
         }
@@ -636,9 +633,10 @@ import Testing
         #expect(card.capture == nil)
         #expect(await click.status == .denied)
         // Stop while the card's capture is taken: the call ends, and no card opens after it.
+        var capturing = false
+        fixture.host.onCapture = { capturing = true }
         async let stopped = fixture.call("click", ["tab": "t1", "ref": "e12"])
-        try await waitUntil { !fixture.state.runningCalls.isEmpty }
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitUntil { !fixture.state.runningCalls.isEmpty && capturing }
         fixture.state.cancelCalls()
         let result = await stopped
         #expect(result.status == .denied && result.code == "ended", "\(result.text)")

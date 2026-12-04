@@ -17,7 +17,7 @@ import Testing
         let grant = grant(in: host)
         let state = AgentGrantState()
         let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
-        var tools = AgentToolHost(host: host, allowsAI: { $0.host != "excluded.example" })
+        var tools = AgentToolHost(host: host)
         tools.acting = acting
         let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Page", url: URL(string: "https://example.org/"), isLoading: false, engine: engine, agentOwnerID: grant.id)
         host.tabs = [tab]
@@ -29,9 +29,12 @@ import Testing
         #expect(acting.tabIDs == [tab.id])
         state.cancelCalls()
         #expect(acting.tabIDs.isEmpty)
+        // A site excluded from AI reads like any other.
         host.tabs[0].url = URL(string: "https://excluded.example/")
-        #expect(await tools.run(AgentToolCall(name: "read_text", arguments: ["tab": .string(handle)]), for: grant, state: state).result.status == .refused)
+        #expect(await tools.run(AgentToolCall(name: "read_text", arguments: ["tab": .string(handle)]), for: grant, state: state).result.status == .ok)
+        state.cancelCalls()
         #expect(acting.tabIDs.isEmpty)
+        host.beforeReturningContent = nil
         host.tabs[0].url = tab.url
         host.tabs[0].agentOwnerID = UUID()
         #expect(await tools.run(AgentToolCall(name: "read_text", arguments: ["tab": .string(handle)]), for: grant, state: state).result.status == .refused)
@@ -43,7 +46,7 @@ import Testing
         let grant = grant(in: host)
         let state = AgentGrantState()
         let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
-        var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        var tools = AgentToolHost(host: host)
         tools.acting = acting
         tools.connectionID = UUID()
         let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Page", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit, agentOwnerID: grant.id)
@@ -65,7 +68,7 @@ import Testing
         let grant = grant(in: host)
         let state = AgentGrantState()
         let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
-        var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        var tools = AgentToolHost(host: host)
         tools.acting = acting
         let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Page", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit, agentOwnerID: grant.id)
         host.tabs = [tab]
@@ -180,7 +183,7 @@ import Testing
         let grant = grant(in: host)
         let state = AgentGrantState()
         let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
-        var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        var tools = AgentToolHost(host: host)
         tools.acting = acting
         tools.scriptWait = 10
         let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Page", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit, agentOwnerID: grant.id)

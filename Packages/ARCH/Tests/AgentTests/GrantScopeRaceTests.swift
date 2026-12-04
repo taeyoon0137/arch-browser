@@ -16,7 +16,7 @@ import Testing
         let host = FakeHost()
         let grant = grant(host)
         let state = AgentGrantState()
-        var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        var tools = AgentToolHost(host: host)
         tools.loadWait = 1
         let url = URL(string: "https://example.org/")!
         host.hangingAddresses = [url]
@@ -35,7 +35,7 @@ import Testing
         let host = FakeHost()
         let grant = grant(host)
         let state = AgentGrantState()
-        let tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        let tools = AgentToolHost(host: host)
         let tab = AgentTabInfo(id: UUID(), spaceID: grant.spaceID, title: "Page", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit, agentOwnerID: grant.id)
         host.tabs = [tab]
         let handle = state.handles.tabs.handle(for: tab.id)

@@ -239,3 +239,34 @@ final class FakeSyncEngine: SyncEngineClient {
         }
     }
 }
+
+/// The remote tabs debounce of a test: a sleep that ends when the test opens it, not after a time, so that a test does not depend on how fast the machine runs.
+@MainActor final class ManualDebounce {
+    private var isOpen = false
+    private var waiting: [Int: CheckedContinuation<Void, Error>] = [:]
+    private var count = 0
+
+    func sleep() async throws {
+        count += 1
+        let id = count
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                else if isOpen { continuation.resume() }
+                else { waiting[id] = continuation }
+            }
+        } onCancel: {
+            Task { @MainActor in self.waiting.removeValue(forKey: id)?.resume(throwing: CancellationError()) }
+        }
+    }
+
+    /// Ends every sleep, the ones that start until `close()` included.
+    func open() {
+        isOpen = true
+        let ended = waiting
+        waiting = [:]
+        for continuation in ended.values { continuation.resume() }
+    }
+
+    func close() { isOpen = false }
+}

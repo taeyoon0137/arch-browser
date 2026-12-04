@@ -11,72 +11,51 @@ protocol PluginSecretStore: AnyObject, Sendable {
     func containsSecret(service: String, account: String) throws -> Bool
     /// How many of the service's items have accounts that start with `accountPrefix`. It reads only the items' attributes.
     func secretCount(service: String, accountPrefix: String) throws -> Int
+    /// The accounts of the service's items that start with `accountPrefix`. It reads only the items' attributes.
+    func secretAccounts(service: String, accountPrefix: String) throws -> [String]
     /// Deletes the items whose accounts start with `accountPrefix`: the service's, or for nil those of every plugin. It reads only the items' attributes.
     func removeSecrets(service: String?, accountPrefix: String) throws
 }
 
-/// Accessible when unlocked, not synchronizable, in the login keychain, as the AI module keeps provider keys.
-final class PluginKeychain: PluginSecretStore {
+/// The generic password items under `PluginKeychain`: the login keychain in the app, memory in the tests, so that the tests never show a keychain prompt or touch the user's items.
+protocol PluginKeychainItems: AnyObject, Sendable {
+    func data(service: String, account: String) throws -> Data?
+    func contains(service: String, account: String) throws -> Bool
+    /// nil deletes the item. `label` names a new item.
+    func setData(_ data: Data?, service: String, account: String, label: String) throws
+    /// The service and account of each item, or of the service's items. It reads only the items' attributes.
+    func list(service: String?) throws -> [(service: String, account: String)]
+}
+
+/// Plugin secrets, with the item logic shared by the app and the tests over `PluginKeychainItems`.
+final class PluginKeychain: PluginSecretStore, @unchecked Sendable {
     /// The start of the services of plugin secrets in earlier builds, from which `PluginIdentifierMigration` moves the items. The tests give their own.
     let previousServicePrefix: String
+    let backing: any PluginKeychainItems
 
-    init(previousServicePrefix: String = PluginKeychain.previousServicePrefix) {
+    init(previousServicePrefix: String = PluginKeychain.previousServicePrefix, backing: any PluginKeychainItems = LoginKeychainItems()) {
         self.previousServicePrefix = previousServicePrefix
+        self.backing = backing
     }
 
     func secret(service: String, account: String) throws -> String? {
-        var query = Self.query(service: service, account: account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        switch status {
-        case errSecSuccess: return (result as? Data).map { String(decoding: $0, as: UTF8.self) }
-        case errSecItemNotFound: return nil
-        default: throw PluginKeychainError(status: status)
-        }
+        try backing.data(service: service, account: account).map { String(decoding: $0, as: UTF8.self) }
     }
 
     func setSecret(_ secret: String?, service: String, account: String) throws {
-        let query = Self.query(service: service, account: account)
-        guard let secret else {
-            let status = SecItemDelete(query as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw PluginKeychainError(status: status) }
-            return
-        }
-        let data = Data(secret.utf8)
-        var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = query
-            item[kSecValueData as String] = data
-            item[kSecAttrLabel as String] = "Arch plugin \(service.dropFirst(Self.servicePrefix.count)): \(account)"
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw PluginKeychainError(status: status) }
+        try backing.setData(secret.map { Data($0.utf8) }, service: service, account: account, label: "Arch plugin \(service.dropFirst(Self.servicePrefix.count)): \(account)")
     }
 
     func containsSecret(service: String, account: String) throws -> Bool {
-        var query = Self.query(service: service, account: account)
-        query[kSecReturnAttributes as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        let status = SecItemCopyMatching(query as CFDictionary, nil)
-        switch status {
-        case errSecSuccess: return true
-        case errSecItemNotFound: return false
-        default: throw PluginKeychainError(status: status)
-        }
+        try backing.contains(service: service, account: account)
     }
 
     func secretCount(service: String, accountPrefix: String) throws -> Int {
-        var query = Self.query(service: service, account: nil)
-        query[kSecReturnAttributes as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitAll
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status != errSecItemNotFound else { return 0 }
-        guard status == errSecSuccess else { throw PluginKeychainError(status: status) }
-        return (result as? [[String: Any]] ?? []).filter { ($0[kSecAttrAccount as String] as? String)?.hasPrefix(accountPrefix) == true }.count
+        try secretAccounts(service: service, accountPrefix: accountPrefix).count
+    }
+
+    func secretAccounts(service: String, accountPrefix: String) throws -> [String] {
+        try backing.list(service: service).map(\.account).filter { $0.hasPrefix(accountPrefix) }
     }
 
     /// Items under `previousServicePrefix` that the migration has not moved yet, as when the user refused the keychain prompt, count by the service they move to, so that they go with their plugin or Persona rather than come back under the new service at a later launch.
@@ -91,7 +70,61 @@ final class PluginKeychain: PluginSecretStore {
 
     /// The service and account of each item whose service starts with `prefix`. It reads only the items' attributes.
     func items(withServicePrefix prefix: String) throws -> [(service: String, account: String)] {
-        var query = Self.query(service: nil, account: nil)
+        try backing.list(service: nil).filter { $0.service.hasPrefix(prefix) }
+    }
+
+    static let servicePrefix = "xyz.taeyoon.arch.plugin."
+    /// The start of the services of plugin secrets in builds before `servicePrefix`, which the plugin identifier of those builds follows.
+    static let previousServicePrefix = "local.arch.browser.plugin."
+}
+
+/// Accessible when unlocked, not synchronizable, in the login keychain, as the AI module keeps provider keys.
+final class LoginKeychainItems: PluginKeychainItems {
+    func data(service: String, account: String) throws -> Data? {
+        var query = Self.query(service: service, account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess: return result as? Data
+        case errSecItemNotFound: return nil
+        default: throw PluginKeychainError(status: status)
+        }
+    }
+
+    func setData(_ data: Data?, service: String, account: String, label: String) throws {
+        let query = Self.query(service: service, account: account)
+        guard let data else {
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw PluginKeychainError(status: status) }
+            return
+        }
+        var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrLabel as String] = label
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw PluginKeychainError(status: status) }
+    }
+
+    func contains(service: String, account: String) throws -> Bool {
+        var query = Self.query(service: service, account: account)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        switch status {
+        case errSecSuccess: return true
+        case errSecItemNotFound: return false
+        default: throw PluginKeychainError(status: status)
+        }
+    }
+
+    func list(service: String?) throws -> [(service: String, account: String)] {
+        var query = Self.query(service: service, account: nil)
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: CFTypeRef?
@@ -99,15 +132,11 @@ final class PluginKeychain: PluginSecretStore {
         guard status != errSecItemNotFound else { return [] }
         guard status == errSecSuccess else { throw PluginKeychainError(status: status) }
         return (result as? [[String: Any]] ?? []).compactMap { item in
-            guard let service = item[kSecAttrService as String] as? String, service.hasPrefix(prefix),
+            guard let service = item[kSecAttrService as String] as? String,
                   let account = item[kSecAttrAccount as String] as? String else { return nil }
             return (service, account)
         }
     }
-
-    static let servicePrefix = "xyz.taeyoon.arch.plugin."
-    /// The start of the services of plugin secrets in builds before `servicePrefix`, which the plugin identifier of those builds follows.
-    static let previousServicePrefix = "local.arch.browser.plugin."
 
     /// The service's item for `account`, or all of its items for nil, and the items of every service for a nil service.
     private static func query(service: String?, account: String?) -> [String: Any] {
@@ -144,7 +173,7 @@ final class ScopedPluginSecrets: PluginSecrets {
     }
 
     /// Runs the Keychain calls that read or write a secret, one at a time, off the main thread: a call can wait while macOS asks for the login keychain password, as after an ad hoc signed build changed its signature, and the windows stay responsive meanwhile, as for the AI module's keys.
-    private nonisolated static let keychainQueue = DispatchQueue(label: "xyz.taeyoon.arch.plugin.keychain")
+    nonisolated static let keychainQueue = DispatchQueue(label: "xyz.taeyoon.arch.plugin.keychain")
 
     func secret(forKey key: String) async throws -> String? {
         if let overlay, let written = overlay.secrets[key] { return written }
@@ -165,10 +194,16 @@ final class ScopedPluginSecrets: PluginSecrets {
         }
     }
 
-    private nonisolated static func onKeychainQueue<Value: Sendable>(_ body: @escaping @Sendable () throws -> Value) async throws -> Value {
+    nonisolated static func onKeychainQueue<Value: Sendable>(_ body: @escaping @Sendable () throws -> Value) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
             keychainQueue.async { continuation.resume(with: Result(catching: body)) }
         }
+    }
+
+    /// The keys of every secret of the plugin in the Persona, the ones its settings declare and the ones it keeps itself. It reads only the items' attributes.
+    func keys() throws -> [String] {
+        let prefix = Self.accountPrefix(of: personaID)
+        return try store.secretAccounts(service: service, accountPrefix: prefix).map { String($0.dropFirst(prefix.count)) }.sorted()
     }
 
     func containsSecret(forKey key: String) throws -> Bool {
@@ -202,5 +237,66 @@ struct PluginKeychainError: LocalizedError {
 
     var errorDescription: String? {
         (SecCopyErrorMessageString(status, nil) as String?) ?? localized("Keychain error \(status).")
+    }
+}
+
+extension PluginManager {
+    /// The plugin and key of each secret the Keychain keeps in the Persona, for a Persona whose plugins have not loaded, so that listing them loads no manager. It reads only the items' attributes, on the secrets' Keychain queue.
+    nonisolated public static func storedSecrets(ofPersona persona: PersonaID) async throws -> [(pluginID: String, key: String)] {
+        let prefix = ScopedPluginSecrets.accountPrefix(of: persona)
+        return try await ScopedPluginSecrets.onKeychainQueue {
+            try PluginKeychain().items(withServicePrefix: PluginKeychain.servicePrefix).compactMap { item -> (pluginID: String, key: String)? in
+                guard item.account.hasPrefix(prefix) else { return nil }
+                return (String(item.service.dropFirst(PluginKeychain.servicePrefix.count)), String(item.account.dropFirst(prefix.count)))
+            }.sorted { ($0.pluginID, $0.key) < ($1.pluginID, $1.key) }
+        }
+    }
+
+    /// One secret of a Persona whose plugins have not loaded, read from the Keychain on the secrets' queue.
+    nonisolated public static func storedSecret(forKey key: String, plugin pluginID: String, persona: PersonaID) async throws -> String? {
+        let (service, account) = (PluginKeychain.servicePrefix + pluginID, ScopedPluginSecrets.accountPrefix(of: persona) + key)
+        return try await ScopedPluginSecrets.onKeychainQueue { try PluginKeychain().secret(service: service, account: account) }
+    }
+
+    /// Writes or, for nil, deletes one secret of a Persona whose plugins have not loaded, on the secrets' queue; no plugin of the Persona runs to hear of it.
+    nonisolated public static func setStoredSecret(_ secret: String?, forKey key: String, plugin pluginID: String, persona: PersonaID) async throws {
+        let (service, account) = (PluginKeychain.servicePrefix + pluginID, ScopedPluginSecrets.accountPrefix(of: persona) + key)
+        try await ScopedPluginSecrets.onKeychainQueue { try PluginKeychain().setSecret(secret, service: service, account: account) }
+    }
+}
+
+/// A secret setting a plugin's manifest declares, as `PluginManager.declaredSecrets(ofPersona:in:builtIns:)` reads it from disk.
+public struct PluginDeclaredSecret: Equatable, Sendable {
+    public var pluginID: String
+    public var pluginName: String
+    public var key: String
+    public var title: String
+
+    public init(pluginID: String, pluginName: String, key: String, title: String) {
+        self.pluginID = pluginID
+        self.pluginName = pluginName
+        self.key = key
+        self.title = title
+    }
+}
+
+extension PluginManager {
+    /// The secret settings that the Persona's plugins declare, read from disk without loading a manager: the built-in plugins' manifests, then each installed script plugin's `plugin.json` in `<plugin id>/package/`. A manifest that does not read is left out, and no file moves or changes.
+    public static func declaredSecrets(ofPersona persona: PersonaID, in directory: URL, builtIns: [any BuiltInPlugin.Type]) -> [PluginDeclaredSecret] {
+        var manifests: [PluginManifest] = builtIns.map { $0.manifest }
+        let folder = folder(ofPersona: persona, in: directory)
+        let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let package = entry.appendingPathComponent("package", isDirectory: true)
+            guard FileManager.default.fileExists(atPath: package.appendingPathComponent(ScriptManifest.fileName).path),
+                  let manifest = try? ScriptManifest(packageAt: package).manifest, manifest.id.rawValue == entry.lastPathComponent,
+                  !manifests.contains(where: { $0.id == manifest.id }) else { continue }
+            manifests.append(manifest)
+        }
+        return manifests.flatMap { manifest in
+            manifest.contributions.settings.filter { $0.kind == .secret }.map {
+                PluginDeclaredSecret(pluginID: manifest.id.rawValue, pluginName: manifest.name, key: $0.key, title: $0.title)
+            }
+        }
     }
 }

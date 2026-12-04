@@ -73,6 +73,16 @@ import Testing
         #expect(PromptLayout.maximumHeight(inPaneHeight: 500) == 484)
     }
 
+    /// A card that holds its page sits in the pane's center and moves only for the leading room; one that leaves the page working sits 12 points from the trailing edge where the pane has room.
+    @Test func aCardThatLeavesThePageWorkingSitsAtTheTrailingEdge() {
+        #expect(PromptLayout.cardOffset(inPaneWidth: 1_220, cardWidth: 420, leadingClearance: 0, atTrailingEdge: false) == 0)
+        #expect(PromptLayout.cardOffset(inPaneWidth: 500, cardWidth: 420, leadingClearance: 60, atTrailingEdge: false) == 20)
+        #expect(PromptLayout.cardOffset(inPaneWidth: 1_220, cardWidth: 420, leadingClearance: 0, atTrailingEdge: true) == 388)
+        // A narrow pane leaves no room to move, and the leading room still applies.
+        #expect(PromptLayout.cardOffset(inPaneWidth: 444, cardWidth: 420, leadingClearance: 0, atTrailingEdge: true) == 0)
+        #expect(PromptLayout.cardOffset(inPaneWidth: 500, cardWidth: 420, leadingClearance: 60, atTrailingEdge: true) == 28)
+    }
+
     @Test func aCardNarrowerThan320PointsIsCompact() {
         #expect(PromptLayout.layout(forCardWidth: 420) == .regular)
         #expect(PromptLayout.layout(forCardWidth: 320) == .regular)

@@ -31,7 +31,7 @@ import Testing
         service.setNewSessionEffort("high")
         let draft = context(harness)
         draft.applyDefaults(from: service)
-        let session = try service.startSession(draft.sessionStart(task: "Keep these choices", mode: try #require(draft.mode), allowsAI: { _ in true }))
+        let session = try service.startSession(draft.sessionStart(task: "Keep these choices", mode: try #require(draft.mode)))
 
         service.clearNewSessionMode()
         service.clearNewSessionTabRange()
@@ -162,7 +162,7 @@ import Testing
         draft.model = chosen
         draft.effort = "high"
         draft.applyDefaults(from: service)
-        let start = draft.sessionStart(task: "Compare the sources", mode: try #require(draft.mode), allowsAI: { _ in true })
+        let start = draft.sessionStart(task: "Compare the sources", mode: try #require(draft.mode))
         #expect(start.mode == .actInAgentTabs && start.tabRange == .allPersonas)
         #expect(start.model == chosen && start.effort == "high")
         let session = try service.startSession(start)

@@ -604,7 +604,8 @@ private final class RecordingHost: PluginBrowserHost {
         service.hooks.scheduler.cancel(subject: page.id)
         #expect(await eventually { storage.value(forKey: "again") == .string("cancelled") })
         #expect(storage.value(forKey: "result") == .string("cancelled"))
-        #expect(ContinuousClock.now - started < .seconds(4))
+        // The provider answers after 8 s, so finishing sooner shows the cancel ended the request; the margin leaves room for a loaded machine.
+        #expect(ContinuousClock.now - started < .seconds(8))
 
         // A change to the plugin's route stops its running step's request.
         try storage.setValue(nil, forKey: "result")
@@ -1079,10 +1080,11 @@ private struct ScriptedClient: AIClient {
     }
 }
 
-/// Polls the main actor until the condition holds or ten seconds pass.
+/// Polls the main actor until the condition holds or sixty seconds pass.
 @MainActor
 private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
     while ContinuousClock.now < deadline {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))

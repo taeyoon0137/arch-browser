@@ -119,6 +119,8 @@ import Testing
         var controller: SyncController!
         var engines: [FakeSyncEngine] = []
         var nextFetch: [SyncEvent] = []
+        /// The remote tabs debounce, which ends only when a test opens it, so that a slow run cannot publish this Mac's tabs partway through a test.
+        let debounce = ManualDebounce()
         init() { defaults = UserDefaults(suiteName: suite)!; makeController() }
         func makeController() {
             controller = SyncController(sidebar: state, plugins: state, directory: directory, defaults: defaults,
@@ -129,7 +131,7 @@ import Testing
                 factory: FakeSyncEngine.factory { [weak self] engine in
                     guard let self else { return }
                     engines.append(engine); engine.fetchScript = nextFetch; nextFetch = []
-                }, now: { PluginSyncTests.date })
+                }, now: { PluginSyncTests.date }, sleep: { [debounce] _ in try await debounce.sleep() })
         }
         var mirror: SyncMirror { SyncMirror.read(from: directory.appendingPathComponent(SyncMirror.fileName), database: database) }
         func start() async throws -> FakeSyncEngine {

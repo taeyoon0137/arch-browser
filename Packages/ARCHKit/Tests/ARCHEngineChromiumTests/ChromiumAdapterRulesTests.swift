@@ -207,3 +207,22 @@ import Testing
         }
     }
 }
+
+/// A read for an AI feature refuses Chromium's own pages; an agent's read takes them as any page; neither reads the error page.
+@Suite struct ChromiumReadableContentRulesTests {
+    @Test func onlyAReadIncludingEnginePagesReadsChromiumsOwnPages() throws {
+        for address in ["https://example.org/", "file:///Users/me/notes.html", "about:blank"] {
+            let url = try #require(URL(string: address))
+            #expect(ChromiumWebContents.readsContent(at: url, includingEnginePages: false))
+            #expect(ChromiumWebContents.readsContent(at: url, includingEnginePages: true))
+        }
+        for address in ["chrome://version", "chrome-extension://abc/popup.html", "devtools://devtools/bundled/inspector.html", "view-source:https://example.org/"] {
+            let url = try #require(URL(string: address))
+            #expect(!ChromiumWebContents.readsContent(at: url, includingEnginePages: false), "\(address)")
+            #expect(ChromiumWebContents.readsContent(at: url, includingEnginePages: true), "\(address)")
+        }
+        let error = try #require(URL(string: "chrome-error://chromewebdata/"))
+        #expect(!ChromiumWebContents.readsContent(at: error, includingEnginePages: false))
+        #expect(!ChromiumWebContents.readsContent(at: error, includingEnginePages: true))
+    }
+}

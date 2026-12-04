@@ -149,9 +149,9 @@ final class EngineRuntime {
     /// The downloads a page's `PageDownloadGate` let through. WebKit asks for a destination again when Resume starts a download over without resume data, which the gate does not count again.
     private let admittedDownloads = NSHashTable<AnyObject>.weakObjects()
 
-    /// Downloads the tab's committed address and asks where to save it (`Tab.download(_:savingPage:)`).
-    public func savePageAs(_ tab: Tab, url: URL) {
-        tab.download(url, savingPage: true)
+    /// Downloads the tab's committed address and asks where to save it, or saves it at `destination` without asking (`Tab.download(_:savingPage:to:)`).
+    public func savePageAs(_ tab: Tab, url: URL, to destination: URL? = nil) {
+        tab.download(url, savingPage: true, to: destination)
     }
     /// Pages of closed or engine-switched tabs whose downloads would stop if the pages closed, as on Chromium, each with the runtime that created it. Each stays open without a tab, on a blank page, until its own downloads are no longer in progress, paused, or interrupted.
     private var downloadPages: [(runtime: EngineRuntime, webContents: any EngineWebContents)] = []
@@ -282,6 +282,7 @@ final class EngineRuntime {
         automaticPictureInPicture.observe(self)
         pageAssistant.attach(to: self)
         pluginPages.attach(to: self)
+        agentNetwork.attach(to: self)
         hooks.attach(to: self)
         pluginBrowserHost.attach(to: self)
         eventSource.documentDidChange = { tab, address, documentID in
@@ -402,11 +403,14 @@ final class EngineRuntime {
         return plugins
     }
 
-    /// The private session's in-memory profiles in the engines whose extension runtime runs in one, by engine, which start if they have not: WebKit's (`WKWebExtensionController` over a non-persistent configuration). Chromium's runtime gives an in-memory profile no extensions (`ChromiumApplication.createEphemeralBrowserContext(completion:)`), so its tabs in a private window run none.
+    /// The engines whose in-memory profile runs extensions: WebKit's (`WKWebExtensionController` over a non-persistent configuration). Chromium's runtime gives an in-memory profile no extensions (`ChromiumApplication.createEphemeralBrowserContext(completion:)`): CEF's extension runtime has no call that lets an extension run in an off-the-record profile (`docs/plugins.md`, Private windows), so Chromium's tabs in a private window run none.
+    public static let privateExtensionEngineKinds: Set<EngineKind> = [.webKit]
+
+    /// The private session's in-memory profiles in the engines whose extension runtime runs in one (`privateExtensionEngineKinds`), by engine, which start if they have not.
     private func privateExtensionEngines(of id: UUID) -> [EngineKind: any EngineExtensions] {
         guard hasPrivateSession(id) else { return [:] }
         var engines: [EngineKind: any EngineExtensions] = [:]
-        for kind in extensionRuntimeVersions.keys {
+        for kind in extensionRuntimeVersions.keys where Self.privateExtensionEngineKinds.contains(kind) {
             let runtime = privateRuntimes[id]?[kind] ?? privateRuntime(exactly: kind, sessionID: id)
             if let extensions = runtime?.context.extensions { engines[kind] = extensions }
         }
@@ -1622,7 +1626,7 @@ final class EngineRuntime {
         tab.didCommitDocument = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.endAgentFileChoosers(of: tab.id)
-            guard self.prompts.hasPrompt(for: tab.id), self.allTabs.contains(where: { $0 === tab }) else { return }
+            guard self.prompts.current(for: tab.id) != nil, self.allTabs.contains(where: { $0 === tab }) else { return }
             self.prompts.dismiss(tabID: tab.id, matching: \.endsWithDocument)
         }
         // Only the page's own dialogs go: a permission, sign-in, or leave-page question still applies.
@@ -1633,6 +1637,10 @@ final class EngineRuntime {
         tab.endPasskeyPrompts = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id) { $0 == .passkey }
+        }
+        tab.endSignInPrompts = { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            self.prompts.dismiss(tabID: tab.id) { $0 == .federatedSignIn }
         }
         // A leave-page card shows over its page. The window that shows the tab makes it the focused pane, or leaves the internal page over it when it is selected already, and another window selects a tab that no window shows.
         tab.requestSelection = { [weak self, weak tab] in
@@ -2064,6 +2072,18 @@ final class EngineRuntime {
         return copy
     }
 
+    /// The tab row's Rename, as `BrowserWindowModel.renameTab(_:to:)` describes it: the name the row shows already changes nothing, and an empty name or the page's own title restores the page's title.
+    func renameTab(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let tab = tabs.first(where: { $0.id == id }), trimmed != tab.shownTitle else { return }
+        if trimmed.isEmpty || trimmed == tab.shownPageTitle {
+            tab.customTitle = nil
+            tab.suggestedTitle = tab.url.map { SuggestedTitle(title: nil, url: $0) }
+        } else {
+            tab.customTitle = trimmed
+        }
+    }
+
     /// Pressing another key or clicking in the page makes ⌘Z undo there instead of reopening tabs.
     public func forgetUndoableCloses() {
         undoableCloseCount = 0
@@ -2193,9 +2213,16 @@ final class EngineRuntime {
     // MARK: Plugins
 
     /// The plugins the app ships, which every Persona's manager offers.
-    private let builtInPlugins: [any BuiltInPlugin.Type]
+    let builtInPlugins: [any BuiltInPlugin.Type]
     /// Connects each tab to its Persona's plugins.
     private let pluginPages = PluginPages()
+    /// The agents' request rules, whose page script `pluginPages` gives each tab they reach (docs/agents.md, Tools ▸ Network).
+    let agentNetwork = AgentNetworkRules()
+
+    /// Gives the tabs their page scripts again, from each page's next document on, as when the agents' request rules that reach them change.
+    func refreshPageScripts(ofTabs ids: Set<UUID>) {
+        pluginPages.refreshPageScripts(ofTabs: ids)
+    }
     /// Downloads missing synced packages and reports their local installation status.
     public let pluginSync = PluginSyncCoordinator()
     /// Hosts each Persona's web extensions in the windows and tabs.
@@ -2414,27 +2441,112 @@ final class EngineRuntime {
 
     // MARK: Site data
 
-    /// Deletes the site's cookies from every engine of the Persona at once, then each engine's other data for the site's origins, then reloads the Persona's tabs of the site. An engine that has not started for the Persona yet starts first, so that the cookies it keeps on disk cannot come back through a later copy.
-    func clearSiteData(of site: SiteDataScope, in personaID: Persona.ID) {
-        availableEngines.forEach { _ = runtime(for: $0, in: personaID) }
-        let engines = engines(of: personaID)
-        let isSiteTab = { (tab: Tab) in tab.personaID == personaID && tab.url?.host.map(site.contains(host:)) == true }
-        engines.cookieSync.removeCookies(where: { site.contains($0) }) { [weak self] in
-            guard let self else { return }
+    /// Deletes the site's cookies from every engine of the Persona at once, then each engine's other data for the site's origins, then reloads the Persona's tabs of the site, and calls `completion` once that data is gone. An engine that has not started for the Persona yet starts first, so that the cookies it keeps on disk cannot come back through a later copy. A private window's session clears its own engines.
+    func clearSiteData(of site: SiteDataScope, in personaID: Persona.ID, completion: (() -> Void)? = nil) {
+        let isPrivate = privateRuntimes[personaID] != nil
+        let isSiteTab = { (tab: Tab) in
+            (isPrivate ? tab.privateSessionID == personaID : tab.personaID == personaID && !tab.isPrivate) && tab.url?.host.map(site.contains(host:)) == true
+        }
+        let clearOtherData = { [weak self] in
+            guard let self else { completion?(); return }
             let pages = self.allTabs.filter(isSiteTab).compactMap(\.url)
             let origins = Array(Set(site.origins + pages.compactMap(SiteDataScope.origin(of:))))
             let group = DispatchGroup()
-            for runtime in engines.runtimes.values {
+            for runtime in self.cookieRuntimes(of: personaID) {
                 group.enter()
                 runtime.browser.removeSiteData(for: origins) { group.leave() }
             }
             group.notify(queue: .main) { [weak self] in
+                defer { completion?() }
                 guard let self else { return }
                 for tab in self.allTabs where isSiteTab(tab) {
                     tab.webContents.navigationController.reloadWithoutCache()
                 }
             }
         }
+        if isPrivate {
+            return removeCookies(in: personaID, where: { site.contains($0) }) { _ in clearOtherData() }
+        }
+        availableEngines.forEach { _ = runtime(for: $0, in: personaID) }
+        engines(of: personaID).cookieSync.removeCookies(where: { site.contains($0) }, completion: clearOtherData)
+    }
+
+    /// The running engines that keep the cookies of a Persona, or of a private window's session, whose engines keep its own.
+    private func cookieRuntimes(of id: UUID) -> [EngineRuntime] {
+        if let runtimes = privateRuntimes[id] { return Array(runtimes.values) }
+        return personaEngines[id].map { Array($0.runtimes.values) } ?? []
+    }
+
+    /// The cookies of a Persona, or of a private window's session, in every engine running for it, starting the default engine when none runs. A cookie more than one engine holds lists once, as the default engine keeps it, since the Persona's cookie copies keep the stores in step.
+    func cookies(of id: UUID, completion: @escaping ([EngineCookie]) -> Void) {
+        if cookieRuntimes(of: id).isEmpty, privateRuntimes[id] == nil, personas.contains(where: { $0.id == id }) { _ = runtime(for: defaultEngine, in: id) }
+        let running = cookieRuntimes(of: id)
+        let runtimes = running.filter { $0.kind == defaultEngine } + running.filter { $0.kind != defaultEngine }
+        guard !runtimes.isEmpty else { return completion([]) }
+        var stores = Array(repeating: [EngineCookie](), count: runtimes.count)
+        let group = DispatchGroup()
+        for (index, runtime) in runtimes.enumerated() {
+            group.enter()
+            runtime.browser.allCookies { cookies in
+                stores[index] = cookies
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            var seen: Set<CookieSync.CookieKey> = []
+            completion(stores.flatMap { $0 }.filter { seen.insert(CookieSync.CookieKey($0)).inserted })
+        }
+    }
+
+    /// Stores cookies in a Persona, replacing those with the same name, domain, and path, as `importCookies` stores them: in its default engine, whose cookie copies carry them to its other engine. A private window's session stores them in each of its engines. Completes with false when no engine runs to store them.
+    func setCookies(_ cookies: [EngineCookie], in id: UUID, completion: @escaping (Bool) -> Void) {
+        guard !cookies.isEmpty else { return completion(true) }
+        if let runtimes = privateRuntimes[id] {
+            let group = DispatchGroup()
+            for runtime in runtimes.values {
+                group.enter()
+                runtime.browser.setCookies(cookies) { group.leave() }
+            }
+            return group.notify(queue: .main) { completion(!runtimes.isEmpty) }
+        }
+        guard personas.contains(where: { $0.id == id }), let runtime = runtime(for: defaultEngine, in: id) else { return completion(false) }
+        runtime.browser.setCookies(cookies) { [weak self] in
+            self?.personaEngines[id]?.cookieSync.scheduleCopy(from: runtime.kind)
+            completion(true)
+        }
+    }
+
+    /// Deletes the cookies `shouldRemove` accepts from every engine of a Persona as Clear Site Data does, starting each engine first so that cookies it keeps on disk cannot come back, and completes with how many it found. A private window's session deletes them from each of its engines.
+    func removeCookies(in id: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping (Int) -> Void) {
+        let isPrivate = privateRuntimes[id] != nil
+        if !isPrivate {
+            guard personas.contains(where: { $0.id == id }) else { return completion(0) }
+            availableEngines.forEach { _ = runtime(for: $0, in: id) }
+        }
+        cookies(of: id) { [weak self] held in
+            guard let self else { return completion(0) }
+            let count = held.filter(shouldRemove).count
+            if isPrivate {
+                let group = DispatchGroup()
+                for runtime in self.cookieRuntimes(of: id) {
+                    group.enter()
+                    runtime.browser.removeCookies(where: shouldRemove) { group.leave() }
+                }
+                return group.notify(queue: .main) { completion(count) }
+            }
+            self.engines(of: id).cookieSync.removeCookies(where: shouldRemove) { completion(count) }
+        }
+    }
+
+    /// Empties the HTTP cache of each engine running for a Persona, or a private window's session, and completes with those engines.
+    func removeHTTPCaches(of id: UUID, completion: @escaping ([EngineKind]) -> Void) {
+        let runtimes = cookieRuntimes(of: id)
+        let group = DispatchGroup()
+        for runtime in runtimes {
+            group.enter()
+            runtime.browser.removeHTTPCache { group.leave() }
+        }
+        group.notify(queue: .main) { completion(runtimes.map(\.kind)) }
     }
 
     /// Empties the HTTP cache of the profile a page loads in, the private window's own context or the Persona's profile in `engine`, for every site, then calls `completion` on the main thread. An engine that has not started for the Persona has no cache to empty.
@@ -3228,8 +3340,8 @@ extension BrowserSession {
             guard let local = tabs.first(where: { $0.id == old }), local.isLoaded, let remote = tabs.first(where: { $0.id == new }) else { continue }
             let page = local.webContents
             let synced = remote.preferredEngine
-            // The page's passkey request ends with its card, which belongs to the tab that closes.
-            prompts.dismiss(tabID: local.id) { $0 == .passkey }
+            // The page's passkey and federated sign-in requests end with their cards, which belong to the tab that closes.
+            prompts.dismiss(tabID: local.id) { $0 == .passkey || $0 == .federatedSignIn }
             local.replaceWebContents(with: UnloadedWebContents(url: local.savedPage?.url, title: local.title, engine: local.engineKind, state: nil))
             replaceWebContents(of: remote, with: page)
             remote.webContentsDidChangeTitle(page)
@@ -3395,8 +3507,8 @@ extension BrowserSession {
         let pinIDs = Set(state.pinnedTabs.map(\.id)).subtracting(current.pinnedTabs.map(\.id))
         for old in allTabs where pinIDs.contains(old.id) && !old.isPrivate && !old.isPinned && old.agentOwnerID == nil {
             let page = old.webContents
-            // The page's passkey request ends with its card, which belongs to the tab that stays behind.
-            prompts.dismiss(tabID: old.id) { $0 == .passkey }
+            // The page's passkey and federated sign-in requests end with their cards, which belong to the tab that stays behind.
+            prompts.dismiss(tabID: old.id) { $0 == .passkey || $0 == .federatedSignIn }
             old.replaceWebContents(with: UnloadedWebContents(url: old.url, title: old.title, engine: old.engineKind, state: nil))
             let copy = makeTab(page, id: UUID(), spaceID: old.spaceID, personaID: old.personaID, pinned: false)
             copy.webContentsDidChangeFavicon(page)
@@ -3808,9 +3920,11 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
     /// A download from a tab's page that `PageDownloadGate` holds waits for the answer to a card over the tab, and a refused one ends and leaves the downloads list, so that a page that keeps trying adds no rows. A tab that only pointed at the file downloads as a download of the page that opened it, through that page's gate and with the card over that page's tab, so that a page cannot open file after file in new tabs without asking, as with `window.open`; one that no tab's page opened, as one the user opened, or a page without a tab, has nothing to ask about, and an agent tab's download has had the user's answer on the agent's card (rule P6), so no card over a tab that the user may not be looking at holds it. The others go on as `chooseDestination` says.
     public func downloads(_ downloads: any EngineDownloads, determineFilenameFor item: any EngineDownloadItem, defaultFilename: String, completion: @escaping (URL?) -> Void) {
         // A download the user asked for in the tab's own menus goes on outside the page's gate, also after the user refused the page's downloads.
-        if let savesPage = allTabs.first(where: { $0.webContents === item.webContents })?.takeUserDownloadRequest(for: item) {
+        if let request = allTabs.first(where: { $0.webContents === item.webContents })?.takeUserDownloadRequest(for: item) {
             admittedDownloads.add(item)
-            return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, alwaysAsks: savesPage, completion: completion)
+            // A file the request names takes the download when no other download holds it.
+            if let destination = request.destination, let entry = entry(for: item), entry.reserveDestination(destination) { return completion(destination) }
+            return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, alwaysAsks: request.savesPage, completion: completion)
         }
         let choose = { [weak self] in self?.chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, completion: completion) ?? completion(nil) }
         guard let source = allTabs.first(where: { $0.webContents === item.webContents }), source.agentOwnerID == nil, !admittedDownloads.contains(item),

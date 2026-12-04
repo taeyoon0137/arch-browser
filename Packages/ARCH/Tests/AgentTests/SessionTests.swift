@@ -361,9 +361,8 @@ import UserNotifications
 
         host.tabs[0].documentID = UUID()
         #expect(service.currentReadPage(list[0], in: session) == nil)
-        harness.excludedHosts.value.insert("fixture.example")
-        #expect(service.currentReadPage(list[1], in: session) == nil)
-        harness.excludedHosts.value.remove("fixture.example")
+        // A site excluded from AI keeps its read page.
+        #expect(service.currentReadPage(list[1], in: session) != nil)
         service.stopSharing(two.id, with: session)
         try #require(service.share(two, with: session))
         #expect(service.currentReadPage(list[1], in: session) == nil)
@@ -503,7 +502,7 @@ import UserNotifications
         #expect(service.approvals.pending.isEmpty && session.callsThisSession == 3)
     }
 
-    enum ChangeBeforeTabConsent: CaseIterable { case reload, navigate, close, unload, exclude, revoke, takeOver, stop, decline }
+    enum ChangeBeforeTabConsent: CaseIterable { case reload, navigate, close, unload, revoke, takeOver, stop, decline }
 
     @Test(arguments: ChangeBeforeTabConsent.allCases)
     func aTabRequestCannotShareAfterItsReviewedChoiceChanges(_ change: ChangeBeforeTabConsent) async throws {
@@ -524,7 +523,6 @@ import UserNotifications
         case .navigate: harness.host.tabs[0].url = URL(string: "https://fixture.invalid/new")
         case .close: harness.host.tabs.removeAll()
         case .unload: harness.host.tabs[0].isLoaded = false
-        case .exclude: harness.excludedHosts.value.insert("fixture.invalid")
         case .revoke:
             #expect(service.share(tab, with: session))
             service.stopSharing(tab.id, with: session)
@@ -781,15 +779,15 @@ import UserNotifications
         for leak in ["Quarterly", "Secret", "intranet", "plans", "q3", "budget", "Excluded", "excluded.example"] {
             #expect(!first.contains(leak), "The first message names \(leak).")
         }
-        // The excluded tab is not shared; the attached tab's site and the task's address are in scope.
-        #expect(session.handles.sharedTabIDs == [tab.id])
-        #expect(session.siteScope == ["example.com", "example.org"])
+        // A tab on a site excluded from AI is shared like any other; the attached tabs' sites and the task's address are in scope.
+        #expect(session.handles.sharedTabIDs == [tab.id, excluded.id])
+        #expect(session.siteScope == ["example.com", "excluded.example", "example.org"])
         // The request gave the CLI only the static harness, the server with the ticket, the first tool list, and the session's skill folder.
         let request = try #require(harness.requests.last)
         #expect(request.instructions == AgentHarness.sessionInstructions)
         #expect(request.toolServer.arguments == ["--session"])
         #expect(request.toolServer.environment == [AgentMCPServer.ticketVariable: try #require(session.ticket).text])
-        #expect(request.toolServer.tools == ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"])
+        #expect(request.toolServer.tools == ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"])
         #expect(request.skills?.plugin == "arch")
         #expect(request.skills?.names == AgentHarness.sessionSkills.map(\.name))
         let skills = try #require(request.skills)
@@ -854,9 +852,6 @@ import UserNotifications
         harness.host.userTabIDs = []
         #expect(!(try await client.callTool("session_info")).text.contains(answer))
         harness.host.userTabIDs = [tab.id]
-        harness.excludedHosts.value.insert("docs.example")
-        #expect(!(try await client.callTool("session_info")).text.contains(selected))
-        harness.excludedHosts.value = []
         harness.host.tabs[0].documentID = UUID()
         #expect(!(try await client.callTool("session_info")).text.contains(selected))
         #expect(throws: AgentService.SessionError.self) { try service.startSession(start) }
@@ -942,8 +937,9 @@ import UserNotifications
         host.userTabIDs = [tab.id, excluded.id, internalTab.id, agent.id]
         let (one, _) = try start(service, harness)
         let (two, _) = try start(service, harness)
-        #expect(service.shareableTabs(for: one).map(\.id) == [tab.id])
-        #expect(!service.share(elsewhere, with: one) && !service.share(excluded, with: one) && !service.share(internalTab, with: one) && !service.share(agent, with: one))
+        // A site excluded from AI and an engine's internal page are shareable like any other tab.
+        #expect(service.shareableTabs(for: one).map(\.id) == [tab.id, excluded.id, internalTab.id])
+        #expect(!service.share(elsewhere, with: one) && !service.share(agent, with: one))
         host.tabs[0].documentID = UUID()
         #expect(!service.share(tab, with: one))
         let fresh = host.tabs[0]
@@ -971,7 +967,7 @@ import UserNotifications
         harness.host.tabs = [tab]
         harness.host.userTabIDs = [tab.id]
         let context = AgentComposerContext(personaID: persona, spaceID: space.id, place: "Research", tab: tab)
-        let start = context.sessionStart(task: "Review this page", mode: .readOnly, allowsAI: { _ in true })
+        let start = context.sessionStart(task: "Review this page", mode: .readOnly)
         #expect(service.sessions.isEmpty)
         #expect(service.canReattach(tab, in: persona))
         harness.host.tabs[0].documentID = UUID()
@@ -982,11 +978,7 @@ import UserNotifications
         #expect(!service.canReattach(tab, in: persona))
         #expect(throws: AgentService.SessionError.self) { try service.startSession(start) }
         harness.host.tabs = [tab]
-        harness.excludedHosts.value.insert("docs.example")
-        #expect(!service.canReattach(tab, in: persona))
-        #expect(throws: AgentService.SessionError.self) { try service.startSession(start) }
         #expect(service.sessions.isEmpty && harness.runners.isEmpty)
-        harness.excludedHosts.value = []
         harness.host.userTabIDs = []
         #expect(!service.canReattach(tab, in: persona))
         harness.host.userTabIDs = [tab.id]
@@ -1032,7 +1024,7 @@ import UserNotifications
         spawnCLI(runner, harness)
         let client = try TestClient(harness.location)
         #expect(try await client.hello(ticket: session.ticket?.text).status == .bound)
-        #expect(try await client.call(AgentControlMethod.toolsList) == ["tools": ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]])
+        #expect(try await client.call(AgentControlMethod.toolsList) == ["tools": .array((["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar"] + AreaTools.readOnly + ["propose_hook"]).map(AgentJSON.string))])
         // Before `ready`, a call waits and is then refused, so no page data flows before the start check passed.
         let early = try await client.callTool("list_tabs")
         #expect(early.status == .refused && early.code == "notReady")
@@ -1043,11 +1035,11 @@ import UserNotifications
         #expect(info.status == .ok)
         #expect(info.text.hasPrefix("This session works in Default / Home (s1), in Read Only."))
         // Outside Ask Before Acting, the site scope limits nothing, so the session's details do not name it.
-        #expect(info.text.contains("Sites: every site except those excluded from AI.") && !info.text.contains("Site scope"))
-        // Only Ask Before Acting asks about written addresses (P13), and Arch refuses only excluded sites, internal pages, and other clients' tabs.
+        #expect(info.text.contains("Sites: every site.") && !info.text.contains("Site scope"))
+        // Only Ask Before Acting asks about written addresses (P13), and Arch refuses only tabs the session was not given.
         #expect(info.text.contains("An address you write opens without asking."))
         #expect(info.text.contains("Interactions other than scroll and hover are refused"))
-        #expect(info.text.contains("Arch refuses only sites excluded from AI, internal pages, and tabs you were not given."))
+        #expect(info.text.contains("Arch refuses only tabs you were not given: you open and read any site, a local file, or an engine's internal page as the mode allows."))
         #expect(!info.text.contains("Arch refuses typing passwords"))
         // No count of calls, tabs, or actions limits the session, so its details name none.
         #expect(!info.text.contains("Limits:") && info.structured?["limits"] == nil)
@@ -1062,18 +1054,18 @@ import UserNotifications
         // Raising the mode tells the session's connection, and the next list, which adds the interactions and request_approval, reaches the runner once; a list that differs from the last one reported reaches it again.
         session.setMode(.askBeforeActing)
         #expect(try await client.receive() == .notification(method: AgentControlMethod.toolsChangedNotification, params: nil))
-        #expect(try await client.call(AgentControlMethod.toolsList) == ["tools": ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]])
+        #expect(try await client.call(AgentControlMethod.toolsList) == ["tools": .array((["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"]).map(AgentJSON.string))])
         _ = try await client.call(AgentControlMethod.toolsList)
-        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]])
+        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"]])
         session.reportedTools = ["session_info"]
         _ = try await client.call(AgentControlMethod.toolsList)
         _ = try await client.call(AgentControlMethod.toolsList)
-        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"], ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]])
+        #expect(runner.reportedTools == [["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"], ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"]])
         // While the user has taken the session over, calls wait until Hand Back.
         session.takeOver()
         let waiting = Task { try await client.callTool("list_spaces") }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(runner.activeToolCalls == 1)
+        // The call arrives and is held: it counts as running until Hand Back.
+        try await waitUntil { runner.activeToolCalls == 1 }
         session.handBack()
         #expect(try await waiting.value.status == .ok)
     }
@@ -1116,7 +1108,6 @@ import UserNotifications
             host.userTabIDs = [tab.id]
         }
         try await checkRead(after: { host.userTabIDs.remove(tab.id) }, code: "P17")
-        try await checkRead(after: { host.tabs[0].url = URL(string: "https://excluded.example/private") }, code: "P16")
         try await checkRead(after: { host.tabs[0].documentID = UUID() }, code: "pageChanged")
         try await checkRead(after: { host.tabs[0].url = URL(string: "https://example.org/another") }, code: "pageChanged")
         try await checkRead(after: { host.tabs.removeAll() }, code: "tabNotFound")
@@ -1219,7 +1210,8 @@ import UserNotifications
         try await waitUntil { session.model != nil }
         session.takeOver()
         let waiting = Task { try await client.callTool("list_spaces") }
-        try await Task.sleep(for: .milliseconds(100))
+        // Stop comes once the call has arrived and waits on the take-over.
+        try await waitUntil { runner.activeToolCalls == 1 }
         session.stop()
         let result = try await waiting.value
         #expect(result.status == .refused && result.code == "stopped")

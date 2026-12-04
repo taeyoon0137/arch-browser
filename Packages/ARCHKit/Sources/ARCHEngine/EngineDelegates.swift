@@ -168,6 +168,10 @@ public protocol EngineWebContentsUIDelegate: AnyObject {
     func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool
     /// The page's passkey request has no step to show anymore: it finished, was canceled, or went to the engine's own dialog.
     func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents)
+    /// Shows a step of the page's federated sign-in request (FedCM), which replaces the request's step shown before, and returns true; false ends the request with an error for the page. Call `answer` at most once, except with `signIn(provider:)`, after which the step stays; an answer after the next step or after `webContentsDidEndSignInRequest(_:)` does nothing. The identity provider's pages open as popups through `webContents(_:didCreateNewWebContents:targetURL:disposition:isUserInitiatedLink:)`. Only the Chromium engine calls this.
+    func webContents(_ webContents: any EngineWebContents, showSignInStep step: EngineSignInStep, answer: @escaping (EngineSignInAnswer) -> Void) -> Bool
+    /// The page's federated sign-in request has no step to show anymore: it finished or was canceled.
+    func webContentsDidEndSignInRequest(_ webContents: any EngineWebContents)
     func webContentsProcessDidTerminate(_ webContents: any EngineWebContents)
 }
 
@@ -199,6 +203,8 @@ public extension EngineWebContentsUIDelegate {
     func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void) { completion(nil) }
     func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool { false }
     func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents) {}
+    func webContents(_ webContents: any EngineWebContents, showSignInStep step: EngineSignInStep, answer: @escaping (EngineSignInAnswer) -> Void) -> Bool { false }
+    func webContentsDidEndSignInRequest(_ webContents: any EngineWebContents) {}
     func webContentsProcessDidTerminate(_ webContents: any EngineWebContents) {}
 }
 

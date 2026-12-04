@@ -210,6 +210,8 @@ extension AgentAPISession: AgentSessionRunning {
     var turnDidSettle: (() -> Void)?
     /// Called when the user stops the session, so that its watches end too.
     var didStop: (() -> Void)?
+    /// What the session's own call asked for itself (stop, archive, or delete), which runs once the turn ends, after the call's result went to the model.
+    private var afterTurn: [() -> Void] = []
     private var hasNotedForeignTicket = false
 
     /// The status shown beside the conversation and its sidebar folder.
@@ -383,6 +385,7 @@ extension AgentAPISession: AgentSessionRunning {
         isTurnRunning = false
         if error == nil { queuedMessages = [] }
         endCallsOfTheTurn()
+        _ = runAfterTurn()
         guard let error, !hasEnded else { return }
         var (sentence, action) = describe(error)
         // A conversation never moves to another model on its own, so Retry stays for a session no model held; the model menu moves it to a new runner.
@@ -560,8 +563,21 @@ extension AgentAPISession: AgentSessionRunning {
         isTurnRunning = false
         state = next
         turnDidSettle?()
-        guard !queuedMessages.isEmpty, !hasEnded else { return }
+        guard !runAfterTurn(), !queuedMessages.isEmpty, !hasEnded else { return }
         startTurn(queuedMessages.removeFirst())
+    }
+
+    /// Runs `action` once the running turn ends, or at once when no turn runs; a turn that ran it starts no queued message.
+    func whenTurnEnds(_ action: @escaping () -> Void) {
+        if isTurnRunning, !hasEnded { afterTurn.append(action) } else { action() }
+    }
+
+    /// Runs the actions waiting for the turn's end; true when there were any.
+    private func runAfterTurn() -> Bool {
+        let actions = afterTurn
+        afterTurn = []
+        for action in actions { action() }
+        return !actions.isEmpty
     }
 
     /// Stop: the running turn ends and the queued messages go; the next message continues the session.

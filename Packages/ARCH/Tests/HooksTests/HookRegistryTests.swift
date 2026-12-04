@@ -70,7 +70,7 @@ import Testing
         let outside = harness.tab("/outside", persona: UUID())
         [opened, ownAgent, otherAgent, outside].forEach(harness.host.show)
         harness.bus.post(.tabOpened(tab: opened, openerTabID: nil))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         let invocation = try #require(runner.invocations.first)
         #expect(invocation.tabs == [opened.id, ownAgent.id, otherAgent.id])
         #expect(invocation.tabPersonas[otherAgent.id] == HookIDs.otherPersona)
@@ -96,7 +96,7 @@ import Testing
         for tab in [home, elsewhere, otherPersona, opened] {
             harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
         }
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         try? await Task.sleep(for: .milliseconds(50))
         let invocation = try #require(runner.invocations.first)
         #expect(runner.invocations.count == 1)
@@ -147,7 +147,7 @@ import Testing
         let id = UUID()
         harness.load(harness.tab("/a", id: id))
         harness.load(harness.tab("/b", id: id), first: false)
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         try? await Task.sleep(for: .milliseconds(300))
         #expect(runner.invocations.count == 1)
         #expect(runner.invocations[0].documents == [id: URL(string: "https://example.org/b")!])
@@ -169,7 +169,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(150))
         #expect(runner.invocations.isEmpty)
         harness.load(tab, first: false)
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         #expect(runner.invocations.first?.documentIDs[tab.id] == tab.documentID)
     }
 
@@ -181,7 +181,7 @@ import Testing
         let tab = harness.tab()
         harness.host.show(tab)
         harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
         #expect(await eventually { runner.invocations.count == 2 })
         #expect(runner.cancelled == [runner.invocations[0].run])
@@ -197,7 +197,7 @@ import Testing
         runner.behaviors[hook.id] = .hold
         let id = UUID()
         harness.load(harness.tab("/a", id: id))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         // Another fragment is the same document.
         harness.host.show(harness.tab("/a#part", id: id))
         harness.bus.post(.addressChanged(tab: harness.tab("/a#part", id: id), previousURL: URL(string: "https://example.org/a")))
@@ -228,7 +228,7 @@ import Testing
         harness.host.show(closing)
         harness.host.names[closing.id] = "Secret Title"
         harness.close(closing)
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         let invocation = runner.invocations[0]
         #expect(invocation.closedTab == AgentRunClosedTab(name: "Secret Title", url: closing.url))
         #expect(invocation.eventTab == nil)
@@ -252,7 +252,7 @@ import Testing
         runner.behaviors[load.id] = .hold
         let tab = harness.tab("/a")
         harness.load(tab)
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         harness.close(tab)
         #expect(await eventually { runner.invocations(of: close.id).count == 1 })
         #expect(runner.cancelled == [runner.invocations[0].run])
@@ -292,14 +292,17 @@ import Testing
         harness.host.show(tab)
         let other = UUID(), first = UUID(), second = UUID()
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil), cause: BrowserEventCause(origin: .hookRun(hook: hook.id, run: UUID()), hookChain: [hook.id]))
-        #expect(await eventually { harness.entries(of: hook.id).map(\.reason) == [.loop] })
+        await registry.waitUntilIdle()
+        #expect(harness.entries(of: hook.id).map(\.reason) == [.loop])
         let deep = harness.tab()
         harness.host.show(deep)
         harness.bus.post(.tabOpened(tab: deep, openerTabID: nil), cause: BrowserEventCause(origin: .hookRun(hook: other, run: UUID()), hookChain: [first, second, other]))
-        #expect(await eventually { runner.invocations.count == 1 })
+        await registry.waitUntilIdle()
+        try #require(runner.invocations.count == 1)
         #expect(runner.invocations[0].cause.hookChain == [first, second, other, hook.id])
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil), cause: BrowserEventCause(origin: .plugin(id: "sample"), hookChain: [other]))
-        #expect(await eventually { runner.invocations.count == 2 })
+        await registry.waitUntilIdle()
+        try #require(runner.invocations.count == 2)
         #expect(runner.invocations[1].cause.hookChain == [other, hook.id])
     }
 
@@ -452,7 +455,7 @@ import Testing
         let tab = harness.tab()
         harness.host.show(tab)
         harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         var edited = registry.hooks[0]
         edited.grant = HookGrant()
         try registry.update(edited, script: nil)
@@ -469,7 +472,7 @@ import Testing
         let tab = harness.tab()
         harness.host.show(tab)
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         registry.stopAgentHooks()
         #expect(await eventually { runner.cancelled.count == 1 })
         #expect(registry.hooks.map(\.state) == [.paused(.stopAllAgents), .active])
@@ -699,7 +702,7 @@ import Testing
 
     // MARK: Agent hooks
 
-    @Test func anAgentHookHasItsFeatureAndGetsNoEventFromAnExcludedSite() async throws {
+    @Test func anAgentHookHasItsFeatureAndGetsEventsFromAnySite() async throws {
         defer { harness.cleanUp() }
         try await harness.start()
         let agent = try harness.add(agentHook("Tidy", .tabOpened))
@@ -709,6 +712,8 @@ import Testing
         #expect(feature.trigger == .automatic)
         #expect(feature.routing == .perRequest)
         #expect(feature.requirements == [.agent])
+        // Its agent runs are agent steps, which keep to no excluded sites.
+        #expect(!feature.data.keepsToAISites)
         #expect(!harness.service.features.contains { $0.id == .agentHook(script.id) })
 
         harness.service.settings.excludedSites.append(AISitePattern("example.org"))
@@ -716,13 +721,11 @@ import Testing
         harness.host.show(excluded)
         harness.bus.post(.tabOpened(tab: excluded, openerTabID: nil))
         #expect(await eventually { runner.invocations(of: script.id).count == 1 })
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(runner.invocations(of: agent.id).isEmpty)
-        #expect(harness.entries(of: agent.id).isEmpty)
+        try #require(await eventually { runner.invocations(of: agent.id).count == 1 })
         let allowed = harness.tab(host: "example.com")
         harness.host.show(allowed)
         harness.bus.post(.tabOpened(tab: allowed, openerTabID: nil))
-        #expect(await eventually { runner.invocations(of: agent.id).count == 1 })
+        #expect(await eventually { runner.invocations(of: agent.id).count == 2 })
 
         registry.remove(agent.id)
         #expect(!harness.service.features.contains { $0.id == .agentHook(agent.id) })
@@ -797,7 +800,7 @@ import Testing
         let tab = harness.tab()
         harness.host.show(tab)
         harness.bus.post(.tabOpened(tab: tab, openerTabID: nil))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         #expect(runner.invocations[0].knownProviders == [harness.provider.id: "https://models.example.test/v1", added.id: "https://added.example.test/v1"])
 
         // A provider that is in `ai.json` at the next launch but that Arch did not see the user set up stays unknown.
@@ -848,7 +851,7 @@ import Testing
         runner.behaviors[hook.id] = .hold
         let id = hook.id
         let test = Task { await registry.test(id, onTab: tab.id, applying: false) }
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         hook.grant.permissions.remove(.agent)
         hook.grant.agent = nil
         hook.agent = nil
@@ -865,7 +868,7 @@ import Testing
         let tab = harness.tab()
         harness.host.show(tab)
         harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))
-        #expect(await eventually { runner.invocations.count == 1 })
+        try #require(await eventually { runner.invocations.count == 1 })
         registry.runsHooks = false
         #expect(await eventually { runner.cancelled.count == 1 })
         harness.bus.post(.tabSelected(tab: tab, windowID: UUID()))

@@ -45,7 +45,12 @@ import Foundation
     private let remoteDeviceID: String
     private let remoteDeviceName: () -> String
     private let remoteDebounce: Duration
-    private var remoteDebounceTask: Task<Void, Never>?
+    /// Waits out the remote tabs debounce. A test passes a sleep it ends itself, so the debounce ends when the test says instead of after a time.
+    private let sleep: (Duration) async throws -> Void
+    private(set) var remoteDebounceTask: Task<Void, Never>?
+    /// The tasks the controller starts on its own, kept until each ends, so that a test can wait for them to end (`waitUntilIdle()`) instead of for a time to pass.
+    private var running: [Int: Task<Void, Never>] = [:]
+    private var runningCount = 0
     private var remoteHeartbeatTask: Task<Void, Never>?
     private var pendingOpenTabs: [OpenTabsSpace]?
     private var publishedOpenTabs: [OpenTabsSpace] = []
@@ -114,7 +119,8 @@ import Foundation
     init(sidebar: any SyncedSidebar, plugins: (any SyncedPlugins)? = nil, directory: URL, defaults: UserDefaults,
          notifications: NotificationCenter = .default, check: @escaping () async -> SyncAvailability.Status,
          factory: @escaping SyncEngineFactory, now: @escaping () -> Date = Date.init,
-         remoteDebounce: Duration = .seconds(10), remoteDeviceName: @escaping () -> String = { Host.current().localizedName ?? "Mac" }) {
+         remoteDebounce: Duration = .seconds(10), sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         remoteDeviceName: @escaping () -> String = { Host.current().localizedName ?? "Mac" }) {
         self.sidebar = sidebar
         self.plugins = plugins
         self.defaults = defaults
@@ -123,6 +129,7 @@ import Foundation
         self.factory = factory
         self.now = now
         self.remoteDebounce = remoteDebounce
+        self.sleep = sleep
         self.remoteDeviceName = remoteDeviceName
         remoteDeviceID = defaults.string(forKey: Self.remoteDeviceIDKey).flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
         defaults.set(remoteDeviceID, forKey: Self.remoteDeviceIDKey)
@@ -163,7 +170,7 @@ import Foundation
     func observeAccountChanges(of container: AnyObject) {
         observers.append(notifications.addObserver(forName: .CKAccountChanged, object: container, queue: .main) { [weak self, container] _ in
             _ = container
-            Task { @MainActor [weak self] in await self?.refresh() }
+            MainActor.assumeIsolated { self?.spawn { [weak self] in await self?.refresh() } }
         })
     }
     deinit {
@@ -216,7 +223,7 @@ import Foundation
         if value, let engine {
             // Hold publication immediately; the successful fetch schedules the new snapshot.
             fetching = true
-            Task { @MainActor [weak self] in
+            spawn { [weak self] in
                 guard let self, self.engine === engine else { return }
                 await requestFetch()
             }
@@ -416,6 +423,22 @@ import Foundation
         durableSidebar = nil
         mirror = SyncMirror()
         return previous
+    }
+
+    /// Starts `work` and keeps it in `running` until it ends.
+    private func spawn(_ work: @escaping @MainActor () async -> Void) {
+        runningCount += 1
+        let id = runningCount
+        // The controller runs on the main actor, so the task cannot end before it is kept.
+        running[id] = Task { @MainActor [weak self] in
+            await work()
+            self?.running[id] = nil
+        }
+    }
+
+    /// Waits until every task the controller started on its own has ended, the tasks they started included. A pending remote tabs debounce is not one of them.
+    func waitUntilIdle() async {
+        while let task = running.values.first { await task.value }
     }
 
     /// Fetches changes once per active request and repeats when recovery needs another fetch.
@@ -681,7 +704,7 @@ import Foundation
         remoteDebounceTask?.cancel()
         let delay = remoteDebounce
         remoteDebounceTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
+            do { try await self?.sleep(delay) } catch { return }
             guard let self, !Task.isCancelled, isEnabled, showRemoteTabs, engine != nil else { return }
             remoteDebounceTask = nil
             publishedOpenTabs = state
@@ -859,7 +882,7 @@ import Foundation
                     lastError = message
                     if let engine {
                         // A retry can finish after the original send operation already returned.
-                        Task { @MainActor [weak self] in
+                        spawn { [weak self] in
                             guard let self, self.engine === engine, isDeletingCloudData else { return }
                             await resumeAfterDeleteFailure(on: engine, message: message)
                         }
@@ -877,7 +900,7 @@ import Foundation
             if account == .signIn {
                 if isEnabled && !isDeletingCloudData && fetchTask == nil {
                     let active = engine
-                    Task { @MainActor [weak self] in
+                    spawn { [weak self] in
                         guard let self, self.engine === active else { return }
                         await refresh()
                     }
@@ -885,7 +908,7 @@ import Foundation
             } else {
                 disableAfterLoss(.accountChanged)
                 let generation = checkNumber
-                Task { @MainActor [weak self] in
+                spawn { [weak self] in
                     guard let self, checkNumber == generation else { return }
                     await refresh()
                 }
@@ -938,7 +961,7 @@ import Foundation
         defaults.removeObject(forKey: Self.remoteCleanupDatabaseKey)
         let cleanup = remoteCleanup
         remoteCleanup = nil
-        Task { await cleanup?.stop() }
+        spawn { await cleanup?.stop() }
         lastError = nil
         lastSync = nil
         isCheckingAvailability = false
@@ -948,7 +971,7 @@ import Foundation
         defaults.set(true, forKey: Self.discardStateKey)
         do { try discardPreviousStateIfNeeded() }
         catch { lastError = localized("The previous sync state could not be removed.") }
-        Task { await old?.stop() }
+        spawn { await old?.stop() }
     }
 
     private func discardPreviousStateIfNeeded() throws {
@@ -1149,7 +1172,7 @@ import Foundation
         if !unknown.isEmpty || missingZone {
             fetching = true
             needsRecoveryFetch = true
-            Task { @MainActor [weak self] in
+            spawn { [weak self] in
                 guard let self, self.engine === engine, needsRecoveryFetch else { return }
                 await requestFetch()
             }
@@ -1173,7 +1196,7 @@ import Foundation
     /// `CKSyncEngine` asks for a batch when changes are added, and gets none while records are held; the comparisons add no change it already holds. So once a hold ends, the held changes go now.
     private func flushHeldChanges(on engine: any SyncEngineClient) {
         guard engine.pendingChanges.contains(where: { if case .saveRecord = $0 { true } else if case .deleteRecord = $0 { true } else { false } }) else { return }
-        Task { @MainActor [weak self] in
+        spawn { [weak self] in
             guard let self, self.engine === engine, canSendRecords, !awaitingZoneSave else { return }
             try? await guarded { try await engine.sendChanges() }
         }

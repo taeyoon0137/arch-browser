@@ -195,6 +195,8 @@ struct PageScript {
     std::string source;
     bool atDocumentEnd;
     bool mainFrameOnly;
+
+    bool operator==(const PageScript &) const = default;
 };
 
 std::vector<PageScript> ReadPageScripts(CefRefPtr<CefListValue> list) {
@@ -299,9 +301,13 @@ class HelperApp : public CefApp, public CefRenderProcessHandler {
 public:
     CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
 
+    // A browser's extra info holds its page scripts as they were when the browser was created. CEF can create another object for the same browser in a process that already has one, as when a reload or a same-site navigation commits in a new frame; that object takes the scripts of the one it replaces, which updates have kept current.
     void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra_info) override {
-        if (extra_info && extra_info->HasKey(kPageScriptsKey)) {
-            SetPageScripts(browser, ReadPageScripts(extra_info->GetList(kPageScriptsKey)));
+        auto current = std::find_if(pageScripts_.begin(), pageScripts_.end(), [&](const BrowserScripts &entry) { return entry.browser->GetIdentifier() == browser->GetIdentifier(); });
+        if (current != pageScripts_.end()) {
+            pageScripts_.push_back({browser, current->scripts, current->fromCreation});
+        } else if (extra_info && extra_info->HasKey(kPageScriptsKey)) {
+            pageScripts_.push_back({browser, ReadPageScripts(extra_info->GetList(kPageScriptsKey)), true});
         }
     }
 
@@ -333,6 +339,7 @@ public:
     }
 
     void OnContextReleased(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override {
+        std::erase_if(creationDocuments_, [&](const CreationDocument &document) { return document.context->IsSame(context); });
         std::erase_if(openers_, [&](const EndpointOpener &opener) { return opener.context->IsSame(context); });
         std::erase_if(endpoints_, [&](const WorldEndpoint &endpoint) { return endpoint.context->IsSame(context); });
     }
@@ -362,7 +369,9 @@ public:
             return true;
         }
         if (message->GetName() == kPageScriptsUpdate) {
-            SetPageScripts(browser, ReadPageScripts(arguments->GetList(0)));
+            std::vector<PageScript> scripts = ReadPageScripts(arguments->GetList(0));
+            RunMissedPageScripts(frame, scripts);
+            SetPageScripts(browser, std::move(scripts));
             return true;
         }
         if (message->GetName() == kPageScriptReply) {
@@ -380,9 +389,16 @@ public:
     }
 
 private:
-    // The page scripts of one browser in this process. During a cross-origin navigation, CEF can create a browser object before it destroys the old one with the same identifier, so the scripts belong to the object.
+    // The page scripts of one browser in this process. During a navigation, CEF can create a browser object before it destroys the old one with the same identifier, so the scripts belong to the object. `fromCreation` marks scripts from the browser's extra info that no update has replaced yet.
     struct BrowserScripts {
         CefRefPtr<CefBrowser> browser;
+        std::vector<PageScript> scripts;
+        bool fromCreation;
+    };
+
+    // A document that started with the scripts of its browser's extra info, which can be older than the browser's scripts: the browser sends the current ones to a new frame, but CEF does not deliver them before the frame's first document. Kept until an update comes or the document goes.
+    struct CreationDocument {
+        CefRefPtr<CefV8Context> context;
         std::vector<PageScript> scripts;
     };
 
@@ -399,14 +415,36 @@ private:
         CefRefPtr<CefV8Value> endpoint;
     };
 
+    // Sets the scripts of every object of the browser in this process, since an update can reach the object that a new one is replacing.
     void SetPageScripts(CefRefPtr<CefBrowser> browser, std::vector<PageScript> scripts) {
+        bool found = false;
         for (BrowserScripts &entry : pageScripts_) {
-            if (entry.browser->IsSame(browser)) {
-                entry.scripts = std::move(scripts);
-                return;
+            if (entry.browser->GetIdentifier() == browser->GetIdentifier()) {
+                entry.scripts = scripts;
+                entry.fromCreation = false;
+                found = found || entry.browser->IsSame(browser);
             }
         }
-        pageScripts_.push_back({browser, std::move(scripts)});
+        if (!found) {
+            pageScripts_.push_back({browser, std::move(scripts), false});
+        }
+    }
+
+    // Runs in the frame's current document the scripts of `scripts` that it missed because it started with its browser's older scripts from the extra info.
+    void RunMissedPageScripts(CefRefPtr<CefFrame> frame, const std::vector<PageScript> &scripts) {
+        CefRefPtr<CefV8Context> main = frame->GetV8Context();
+        auto document = main ? std::find_if(creationDocuments_.begin(), creationDocuments_.end(), [&](const CreationDocument &entry) { return entry.context->IsSame(main); })
+                             : creationDocuments_.end();
+        if (document == creationDocuments_.end()) {
+            return;
+        }
+        const std::vector<PageScript> ran = std::move(document->scripts);
+        creationDocuments_.erase(document);
+        for (const PageScript &script : scripts) {
+            if (std::find(ran.begin(), ran.end(), script) == ran.end()) {
+                RunPageScript(frame, script);
+            }
+        }
     }
 
     // Runs the browser's page scripts that apply to the frame in its new document, each in its world's context. A script can run code that creates another frame's context and runs these again, so the loop goes over its own copy.
@@ -416,21 +454,31 @@ private:
             return;
         }
         const std::vector<PageScript> scripts = found->scripts;
-        for (const PageScript &script : scripts) {
-            if (script.mainFrameOnly && !frame->IsMain()) {
-                continue;
+        if (found->fromCreation) {
+            if (CefRefPtr<CefV8Context> main = frame->GetV8Context()) {
+                creationDocuments_.push_back({main, scripts});
             }
-            CefRefPtr<CefV8Context> context = WorldContext(frame.get(), script.world);
-            if (!context || !context->Enter()) {
-                continue;
-            }
-            CefRefPtr<CefV8Value> endpoint = OpenEndpoint(context, script.world);
-            CefRefPtr<CefV8Value> function = EvaluateFunction(context, script.source);
-            if (endpoint && function) {
-                CallEndpoint(endpoint, "run", {function, CefV8Value::CreateBool(script.atDocumentEnd)});
-            }
-            context->Exit();
         }
+        for (const PageScript &script : scripts) {
+            RunPageScript(frame, script);
+        }
+    }
+
+    // Runs one page script in the frame's current document, in its world's context, unless it is for main frames only and the frame is not one.
+    void RunPageScript(CefRefPtr<CefFrame> frame, const PageScript &script) {
+        if (script.mainFrameOnly && !frame->IsMain()) {
+            return;
+        }
+        CefRefPtr<CefV8Context> context = WorldContext(frame.get(), script.world);
+        if (!context || !context->Enter()) {
+            return;
+        }
+        CefRefPtr<CefV8Value> endpoint = OpenEndpoint(context, script.world);
+        CefRefPtr<CefV8Value> function = EvaluateFunction(context, script.source);
+        if (endpoint && function) {
+            CallEndpoint(endpoint, "run", {function, CefV8Value::CreateBool(script.atDocumentEnd)});
+        }
+        context->Exit();
     }
 
     // Makes the opener of world endpoints in the document of `context`, which the caller entered. Returns it, or nullptr when the opener script fails.
@@ -501,6 +549,7 @@ private:
     }
 
     std::vector<BrowserScripts> pageScripts_;
+    std::vector<CreationDocument> creationDocuments_;
     // The endpoint openers and endpoints of the documents in this process, removed as their contexts go.
     std::vector<EndpointOpener> openers_;
     std::vector<WorldEndpoint> endpoints_;

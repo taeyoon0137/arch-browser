@@ -122,7 +122,7 @@ struct CommandPaletteView: View {
     }
 
     private var askAgentOffer: AskAgentOffer? {
-        windowModel.askAgentOffer(for: text, settings: aiSettings)
+        windowModel.askAgentOffer(for: text)
     }
 
     /// The live agent sessions whose titles contain the text, ignoring case, to show in the panel.
@@ -198,7 +198,7 @@ struct CommandPaletteView: View {
             installFromWebStore(id, fromPage: false)
         case .askAgent(let offer):
             windowModel.dismissCommandPalette()
-            windowModel.askAgent(offer, settings: aiSettings)
+            windowModel.askAgent(offer)
         case .agentSession(let agentSession):
             windowModel.dismissCommandPalette()
             windowModel.showAgentSession(agentSession.id)
@@ -574,7 +574,7 @@ struct PaletteWebStoreRows: Equatable {
     private let url: URL?
     private let sharedTitle: String?
 
-    init?(text: String, canRunSession: Bool, context: @autoclosure () -> AgentComposerContext, allowsAI: (URL) -> Bool) {
+    init?(text: String, canRunSession: Bool, context: @autoclosure () -> AgentComposerContext) {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canRunSession, task.split(whereSeparator: \.isWhitespace).count >= 2 else { return nil }
         self.task = task
@@ -584,16 +584,16 @@ struct PaletteWebStoreRows: Equatable {
         tabID = context.tab?.id
         documentID = context.tab?.documentID
         url = context.tab?.url
-        sharedTitle = context.attachableTab(allowsAI: allowsAI)?.title
+        sharedTitle = context.attachableTab?.title
     }
 
     var title: String { localized("Ask Agent: \u{201C}\(task)\u{201D}") }
     var sharingDetail: String { sharedTitle.map { localized("Shares \($0)") } ?? localized("No page shared") }
 
-    func matches(_ context: AgentComposerContext, allowsAI: (URL) -> Bool) -> Bool {
+    func matches(_ context: AgentComposerContext) -> Bool {
         context.personaID == personaID && context.spaceID == spaceID && context.tab?.id == tabID &&
             context.tab?.documentID == documentID && context.tab?.url == url &&
-            (context.attachableTab(allowsAI: allowsAI) != nil) == (sharedTitle != nil)
+            (context.attachableTab != nil) == (sharedTitle != nil)
     }
 }
 

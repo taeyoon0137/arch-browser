@@ -124,7 +124,10 @@ final class AgentRunToolContext {
         }
         var tools = given
         tools.actingIsCurrent = { self.scope.isCurrent() }
-        let result = await tools.run(call, for: client, state: state).result
+        let outcome = await tools.run(call, for: client, state: state)
+        // A run keeps no activity record of its own calls here, so what waits for the record runs once the result is in hand.
+        outcome.afterRecord?()
+        let result = outcome.result
         guard scope.isCurrent() else { state.cancelCalls(); return AgentToolHost.ended.result }
         if result.status == .ok, tool.toolClass != .reads {
             // open_tab registers its initial document before waiting for the page to load.

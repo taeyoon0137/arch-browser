@@ -75,6 +75,7 @@ import Testing
         var nextFetch: [SyncEvent] = []
         var server: [String: CKRecord] = [:]
         var now = Date(timeIntervalSinceReferenceDate: 100_000)
+        let debounce = ManualDebounce()
         init() { defaults = UserDefaults(suiteName: suite)!; makeController() }
         func makeController() {
             controller = SyncController(sidebar: state, plugins: state, directory: directory, defaults: defaults,
@@ -87,7 +88,8 @@ import Testing
                         for row in batch.records { self?.server[row.recordID.recordName] = row }
                         for name in batch.deletedRecordNames { self?.server[name] = nil }
                     }
-                }, now: { [weak self] in self?.now ?? .distantPast }, remoteDebounce: .milliseconds(5), remoteDeviceName: { "Desk" })
+                }, now: { [weak self] in self?.now ?? .distantPast }, remoteDebounce: .milliseconds(5),
+                   sleep: { [debounce] _ in try await debounce.sleep() }, remoteDeviceName: { "Desk" })
         }
         var mirror: SyncMirror { SyncMirror.read(from: directory.appendingPathComponent(SyncMirror.fileName), database: database) }
         func start() async throws -> FakeSyncEngine {
@@ -171,10 +173,15 @@ import Testing
             result.modifiedAt = now
             return result
         }
-        func waitUntil(_ condition: () -> Bool) async {
-            // Generous, since the full parallel run can hold the main actor for seconds; a met condition returns at once.
-            let deadline = ContinuousClock.now + .seconds(30)
-            while !condition() && ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        /// Waits until the tasks the controller started have ended.
+        func settle() async { await controller.waitUntilIdle() }
+        /// Ends the pending remote tabs debounce and waits for what it starts.
+        func endDebounce() async {
+            let pending = controller.remoteDebounceTask
+            debounce.open()
+            await pending?.value
+            debounce.close()
+            await settle()
         }
         func clean() {
             controller?.applicationWillTerminate()
@@ -407,15 +414,16 @@ import Testing
         func ownRows() -> [SyncRecord] {
             f.server.values.compactMap(SyncCloudKitRecords.syncRecord(from:)).filter { RemoteTabsRecords.owns($0, deviceID: own) }
         }
-        await f.waitUntil { !ownRows().isEmpty }
+        await f.endDebounce()
         #expect(!ownRows().isEmpty && f.state.remoteTabGroups.count == 1)
         f.state.onShowRemoteTabsChange?(false)
-        await f.waitUntil { ownRows().isEmpty }
+        await f.settle()
         #expect(!f.controller.showRemoteTabs && f.state.remoteTabGroups.isEmpty && ownRows().isEmpty)
         #expect(otherRows.allSatisfy { f.server[$0.recordName] != nil })
         let fetches = engine.fetchCount
         f.controller.setShowRemoteTabs(true)
-        await f.waitUntil { engine.fetchCount > fetches && !ownRows().isEmpty }
+        await f.settle()
+        await f.endDebounce()
         #expect(engine.fetchCount > fetches && !ownRows().isEmpty)
         #expect(f.state.remoteTabGroups.count == 1)
         #expect(!engine.batches.contains { batch in batch.deletedRecordNames.contains { name in otherRows.contains { $0.recordName == name } } })
@@ -428,7 +436,7 @@ import Testing
         let fetches = engine.fetchCount
         f.controller.setShowRemoteTabs(true)
         f.controller.setShowRemoteTabs(false)
-        await f.waitUntil { engine.fetchCount > fetches && f.controller.canSendRecords }
+        await f.settle()
         #expect(engine.fetchCount > fetches && f.controller.canSendRecords)
         #expect(!f.controller.showRemoteTabs && !f.state.showRemoteTabs)
         f.edit(.settings, value: "dark", id: UUID())

@@ -1,4 +1,4 @@
-// A task started in a private window (docs/agents.md, Private windows): it runs in that window's private session, opens its agent tabs there, reaches that session's tabs and no Persona's, and nothing of it reaches the disk. A Persona's session never reaches the private window's tabs or conversations.
+// A task started in a private window (docs/agents.md, Private windows): it runs in that window's private session, opens its agent tabs there, reaches that session's tabs always and, besides, what its tab range names from the Persona and space the window was opened from, and nothing of it reaches the disk. A Persona's session never reaches the private window's tabs or conversations.
 import AgentControl
 import AI
 import Foundation
@@ -44,8 +44,8 @@ import Testing
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
         let setup = Setup(harness.host)
-        // Every Persona as the range still reaches only the private window's tabs.
-        let (session, tools) = try await start(service, harness, privateID: setup.privateID, range: .allPersonas)
+        // With no Persona recorded as the window's origin, a space range reaches only the private window's tabs.
+        let (session, tools) = try await start(service, harness, privateID: setup.privateID, range: .space)
         #expect(session.isPrivate && session.privateSessionID == setup.privateID)
         #expect(session.personaID == setup.privateID && session.spaceID == setup.privateID)
         #expect(service.place(of: session) == AgentService.privateWindowPlace)
@@ -67,6 +67,84 @@ import Testing
 
         let info = await tools.run(AgentToolCall(name: "session_info", arguments: [:]))
         #expect(info.text.contains("private window") && info.structured?["private"] == .bool(true))
+
+        // A space range holds no place a hook runs in, so create_hook without places fails before any card or change.
+        let manager = FakeHookManager()
+        service.hookRegistrar = manager
+        let hook = await tools.run(AgentToolCall(name: "create_hook", arguments: ["name": "Log", "event": "tabOpened", "script": "x"]))
+        #expect(hook.code == AgentRule.p17.rawValue && manager.calls.isEmpty && service.approvals.pending.isEmpty)
+    }
+
+    @Test(arguments: [AgentTabRange.space, .persona])
+    func aPrivateWindowsTaskReachesThePersonaItWasOpenedFrom(_ range: AgentTabRange) async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let setup = Setup(harness.host)
+        let persona = FakeHost.defaultPersona.id
+        let spaces = harness.host.spaces(in: persona)
+        try #require(spaces.count > 1)
+        let home = spaces[0], reading = spaces[1]
+        let elsewhere = AgentTabInfo(id: UUID(), spaceID: reading.id, title: "Reading", url: URL(string: "https://reading.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs.append(elsewhere)
+        harness.host.userTabIDs.insert(elsewhere.id)
+        harness.host.userTabPersonas[elsewhere.id] = persona
+        harness.host.privateOrigins[setup.privateID] = (persona, home.id)
+        let (session, tools) = try await start(service, harness, privateID: setup.privateID, range: range)
+        #expect(session.personaID == setup.privateID)
+        // The space range reaches the space the window was opened from; the Persona range, that Persona.
+        let expected: Set<UUID> = range == .space ? [setup.privateTab.id, setup.personaTab.id] : [setup.privateTab.id, setup.personaTab.id, elsewhere.id]
+        #expect(Set(service.userTabsInRange(of: session).map(\.id)) == expected)
+        let all = await tools.run(AgentToolCall(name: "list_tabs", arguments: ["scope": "all"]))
+        #expect(all.status == .ok && all.text.contains("private.example") && all.text.contains("mail.example"))
+        #expect(all.text.contains("reading.example") == (range == .persona))
+        let listed = await tools.run(AgentToolCall(name: "list_spaces", arguments: [:]))
+        #expect(listed.status == .ok && listed.text.contains(home.name))
+        // create_hook without places runs in the range: the origin space, or the origin Persona.
+        let manager = FakeHookManager()
+        service.hookRegistrar = manager
+        #expect(await tools.run(AgentToolCall(name: "create_hook", arguments: ["name": "Log", "event": "tabOpened", "script": "x"])).status == .ok)
+        #expect(manager.changes.last?.scope == (range == .space ? .places([.space(home.id)]) : .places([.persona(persona)])))
+    }
+
+    /// A space range whose window was opened from no space reaches no Persona tab, not every tab without a space.
+    @Test func aSpaceRangeWithoutAnOriginSpaceReachesOnlyThePrivateWindow() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let setup = Setup(harness.host)
+        let loose = AgentTabInfo(id: UUID(), spaceID: nil, title: "Small", url: URL(string: "https://small.example/"), isLoading: false, engine: .webKit)
+        harness.host.tabs.append(loose)
+        harness.host.userTabIDs.insert(loose.id)
+        harness.host.userTabPersonas[loose.id] = FakeHost.defaultPersona.id
+        harness.host.privateOrigins[setup.privateID] = (FakeHost.defaultPersona.id, nil)
+        let (session, tools) = try await start(service, harness, privateID: setup.privateID, range: .space)
+        #expect(service.userTabsInRange(of: session).map(\.id) == [setup.privateTab.id])
+        let all = await tools.run(AgentToolCall(name: "list_tabs", arguments: ["scope": "all"]))
+        #expect(all.text.contains("private.example") && !all.text.contains("small.example") && !all.text.contains("mail.example"))
+    }
+
+    @Test func aPrivateWindowsTaskWithAllPersonasAlsoReachesThePersonas() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let setup = Setup(harness.host)
+        // All Personas needs no recorded origin.
+        let (session, tools) = try await start(service, harness, privateID: setup.privateID, range: .allPersonas)
+        let all = await tools.run(AgentToolCall(name: "list_tabs", arguments: ["scope": "all"]))
+        #expect(all.status == .ok && all.text.contains("private.example") && all.text.contains("mail.example"))
+        #expect(Set(service.userTabsInRange(of: session).map(\.id)) == [setup.privateTab.id, setup.personaTab.id])
+        let spaces = await tools.run(AgentToolCall(name: "list_spaces", arguments: [:]))
+        let home = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        #expect(spaces.status == .ok && spaces.text.contains(home.name))
+        // Without a space, open_tab still opens in the private window.
+        #expect(await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://docs.example/"])).status == .ok)
+        #expect(harness.host.openedOwners.last?.privateSessionID == setup.privateID)
+        // create_hook without places runs in the whole range: every Persona.
+        let manager = FakeHookManager()
+        service.hookRegistrar = manager
+        #expect(await tools.run(AgentToolCall(name: "create_hook", arguments: ["name": "Log", "event": "tabOpened", "script": "x"])).status == .ok)
+        #expect(manager.changes.last?.scope != nil && manager.changes.last?.scope != .places([]))
     }
 
     @Test func aPersonasSessionNeverReachesThePrivateWindow() async throws {

@@ -335,6 +335,7 @@ import Testing
         input.sendsNothing = false
         fixture.state.inputTabs.insert(fixture.tabID)
         async let waiting = fixture.call("click", ["tab": "t1", "ref": go])
+        // Checks that no input goes during this period while the tab's other input still runs.
         try await Task.sleep(for: .milliseconds(300))
         #expect(input.calls.count == 2)
         fixture.state.inputTabs.remove(fixture.tabID)
@@ -353,12 +354,13 @@ import Testing
         let point = try await center(of: "go", in: fixture)
         try await clearLog(fixture)
         try input.click(at: point, count: 1, modifiers: [])
+        // Checks that no click reaches the page during this period.
         try await Task.sleep(for: .milliseconds(200))
         #expect(try await log(fixture).filter { $0.type == "click" }.isEmpty)
         fixture.toolHost.tab(fixture.tabID, of: fixture.grant.id, didReport: .takenOver, state: fixture.state)
         try input.click(at: point, count: 1, modifiers: [])
         var clicks: [Logged] = []
-        for _ in 0..<40 where clicks.isEmpty {
+        for _ in 0..<600 where clicks.isEmpty {
             try await Task.sleep(for: .milliseconds(50))
             clicks = try await log(fixture).filter { $0.type == "click" }
         }

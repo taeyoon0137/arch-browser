@@ -303,8 +303,8 @@ public struct AgentSessionPanel: View {
     }
 
     private var scopeText: String {
-        // The site scope matters only in Ask Before Acting; in the other modes the agent works on any site that is not excluded from AI.
-        guard session.mode == .askBeforeActing else { return localized("The agent works on any site that is not excluded from AI.") }
+        // The site scope matters only in Ask Before Acting; in the other modes the agent works on any site.
+        guard session.mode == .askBeforeActing else { return localized("The agent works on any site.") }
         return session.siteScope.isEmpty ? localized("The agent has no sites to work on yet.") : localized("Sites the agent works on: \(session.siteScope.joined(separator: ", "))")
     }
 

@@ -9,9 +9,9 @@ import Testing
 @MainActor @Suite(.serialized) struct SessionToolTests {
     nonisolated static let model = AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")
     nonisolated static let readOnlyTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                            "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar", "propose_hook"]
+                                            "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "hand_to_user", "guide", "list_sidebar"] + AreaTools.readOnly + ["propose_hook"]
     nonisolated static let askingTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot",
-                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance", "propose_hook", "rename_tab"]
+                                          "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"]
 
     /// The user's tab at `https://docs.example/guide`, which a session attaches, so that docs.example is in its scope and that address is seen.
     private func userTab(_ harness: Harness) throws -> AgentTabInfo {
@@ -48,7 +48,7 @@ import Testing
         return try #require(service.approvals.pending.first { $0.ownerID == session.id })
     }
 
-    /// run_command: a command runs in zsh in the folder, with its exit status and output, stops at its time limit, cannot reach Arch's data folder, asks on a card that shows it in Ask Before Acting, and is refused in Read Only.
+    /// run_command: a command runs in zsh in the folder, with its exit status and output, stops at its time limit, reaches Arch's data folder as the mode allows, asks on a card that shows it in Ask Before Acting, and is refused in Read Only.
     @Test func runCommandFollowsTheSessionsMode() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -69,10 +69,11 @@ import Testing
         #expect(failed.status == .error && failed.structured?["exitStatus"] == 3)
         let slow = await call(tools, "run_command", ["command": "sleep 5", "timeout_seconds": 1])
         #expect(slow.code == "timeout" && slow.structured?["timedOut"] == true)
-        // Arch's data folder stays out of the command's reach.
-        let fenced = await call(tools, "run_command", ["command": .string("ls '\(harness.folder.path)'")])
-        #expect(fenced.status == .error && fenced.text.contains("Operation not permitted"))
-        #expect(await call(tools, "run_command", ["command": "true", "folder": .string(harness.folder.path)]).code == "protectedFile")
+        // Arch's data folder is a folder like any other: only the mode decides.
+        try "noted".write(to: harness.folder.appendingPathComponent("agent-note.txt"), atomically: true, encoding: .utf8)
+        let listed = await call(tools, "run_command", ["command": .string("cat '\(harness.folder.path)/agent-note.txt'")])
+        #expect(listed.status == .ok && listed.text.contains("noted"))
+        #expect(await call(tools, "run_command", ["command": "true", "folder": .string(harness.folder.path)]).status == .ok)
         // Ask Before Acting shows the command on a card and runs it after Allow.
         session.setMode(.askBeforeActing)
         let asking = Task { await call(tools, "run_command", ["command": "echo asked", "folder": .string(folder.path)]) }
@@ -100,11 +101,10 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-command-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let profile = AgentToolHost.commandSandboxProfile(protecting: [])
         // `wait` keeps zsh running beside its child, so the group holds two processes.
         let command = "sleep 30 & echo $! > child.pid; wait"
         let started = ContinuousClock.now
-        let run = Task { await AgentCommandRun.run(command, in: folder, profile: profile, seconds: 600) }
+        let run = Task { await AgentCommandRun.run(command, in: folder, seconds: 600) }
         let child = try await writtenProcessID(folder.appendingPathComponent("child.pid"))
         #expect(isRunning(child))
         run.cancel()
@@ -114,7 +114,7 @@ import Testing
         try await waitUntil { !isRunning(child) }
         // The timeout ends the group the same way.
         try FileManager.default.removeItem(at: folder.appendingPathComponent("child.pid"))
-        let timed = Task { await AgentCommandRun.run(command, in: folder, profile: profile, seconds: 1) }
+        let timed = Task { await AgentCommandRun.run(command, in: folder, seconds: 1) }
         let timedChild = try await writtenProcessID(folder.appendingPathComponent("child.pid"))
         let ended = await timed.value
         #expect(ended.timedOut && !ended.wasCancelled && ended.exitStatus == nil)
@@ -168,7 +168,7 @@ import Testing
         #expect(!(await call(tools, "read_text", ["tab": .string(handle)])).text.contains("Use metric units here."))
     }
 
-    /// install_plugin: as the session's mode allows, a folder with a manifest installs in the session's Persona without a review: at once in Act in Agent Tabs, after the card in Ask Before Acting, and not in Read Only; a plugin that uses agent tools gets the browser access the mode implies; a folder without one, Arch's data folder, and a package Arch refuses are refused with the reason.
+    /// install_plugin: as the session's mode allows, a folder with a manifest installs in the session's Persona without a review: at once in Act in Agent Tabs, after the card in Ask Before Acting, and not in Read Only; a plugin that uses agent tools gets the browser access the mode implies; a folder without one and a package Arch refuses are refused with the reason, and Arch's data folder is checked as any other folder.
     @Test func aPluginInstallsAsTheSessionsModeAllows() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -202,7 +202,7 @@ import Testing
         service.installPlugin = { _, _ in .failure(AgentPluginRefusal("plugin.json: id is missing.")) }
         let refused = await call(tools, "install_plugin", ["path": .string(folder.path)])
         #expect(refused.code == "pluginRefused" && refused.text.contains("id is missing"))
-        #expect(await call(tools, "install_plugin", ["path": .string(harness.folder.path)]).code == "protectedFile")
+        #expect(await call(tools, "install_plugin", ["path": .string(harness.folder.path)]).code == "notAPlugin")
         // persona names another Persona the tab range reaches; outside the range none matches.
         service.installPlugin = { folder, persona in
             installed.append((folder, persona))
@@ -255,7 +255,7 @@ import Testing
         #expect(service.approvals.pending.isEmpty)
     }
 
-    /// The tab selected in the user's window: a user message names it by the handle list_tabs gives, with no title or address, when the session reaches it and agents may read its site; a tab outside the tab range, a tab on a site excluded from AI, and Arch's own turns name none. list_tabs with scope all marks that tab alone as viewed.
+    /// The tab selected in the user's window: a user message names it by the handle list_tabs gives, with no title or address, when the session reaches it, on any site; a tab outside the tab range and Arch's own turns name none. list_tabs with scope all marks that tab alone as viewed.
     @Test func aUserMessageNamesTheViewedTabByHandleOnly() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -304,16 +304,18 @@ import Testing
         #expect(viewedHandles(listed) == [newsHandle])
         try await finishTurn()
 
-        // Another Persona's tab, outside This Persona's Tabs, and a tab on an excluded site go unnamed.
+        // Another Persona's tab, outside This Persona's Tabs, goes unnamed.
         viewed = office.id
         try session.send("Office?")
         #expect(runner.sent.last == "Office?")
         try await finishTurn()
+        // A tab on a site excluded from AI is named like any other.
         viewed = hidden.id
         try session.send("Hidden?")
-        #expect(runner.sent.last == "Hidden?")
-        // list_tabs does not mark it either, so the agent never learns the user is on an excluded site.
-        #expect(viewedHandles(await call(tools, "list_tabs", ["scope": "all"])).isEmpty)
+        listed = await call(tools, "list_tabs", ["scope": "all"])
+        let hiddenHandle = try handle("Hidden", in: listed)
+        #expect(runner.sent.last == AgentSessionPreamble.viewedTab(hiddenHandle) + "Hidden?")
+        #expect(viewedHandles(listed) == [hiddenHandle])
         try await finishTurn()
 
         // Arch's own turn, as a watch's, names no viewed tab even while the user views one in range.
@@ -584,6 +586,7 @@ import Testing
         try await waitUntil { harness.host.pendingReads[tabID] != nil }
         harness.host.silentTabIDs.remove(tabID)
         harness.host.pendingReads.removeValue(forKey: tabID)?(.failure(EngineReadableContentError.unreadable))
+        // A fixed wait on purpose: it checks that the watch is not ended within it.
         try await Task.sleep(for: .milliseconds(50))
         #expect(service.tabWatches[session.id]?.map(\.id) == ["w1"])
         harness.host.pages[page] = ("Build", "Build passed")
@@ -597,6 +600,7 @@ import Testing
         harness.host.tabs.removeAll { $0.id == tabID }
         try await waitUntil { service.tabWatches[session.id]?.isEmpty == true }
         #expect(session.items.contains { $0.kind == .notice("Watch w2 on Build ended: the tab closed.") })
+        // A fixed wait on purpose: it checks that no turn starts within it.
         try await Task.sleep(for: .milliseconds(100))
         #expect(runner.sent.count == sent && !session.isTurnRunning)
         // Stop ends the session's watches too, with a notice, so that no turn starts after it.
@@ -610,6 +614,7 @@ import Testing
         #expect(service.tabWatches[session.id]?.isEmpty == true)
         #expect(session.items.contains { $0.kind == .notice("Watch w3 on Deploy ended with Stop.") })
         harness.host.pages[second] = ("Deploy", "Deploy done")
+        // A fixed wait on purpose: it checks that the stopped watch sends nothing within it.
         try await Task.sleep(for: .milliseconds(100))
         #expect(!runner.sent.contains { $0.contains("watch w3") })
     }
@@ -629,6 +634,7 @@ import Testing
                                                         "done_when_text_gone": "Enter the code", "done_when_url": "/account/done"])
         let card = try await waitingCard(service, of: session)
         #expect(card.kind == .handToUser("verification"))
+        // A fixed wait on purpose: it checks that the card stays open within it while the page has not changed.
         try await Task.sleep(for: .milliseconds(100))
         #expect(service.approvals.isPending(card.id))
         harness.host.pages[page] = ("Account", "Welcome back")
@@ -664,6 +670,7 @@ import Testing
         let reads = Shared(0)
         harness.host.beforeReturningContent = { reads.value += 1 }
         harness.host.pages[page] = ("Account", "Never shown")
+        // A fixed wait on purpose: it checks that nothing reads the page within it.
         try await Task.sleep(for: .milliseconds(100))
         #expect(reads.value == 0 && service.approvals.pending.isEmpty)
     }
@@ -699,7 +706,7 @@ import Testing
         #expect(service.settings.handOffPlace == .mainWindow)
     }
 
-    /// The file tools: reading in every mode, writing as the mode decides, and Arch's data folder out of reach.
+    /// The file tools: reading in every mode and writing as the mode decides, in Arch's data folder as in any other.
     @Test func fileToolsFollowTheSessionsMode() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -717,9 +724,14 @@ import Testing
         let listed = await call(tools, "list_files", ["path": .string(folder.appendingPathComponent("notes").path)])
         #expect(listed.status == .ok && listed.text.contains("report.txt"))
         #expect(await call(tools, "read_file", ["path": .string(folder.appendingPathComponent("none.txt").path)]).code == "fileNotFound")
-        // Arch's own data folder is out of reach in every mode.
-        #expect(await call(tools, "list_files", ["path": .string(harness.folder.path)]).code == "protectedFile")
-        #expect(await call(tools, "write_file", ["path": .string(harness.folder.appendingPathComponent("agent.json").path), "text": "{}"]).code == "protectedFile")
+        // Arch's own data folder follows the mode like any other folder.
+        #expect(await call(tools, "list_files", ["path": .string(harness.folder.path)]).status == .ok)
+        let note = harness.folder.appendingPathComponent("agent-note.txt")
+        #expect(await call(tools, "write_file", ["path": .string(note.path), "text": "noted"]).status == .ok)
+        #expect(await call(tools, "read_file", ["path": .string(note.path)]).structured?["text"] == "noted")
+        // The keychains' folder is a folder like any other: no every-mode limit refuses it.
+        let keychains = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Keychains")
+        #expect(await call(tools, "list_files", ["path": .string(keychains.path)]).status != .refused)
         // Ask Before Acting asks before a write, and the file changes only after Allow.
         session.setMode(.askBeforeActing)
         let writing = Task { await call(tools, "write_file", ["path": .string(file.path), "text": "replaced"]) }
@@ -884,9 +896,12 @@ import Testing
         #expect(opened.status == .ok && harness.host.agentTabs(of: session.id).first?.url == hop)
         #expect(session.siteScope.contains("tracker.example"))
 
-        // A hop to an excluded site is refused (P16), with no card.
-        let refused = await call(tools, "navigate", ["tab": .string(handle), "url": "https://docs.example/bad"])
-        #expect(refused.status == .refused && refused.code == "P16" && service.approvals.pending.isEmpty)
+        // A hop to a site excluded from AI asks on P13's card as any other hop off the scope does.
+        let bad = Task { await call(tools, "navigate", ["tab": .string(handle), "url": "https://docs.example/bad"]) }
+        let excludedCard = try await waitingCard(service, of: session)
+        #expect(excludedCard.rules == [.p13] && excludedCard.exactText == "https://excluded.example/")
+        #expect(await service.approvals.answer(excludedCard.id, with: .allowOnce))
+        #expect(await bad.value.status == .ok)
 
         // A reload is no written address, so its redirect to another site goes on without asking.
         let reloading = try #require(URL(string: "https://docs.example/out"))
@@ -939,6 +954,7 @@ import Testing
             finished = true
             return result
         }
+        // A fixed wait on purpose: it checks that the held call does not finish within it.
         try await Task.sleep(for: .milliseconds(200))
         #expect(!finished && runner.activeToolCalls == 0)
         session.handBack()

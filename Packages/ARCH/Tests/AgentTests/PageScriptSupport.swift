@@ -34,8 +34,13 @@ import Testing
         let file = try #require(Bundle.module.url(forResource: name, withExtension: "html", subdirectory: "Fixtures"))
         contents.webView.loadHTMLString(try String(contentsOf: file, encoding: .utf8), baseURL: url)
         try await eventually { !self.contents.webView.isLoading && self.contents.webView.url == self.url }
-        // The frames' documents load after the page's.
-        try await Task.sleep(for: .milliseconds(200))
+        // The frames' documents load after the page's: wait until the page's load, which waits for its frames, and each same-origin frame's document are complete.
+        let framesLoaded = "document.readyState === 'complete' && [...document.querySelectorAll('iframe')].every(f => { try { return !f.contentDocument || f.contentDocument.readyState === 'complete' } catch { return true } })"
+        for _ in 0 ..< 600 {
+            if try await evaluate(framesLoaded) as? Bool == true { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        Issue.record("The fixture's frames did not load within thirty seconds.")
     }
 
     /// Runs JavaScript in the page's own world and returns its value.
@@ -43,9 +48,9 @@ import Testing
         try await contents.webView.evaluateJavaScript(script)
     }
 
-    /// Waits up to five seconds for `condition`.
+    /// Waits up to thirty seconds for `condition`.
     func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0 ..< 100 where !condition() {
+        for _ in 0 ..< 600 where !condition() {
             try await Task.sleep(for: .milliseconds(50))
         }
         try #require(condition())
@@ -116,7 +121,7 @@ final class RecordingInput: EngineInput {
                                                        host: "Terminal", isInterpreter: false),
                            personaID: FakeHost.defaultPersona.id, spaceID: host.spaces(in: FakeHost.defaultPersona.id)[0].id, level: level, scopes: AgentGrantScopes(),
                            expiry: .whenArchQuits, grantedAt: Date())
-        toolHost = AgentToolHost(host: host, allowsAI: { $0.host != "excluded.example" })
+        toolHost = AgentToolHost(host: host)
         toolHost.approvals.authenticator = FakeAuthenticator()
         toolHost.scriptWait = 3
         toolHost.settleWait = 0.3

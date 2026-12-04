@@ -124,6 +124,7 @@ import Testing
         var engines: [FakeSyncEngine] = []
         var server: [String: CKRecord] = [:]
         var offline = false
+        let debounce = ManualDebounce()
         var controller: SyncController!
 
         init() {
@@ -146,16 +147,23 @@ import Testing
                         for record in batch.records { self?.server[record.recordID.recordName] = record }
                         for name in batch.deletedRecordNames { self?.server[name] = nil }
                     }
-                }, now: { [weak self] in self?.now ?? .distantPast }, remoteDebounce: .milliseconds(50), remoteDeviceName: { "Desk" })
+                }, now: { [weak self] in self?.now ?? .distantPast }, remoteDebounce: .milliseconds(50),
+                sleep: { [debounce] _ in try await debounce.sleep() }, remoteDeviceName: { "Desk" })
         }
         func start() async throws {
             await controller.setEnabled(true)
             try await engines.last?.sendChanges()
         }
         var remoteRecords: [SyncRecord] { server.values.compactMap(SyncCloudKitRecords.syncRecord(from:)).filter { $0.recordType == .remoteTabs } }
-        func waitUntil(_ condition: () -> Bool) async {
-            let deadline = ContinuousClock.now + .seconds(3)
-            while !condition() && ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        /// Waits until the tasks the controller started have ended.
+        func settle() async { await controller.waitUntilIdle() }
+        /// Ends `task`'s debounce, by default the pending one, and waits for what it starts.
+        func endDebounce(_ task: Task<Void, Never>?? = nil) async {
+            let pending = task ?? controller.remoteDebounceTask
+            debounce.open()
+            await pending?.value
+            debounce.close()
+            await settle()
         }
         func clean() async {
             await controller.setEnabled(false)
@@ -167,14 +175,14 @@ import Testing
     @Test func defaultsOnDebouncesLatestSnapshotAndNoOpSavesDoNotDelayIt() async throws {
         let f = Fixture()
         try await f.start()
+        await f.settle()
         #expect(f.controller.showRemoteTabs && f.remoteRecords.isEmpty)
         f.sidebar.title = "Latest"
         try f.sidebar.saveNow().get()
-        let deadline = ContinuousClock.now + .seconds(3)
-        while f.remoteRecords.isEmpty && ContinuousClock.now < deadline {
-            try f.sidebar.saveNow().get()
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        let pending = try #require(f.controller.remoteDebounceTask)
+        for _ in 0..<3 { try f.sidebar.saveNow().get() }
+        #expect(f.controller.remoteDebounceTask == pending)
+        await f.endDebounce()
         #expect(f.remoteRecords.count == 1)
         let groups = RemoteTabsRecords.groups(from: f.remoteRecords, excluding: UUID().uuidString, at: f.now)
         #expect(groups.first?.tabs.first?.title == "Latest")
@@ -189,11 +197,13 @@ import Testing
             f.server[row.recordName] = SyncCloudKitRecords.ckRecord(from: row)
         }
         try await f.start()
-        await f.waitUntil { f.remoteRecords.count == 2 }
+        await f.endDebounce()
+        #expect(f.remoteRecords.count == 2)
         #expect(f.sidebar.remoteTabGroups.count == 1 && f.sidebar.remoteTabGroups.first?.deviceName == "Laptop")
         f.sidebar.hasTabs = false
         try f.sidebar.saveNow().get()
-        await f.waitUntil { f.remoteRecords.count == 1 }
+        await f.endDebounce()
+        #expect(f.remoteRecords.count == 1)
         #expect(f.remoteRecords.first?[.deviceID] == .text(other))
         await f.clean()
     }
@@ -201,13 +211,17 @@ import Testing
     @Test func switchCancelsDebounceDeletesPublicationAndPersistsLocally() async throws {
         let f = Fixture()
         try await f.start()
+        let pending = try #require(f.controller.remoteDebounceTask)
         f.controller.setShowRemoteTabs(false)
-        try await Task.sleep(for: .milliseconds(80))
+        await f.endDebounce(pending)
         #expect(f.remoteRecords.isEmpty && !f.sidebar.showRemoteTabs)
         f.controller.setShowRemoteTabs(true)
-        await f.waitUntil { f.remoteRecords.count == 1 }
+        await f.settle()
+        await f.endDebounce()
+        #expect(f.remoteRecords.count == 1)
         f.sidebar.onShowRemoteTabsChange?(false)
-        await f.waitUntil { f.remoteRecords.isEmpty }
+        await f.settle()
+        #expect(f.remoteRecords.isEmpty)
         #expect(!f.controller.showRemoteTabs && f.sidebar.remoteTabGroups.isEmpty)
         #expect(f.defaults.object(forKey: SyncController.showRemoteTabsKey) as? Bool == false)
         await f.clean()
@@ -220,12 +234,13 @@ import Testing
             f.server[row.recordName] = SyncCloudKitRecords.ckRecord(from: row)
         }
         try await f.start()
-        await f.waitUntil { f.remoteRecords.count == 2 }
+        await f.endDebounce()
+        #expect(f.remoteRecords.count == 2)
         let own = f.defaults.string(forKey: SyncController.remoteDeviceIDKey)!
         let original = try #require(f.remoteRecords.first { $0[.deviceID] == .text(own) })
         f.now.addTimeInterval(RemoteTabsRecords.heartbeatInterval)
         f.controller.refreshRemoteTabsLiveness()
-        await f.waitUntil { f.remoteRecords.first { $0[.deviceID] == .text(own) }?.modifiedAt == f.now }
+        await f.settle()
         let refreshed = try #require(f.remoteRecords.first { $0[.deviceID] == .text(own) })
         #expect(refreshed.fields == original.fields && refreshed.modifiedAt > original.modifiedAt)
         f.now.addTimeInterval(RemoteTabsRecords.lifetime)
@@ -237,18 +252,18 @@ import Testing
     @Test func debounceExpiringDuringFailedFetchSendsWhenFetchCompletes() async throws {
         let f = Fixture()
         try await f.start()
-        await f.waitUntil { f.remoteRecords.count == 1 }
+        await f.endDebounce()
+        #expect(f.remoteRecords.count == 1)
         f.offline = true
         await f.controller.refresh()
         f.sidebar.title = "After the fetch"
         try f.sidebar.saveNow().get()
-        try await Task.sleep(for: .milliseconds(80))
+        #expect(f.controller.remoteDebounceTask != nil)
+        await f.endDebounce()
         #expect(RemoteTabsRecords.groups(from: f.remoteRecords, excluding: UUID().uuidString, at: f.now).first?.tabs.first?.title == "First")
         f.offline = false
         await f.controller.refresh()
-        await f.waitUntil {
-            RemoteTabsRecords.groups(from: f.remoteRecords, excluding: UUID().uuidString, at: f.now).first?.tabs.first?.title == "After the fetch"
-        }
+        await f.settle()
         #expect(RemoteTabsRecords.groups(from: f.remoteRecords, excluding: UUID().uuidString, at: f.now).first?.tabs.first?.title == "After the fetch")
         await f.clean()
     }
@@ -264,7 +279,7 @@ import Testing
             f.controller.setShowRemoteTabs(false)
             #expect(f.defaults.bool(forKey: SyncController.remoteCleanupKey))
         }
-        await f.waitUntil { hid && engine.batches.contains { !$0.deletedRecordNames.isEmpty } }
+        await f.endDebounce()
         #expect(hid && engine.batches.contains { !$0.deletedRecordNames.isEmpty })
         #expect(f.remoteRecords.isEmpty)
         await f.clean()
@@ -290,7 +305,8 @@ import Testing
     @Test func stoppingSyncRemovesOwnRecordsAndOfflineCleanupRetriesAfterRelaunch() async throws {
         let f = Fixture()
         try await f.start()
-        await f.waitUntil { f.remoteRecords.count == 1 }
+        await f.endDebounce()
+        #expect(f.remoteRecords.count == 1)
         let sidebarBefore = f.sidebar.sidebarSyncState
         f.offline = true
         await f.controller.setEnabled(false)
@@ -299,6 +315,7 @@ import Testing
         f.makeController()
         f.offline = false
         await f.controller.refreshIfRequested()
+        await f.settle()
         #expect(f.remoteRecords.isEmpty && !f.defaults.bool(forKey: SyncController.remoteCleanupKey))
         #expect(f.sidebar.sidebarSyncState == sidebarBefore)
         let cleanup = try #require(f.engines.last)

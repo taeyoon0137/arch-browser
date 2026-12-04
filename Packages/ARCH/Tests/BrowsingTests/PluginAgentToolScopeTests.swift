@@ -169,7 +169,7 @@ private struct PluginScopeRunClient: AIClient {
         } else { #expect(first.status == .denied) }
     }
 
-    @Test func historySearchUsesOnlyAllowedPersonasAndKeepsSiteExclusions() async throws {
+    @Test func historySearchUsesOnlyAllowedPersonasOnAnySite() async throws {
         let fixture = try PluginGrantFixture()
         defer { fixture.cleanUp() }
         let work = fixture.host.personas[1].id
@@ -183,7 +183,7 @@ private struct PluginScopeRunClient: AIClient {
         let result = await call("search_history", ["query": "example"], service: service, fixture: fixture, accessID: UUID())
         #expect(result.status == .ok)
         #expect(fixture.host.historySearchPersonas == [work])
-        #expect(result.text.contains("allowed.example") && !result.text.contains("excluded.example"))
+        #expect(result.text.contains("allowed.example") && result.text.contains("excluded.example"))
     }
 
     @Test(arguments: AgentPluginGrantChoice.Level.allCases)
@@ -256,7 +256,7 @@ private struct PluginScopeRunClient: AIClient {
         service.runService = AgentRunner(host: fixture.host, client: PluginScopeRunClient(), resolve: { _, _ in
             requestedModel = true
             return []
-        }, provider: { _ in nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+        }, provider: { _ in nil }, reserve: { _, _ in true })
         let mixed = await call("agent_run", ["prompt": "Read both pages", "tools": ["read_text"], "tabAccess": "page"],
                                service: service, fixture: fixture, accessID: UUID())
         // Both tabs pass the grant checks and reach model selection; the fixture supplies no model.

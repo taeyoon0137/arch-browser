@@ -41,7 +41,7 @@ import Testing
         let (tab, menu) = menu(EngineContextMenuElement(mediaURL: address, media: .init(kind: .video, canSave: true)))
         let save = try #require(menu.items.first { $0.title == "Save Video As…" })
         _ = (save.target as AnyObject).perform(try #require(save.action), with: save)
-        #expect(tab.takeUserDownloadRequest(for: MediaMenuDownload(contents: tab.webContents, url: address)) == true)
+        #expect(tab.takeUserDownloadRequest(for: MediaMenuDownload(contents: tab.webContents, url: address))?.savesPage == true)
         #expect(menu.items.last?.title == "Copy Video Address")
     }
 

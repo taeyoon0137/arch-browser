@@ -131,6 +131,7 @@ import Testing
             #expect(size.width == 560)
             #expect(size.height > 350)
             #expect(size.height <= maximumHeight)
+            // A period in which nothing may change: the size stays within its bounds over later turns.
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(!window.isVisible)

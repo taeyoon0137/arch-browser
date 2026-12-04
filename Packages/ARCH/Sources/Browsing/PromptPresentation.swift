@@ -17,6 +17,11 @@ enum PromptPresentation {
         return true
     }
 
+    /// Whether the keys go back to the page as a card that had them leaves: when the tab has no more prompts, or its next card leaves the page working (`PromptContent.blocksPage`) and so takes no keys.
+    static func returnsKeysToPage(hadFocus: Bool, next: PromptState?) -> Bool {
+        hadFocus && next?.content.blocksPage != true
+    }
+
     /// Whether the card takes the focus as it shows: in the focused pane, while nothing has the focus, the window has it, or the pane's page has it (`isInPage`). A field in the sidebar, the palette, the preview panel, another pane, or another window keeps it, also where it lies over the pane.
     static func takesFocus(firstResponder: NSResponder?, pageView: NSView, window: NSWindow, isFocusedPane: Bool, isPageFieldFocused: Bool) -> Bool {
         guard isFocusedPane else { return false }

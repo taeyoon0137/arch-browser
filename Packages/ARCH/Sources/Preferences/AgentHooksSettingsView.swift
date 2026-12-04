@@ -296,8 +296,7 @@ struct AgentHooksPage: View {
 
     private func duplicate(_ hook: Hook) {
         do {
-            let copy = try HookScriptActions.copy(of: hook, file: registry.scriptFile(of: hook.id))
-            try registry.add(copy.hook, script: copy.script)
+            try registry.duplicate(hook.id)
         } catch {
             message = error.localizedDescription
         }
@@ -342,19 +341,13 @@ enum HookScriptActions {
                                matchesDigest: file.matchesDigest)
     }
 
-    /// A copy for after the list's last hook, with the original's script, switched on and the user's, also of an outside program's hook. Refused for a file that is missing or changed outside Arch.
+    /// A copy for after the list's last hook, as `Hook.duplicate(file:)` makes it for Duplicate and the agents' `duplicate_hook`. Refused for a shell script and for a file that is missing or changed outside Arch.
     static func copy(of hook: Hook, file: HookScriptFile?) throws -> (hook: Hook, script: Data) {
-        let name = "\u{201C}\(hook.name)\u{201D}"
-        guard !hook.script.isShell else { throw Refusal(sentence: localized("A shell script is trusted for its own hook only. Make a new hook with its file instead.")) }
-        guard let file else { throw Refusal(sentence: localized("Arch cannot read the script of \(name).")) }
-        guard file.matchesDigest else { throw Refusal(sentence: localized("The script of \(name) changed outside Arch. Review it before you duplicate the hook.")) }
-        var copy = hook
-        copy.id = UUID()
-        copy.name = localized("\(hook.name) Copy")
-        copy.state = .active
-        copy.origin = .user
-        copy.created = Date()
-        return (copy, file.contents)
+        do {
+            return try hook.duplicate(file: file)
+        } catch {
+            throw Refusal(sentence: error.sentence)
+        }
     }
 }
 

@@ -202,6 +202,19 @@ import Testing
         #expect(log.entries.contains("over budget skipped budgetReached"))
     }
 
+    /// Site exclusions follow the step, not who added it: an agent hook's feature, which keeps to no sites, runs on an excluded site where an AI feature that sends data on its own, as a summary's, skips.
+    @Test func anAgentStepRunsOnAnExcludedSiteWhereAnAIStepSkips() async {
+        let agent = AIFeature(id: AIFeatureID(rawValue: "agentHook.excluded"), name: "Agent Hook", summary: "", trigger: .automatic,
+                              data: AIDataScope(kinds: [.page], keepsToAISites: false), routing: .perRequest)
+        service.register(agent)
+        service.settings.setRoute(AIRoute(isEnabled: true, models: [AIModelRef(provider: service.settings.providers[0].id, model: "model-a")]), for: .tier(.fast))
+        service.settings.excludedSites.append(AISitePattern("example.org"))
+        scheduler.post([step("summary", feature: automaticFeature.id), step("agent", order: 2_000, feature: agent.id, route: .tier(.fast))],
+                       kind: "pageLoaded", subject: tab, event: UUID(), document: page("/a"), urls: [page("/a")])
+        #expect(await eventually { log.entries.contains("agent finished") })
+        #expect(log.entries.contains("summary skipped excludedSite"))
+    }
+
     @Test func aPerRequestStepHasAModelOnlyThroughItsRoute() async {
         // An agent hook's feature, which takes each request's route (docs/hooks.md, Model choice and tiers).
         let feature = AIFeature(id: AIFeatureID(rawValue: "agentHook.scheduler"), name: "Agent Hook", summary: "", trigger: .automatic, data: .textOnly, routing: .perRequest)

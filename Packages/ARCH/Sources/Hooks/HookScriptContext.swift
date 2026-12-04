@@ -1,6 +1,6 @@
 // A JavaScript hook instance receives this `PluginContext` for one hook and Persona (`docs/hooks.md`, JavaScript scripts; Run tabs).
 // It acts only during its run. `arch.tabs` reaches only run tabs; renames belong to each tab's run document and carry the run cause and test flag.
-// With `agent`, tabs on AI-excluded sites reveal no title or address. Storage and secrets stay empty; hooks have no settings, badges, or clipboard.
+// Tabs on sites excluded from AI show their titles and addresses as any other tab, with `agent` too. Storage and secrets stay empty; hooks have no settings, badges, or clipboard.
 import Agent
 import AI
 import Events
@@ -16,9 +16,6 @@ final class HookScriptContext: PluginAgentContext {
     let storage: any PluginStorage = EmptyHookStorage()
     let secrets: any PluginSecrets = EmptyHookSecrets()
     private let host: any PluginBrowserHost
-    private let usesAgent: Bool
-    /// The AI interface's site check, which a hook with `agent` applies to each tab's title and address (hook decision 14).
-    private let allowsAI: (URL) -> Bool
     private var run: HookInvocation?
     private var actions: [AgentRunAction] = []
     private var hasEnded = false
@@ -28,16 +25,14 @@ final class HookScriptContext: PluginAgentContext {
     private var agentUse: HookAgentUse?
     private var failure: HookRunOutcome?
 
-    init(hook: Hook, personaID: PersonaID, host: any PluginBrowserHost, allowsAI: @escaping (URL) -> Bool, runAgent: HookScriptRunner.AgentCall? = nil) {
+    init(hook: Hook, personaID: PersonaID, host: any PluginBrowserHost, runAgent: HookScriptRunner.AgentCall? = nil) {
         pluginID = HookScriptContext.pluginID(of: hook.id)
         self.personaID = personaID
         grant = PluginGrant(permissions: HookScriptContext.permissions(of: hook.grant), sites: [])
-        usesAgent = hook.usesAgent
         callAgent = runAgent
         // A program's hook runs its agent within the caps its grant holds: the event's tab, titles and addresses only, and no reply.
         permitsAgentRuns = hook.usesAgent && hook.grant.agent != nil && hook.agent != nil && runAgent != nil
         self.host = host
-        self.allowsAI = allowsAI
     }
 
     /// Who wrote the hook's prompt, which the run's first message names, so that the model does not take a program's words for the user's.
@@ -160,12 +155,11 @@ final class HookScriptContext: PluginAgentContext {
         return took
     }
 
-    /// The tab with the run's document as its address, which its renames belong to, rather than a navigation's address that WebKit shows before it commits; without its title and address unless the grant has `tabs`, and for a hook with `agent` also when the address it shows or the document it committed is on a site excluded from AI, since a tab that leaves such a page still shows that page's title until the next one commits.
+    /// The tab with the run's document as its address, which its renames belong to, rather than a navigation's address that WebKit shows before it commits; without its title and address unless the grant has `tabs`. A hook's steps run on any site: a hook sends no data to a provider but through agent runs, which keep to no excluded sites.
     private func shown(_ tab: PluginTab, document: URL?) -> PluginTab {
-        let excluded = usesAgent && [tab.url, document].contains { $0.map { !allowsAI($0) } ?? false }
         var tab = tab
         tab.url = document
-        guard !grant.permissions.contains(.tabs) || excluded else { return tab }
+        guard !grant.permissions.contains(.tabs) else { return tab }
         tab.title = nil
         tab.url = nil
         return tab

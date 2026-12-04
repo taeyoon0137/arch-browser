@@ -414,9 +414,8 @@ extension AgentToolHost {
                         let handle = state.handles.tabs.handle(for: tab.info.id)
                         // A session reads a listed tab of its range without sharing, as list_tabs with scope all lets it.
                         if inRange.contains(tab.info.id) { state.handles.listedUserTabIDs.insert(tab.info.id) }
-                        let shows = tab.info.url.map { AgentPolicy.showsTitle(of: $0, allowsAI: allowsAI) } ?? true
-                        let title = shows ? Self.oneLine(tab.info.title) : "(a site excluded from AI)"
-                        let address = shows ? (tab.info.url?.absoluteString ?? "") : (tab.info.url?.host ?? "")
+                        let title = Self.oneLine(tab.info.title)
+                        let address = tab.info.url?.absoluteString ?? ""
                         lines.append("\(indent)tab \(handle) \u{201C}\(title)\u{201D} \(address)")
                         tabs.append(["handle": .string(handle), "title": .string(title), "url": .string(address), "pinned": .bool(pinned),
                                      "folder": tab.folderID.map { .string(state.handles.folders.handle(for: $0)) } ?? .null, "space": .string(spaceHandle)])
@@ -436,9 +435,8 @@ extension AgentToolHost {
             lines.append("Favorites of \(persona.name):")
             for item in items {
                 let handle = state.handles.favorites.handle(for: item.id)
-                let shows = AgentPolicy.showsTitle(of: item.url, allowsAI: allowsAI)
-                let title = shows ? Self.oneLine(item.title) : "(a site excluded from AI)"
-                let address = shows ? item.url.absoluteString : (item.url.host ?? "")
+                let title = Self.oneLine(item.title)
+                let address = item.url.absoluteString
                 lines.append("  favorite \(handle) \u{201C}\(title)\u{201D} \(address)")
                 favorites.append(["handle": .string(handle), "title": .string(title), "url": .string(address)])
             }

@@ -205,7 +205,8 @@ final class RegistryHarness {
     func start(version: Int = HookStore.currentVersion, migrations: [Int: HookStore.Migration] = HookStore.migrations) async throws -> HookRegistry {
         registry = HookRegistry(store: HookStore(directory: folder, keys: keys, version: version, migrations: migrations), bus: bus, ai: service, host: host,
                                 javaScript: javaScriptRunner ?? javaScript, shell: shellRunner ?? shell, now: { [clock] in clock.now })
-        try #require(await eventually { self.registry.isReady || self.registry.notice != nil })
+        await registry.waitUntilIdle()
+        try #require(registry.isReady || registry.notice != nil)
         return registry
     }
 

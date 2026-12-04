@@ -1,12 +1,17 @@
 // Plugin and extension selections never use a private window's stale regular-space identity.
+import Agent
+import AppKit
 import ARCHEngine
 import Events
 import Foundation
+import Plugins
 import Testing
 @testable import Browsing
 
 @MainActor @Suite struct PrivatePluginWindowRoutingTests {
     private func withSession(_ check: (BrowserSession) throws -> Void) throws {
+        // The extension host's window calls read `NSApp`, which is nil until something makes the shared application, as when this suite runs alone.
+        _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchPrivatePluginWindows-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -56,6 +61,48 @@ import Testing
             #expect(session.window(showing: tab) == nil)
         }
     }
+    /// The plugin tools find a private window's tab and use its private session's plugins and extension runtime, not its Persona's; a regular tab uses its Persona's, and a closed tab none.
+    @Test func thePluginToolsUseAPrivateTabsOwnSession() throws {
+        try withSession { session in
+            let host = BrowserAgentHost(session: session)
+            let space = try #require(session.spaces.first)
+            let persona = space.resolvedPersonaID
+            let tab = session.openTab(url: URL(string: "https://example.org/regular"), in: space.id, select: false)
+            let privateWindow = session.makePrivateWindow()
+            let privateID = try #require(privateWindow.privateSessionID)
+            let privateTab = try #require(session.openPrivateTab(url: URL(string: "https://example.org/private"), in: privateWindow))
+            #expect(privateWindow.privateTabs.contains { $0.id == privateTab.id })
+            #expect(host.pluginOwnerID(ofTab: tab.id) == persona)
+            #expect(host.pluginOwnerID(ofTab: privateTab.id) == privateID)
+            #expect(host.pluginOwnerID(ofTab: UUID()) == nil)
+            // The private session's ID names its copy of the Persona's plugins, which the tools list and change.
+            #expect(host.installedPlugins(inPersona: privateID).map(\.id) == host.installedPlugins(inPersona: persona).map(\.id))
+            #expect(session.plugins(in: privateID) !== session.plugins(in: persona))
+            #expect(session.webExtensions(in: privateID) != nil && session.webExtensions(in: privateID) !== session.webExtensions(in: persona))
+            // No extension of that id is in the private copy, so the tab's engine runs none and the tool says so.
+            if case .success = host.allowExtensionOnSite("org.example.none", tab: privateTab.id) { Issue.record("An extension that is not installed was reported as allowed.") }
+            if case .success = host.runExtensionAction("org.example.none", tab: privateTab.id) { Issue.record("An extension that is not installed was reported as run.") }
+            // After its window closes, the private session and its tab are gone.
+            session.windowWillClose(privateWindow)
+            #expect(host.pluginOwnerID(ofTab: privateTab.id) == nil && host.installedPlugins(inPersona: privateID).isEmpty)
+        }
+    }
+
+    /// A web extension runs in the private tabs of the engines it runs on whose in-memory profile runs extensions, WebKit's alone, and Arch's own plugins in both engines' private tabs.
+    @Test func privateWindowEnginesFollowEachEnginesPrivateExtensionRuntime() {
+        #expect(BrowserSession.privateExtensionEngineKinds == [.webKit])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.webKit, .chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == ["webKit"])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == [])
+        // Before WebKit answered whether it runs the package, the engines are not known, not none.
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [], answeredBy: [], runtimes: [.webKit, .chromium]) == nil)
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.webKit, .chromium]) == nil)
+        // Without WebKit's extension runtime, as before macOS 15.4 or when WebKit did not start, WebKit never answers: no private tab runs it, not still checking.
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.chromium]) == [])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [], answeredBy: [], runtimes: []) == [])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .script, runningOn: [], answeredBy: [], runtimes: []) == ["webKit", "chromium"])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .builtIn, runningOn: [], answeredBy: [], runtimes: []) == ["webKit", "chromium"])
+    }
+
     @Test func extensionWindowsShareOnlyTheirPrivateSessionAndCloseIndependently() throws {
         try withSession { session in
             let first = session.makePrivateWindow()

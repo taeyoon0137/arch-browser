@@ -329,7 +329,7 @@ import WebKit
         // The HTML output's text arrives once its page has loaded.
         var waited = 0
         selection.selectAll()
-        while !selection.selectedText().contains("Hello"), waited < 100 {
+        while !selection.selectedText().contains("Hello"), waited < 600 {
             try await Task.sleep(for: .milliseconds(50))
             waited += 1
         }

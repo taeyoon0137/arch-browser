@@ -399,12 +399,14 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         ]))
         let count = PluginCommandRef(plugin: id, command: "count")
         await manager.run(count, PluginInvocation(tab: nil))
+        // Checks that the open panel keeps the background script from stopping when idle.
         try await Task.sleep(for: .milliseconds(600))
         await manager.run(count, PluginInvocation(tab: nil))
         // The start that ran the first command ran the second one too.
         #expect(storage.value(forKey: "runs") == .number(2))
         panel.viewDidDisappear()
-        try await Task.sleep(for: .milliseconds(600))
+        // The idle stop has no outside sign, so this waits well past the 0.2 s idle limit to leave room for a loaded machine.
+        try await Task.sleep(for: .seconds(2))
         await manager.run(count, PluginInvocation(tab: nil))
         #expect(storage.value(forKey: "runs") == .number(1))
     }
@@ -533,6 +535,7 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         // Each navigation gets time of its own, since a later one would abort it.
         for script in [#"location.href = "other.html";"#, "location.reload();", ##"location.href = "#part";"##] {
             _ = try await run(script)
+            // Checks that the navigation does not replace the panel's page.
             try await Task.sleep(for: .milliseconds(500))
         }
         #expect(try await run("return `${window.marker} ${location.pathname}${location.hash}`;") == "true /panel.html#part")
@@ -548,7 +551,8 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         defer { manager.close() }
         try await installSample(in: manager)
         await run("remember", in: manager)
-        try await Task.sleep(for: .milliseconds(600))
+        // The idle stop has no outside sign, so this waits well past the 0.2 s idle limit to leave room for a loaded machine.
+        try await Task.sleep(for: .seconds(2))
         // The badge outlives the start that set it.
         #expect(manager.badge(on: manager.contributions.sidebarItems[0]) == "1")
         await run("remember", in: manager)
@@ -664,7 +668,7 @@ private let composition = PluginComposition(requests: ["Copy some text"], model:
         #expect(manager.plugins.isEmpty && manager.contributions.pageScripts.isEmpty)
         #expect(secrets.items.count == 1 && secrets.items.values.first == "other")
         let pluginFolder = folder.url.appendingPathComponent("Plugins/\(persona.uuidString)/org.example.sample")
-        // The setting's pending write does not bring the folder back.
+        // The setting's pending write does not bring the folder back; checks that nothing happens.
         try await Task.sleep(for: .milliseconds(700))
         #expect(!FileManager.default.fileExists(atPath: pluginFolder.path))
         #expect(self.manager().plugins.isEmpty)
@@ -740,10 +744,11 @@ private final class Flag {
     var isSet = false
 }
 
-/// Polls the main actor until the condition holds or ten seconds pass.
+/// Polls the main actor until the condition holds or sixty seconds pass.
 @MainActor
 private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
     while ContinuousClock.now < deadline {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))

@@ -159,7 +159,7 @@ public enum AgentToolCatalog {
     static let tabPattern = "^t[1-9][0-9]*$"
 
     /// Defines a tab handle parameter with the catalog's handle pattern.
-    private static func tab(required: Bool = true, _ description: String = "The agent tab's handle, such as t1.") -> AgentToolParameter {
+    static func tab(required: Bool = true, _ description: String = "The agent tab's handle, such as t1.") -> AgentToolParameter {
         AgentToolParameter("tab", .string, required: required, description, pattern: tabPattern)
     }
 
@@ -174,7 +174,16 @@ public enum AgentToolCatalog {
     }
 
     /// Every tool, in the catalog's order.
-    public static let tools: [AgentTool] = [
+    /// Every tool of the catalog: the browser's own, then each area's in its own file (plugins, storage and cookies, Arch's state, history and downloads and agent sessions, settings, grants, hooks, network), so that each area's tools stay together.
+    public static let tools: [AgentTool] = coreTools + pluginTools + storageTools + appTools + historyTools + settingsTools + grantTools + hookTools + networkTools
+
+    /// The areas' paragraphs for the session's instructions, one per line.
+    static var areaGuide: String {
+        [pluginGuide, storageGuide, appGuide, historyGuide, settingsGuide, grantGuide, hookGuide, networkGuide].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    /// The browser, page, file, command, watch, and sidebar tools.
+    static let coreTools: [AgentTool] = [
         AgentTool("session_info", .reads, [], "Describes this session: its mode, Persona, space, and site scope, its agent tabs, the limits left, and which steps ask the user. Call it first."),
         AgentTool("begin_stage", .reads, [], "Names the stage of the task that your next calls serve, in a few words in the user's language, such as \u{201C}Check which tabs can close\u{201D}. Arch's panel lists the steps that follow under it and folds it when the next stage begins or your turn ends. Call it again whenever the purpose or what you check changes, such as moving from one site or repository to another. It changes nothing in the browser.", [
             AgentToolParameter("title", .string, required: true, "The stage's name in the user's language, at most 60 characters, without a period."),
@@ -187,8 +196,8 @@ public enum AgentToolCatalog {
             AgentToolParameter("reason", .string, required: true, "Why the session needs the tab, in the user's language, shown to the user."),
             AgentToolParameter("access", .choice(["read", "act"]), required: true, "Whether the session only reads the tab or also acts in it. Ask for act only when you must act in it; in Always Allow the session acts in the tabs list_tabs with scope all lists without asking, and request_tab asks nothing."),
         ]),
-        AgentTool("open_tab", .navigates, [], "Opens an agent tab in the background at an http or https address, or at the link a ref names in a snapshot, and returns the new tab.", [
-            AgentToolParameter("url", .string, "An http or https address. Give url or ref."),
+        AgentTool("open_tab", .navigates, [], "Opens an agent tab in the background at a full address with a scheme, on any site, a local file, or an engine's internal page, or at the link a ref names in a snapshot, and returns the new tab.", [
+            AgentToolParameter("url", .string, "A full address with a scheme, such as https:, file:, or an engine's internal page; http and https need a host. An Arch page, such as flags://, shows in the front window, not in a tab. Give url or ref."),
             ref(required: false, "A link's ref from a snapshot of the tab named by tab."),
             tab(required: false, "The tab whose snapshot holds ref."),
             AgentToolParameter("engine", .choice(["chromium", "webkit"]), "The new tab's engine; the default engine when absent."),
@@ -198,7 +207,7 @@ public enum AgentToolCatalog {
         ]),
         AgentTool("navigate", .navigates, [], "Loads an address or a link from the tab's snapshot in an agent tab, or, in a session started in Arch, in one of the user's tabs in its tab range or shared with it as the session's mode allows, or goes back, forward, or reloads, and returns the address and title once the document loads, or after 30 seconds.", [
             tab(),
-            AgentToolParameter("url", .string, "An http or https address. Give one of url, ref, or action."),
+            AgentToolParameter("url", .string, "A full address with a scheme, such as https:, file:, or an engine's internal page; http and https need a host. An Arch page, such as flags://, shows in the front window, not in the tab. Give one of url, ref, or action."),
             ref(required: false, "A link's ref from the tab's latest snapshot, whose address Arch keeps."),
             AgentToolParameter("action", .choice(["back", "forward", "reload"]), "Go back, go forward, or reload instead of loading an address."),
         ]),
@@ -221,7 +230,7 @@ public enum AgentToolCatalog {
         AgentTool("screenshot", .reads, [], "Captures the tab's viewport, its full page, or one element as an image. Fields whose values snapshots hide, and frames of other sites, are painted over.", [
             tab(),
             AgentToolParameter("area", .string, required: true, "viewport, full, or an element's ref."),
-            AgentToolParameter("reveal", .boolean, "Show field values: Read Only refuses true; Ask Before Acting asks once for this call. Act in Agent Tabs and Always Allow reveal by default. False keeps values masked. Excluded sites remain masked."),
+            AgentToolParameter("reveal", .boolean, "Show field values: Read Only refuses true; Ask Before Acting asks once for this call. Act in Agent Tabs and Always Allow reveal by default. False keeps values masked."),
         ]),
         AgentTool("click", .interacts, [], "Clicks an element by its ref, or the point x, y of the viewport, as the user's mouse does, for what a snapshot gives no ref, such as a canvas or a map; returns what it hit and the events that followed.", [
             tab(),
@@ -291,7 +300,7 @@ public enum AgentToolCatalog {
             tab(),
             AgentToolParameter("name", .string, "Delete only cookies with this name."),
         ]),
-        AgentTool("list_files", .reads, [], "Lists a folder on this Mac: each item's name, whether it is a folder, its size, and when it changed. A relative path starts at the home folder. Arch's own data folder and the keychains are out of reach.", [
+        AgentTool("list_files", .reads, [], "Lists a folder on this Mac: each item's name, whether it is a folder, its size, and when it changed. A relative path starts at the home folder.", [
             AgentToolParameter("path", .string, required: true, "A folder's path; ~ stands for the home folder."),
         ]),
         AgentTool("read_file", .reads, [], "Returns a text file's contents from offset, \(number(AgentLimits.readTextCharactersPerCall)) characters at a time, as UTF-8. A file that is not text returns its size only.", [
@@ -303,7 +312,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("text", .string, required: true, "The text to write, as UTF-8."),
             AgentToolParameter("append", .boolean, "Add the text to the end of the file instead of replacing it."),
         ]),
-        AgentTool("run_command", .interacts, [], "Runs a shell command on this Mac with zsh, in folder or the home folder, and returns its exit status and its output, standard output and errors together. Act in Agent Tabs and Always Allow run it without asking, Ask Before Acting asks the user with the command shown, and Read Only does not offer it. Arch's own data folder and the keychains are out of reach of the command. Standard input is empty; a command that waits for input or runs past timeout_seconds is stopped.", [
+        AgentTool("run_command", .interacts, [], "Runs a shell command on this Mac with zsh, in folder or the home folder, and returns its exit status and its output, standard output and errors together. Act in Agent Tabs and Always Allow run it without asking, Ask Before Acting asks the user with the command shown, and Read Only does not offer it. Standard input is empty; a command that waits for input or runs past timeout_seconds is stopped.", [
             AgentToolParameter("command", .string, required: true, "The command line, as zsh reads it, such as: ls -la ~/Downloads | head"),
             AgentToolParameter("folder", .string, "The folder the command starts in; ~ stands for the home folder, the default."),
             AgentToolParameter("timeout_seconds", .integer, "Positive seconds chosen for this command; \(AgentLimits.commandDefaultSeconds) by default.", minimum: 1),
@@ -341,7 +350,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("timeout_ms", .integer, "How long to wait, in milliseconds; \(number(AgentLimits.toolWaitSeconds * 1000)) by default.", minimum: 1),
         ]),
         AgentTool("list_downloads", .reads, [], "Lists the downloads this session's tabs started: name, size, and state."),
-        AgentTool("search_history", .reads, [.needsHistoryScope], "Searches the browsing history and returns titles and addresses without their queries and fragments. It needs the history scope; excluded sites are left out.", [
+        AgentTool("search_history", .reads, [.needsHistoryScope], "Searches the browsing history and returns titles and addresses without their queries and fragments. It needs the history scope.", [
             AgentToolParameter("query", .string, required: true, "Words to look for in titles and addresses."),
             AgentToolParameter("limit", .integer, "At most \(AgentLimits.historyResults), the default.", minimum: 1, maximum: AgentLimits.historyResults),
         ]),

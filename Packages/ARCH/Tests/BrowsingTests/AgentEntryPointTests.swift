@@ -1,4 +1,4 @@
-// The entry points that start an in-app agent session (docs/agents.md, In the browser ▸ Starting a session): the window's place, named "Persona / Space", with its selected tab unless a covered page hides it; the palette's Ask Agent row, offered for two or more words while a model can run a session and starting one with no tab on an excluded site attached; the question that Continue as Agent Task takes from the page reader and the question popover; and the column, where an outside client's card does not replace the composer or a session.
+// The entry points that start an in-app agent session (docs/agents.md, In the browser ▸ Starting a session): the window's place, named "Persona / Space", with its selected tab unless a covered page hides it; the palette's Ask Agent row, offered for two or more words while a model can run a session and starting one with its tab attached on any site, a local file included, and with none when the tab shows no page; the question that Continue as Agent Task takes from the page reader and the question popover; and the column, where an outside client's card does not replace the composer or a session.
 import Agent
 import AI
 import ARCHEngine
@@ -82,26 +82,26 @@ import Testing
         let space = Space(name: "Articles", personaID: persona.id)
         var tab = Self.tab(url: Self.page)
         tab.spaceID = space.id
-        let context = try #require(BrowserWindowModel.sidebarAgentDraft(for: tab, in: space, personas: [persona], allowsAI: { _ in true }))
+        let context = try #require(BrowserWindowModel.sidebarAgentDraft(for: tab, in: space, personas: [persona]))
         #expect(context.tab == tab && context.spaceID == space.id && context.personaID == persona.id)
         #expect(context.text.isEmpty && context.readerExcerpt == nil)
-        #expect(BrowserWindowModel.sidebarAgentDraft(for: tab, in: space, personas: [persona], allowsAI: { _ in false }) == nil)
         var revised = tab
         revised.spaceID = UUID()
-        #expect(BrowserWindowModel.sidebarAgentDraft(for: revised, in: space, personas: [persona], allowsAI: { _ in true }) == nil)
+        #expect(BrowserWindowModel.sidebarAgentDraft(for: revised, in: space, personas: [persona]) == nil)
         revised = tab
         revised.agentOwnerID = UUID()
-        #expect(BrowserWindowModel.sidebarAgentDraft(for: revised, in: space, personas: [persona], allowsAI: { _ in true }) == nil)
+        #expect(BrowserWindowModel.sidebarAgentDraft(for: revised, in: space, personas: [persona]) == nil)
         revised = tab
-        revised.url = URL(string: "arch://settings")
-        #expect(BrowserWindowModel.sidebarAgentDraft(for: revised, in: space, personas: [persona], allowsAI: { _ in true }) == nil)
+        // An engine's internal page is a page the user shares as any other.
+        revised.url = URL(string: "chrome://version")
+        #expect(BrowserWindowModel.sidebarAgentDraft(for: revised, in: space, personas: [persona])?.tab == revised)
     }
 
     @Test func askAgentStartsInTheWindowsPlaceWithItsTabAttached() throws {
         let tab = Self.tab(url: Self.page)
         let context = Self.context(tab: tab)
         let offer = try #require(Self.offer(text: "compare these two plans", canRunSession: true))
-        let start = context.sessionStart(task: offer.task, mode: .readOnly) { _ in true }
+        let start = context.sessionStart(task: offer.task, mode: .readOnly)
         #expect(start.task == "compare these two plans")
         #expect(start.personaID == context.personaID)
         #expect(start.spaceID == context.spaceID)
@@ -113,16 +113,16 @@ import Testing
         #expect(!start.usesAgentsPersona)
     }
 
-    @Test func askAgentAttachesNoExcludedOrMissingPage() {
-        let excluded = Self.context(tab: Self.tab(url: Self.page))
-        #expect(excluded.sessionStart(task: "compare these two plans", mode: .askBeforeActing) { $0.host != "example.com" }.attachedTabIDs.isEmpty)
-        #expect(Self.context(tab: Self.tab(url: nil)).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }.attachedTabIDs.isEmpty)
-        #expect(Self.context(tab: nil).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }.attachedTabIDs.isEmpty)
+    @Test func askAgentAttachesAnySiteButNoMissingPage() {
+        let page = Self.tab(url: Self.page)
+        #expect(Self.context(tab: page).sessionStart(task: "compare these two plans", mode: .askBeforeActing).attachedTabIDs == [page.id])
+        #expect(Self.context(tab: Self.tab(url: nil)).sessionStart(task: "compare these two plans", mode: .askBeforeActing).attachedTabIDs.isEmpty)
+        #expect(Self.context(tab: nil).sessionStart(task: "compare these two plans", mode: .askBeforeActing).attachedTabIDs.isEmpty)
     }
 
     @Test func askAgentAttachesALocalFilePage() {
         let tab = Self.tab(url: URL(fileURLWithPath: "/tmp/plans.pdf"))
-        let start = Self.context(tab: tab).sessionStart(task: "compare these two plans", mode: .askBeforeActing) { _ in true }
+        let start = Self.context(tab: tab).sessionStart(task: "compare these two plans", mode: .askBeforeActing)
         #expect(start.attachedTabIDs == [tab.id])
     }
 
@@ -177,7 +177,7 @@ import Testing
     }
 
     private static func offer(text: String, canRunSession: Bool) -> AskAgentOffer? {
-        AskAgentOffer(text: text, canRunSession: canRunSession, context: context(tab: nil), allowsAI: { _ in true })
+        AskAgentOffer(text: text, canRunSession: canRunSession, context: context(tab: nil))
     }
 
     private static func context(tab: AgentTabInfo?) -> AgentComposerContext {

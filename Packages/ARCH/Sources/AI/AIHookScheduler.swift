@@ -101,14 +101,14 @@ public final class AIHookScheduler: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// Adds steps to the chain of `kind` and `subject`. Steps posted with the same `event` join one chain in ascending order, whoever posts them; a post with another event replaces the chain, which starts after the old one stops. `document` is the event's address for page events, and `urls` are the addresses that site exclusions apply to. `causes` are the owners whose runs led to the event, from its cause: an event that the running step's owner caused, such as the title change of the step's own rename, joins that chain after its waiting steps instead of replacing it, so a step is never stopped by its own effect. A step with a feature whose event has an excluded address skips at once, and a post left without steps changes no chain.
+    /// Adds steps to the chain of `kind` and `subject`. Steps posted with the same `event` join one chain in ascending order, whoever posts them; a post with another event replaces the chain, which starts after the old one stops. `document` is the event's address for page events, and `urls` are the addresses that site exclusions apply to. `causes` are the owners whose runs led to the event, from its cause: an event that the running step's owner caused, such as the title change of the step's own rename, joins that chain after its waiting steps instead of replacing it, so a step is never stopped by its own effect. A step with a feature that keeps to the sites AI may read, whose event has an excluded address, skips at once, and a post left without steps changes no chain.
     public func post(_ steps: [AIHookStep], kind: String, subject: UUID, event: UUID, document: URL?, documentID: UUID? = nil, urls: [URL] = [], causes: Set<String> = []) {
         let reachesAI = urls.allSatisfy(service.settings.allowsAI(on:))
         var accepted: [AIHookStep] = []
         for step in steps {
             // Only steps with a feature can pause their owner.
             if step.feature != nil { ownerRoutes[step.owner] = step.routes }
-            if step.feature != nil && !reachesAI {
+            if let id = step.feature, !reachesAI, keepsToAISites(id) {
                 step.didEnd(.skipped(.excludedSite))
             } else {
                 accepted.append(step)
@@ -137,6 +137,11 @@ public final class AIHookScheduler: ObservableObject {
             chain.isFinished = true
             if self?.chains[key] === chain { self?.chains[key] = nil }
         }
+    }
+
+    /// Waits until every chain has run its last step, the chains that start meanwhile included, so that a test waits for the runs instead of for a time to pass. A step that waits for its delay or for its run keeps the wait going.
+    public func waitUntilIdle() async {
+        while let task = chains.values.lazy.compactMap(\.task).first { await task.value }
     }
 
     /// The subject went away: cancels its chains, except the chain of `event`, the close's own.
@@ -292,12 +297,17 @@ public final class AIHookScheduler: ObservableObject {
         }
     }
 
-    /// Why the step may not start now, or nil when it may. The owner's checks come first; a step with a feature then needs its owner unpaused, the event's addresses open to AI, a registered automatic feature that is on with a usable model of its own, or through the step's route for a `perRequest` feature, and room in the daily limit for automatic requests and the monthly spending limit.
+    /// Whether the feature keeps to the sites AI may read; an unregistered one does.
+    private func keepsToAISites(_ id: AIFeatureID) -> Bool {
+        service.features.first { $0.id == id }?.data.keepsToAISites ?? true
+    }
+
+    /// Why the step may not start now, or nil when it may. The owner's checks come first; a step with a feature then needs its owner unpaused, the event's addresses open to AI unless its feature keeps to no sites, as an agent's does, a registered automatic feature that is on with a usable model of its own, or through the step's route for a `perRequest` feature, and room in the daily limit for automatic requests and the monthly spending limit.
     private func skipReason(for step: AIHookStep, in chain: Chain) -> AIHookSkipReason? {
         guard step.mayRun() else { return .declinedByOwner }
         guard let id = step.feature else { return nil }
         if pausedOwners.contains(step.owner) { return .paused }
-        guard chain.urls.allSatisfy(service.settings.allowsAI(on:)) else { return .excludedSite }
+        guard !keepsToAISites(id) || chain.urls.allSatisfy(service.settings.allowsAI(on:)) else { return .excludedSite }
         guard let feature = service.features.first(where: { $0.id == id }), feature.trigger == .automatic, service.isAvailable(id, route: step.route) else { return .unavailable }
         if let budget = service.reachedBudget(for: feature) { return .budgetReached(budget) }
         return nil

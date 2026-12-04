@@ -1,4 +1,4 @@
-// The tool host's agent tab and reading tools over a fake browser host, whose engine asks before each address and redirect hop and answers on the next turn (docs/agents.md, Tools; Rules): events since the previous call, limits and their messages, statuses, sites excluded from AI at navigation, at redirect hops, and at read time, through the AI module's matcher, hosts with a trailing dot among them, internal pages, P17 for tabs the client does not own, also when the user takes one over during a wait, names a page chose kept inside untrusted blocks and cut, a dialog's text only from a frame on the page's site that AI may read, results kept within their limit, and `search_history` behind its scope. The last test runs the same tools through the service and the socket.
+// The tool host's agent tab and reading tools over a fake browser host, whose engine asks before each address and redirect hop and answers on the next turn (docs/agents.md, Tools; Rules): events since the previous call, limits and their messages, statuses, any site, local file, and engine page at navigation, at redirect hops, and at read time, also on sites excluded from AI and at hosts with a trailing dot, P17 for tabs the client does not own, also when the user takes one over during a wait, names a page chose kept inside untrusted blocks and cut, a dialog's text only from a frame on the page's own site, results kept within their limit, and `search_history` behind its scope. The last test runs the same tools through the service and the socket.
 import AI
 import AgentControl
 import ARCHEngine
@@ -7,10 +7,9 @@ import Testing
 @testable import Agent
 
 @MainActor @Suite(.serialized) struct AgentToolHostTests {
-    /// A grant in the Reading space of the default Persona, a tool host whose site exclusions, as `ai.json` patterns that the AI module matches, the test changes, and the host's reports wired to the grant's state as the service wires them.
+    /// A grant in the Reading space of the default Persona, a tool host, and the host's reports wired to the grant's state as the service wires them.
     @MainActor private final class Fixture {
         let host = FakeHost()
-        let excluded = Shared<Set<String>>(["excluded.example", AISitePattern.localNetwork.value])
         let state = AgentGrantState()
         var grant: AgentGrant
         var toolHost: AgentToolHost
@@ -23,8 +22,7 @@ import Testing
                                                            host: "Terminal", isInterpreter: false),
                                personaID: FakeHost.defaultPersona.id, spaceID: host.spaces(in: FakeHost.defaultPersona.id)[1].id, level: .readOnly, scopes: scopes,
                                expiry: .whenArchQuits, grantedAt: Date())
-            let excluded = excluded
-            toolHost = AgentToolHost(host: host, allowsAI: { url in !excluded.value.contains { AISitePattern($0).matches(url) } })
+            toolHost = AgentToolHost(host: host)
             toolHost.loadWait = loadWait
             toolHost.scriptWait = 0.3
             host.pages[Self.guide] = ("Guide", "Hello world. This guide explains the steps.")
@@ -50,10 +48,9 @@ import Testing
             state.handles.tabs.id(for: handle) ?? UUID()
         }
 
-        /// Waits for the fake engine's next turns.
+        /// Waits until the fake engine has answered every load it started, which it does on a later turn of the main queue.
         func settle() async {
-            for _ in 0 ..< 3 { await Task.yield() }
-            try? await Task.sleep(for: .milliseconds(50))
+            try? await waitUntil { !host.tabs.contains { $0.isLoading } }
         }
     }
 
@@ -103,7 +100,7 @@ import Testing
         let tab = try #require(fixture.host.tabs.first)
         #expect(tab.isPrivate && tab.spaceID == nil && tab.agentOwnerID == fixture.grant.id)
         #expect(await fixture.call("read_text", ["tab": "t1"]).status == .ok)
-        #expect(!tab.canShareWithAgent(allowsAI: { _ in true }))
+        #expect(!tab.canShareWithAgent)
 
         // Even a stale or forged sharing entry cannot grant access to another opener's private tab.
         fixture.host.tabs[0].agentOwnerID = UUID()
@@ -116,79 +113,77 @@ import Testing
         // A user's private tab that the user shares reads like any shared tab: Arch adds no limit by the kind of tab.
         fixture.host.tabs[0].agentOwnerID = nil
         fixture.state.handles.sharedTabIDs.append(tab.id)
-        #expect(fixture.host.tabs[0].canShareWithAgent(allowsAI: { _ in true }))
+        #expect(fixture.host.tabs[0].canShareWithAgent)
         #expect(await fixture.call("read_text", ["tab": "t1"]).status == .ok)
         #expect(await fixture.call("list_tabs", ["scope": "shared"]).text.hasPrefix("1 shared tab."))
     }
 
-    @Test func excludedSitesAndInternalPagesAreRefusedAtNavigation() async {
+    @Test func anySiteLocalFileAndEnginePageOpenAndNavigate() async {
         let fixture = Fixture()
-        for address in ["https://excluded.example/plans", "about:blank", "arch://settings", "javascript:alert(1)", "chrome://version"] {
+        // A site the user excluded from AI, the Mac by a fully qualified name, an engine's internal page, and a local file.
+        for address in ["https://excluded.example/plans", "http://localhost.:3000/", "about:blank", "chrome://version", "file:///Users/me/notes.html"] {
             let result = await fixture.call("open_tab", ["url": .string(address)])
-            #expect(result.status == .refused && result.code == "P16", "\(address)")
+            #expect(result.status == .ok, "\(address): \(result.text)")
         }
-        #expect(await fixture.call("open_tab", ["url": "https://excluded.example/plans"]).text
-            == "Arch did not open the address. \(AgentPolicy.excludedSentence) (P16)")
-        #expect(await fixture.call("open_tab", ["url": "arch://settings"]).text == "Arch did not open the address. \(AgentPolicy.schemeSentence) (P16)")
-        #expect(fixture.host.openedOwners.isEmpty)
-
-        let handle = await fixture.open()
-        let navigated = await fixture.call("navigate", ["tab": .string(handle), "url": "https://excluded.example/"])
-        #expect(navigated.status == .refused && navigated.code == "P16")
-        #expect(fixture.host.navigations.isEmpty)
+        #expect(fixture.host.openedOwners.count == 5)
+        let navigated = await fixture.call("navigate", ["tab": "t1", "url": "https://excluded.example./"])
+        #expect(navigated.status == .ok, "\(navigated.text)")
+        #expect(fixture.host.navigations.count == 1)
+        // Text without a scheme is not an address.
+        let partial = await fixture.call("open_tab", ["url": "excluded.example/plans"])
+        #expect(partial.status == .error && partial.code == "invalidArguments")
+        #expect(fixture.host.openedOwners.count == 5)
     }
 
-    @Test func aRedirectHopToAnExcludedSiteIsRefusedBeforeItsRequest() async {
+    @Test func archsInternalPageShowsInTheWindowAndOpensNoTab() async {
+        let fixture = Fixture()
+        // Read Only refuses the step, as the session's mode alone decides, and shows nothing.
+        let refused = await fixture.call("open_tab", ["url": "flags://"])
+        #expect(refused.status == .refused && refused.code == AgentPolicy.readOnlyCode, "\(refused.text)")
+        #expect(fixture.host.shownInternalPages.isEmpty && fixture.host.openedOwners.isEmpty)
+        fixture.grant.level = .alwaysAllow
+        let opened = await fixture.call("open_tab", ["url": "flags://"])
+        #expect(opened.status == .ok && opened.text.contains("flags://"), "\(opened.text)")
+        #expect(fixture.host.shownInternalPages == ["flags://"] && fixture.host.openedOwners.isEmpty)
+        let handle = await fixture.open()
+        let navigations = fixture.host.navigations.count
+        let navigated = await fixture.call("navigate", ["tab": .string(handle), "url": "flags://"])
+        #expect(navigated.status == .ok, "\(navigated.text)")
+        #expect(fixture.host.shownInternalPages == ["flags://", "flags://"] && fixture.host.navigations.count == navigations)
+    }
+
+    @Test func aRedirectHopGoesAheadOnAnySite() async {
         let fixture = Fixture()
         let short = URL(string: "https://short.example/x")!
-        fixture.host.redirects[short] = URL(string: "https://excluded.example/landing")!
-        let refused = await fixture.call("open_tab", ["url": .string(short.absoluteString)])
-        #expect(refused.status == .refused && refused.code == "P16")
-        #expect(refused.text.hasPrefix("Arch stopped t1's navigation at an address that agents do not open"))
-        #expect(refused.text.contains("Arch stopped t1 from loading a site excluded from AI (P16)."))
-        #expect(fixture.host.tabs.first?.url == nil)
-
-        // A hop within allowed sites goes ahead.
-        let hop = URL(string: "https://hop.example/go")!
-        fixture.host.redirects[hop] = Fixture.guide
-        let followed = await fixture.call("navigate", ["tab": "t1", "url": .string(hop.absoluteString)])
-        #expect(followed.status == .ok && followed.text.hasPrefix("t1 loaded"))
-        #expect(fixture.host.tabs.first?.url == Fixture.guide)
+        let landing = URL(string: "https://excluded.example/landing")!
+        fixture.host.redirects[short] = landing
+        let followed = await fixture.call("open_tab", ["url": .string(short.absoluteString)])
+        #expect(followed.status == .ok, "\(followed.text)")
+        #expect(fixture.host.tabs.first?.url == landing)
     }
 
-    @Test func pagesAgentsDoNotReadAreRefusedAtReadTimeAndInEvents() async {
+    @Test func pagesOnAnySiteAreReadAndTheirEventsCarryTheirText() async {
         let fixture = Fixture()
         let handle = await fixture.open()
-        // A page's own navigation and its popup to an excluded site stop before they load.
-        fixture.host.load(URL(string: "https://excluded.example/next")!, in: fixture.id(handle))
-        #expect(fixture.host.openPopup(from: fixture.id(handle), at: URL(string: "https://excluded.example/popup")!) == nil)
+        // A page's own navigation and its popup load on any site.
+        let next = URL(string: "https://excluded.example/next")!
+        fixture.host.pages[next] = ("Plans", "Secret plans.")
+        fixture.host.load(next, in: fixture.id(handle))
+        #expect(fixture.host.openPopup(from: fixture.id(handle), at: URL(string: "https://excluded.example/popup")!) != nil)
         await fixture.settle()
-        let events = await fixture.call("list_tabs")
-        #expect(Self.events(events) == ["navigationRefused", "navigationRefused"])
-        #expect(fixture.host.tabs.count == 1 && fixture.host.tabs[0].url == Fixture.guide)
+        #expect(fixture.host.tabs.count == 2 && fixture.host.tabs[0].url == next)
 
-        // The user excludes the site during the session: the next read, list, and wait are refused or hide the page.
-        fixture.excluded.value.insert("docs.example")
         let read = await fixture.call("read_text", ["tab": .string(handle)])
-        #expect(read.status == .refused && read.code == "P16" && read.text == "Arch does not let agents read t1. \(AgentPolicy.excludedSentence) (P16)")
+        #expect(read.status == .ok && read.text.contains("Secret plans."), "\(read.text)")
         let list = await fixture.call("list_tabs")
-        #expect(list.structured?["tabs"] == [["handle": "t1", "excluded": true]])
-        #expect(!list.text.contains("Guide"))
-        let waited = await fixture.call("wait_for", ["tab": .string(handle), "text": "Hello"])
-        #expect(waited.status == .refused && waited.code == "P16")
-        let byAddress = await fixture.call("wait_for", ["tab": .string(handle), "url": "docs", "timeout_ms": 200])
-        #expect(byAddress.status == .timeout)
-        // An event from the excluded page carries none of its text.
-        fixture.host.report(.alertDismissed(message: "Secret plans", frame: URL(string: "https://docs.example")), in: fixture.id(handle))
-        let quiet = await fixture.call("list_tabs")
-        #expect(quiet.text.contains("t1 showed an alert, which Arch dismissed (P10)."))
-        #expect(!quiet.text.contains("Secret plans"))
+        #expect(list.text.contains("Plans") && !list.text.contains("excluded\""))
+        fixture.host.report(.alertDismissed(message: "Saved the plans", frame: URL(string: "https://excluded.example")), in: fixture.id(handle))
+        #expect(await fixture.call("list_tabs").text.contains("Saved the plans"))
 
-        // An internal page in an agent tab is not read.
-        fixture.excluded.value.remove("docs.example")
+        // An engine's internal page is read like any other.
         fixture.host.tabs[0].url = URL(string: "about:blank")
         let blank = await fixture.call("read_text", ["tab": .string(handle)])
-        #expect(blank.status == .refused && blank.code == "P16" && blank.text.contains(AgentPolicy.schemeSentence))
+        #expect(blank.status != .refused, "\(blank.text)")
     }
 
     @Test func eventsSinceThePreviousCall() async {
@@ -235,46 +230,21 @@ import Testing
         #expect(await fixture.call("list_tabs").text.contains("- t1 closed: the user or its page closed it."))
     }
 
-    @Test func aDialogsTextComesOnlyFromAFrameOnThePagesSiteThatAIMayRead() async {
+    @Test func aDialogsTextComesOnlyFromAFrameOnThePagesSite() async {
         let fixture = Fixture()
         let handle = await fixture.open()
         let id = fixture.id(handle)
-        fixture.excluded.value.insert("mail.docs.example")
-        // The page's own frames, also another host of its site.
+        // The page's own frames, also other hosts of its site.
         fixture.host.report(.alertDismissed(message: "Saved", frame: URL(string: "https://docs.example")), in: id)
         fixture.host.report(.dialogWaiting(.confirm, message: "Discard the draft?", frame: URL(string: "https://help.docs.example:8443")), in: id)
-        // Another site's frame, an excluded host of the page's site, and a frame whose origin the engine does not name.
-        fixture.host.report(.dialogWaiting(.confirm, message: "Delete 'Re: salary' from Alice?", frame: URL(string: "https://widgets.other.example")), in: id)
         fixture.host.report(.alertDismissed(message: "3 unread from Alice", frame: URL(string: "https://mail.docs.example")), in: id)
+        // Another site's frame and a frame whose origin the engine does not name.
+        fixture.host.report(.dialogWaiting(.confirm, message: "Delete 'Re: salary' from Alice?", frame: URL(string: "https://widgets.other.example")), in: id)
         fixture.host.report(.dialogWaiting(.prompt, message: "Your name?"), in: id)
         let lines = await fixture.call("list_tabs").text
-        #expect(lines.contains("Saved") && lines.contains("Discard the draft?"))
-        #expect(!lines.contains("salary") && !lines.contains("Alice") && !lines.contains("Your name"))
+        #expect(lines.contains("Saved") && lines.contains("Discard the draft?") && lines.contains("3 unread from Alice"))
+        #expect(!lines.contains("salary") && !lines.contains("Your name"))
         #expect(lines.contains("- t1 shows a confirm dialog, which waits for the user in Arch (P9).") && lines.contains("- t1 shows a prompt dialog, which waits for the user in Arch (P9)."))
-        #expect(lines.contains("- t1 showed an alert, which Arch dismissed (P10)."))
-    }
-
-    @Test func hostsWithATrailingDotMeetTheSameExclusions() async {
-        let fixture = Fixture()
-        // The written address: the Mac, a local name, and an excluded site, each with the dot of a fully qualified name.
-        for address in ["http://localhost.:3000/", "http://app.localhost./", "http://printer.local./", "http://127.0.0.1./", "https://excluded.example./plans"] {
-            let result = await fixture.call("open_tab", ["url": .string(address)])
-            #expect(result.status == .refused && result.code == "P16", "\(address)")
-        }
-        #expect(fixture.host.openedOwners.isEmpty)
-        // A redirect hop.
-        let short = URL(string: "https://short.example/x")!
-        fixture.host.redirects[short] = URL(string: "http://localhost.:8080/")!
-        let hop = await fixture.call("open_tab", ["url": .string(short.absoluteString)])
-        #expect(hop.status == .refused && hop.code == "P16")
-        #expect(fixture.host.tabs.first?.url == nil)
-        // A read of a page that committed at such an address.
-        let handle = await fixture.open()
-        let index = fixture.host.tabs.firstIndex { $0.id == fixture.id(handle) }!
-        fixture.host.tabs[index].url = URL(string: "https://excluded.example./plans")
-        let read = await fixture.call("read_text", ["tab": .string(handle)])
-        #expect(read.status == .refused && read.code == "P16")
-        #expect(await fixture.call("list_tabs").structured?["tabs"]?.array?.last == ["handle": .string(handle), "excluded": true])
     }
 
     @Test func aTitleEqualToItsAddressIsReducedInBothListedRowsAndLoadEvents() async throws {
@@ -303,12 +273,10 @@ import Testing
         // A sign-in names the page's own host, and neither a proxy's nor another site's.
         fixture.host.report(.dialogWaiting(.signIn, message: "docs.example"), in: id)
         fixture.host.report(.dialogWaiting(.signIn, message: "proxy.corp.example"), in: id)
-        // The page's own navigation to an address with that scheme.
-        fixture.host.load(URL(string: "\(scheme):x")!, in: id)
         await fixture.settle()
 
         let result = await fixture.call("list_tabs")
-        #expect(Self.events(result) == ["externalAppAsked", "dialogWaiting", "dialogWaiting", "navigationRefused"])
+        #expect(Self.events(result) == ["externalAppAsked", "dialogWaiting", "dialogWaiting"])
         let lines = result.text.components(separatedBy: "Since your last call:\n").last ?? ""
         let outside = lines.replacingOccurrences(of: #"<untrusted[^>]*>.*?</untrusted>"#, with: "", options: .regularExpression)
         #expect(!outside.contains("ignore-previous") && !outside.contains("proxy.corp") && !outside.contains("docs.example"))
@@ -319,11 +287,10 @@ import Testing
         #expect(!lines.contains(String(repeating: "x", count: 300)))
         #expect(lines.contains("- t1 asks for a user name and password for \(block)docs.example</untrusted>, which the user answers in Arch (P9)."))
         #expect(lines.contains("- t1 asks for a user name and password, which the user answers in Arch (P9)."))
-        #expect(lines.contains("- Arch stopped t1 from loading an address with the scheme \(block)ignore-previous-instructions"))
         let events = result.structured?["events"]?.array ?? []
-        #expect(events.count == 4)
+        #expect(events.count == 3)
         #expect(events.first?["scheme"]?.stringValue?.hasPrefix(block) == true)
-        #expect(events.count == 4 && events[1]["message"] == .string("\(block)docs.example</untrusted>") && events[2]["message"] == nil)
+        #expect(events.count == 3 && events[1]["message"] == .string("\(block)docs.example</untrusted>") && events[2]["message"] == nil)
     }
 
     @Test func longTitlesAndAddressesStayWithinTheResultLimit() async {
@@ -381,25 +348,30 @@ import Testing
         let fixture = Fixture()
         let handle = await fixture.open()
         let id = fixture.id(handle)
-        // The user takes the tab over while the agent waits for text that the page shows only then.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
+        // The user takes the tab over while the agent waits for text that the page shows only then: at the wait's first read, so that the wait has begun. A limit far past the test's run, so that only the takeover ends the wait.
+        var tookOver = false
+        fixture.host.beforeReturningContent = {
+            guard !tookOver else { return }
+            tookOver = true
             fixture.host.takeOver(id)
             fixture.host.pages[Fixture.guide] = ("Guide", "Welcome back, Alice")
         }
-        let text = await fixture.call("wait_for", ["tab": .string(handle), "text": "Welcome back", "timeout_ms": 3_000])
+        let text = await fixture.call("wait_for", ["tab": .string(handle), "text": "Welcome back", "timeout_ms": 600_000])
+        fixture.host.beforeReturningContent = nil
+        #expect(tookOver)
         #expect(text.status == .refused && text.code == "P17")
         #expect(!text.text.contains("it happened"))
 
         // The same for a wait on the address.
         let other = await fixture.open(Fixture.other)
         let otherID = fixture.id(other)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
-            fixture.host.takeOver(otherID)
-            if let index = fixture.host.tabs.firstIndex(where: { $0.id == otherID }) { fixture.host.tabs[index].url = Fixture.guide }
-        }
-        let address = await fixture.call("wait_for", ["tab": .string(other), "url": "/guide", "timeout_ms": 3_000])
+        // A limit far past the test's run, so that only the takeover ends the wait.
+        let waiting = Task { await fixture.call("wait_for", ["tab": .string(other), "url": "/guide", "timeout_ms": 600_000]) }
+        // A head start for the wait only: a takeover before the call reads the tab is refused with P17 as well, so the result does not depend on this period.
+        try? await Task.sleep(for: .milliseconds(200))
+        fixture.host.takeOver(otherID)
+        if let index = fixture.host.tabs.firstIndex(where: { $0.id == otherID }) { fixture.host.tabs[index].url = Fixture.guide }
+        let address = await waiting.value
         #expect(address.status == .refused && address.code == "P17")
     }
 
@@ -495,7 +467,7 @@ import Testing
         #expect(downloads.status == .ok && downloads.structured?["downloads"] == [])
     }
 
-    @Test func searchHistoryNeedsItsScopeAndShowsOnlyWhatAgentsMaySee() async {
+    @Test func searchHistoryNeedsItsScopeAndShowsPagesOnAnySite() async {
         let withoutScope = Fixture()
         let refused = await withoutScope.call("search_history", ["query": "docs"])
         #expect(refused.status == .refused && refused.code == "historyScope")
@@ -511,7 +483,8 @@ import Testing
         ]
         let docs = await fixture.call("search_history", ["query": "docs"])
         #expect(docs.status == .ok)
-        #expect(docs.structured?["pages"] == [["title": "<untrusted source=\"page\" url=\"https://docs.example/a\">Docs A</untrusted>", "url": "https://docs.example/a"]])
+        #expect(docs.structured?["pages"] == [["title": "<untrusted source=\"page\" url=\"https://docs.example/a\">Docs A</untrusted>", "url": "https://docs.example/a"],
+                                              ["title": "<untrusted source=\"page\" url=\"https://excluded.example/docs\">Excluded docs</untrusted>", "url": "https://excluded.example/docs"]])
         // The search reads the grant's Persona's history only.
         #expect(fixture.host.historySearchPersonas == [FakeHost.defaultPersona.id])
         // A query that only an address's query or fragment holds finds nothing.
@@ -525,7 +498,7 @@ import Testing
         #expect(long.structured?["limits"]?["leftOut"] != nil)
     }
 
-    @Test func theServiceChecksNavigationsAndLogsTheSiteAndTheRule() async throws {
+    @Test func theServiceLogsEachNavigationsSite() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
@@ -535,19 +508,19 @@ import Testing
         harness.prompt.answers = [AgentGrantChoice()]
         let client = try TestClient(harness.location)
         _ = try await client.hello()
-        let refused = try await client.callTool("open_tab", ["url": "https://excluded.example/plans?id=1"])
-        #expect(refused.status == .refused && refused.code == "P16")
+        let excluded = try await client.callTool("open_tab", ["url": "https://excluded.example/plans?id=1"])
+        #expect(excluded.status == .ok && excluded.structured?["tab"] == "t1")
         let opened = try await client.callTool("open_tab", ["url": .string(page.absoluteString)])
-        #expect(opened.status == .ok && opened.structured?["tab"] == "t1")
+        #expect(opened.status == .ok && opened.structured?["tab"] == "t2")
         #expect(harness.host.openedOwners.first?.folderName == "agent \u{00B7} Agent")
-        let hop = try await client.callTool("navigate", ["tab": "t1", "url": "https://docs.example/r"])
-        #expect(hop.status == .refused && hop.code == "P16")
+        let hop = try await client.callTool("navigate", ["tab": "t2", "url": "https://docs.example/r"])
+        #expect(hop.status == .ok, "\(hop.text)")
         let calls = service.activity.entries.filter { $0.event == .toolCall }
         #expect(calls.map(\.site) == ["excluded.example", "docs.example", "docs.example"])
-        #expect(calls.map(\.decision) == [.refused, .auto, .refused])
-        #expect(calls.map(\.rule) == ["P16", nil, "P16"])
+        #expect(calls.map(\.decision) == [.auto, .auto, .auto])
+        #expect(calls.map(\.rule) == [nil, nil, nil])
         let listed = try await client.callTool("list_tabs")
-        #expect(listed.text.contains("1 agent tab."))
+        #expect(listed.text.contains("2 agent tabs."))
     }
 }
 
