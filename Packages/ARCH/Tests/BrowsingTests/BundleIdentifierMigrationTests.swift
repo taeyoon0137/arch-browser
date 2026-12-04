@@ -1,4 +1,5 @@
 // The bundle identifier migration on a temporary Library folder, defaults suites named for each test, and keychain items in memory, so the user's own data and login keychain are never read or moved.
+import ARCHTestSupport
 import Foundation
 import Security
 import Testing
@@ -6,10 +7,9 @@ import Testing
 
 @Suite struct BundleIdentifierMigrationTests {
     @Test func preferencesMoveAndThoseOfTheCurrentIdentifierWin() throws {
-        // macOS keeps an empty file for a removed domain, so this test reuses its names on every run in a checkout.
-        let fixture = try Fixture(name: "test.arch.migration.\(checkoutID)")
+        let fixture = try Fixture()
         defer { fixture.remove() }
-        let previous = try #require(UserDefaults(suiteName: fixture.migration.previousIdentifier))
+        let previous = fixture.previous.defaults
         previous.set("bing", forKey: "ARCHSearchEngine")
         previous.set(320.0, forKey: "ARCHSidebarWidth")
         previous.set(true, forKey: "ARCHAskedDefaultBrowser")
@@ -21,6 +21,34 @@ import Testing
         #expect(fixture.migration.defaults.persistentDomain(forName: fixture.migration.previousIdentifier)?.isEmpty ?? true)
         fixture.migration.movePreferences()
         #expect(fixture.migration.defaults.string(forKey: "ARCHSearchEngine") == "bing")
+    }
+
+    /// The empty file that macOS keeps for the removed previous domain goes, in the run that moves the preferences and in a later run for a profile that moved them already, while a file that still holds preferences stays. The files are in the fixture's temporary Library folder.
+    @Test func theEmptyPreviousPreferencesFileGoesAndAFileWithPreferencesStays() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let file = fixture.migration.library.appendingPathComponent("Preferences/\(fixture.migration.previousIdentifier).plist")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func writeFile(_ contents: [String: Any]) throws {
+            try PropertyListSerialization.data(fromPropertyList: contents, format: .binary, options: 0).write(to: file)
+        }
+
+        // The run that moves the preferences.
+        fixture.previous.defaults.set("bing", forKey: "ARCHSearchEngine")
+        try writeFile([:])
+        fixture.migration.movePreferences()
+        #expect(fixture.migration.defaults.string(forKey: "ARCHSearchEngine") == "bing")
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        // A later run, with the previous domain empty already.
+        try writeFile([:])
+        fixture.migration.movePreferences()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        // A file that still holds preferences stays, even with the domain reading empty.
+        try writeFile(["ARCHSidebarWidth": 320.0])
+        fixture.migration.movePreferences()
+        #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test func websiteDataAndCookiesMoveAndCachesGoOnce() throws {
@@ -128,15 +156,17 @@ private final class MemoryBundleKeychainItems: BundleKeychainItems {
     }
 }
 
-/// A migration between two identifiers named after `name`, with a temporary Library folder and a defaults suite named by the current identifier. `remove()` deletes the folder and both identifiers' preferences.
+/// A migration between two identifiers named after `name`, with a temporary Library folder and a defaults suite for each identifier. `remove()` deletes the folder and both identifiers' preferences with their files.
 private struct Fixture {
     var migration: BundleIdentifierMigration
+    let previous: TestDefaults, current: TestDefaults
 
     init(name: String = "test.arch.migration.\(UUID().uuidString.lowercased())") throws {
-        let identifier = "\(name).current"
+        previous = TestDefaults(named: "\(name).previous")
+        current = TestDefaults(named: "\(name).current")
         let library = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-        migration = BundleIdentifierMigration(previousIdentifier: "\(name).previous", identifier: identifier, library: library, defaults: try #require(UserDefaults(suiteName: identifier)))
+        migration = BundleIdentifierMigration(previousIdentifier: previous.name, identifier: current.name, library: library, defaults: current.defaults)
     }
 
     /// Writes a file whose contents are its own path.
@@ -156,10 +186,7 @@ private struct Fixture {
 
     func remove() {
         try? FileManager.default.removeItem(at: migration.library)
-        migration.defaults.removePersistentDomain(forName: migration.previousIdentifier)
-        migration.defaults.removePersistentDomain(forName: migration.identifier)
+        previous.remove()
+        current.remove()
     }
 }
-
-/// A part of the defaults names that stays the same on every run in a checkout and differs between checkouts, so that runs in two checkouts at the same time keep apart, while SwiftPM runs one command at a time in a checkout's build folder: a hash of this file's path.
-private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)

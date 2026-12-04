@@ -1,4 +1,5 @@
 // The session keeps why an engine or a Persona's profile did not start, for the debug window beside the tab close log: the engine, the Persona or none, and the engine's reason, once per launch for each reason. The engines are stand-ins, so no engine starts.
+import ARCHTestSupport
 import ARCHEngine
 import Foundation
 import Testing
@@ -32,9 +33,9 @@ import Testing
 
     @Test func anEngineThatDoesNotStartIsLoggedOnceWithItsReason() throws {
         try withDirectory { directory in
-            let suite = "ArchEngineStartLogTests-" + UUID().uuidString
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
+            let suite = TestDefaults()
+            defer { suite.remove() }
+            let defaults = suite.defaults
             let registry = EngineRegistry(defaults: defaults)
             let chromium = FailingEngine(kind: .chromium)
             registry.register(chromium)

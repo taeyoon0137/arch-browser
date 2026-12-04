@@ -1,5 +1,6 @@
 import AppKit
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import Foundation
 import SwiftUI
@@ -45,10 +46,10 @@ import Testing
     }
 
     @Test func anUnentitledBuildRendersTheNativeSettingsSectionWithoutStartingSync() throws {
-        let name = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let name = suite.name, defaults = suite.defaults
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        defer { defaults.removePersistentDomain(forName: name) }
         let controller = SyncController(sidebar: Sidebar(), directory: directory, defaults: defaults)
         try #require(controller.availability == .unavailable(.notSignedForICloud))
         let host = NSHostingController(rootView: SyncSection(controller: controller))

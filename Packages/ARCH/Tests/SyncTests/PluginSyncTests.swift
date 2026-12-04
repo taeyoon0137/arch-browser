@@ -1,4 +1,5 @@
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import CloudKit
 import Foundation
@@ -111,7 +112,7 @@ import Testing
     }
 
     @MainActor private final class Fixture {
-        let suite = UUID().uuidString
+        let suite = TestDefaults()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let database = SyncDatabase(containerIdentifier: "test.plugin.sync", environment: "Development")
         let state = State()
@@ -121,7 +122,7 @@ import Testing
         var nextFetch: [SyncEvent] = []
         /// The remote tabs debounce, which ends only when a test opens it, so that a slow run cannot publish this Mac's tabs partway through a test.
         let debounce = ManualDebounce()
-        init() { defaults = UserDefaults(suiteName: suite)!; makeController() }
+        init() { defaults = suite.defaults; makeController() }
         func makeController() {
             controller = SyncController(sidebar: state, plugins: state, directory: directory, defaults: defaults,
                 notifications: NotificationCenter(), check: { [weak self] in
@@ -140,7 +141,7 @@ import Testing
             try await engine.sendChanges()
             return engine
         }
-        func clean() { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+        func clean() { controller = nil; suite.remove(); try? FileManager.default.removeItem(at: directory) }
     }
 
     @Test func completedArrivalAppliesAndRemoteUninstallWinsOverLocalEdits() async throws {

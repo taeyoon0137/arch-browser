@@ -1,4 +1,5 @@
 import ARCHEngine
+import ARCHTestSupport
 @testable import Browsing
 import CloudKit
 import Foundation
@@ -62,6 +63,7 @@ import Testing
     @MainActor final class Mac {
         let name = UUID().uuidString
         let directory: URL
+        let suite: TestDefaults
         let defaults: UserDefaults
         let zone: Zone
         var session: BrowserSession!
@@ -74,7 +76,8 @@ import Testing
         init(zone: Zone) throws {
             self.zone = zone
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            defaults = UserDefaults(suiteName: name)!
+            suite = TestDefaults(named: name)
+            defaults = suite.defaults
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try launch()
         }
@@ -117,10 +120,10 @@ import Testing
             try await engine.sendChanges()
         }
         func clean() {
-            defaults.removePersistentDomain(forName: name)
             controller = nil
             session = nil
             engine = nil
+            suite.remove()
             try? FileManager.default.removeItem(at: directory)
         }
     }

@@ -1,4 +1,5 @@
 // A seventh favorite reaches the rendered grid with both default rows and saved rows left by boundary drops.
+import ARCHTestSupport
 import AppKit
 import ARCHEngine
 import SwiftUI
@@ -25,9 +26,9 @@ import Testing
         let space = try #require(session.spaces.first)
         let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         defer { session.windowWillClose(window) }
-        let suite = "ArchSeventhFavorite-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(4, forKey: FavoriteTileLayout.columnsKey)
         session.addFavorites((0..<6).map {
             Favorite(url: URL(string: "https://example.org/favorite/\($0)")!, title: "Favorite \($0)")

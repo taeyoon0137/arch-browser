@@ -1,5 +1,6 @@
 // The shortcuts of a menu whose items change while the app runs, as the Plugins menu's do: where Settings lists its commands, which default shortcuts and choices give way to other commands', and that the user's choices reach new items.
 import AppKit
+import ARCHTestSupport
 import Testing
 @testable import Preferences
 
@@ -131,20 +132,8 @@ import Testing
     }
 }
 
-/// Defaults of their own for one test, named after the checkout and the test and emptied when it starts and when it ends. macOS keeps an empty file for a removed domain, so each test reuses its name on every run in a checkout.
+/// Defaults of their own for one test, removed with their file when the test ends.
 private final class TemporaryDefaults {
-    private let name = "test.arch.shortcuts.\(checkoutID).\(Test.current.map { String($0.name.prefix { $0 != "(" }) } ?? UUID().uuidString)"
-    let store: UserDefaults
-
-    init() {
-        store = UserDefaults(suiteName: name)!
-        store.removePersistentDomain(forName: name)
-    }
-
-    deinit {
-        store.removePersistentDomain(forName: name)
-    }
+    private let suite = TestDefaults()
+    var store: UserDefaults { suite.defaults }
 }
-
-/// A part of the defaults names that stays the same on every run in a checkout and differs between checkouts, so that runs in two checkouts at the same time keep apart, while SwiftPM runs one command at a time in a checkout's build folder: a hash of this file's path.
-private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)

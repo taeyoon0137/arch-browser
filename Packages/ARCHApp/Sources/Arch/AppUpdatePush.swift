@@ -58,7 +58,7 @@ import Security
                 _ = try await database.save(subscription)
                 subscribed = true
             } catch {
-                Self.log.info("The release notice subscription could not be saved: \(String(describing: error), privacy: .public)")
+                Self.log.error("The release notice subscription could not be saved: \(String(describing: error), privacy: .public)")
             }
         }
     }

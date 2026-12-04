@@ -1,4 +1,5 @@
 // A tab's popups in Peek: their download questions follow their page into a tab and end with the tab that holds them, they close with a tab that unloads or a Persona that goes, they show again after any path that leaves an internal page, and their pages open in a window of their own Persona.
+import ARCHTestSupport
 import AppKit
 import ARCHEngine
 @testable import Browsing
@@ -11,9 +12,9 @@ import Testing
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let registry = EngineRegistry(defaults: defaults)
         registry.register(SessionTestEngine(kind: .chromium))
         registry.register(SessionTestEngine(kind: .webKit))
