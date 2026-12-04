@@ -40,19 +40,7 @@ extension AgentToolHost {
         }
     }
 
-    /// A tab the client may read, whose page is one agents read now (P16) and whose handle is still the client's (P17).
-    private func pageTab(_ handle: String, _ client: AgentToolClient, state: AgentGrantState) -> Resolved<(AgentTabInfo, String)> {
-        switch readableTab(handle, client, state: state) {
-        case .outcome(let failure): return .outcome(failure)
-        case .value(let resolved):
-            if case .refused(let rule, let sentence) = AgentPolicy.mayRead(resolved.0.url, allowsAI: allowsAI) {
-                return .outcome(Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle)))
-            }
-            return .value(resolved)
-        }
-    }
-
-    /// After a script ran: the tab's page may have moved on to one agents do not read, and the user may have taken the tab over.
+    /// After a script ran: the tab's page may have moved on, and the user may have taken the tab over.
     private func stillReadable(_ tab: AgentTabInfo, handle: String, reportedURL: String, _ client: AgentToolClient, state: AgentGrantState) -> Outcome? {
         stillReadable(tab, handle: handle, reportedURL: reportedURL) { mayStillRead($0, as: tab, handle: handle, client, state: state) }
     }
@@ -63,18 +51,13 @@ extension AgentToolHost {
             return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle))
         }
         let address = URL(string: reportedURL)
-        for url in [current.url, address] {
-            if case .refused(let rule, let sentence) = AgentPolicy.mayRead(url, allowsAI: allowsAI) {
-                return Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle))
-            }
-        }
         guard tab.documentID == current.documentID, tab.url == current.url, tab.url == address else {
             return Self.error("pageChanged", "\(handle) changed pages. Read the current page again.")
         }
         return nil
     }
 
-    /// Whether the mode or plugin grant reveals field values and frames from sites not excluded from AI.
+    /// Whether the mode or plugin grant reveals field values and frames of other sites.
     private func reveals(_ client: AgentToolClient) -> Bool {
         if let level = client.pluginLevel { return level != .readOnly && client.pluginAutomaticallyApproves }
         return client.level == .actInAgentTabs || client.level == .alwaysAllow
@@ -137,7 +120,7 @@ extension AgentToolHost {
     func snapshot(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox? = nil) async -> Outcome {
         let handle = arguments["tab"]?.stringValue ?? ""
         let tab: AgentTabInfo
-        switch pageTab(handle, client, state: state) {
+        switch readableTab(handle, client, state: state) {
         case .value(let resolved): tab = resolved.0
         case .outcome(let failure): return failure
         }
@@ -174,9 +157,6 @@ extension AgentToolHost {
                   mayRead: (AgentTabInfo) -> Bool) async -> Outcome {
         guard !Task.isCancelled else { return Self.ended }
         guard mayRead(tab) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle)) }
-        if case .refused(let rule, let sentence) = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
-            return Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle))
-        }
         let site = tab.url.flatMap(AgentActivityEntry.site(of:))
         let full = arguments["mode"]?.stringValue == "full"
         var target: AgentRefTarget?
@@ -323,7 +303,7 @@ extension AgentToolHost {
     func screenshot(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox? = nil) async -> Outcome {
         let handle = arguments["tab"]?.stringValue ?? ""
         let tab: AgentTabInfo
-        switch pageTab(handle, client, state: state) {
+        switch readableTab(handle, client, state: state) {
         case .value(let resolved): tab = resolved.0
         case .outcome(let failure): return failure
         }
@@ -335,12 +315,12 @@ extension AgentToolHost {
         case .outcome(let failure): return failure
         }
         let shared = isShared(tab, client, state: state) && !reveal
-        // With reveal, a frame of another site shows unless the user excluded its site from AI.
-        let shown: (AgentBoxesReply) -> AgentBoxesReply = { [allowsAI] reply in
+        // With reveal, a frame of another site shows, whatever its site.
+        let shown: (AgentBoxesReply) -> AgentBoxesReply = { reply in
             guard reveal else { return reply }
             var kept = reply
             kept.boxes.removeAll { box in
-                box.kind == "frame" && box.url.flatMap(URL.init(string:)).map { AgentPolicy.mayRead($0, allowsAI: allowsAI) == .allowed } == true
+                box.kind == "frame" && box.url.flatMap(URL.init(string:)) != nil
             }
             return kept
         }
@@ -429,7 +409,7 @@ extension AgentToolHost {
     func act(_ tool: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
         let handle = arguments["tab"]?.stringValue ?? ""
         var tab: AgentTabInfo
-        switch pageTab(handle, client, state: state) {
+        switch readableTab(handle, client, state: state) {
         case .value(let resolved): tab = resolved.0
         case .outcome(let failure): return failure
         }
@@ -543,7 +523,7 @@ extension AgentToolHost {
             if answer == .allowOnSite, let site { state.siteAllowances.insert(site) }
             if Task.isCancelled { return Self.ended }
             // The page may have moved on, or the user taken the tab over, while the card waited: the step runs only on the page the user allowed it on.
-            guard case .value(let current) = pageTab(handle, client, state: state) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
+            guard case .value(let current) = readableTab(handle, client, state: state) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
             tab = current.0
             if state.activity(of: tab.id).pages != pages || tab.url != address || tab.documentID != document { return Self.stale(handle) }
         }
@@ -754,7 +734,7 @@ extension AgentToolHost {
     }
 }
 
-/// Screenshots as agents get them (docs/agents.md, Page snapshots and refs; Tools ▸ Limits): the boxes the mode requires, plus excluded and extension frames, painted over before scaling and encoding, a full page cut at `AgentLimits.screenshotFullPageCSSHeight` CSS pixels, the longest side at most `AgentLimits.screenshotLongestSide` pixels, and JPEG at `AgentLimits.screenshotJPEGQuality` within `AgentLimits.screenshotBytes`, lower in quality and then in size when needed. The capture on a card, which only the user sees, is marked instead.
+/// Screenshots as agents get them (docs/agents.md, Page snapshots and refs; Tools ▸ Limits): the boxes the mode requires, plus extension frames, painted over before scaling and encoding, a full page cut at `AgentLimits.screenshotFullPageCSSHeight` CSS pixels, the longest side at most `AgentLimits.screenshotLongestSide` pixels, and JPEG at `AgentLimits.screenshotJPEGQuality` within `AgentLimits.screenshotBytes`, lower in quality and then in size when needed. The capture on a card, which only the user sees, is marked instead.
 enum AgentScreenshot {
     /// An engine's capture of the tab, with the boxes to cover and whether it shows the full page.
     struct Capture {

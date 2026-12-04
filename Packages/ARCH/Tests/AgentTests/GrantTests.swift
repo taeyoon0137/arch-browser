@@ -57,7 +57,7 @@ import Testing
         let names = try await client.call("tools/list").decode(as: AgentToolList.self).tools
         let acting = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
                       "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch",
-                      "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"]
+                      "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting
         // The service serves rename_tab alongside the tool host's tools.
         // It also serves watch_events because the grant sheet may allow Watch Browser Events.
         // And propose_hook, whose proposals wait for the user's approval in Arch.
@@ -66,7 +66,7 @@ import Testing
         // Read Only leaves out actions that change data, run_script and the cookie changes among them, and the sensitive request_approval.
         // The others come with Ask Before Acting.
         // search_history comes with its scope.
-        let readOnly = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "wait_for", "list_downloads", "ask_user", "hand_to_user", "approval_wait", "guide", "list_sidebar"]
+        let readOnly = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "scroll", "hover", "read_cookies", "list_files", "read_file", "watch_tab", "list_watches", "unwatch", "wait_for", "list_downloads", "ask_user", "hand_to_user", "approval_wait", "guide", "list_sidebar"] + AreaTools.readOnly
         #expect(AgentToolHost.tools(for: .readOnly, scopes: AgentGrantScopes()).map(\.name) == readOnly)
         #expect(AgentToolHost.tools(for: .actInAgentTabs, scopes: AgentGrantScopes(searchHistory: true)).map(\.name) == acting)
     }
@@ -159,6 +159,7 @@ import Testing
         _ = try await second.hello()
         let secondCall = Task { try await second.callTool("list_tabs") }
         // The second sheet does not open while the first waits.
+        // A period in which nothing may happen: no second sheet opens during it.
         try await Task.sleep(for: .milliseconds(200))
         #expect(harness.prompt.requests.count == 1)
         harness.prompt.release()

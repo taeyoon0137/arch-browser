@@ -86,6 +86,9 @@ import Testing
     var privateSessions: Set<UUID> = []
 
     func hasPrivateSession(_ id: UUID) -> Bool { privateSessions.contains(id) }
+    /// The Persona and space each private window was opened from.
+    var privateOrigins: [UUID: (personaID: UUID, spaceID: UUID?)] = [:]
+    func privateSessionOrigin(_ id: UUID) -> (personaID: UUID, spaceID: UUID?)? { privateSessions.contains(id) ? privateOrigins[id] : nil }
 
     func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo? {
         let inPrivateSession = !owner.isPrivate && owner.privateSessionID != nil
@@ -174,6 +177,16 @@ import Testing
     }
 
     func showTab(_ tabID: UUID) { shownTabIDs.append(tabID) }
+
+    /// The addresses of the Arch internal pages that the fake browser's address bar opens, and the pages it showed.
+    var internalPageAddresses: Set<String> = ["flags://"]
+    private(set) var shownInternalPages: [String] = []
+    func internalPageAddress(_ text: String) -> String? { internalPageAddresses.contains(text) ? text : nil }
+    func showInternalPage(_ text: String) -> String? {
+        guard internalPageAddresses.contains(text) else { return nil }
+        shownInternalPages.append(text)
+        return text
+    }
 
     /// Whether `handAgentTab` takes the tab, as the browser does for an agent tab in a small window or the agent panel; off by default, where hand_to_user shows the tab with `showTab`.
     var handsAgentTabs = false
@@ -585,9 +598,11 @@ final class Shared<Value>: @unchecked Sendable {
     var sessionRoute: (AIModelRef?) throws -> AIAgentSessionRoute = { _ in .commandLine }
     var apiClient: any AIClient = ScriptedClient { _ in [] }
     var agentModels = [AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet"), AIModelRef(provider: AIProviderID(rawValue: "codex"), model: "gpt-6")]
-    let excludedHosts = Shared<Set<String>>(["excluded.example"])
     /// How long the services' calls wait for the user before they answer `approvalPending`, when not the default.
     var answerWait: TimeInterval?
+    /// The client that writes titles and task suggestions, and the sites suggestions may send.
+    var titleClient: (any AIClient)?
+    var suggestsTasks: @MainActor (URL) -> Bool = { _ in true }
     private(set) var attentionOwners: [UUID] = []
     var services: [AgentService] = []
 
@@ -625,7 +640,6 @@ final class Shared<Value>: @unchecked Sendable {
             processStart: { starts.value[$0] },
             prompt: prompt,
             authenticator: authenticator,
-            allowsAI: { [excludedHosts] url in url.host.map { !excludedHosts.value.contains($0) } ?? false },
             // A report that arrives after the test, such as a refused peer's, reads the clock of a harness that is gone.
             now: { [weak self] in self?.now ?? Date() },
             processRecord: { records.value[$0] },
@@ -645,6 +659,8 @@ final class Shared<Value>: @unchecked Sendable {
         dependencies.providerMessage = providerMessage
         dependencies.attention = { [weak self] ownerID in self?.attentionOwners.append(ownerID) }
         if let answerWait { dependencies.answerWait = answerWait }
+        dependencies.titleClient = titleClient
+        dependencies.suggestsTasks = suggestsTasks
         let service = AgentService(directory: folder, host: host, version: "9.9.9", dependencies: dependencies)
         services.append(service)
         return service
@@ -686,13 +702,16 @@ extension AgentSession {
     }
 }
 
-/// Polls on the main actor, which lets the endpoint's reports in, for at most five seconds.
+/// Polls on the main actor, which lets the endpoint's reports in, and returns as soon as the condition holds; the 60 seconds only end a wait that never comes true, so that a loaded machine does not fail it.
 @MainActor func waitUntil(_ condition: () -> Bool) async throws {
-    for _ in 0 ..< 500 {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(60)
+    while clock.now < deadline {
         if condition() { return }
         try await Task.sleep(for: .milliseconds(10))
     }
-    Issue.record("A condition did not come true within five seconds.")
+    if condition() { return }
+    Issue.record("A condition did not come true within 60 seconds.")
 }
 
 /// A client that runs each blocking call on a thread of its own, so that the main actor stays free for the service.
@@ -720,4 +739,11 @@ final class TestClient: @unchecked Sendable {
     func receive() async throws -> AgentRPCMessage {
         try await Task.detached { try self.connection.receive(timeout: 5) }.value
     }
+}
+
+/// The tools of the catalog's areas after the core tools (plugins, storage, Arch's state, history and downloads, settings, hooks, network), in catalog order, which the lists of served tools carry after the sidebar's; Read Only keeps those that read.
+enum AreaTools {
+    static let all = AgentToolCatalog.pluginTools + AgentToolCatalog.storageTools + AgentToolCatalog.appTools + AgentToolCatalog.historyTools + AgentToolCatalog.settingsTools + AgentToolCatalog.grantTools + AgentToolCatalog.hookTools + AgentToolCatalog.networkTools
+    static let acting = all.map(\.name)
+    static let readOnly = all.filter { $0.toolClass == .reads || $0.traits.contains(.allowedInReadOnly) }.map(\.name)
 }

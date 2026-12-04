@@ -22,7 +22,7 @@ import Testing
         host.spacesByPersona[FakeHost.workPersona.id]?.append(home)
         #expect(selected.allowedSpaces(in: host).isEmpty)
         #expect(!selected.allows(persona: FakeHost.workPersona.id, space: home.id, in: host))
-        #expect(AgentToolHost(host: host, allowsAI: { _ in true }).space(of: selected) == nil)
+        #expect(AgentToolHost(host: host).space(of: selected) == nil)
     }
 
     @Test func allScopesFollowNewPersonasAndSpacesButSelectedScopesDoNot() {
@@ -201,7 +201,7 @@ import Testing
         let home = host.spaces(in: FakeHost.defaultPersona.id)[0]
         let outside = host.spaces(in: FakeHost.defaultPersona.id)[1]
         let selected = grant(host, scope: AgentGrantScope(personaIDs: [FakeHost.defaultPersona.id], spaceIDs: [home.id]))
-        let tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        let tools = AgentToolHost(host: host)
         let client = AgentToolClient(grant: selected)
         let state = AgentGrantState()
         var tab = AgentTabInfo(id: UUID(), spaceID: home.id, title: "Page", url: URL(string: "https://example.org"), isLoading: false, engine: .webKit, agentOwnerID: selected.id)
@@ -221,7 +221,7 @@ import Testing
         let reading = host.spaces(in: FakeHost.defaultPersona.id)[1]
         let office = host.spaces(in: FakeHost.workPersona.id)[0]
         let selected = grant(host, scope: AgentGrantScope(personaIDs: nil, spaceIDs: [home.id, office.id]))
-        let reader = AgentEventReader(grant: selected, state: AgentGrantState(), buffer: AgentEventBuffer(), ownTabs: [], allowsAI: { _ in true },
+        let reader = AgentEventReader(grant: selected, state: AgentGrantState(), buffer: AgentEventBuffer(), ownTabs: [],
                                       allowsPlace: { selected.allows(persona: $0, space: $1, in: host) })
         func transition(from: AgentSpaceInfo, persona: UUID, to: AgentSpaceInfo, other: UUID) -> AgentJSON? {
             reader.view(of: BrowserEvent(id: UUID(), sequence: 1, date: Date(), payload: .spaceSwitched(windowID: UUID(), spaceID: to.id, personaID: other,

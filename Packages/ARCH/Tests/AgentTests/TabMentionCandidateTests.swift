@@ -27,7 +27,7 @@ import Testing
         #expect(service.mentionCandidates(for: draft).isEmpty)
     }
 
-    @Test func candidatesKeepUnloadedDocumentsAndExcludeIneligiblePagesAndOwners() throws {
+    @Test func candidatesKeepUnloadedDocumentsAndPagesOnAnySiteAndExcludeOwnersAndBlankTabs() throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try harness.makeService()
@@ -46,11 +46,12 @@ import Testing
             harness.host.userTabIDs.insert(tab.id)
             harness.host.userTabPersonas[tab.id] = fixture.draft.personaID
         }
-        #expect(service.mentionCandidates(for: fixture.draft).map(\.id) == [fixture.current.id, fixture.first.id])
+        // A site excluded from AI and an engine's internal page are candidates like any other page.
+        #expect(service.mentionCandidates(for: fixture.draft).map(\.id) == [fixture.current.id, fixture.first.id, excluded.id, internalPage.id])
         #expect(service.reviewedMentions([fixture.first, fixture.current], for: fixture.draft)?.map(\.id) == [fixture.first.id, fixture.current.id])
     }
 
-    @Test(arguments: ["reload", "address", "closed", "scope", "excluded", "owner", "reusedID"])
+    @Test(arguments: ["reload", "address", "closed", "scope", "owner", "reusedID"])
     func aDraftRechecksEveryChosenDocumentBeforeSubmission(_ change: String) throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -63,7 +64,6 @@ import Testing
         case "address": harness.host.tabs[0].url = URL(string: "https://docs.example/new")
         case "closed": harness.host.userTabIDs.remove(fixture.first.id)
         case "scope": harness.host.tabs[0].spaceID = fixture.otherSpace.spaceID
-        case "excluded": harness.excludedHosts.value.insert("docs.example")
         case "owner": harness.host.tabs[0].agentOwnerID = UUID()
         default:
             var replacement = page("Replacement", in: fixture.draft.spaceID)
@@ -110,7 +110,9 @@ import Testing
         request.privateSessionID = privateID
         request.tabRange = range
         let session = try service.startSession(request)
-        #expect(service.mentionCandidates(for: session) == [own])
+        // A running session also reaches the Personas its tab range names, never another private window.
+        let candidates = service.mentionCandidates(for: session)
+        #expect(candidates.first == own && !candidates.contains { $0.id == elsewhere.id } && (range == .allPersonas || candidates == [own]))
         #expect(!service.shareMentions([elsewhere], with: session))
         harness.host.privateSessions.remove(privateID)
         #expect(service.mentionCandidates(for: draft).isEmpty)

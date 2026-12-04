@@ -276,12 +276,12 @@ import Testing
         var grant: AgentGrant
         var toolHost: AgentToolHost
 
-        init(level: AgentAccessLevel = .askBeforeActing, allowsAI: @escaping (URL) -> Bool = { $0.host != "excluded.example" }) {
+        init(level: AgentAccessLevel = .askBeforeActing) {
             grant = AgentGrant(client: AgentClientIdentity(key: .signed(identifier: "com.example.codex", team: "ABCDE12345"), name: "codex", executablePath: "/usr/local/bin/codex", host: "Terminal",
                                                            isInterpreter: false),
                                personaID: FakeHost.defaultPersona.id, spaceID: host.spaces(in: FakeHost.defaultPersona.id)[0].id, level: level, scopes: AgentGrantScopes(), expiry: .whenArchQuits,
                                grantedAt: Date())
-            toolHost = AgentToolHost(host: host, allowsAI: allowsAI)
+            toolHost = AgentToolHost(host: host)
             toolHost.answerWait = 0.3
             toolHost.approvalWindow = 30
             toolHost.approvals.authenticator = FakeAuthenticator()
@@ -379,19 +379,10 @@ import Testing
         #expect(await refused.status == .denied)
     }
 
-    enum SharedTabChange: CaseIterable { case reload, address, excluded, unloaded, owner, leftPersona, unoffered }
+    enum SharedTabChange: CaseIterable { case reload, address, unloaded, owner, leftPersona, unoffered }
 
     @Test(arguments: SharedTabChange.allCases) func anOutsideShareRequiresTheReviewedEligibleDocument(_ change: SharedTabChange) async throws {
-        struct ExcludeDuringAuthentication: AgentAuthenticating {
-            let siteAllowed: Shared<Bool>
-
-            func authenticate(reason: String) async -> Bool {
-                siteAllowed.value = false
-                return true
-            }
-        }
-        let siteAllowed = Shared(true)
-        let fixture = Fixture(allowsAI: { _ in siteAllowed.value })
+        let fixture = Fixture()
         fixture.toolHost.answerWait = 10
         let tab = AgentTabInfo(id: UUID(), spaceID: fixture.grant.spaceID, title: "Source", url: URL(string: "https://docs.example/report?id=1"),
                                isLoading: false, engine: .webKit)
@@ -404,7 +395,6 @@ import Testing
         switch change {
         case .reload: fixture.host.tabs[0].documentID = UUID()
         case .address: fixture.host.tabs[0].url = URL(string: "https://docs.example/report?id=2")
-        case .excluded: fixture.toolHost.approvals.authenticator = ExcludeDuringAuthentication(siteAllowed: siteAllowed)
         case .unloaded: fixture.host.tabs[0].isLoaded = false
         case .owner: fixture.host.tabs[0].agentOwnerID = UUID()
         case .leftPersona: fixture.host.userTabIDs.remove(tab.id)
@@ -429,7 +419,7 @@ import Testing
         #expect(fixture.state.handles.tabs.id(for: "t1") == nil)
     }
 
-    @Test func anOutsidePickerOnlyOffersEligiblePagesAndSharesTheChosenTabAfterReordering() async throws {
+    @Test func anOutsidePickerOffersTheUsersPagesOnAnySiteAndSharesTheChosenTabAfterReordering() async throws {
         let fixture = Fixture()
         fixture.toolHost.answerWait = 10
         let tabs = ["https://docs.example/report?id=first", "https://docs.example/report?id=second",
@@ -442,7 +432,8 @@ import Testing
         fixture.host.userTabIDs = Set(tabs.map(\.id))
         async let request = fixture.call("request_tab", ["access": "act", "reason": "Use the chosen page"])
         let card = try await fixture.waitForCard()
-        #expect(card.kind == .requestTab([fixture.host.tabs[0], fixture.host.tabs[1], fixture.host.tabs[4]], acting: true))
+        // A site excluded from AI and an engine's internal page are offered too; another agent's tab is not the user's to share.
+        #expect(card.kind == .requestTab(Array(fixture.host.tabs[0 ... 4]), acting: true))
         let chosen = tabs[1]
         fixture.host.tabs.reverse()
         #expect(await fixture.toolHost.approvals.answer(card.id, with: .tab(chosen.id)))
@@ -678,15 +669,16 @@ import Testing
         #expect(ending.received == [nil] && ending.windows.isEmpty)
 
         // No result names a file or a path.
-        // No tool but the file tools of in-app sessions takes one, and a chooser's result never feeds them; set_cookie's path is a cookie's address path, not a file's.
+        // No tool but the file tools of in-app sessions and save_page, which saves a page where the agent says, takes one, and a chooser's result never feeds them; set_cookie's path is a cookie's address path, not a file's.
         for result in [first, second2, third] {
             let json = String(describing: result.structured)
             for name in ["scan-2026", "photo.png", "/Users/someone", "Private", "elsewhere.example", "report"] {
                 #expect(!result.text.contains(name) && !json.contains(name), "\(name)")
             }
         }
-        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file", "install_plugin"].contains(tool.name) {
-            let fileNames: Set = tool.name == "set_cookie" ? ["file", "files", "filename"] : ["path", "file", "files", "filename"]
+        // export_cookies and import_cookies write and read a cookie file the agent names, and save_page writes the page to a file, as the file tools do.
+        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file", "install_plugin", "export_cookies", "import_cookies", "save_page"].contains(tool.name) {
+            let fileNames: Set = ["set_cookie", "set_persona_cookie", "delete_persona_cookies"].contains(tool.name) ? ["file", "files", "filename"] : ["path", "file", "files", "filename"]
             #expect(!tool.parameters.contains { fileNames.contains($0.name) }, "\(tool.name)")
         }
     }
@@ -733,8 +725,11 @@ import Testing
         let card = try await fixture.waitForCard()
         #expect(await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 200]).status == .timeout)
         #expect(await fixture.toolHost.approvals.answer(card.id, with: .allowOnce, in: window))
-        let waiting = Task { await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 5000]) }
-        try await Task.sleep(for: .milliseconds(100))
+        // A limit far past the test's run, so that only the pick ends the wait.
+        let waiting = Task { await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 600_000]) }
+        // The pick comes once the panel is open and the call has started: its task, queued when the call was listed, runs to its wait before this task's next turn on the main actor. No time limit applies.
+        while panel.windows.isEmpty || fixture.state.runningCalls.isEmpty { await Task.yield() }
+        await Task.yield()
         panel.pick([URL(fileURLWithPath: "/Users/someone/report.pdf")])
         let waited = await waiting.value
         #expect(waited.status == .ok && waited.structured?["met"] == true)

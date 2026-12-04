@@ -4,21 +4,26 @@
 import AgentControl
 import Foundation
 
-/// Whose watches: an in-app session's, or an outside client's grant's.
+/// Whose watches: an in-app session's, an outside client's grant's, or a plugin's grant's.
 enum AgentWatchOwner {
     case session(AgentSession)
     case grant(UUID)
+    case plugin(AgentPluginAccess)
 
-    var id: UUID {
+    @MainActor var id: UUID {
         switch self {
         case .session(let session): return session.id
         case .grant(let id): return id
+        case .plugin(let access): return access.grant.id
         }
     }
 
     var noun: String {
-        if case .session = self { return "session" }
-        return "client"
+        switch self {
+        case .session: return "session"
+        case .grant: return "client"
+        case .plugin: return "plugin"
+        }
     }
 }
 
@@ -33,6 +38,9 @@ extension AgentService {
             let isInForce = grantsInForce()
             guard let grant = grants.first(where: { $0.id == id }), isInForce(grant) else { return nil }
             return (AgentToolClient(grant: grant), state(for: grant))
+        case .plugin(let access):
+            guard access.isCurrent() else { return nil }
+            return (AgentToolClient(plugin: access), access.state)
         }
     }
 
@@ -110,12 +118,21 @@ extension AgentService {
 
     /// An outside client's watch_tab, list_watches, or unwatch, which the service runs with the grant's state; nil for any other tool.
     func runGrantWatchTool(_ call: AgentToolCall, for grant: AgentGrant) async -> AgentToolHost.Outcome? {
+        await runWatchTool(call, of: .grant(grant.id))
+    }
+
+    /// A plugin's watch_tab, list_watches, or unwatch, which the service runs with the plugin's grant state; nil for any other tool.
+    func runPluginWatchTool(_ call: AgentToolCall, access: AgentPluginAccess) async -> AgentToolHost.Outcome? {
+        await runWatchTool(call, of: .plugin(access))
+    }
+
+    private func runWatchTool(_ call: AgentToolCall, of owner: AgentWatchOwner) async -> AgentToolHost.Outcome? {
         guard ["watch_tab", "list_watches", "unwatch"].contains(call.name), let tool = AgentToolCatalog.tool(named: call.name) else { return nil }
         if let problem = AgentToolHost.problem(with: call.arguments, for: tool) { return AgentToolHost.error("invalidArguments", problem) }
         switch call.name {
-        case "watch_tab": return await watchTab(call.arguments, of: .grant(grant.id))
-        case "list_watches": return AgentToolHost.Outcome(result: listWatches(of: .grant(grant.id)))
-        default: return AgentToolHost.Outcome(result: unwatch(call.arguments, of: .grant(grant.id)))
+        case "watch_tab": return await watchTab(call.arguments, of: owner)
+        case "list_watches": return AgentToolHost.Outcome(result: listWatches(of: owner))
+        default: return AgentToolHost.Outcome(result: unwatch(call.arguments, of: owner))
         }
     }
 
@@ -150,18 +167,18 @@ extension AgentService {
     private func startWatching(_ watch: AgentTabWatch, of owner: AgentWatchOwner, from first: AgentWatchPage) {
         let ownerID = owner.id
         let pause = watchSecond * watch.interval
-        // The task keeps no session alive: it holds the session weakly and a grant by its ID.
+        // The task keeps no session alive: it holds the session weakly, a grant by its ID, and a plugin's access until the access is no longer current.
         var owningSession: AgentSession?
         if case .session(let session) = owner { owningSession = session }
-        let isGrant = owningSession == nil
+        let lasting: AgentWatchOwner? = owningSession == nil ? owner : nil
         watchTasks[Self.watchKey(watch.id, ownerID)] = Task { [weak self, weak owningSession] in
             var previous = first
             while !Task.isCancelled {
                 try? await Task.sleep(for: pause)
                 guard !Task.isCancelled, let self, self.tabWatches[ownerID]?.contains(where: { $0.id == watch.id }) == true else { return }
                 let current: AgentWatchOwner
-                if isGrant {
-                    current = .grant(ownerID)
+                if let lasting {
+                    current = lasting
                 } else {
                     guard let owningSession, !owningSession.hasEnded else { return }
                     if owningSession.isTakenOver { continue }
@@ -206,7 +223,7 @@ extension AgentService {
         watchTasks[Self.watchKey(watch.id, owner.id)] = nil
         switch owner {
         case .session(let session): session.note(notice)
-        case .grant: watchAccess(of: owner)?.state.record(.decided(sourceNotice), tab: watch.tabID)
+        case .grant, .plugin: watchAccess(of: owner)?.state.record(.decided(sourceNotice), tab: watch.tabID)
         }
     }
 

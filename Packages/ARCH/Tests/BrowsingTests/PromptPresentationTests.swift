@@ -1,4 +1,4 @@
-// When a pane shows its tab's prompt, that a card arrives with its motion only the first time, and when the card takes the keyboard focus as it shows: in the focused pane, from nothing, the window, the pane's page, or a field over the page that reports its focus, never from the sidebar, another pane, or a view that only lies over the pane, as the palette, the preview panel, and the floating sidebar do. The window is never shown.
+// When a pane shows its tab's prompt, that a card arrives with its motion only the first time, that the keys go back to the page after a card unless the next one holds the page, and when the card takes the keyboard focus as it shows: in the focused pane, from nothing, the window, the pane's page, or a field over the page that reports its focus, never from the sidebar, another pane, or a view that only lies over the pane, as the palette, the preview panel, and the floating sidebar do. The window is never shown.
 import AppKit
 import Testing
 @testable import Browsing
@@ -16,6 +16,18 @@ import Testing
         let shown = try #require(PromptPresentation.shownPrompt(in: queue, tabID: tab, isOnScreen: true, isCovered: false))
         #expect(shown === queue.current(for: tab))
         #expect(PromptPresentation.shownPrompt(in: queue, tabID: UUID(), isOnScreen: true, isCovered: false) == nil)
+    }
+
+    @Test func theKeysGoBackToThePageUnlessTheNextCardHoldsIt() {
+        var passive = Self.content
+        passive.blocksPage = false
+        let holding = PromptState(tabID: UUID(), content: Self.content)
+        let leaving = PromptState(tabID: UUID(), content: passive)
+        #expect(PromptPresentation.returnsKeysToPage(hadFocus: true, next: nil))
+        #expect(PromptPresentation.returnsKeysToPage(hadFocus: true, next: leaving))
+        #expect(!PromptPresentation.returnsKeysToPage(hadFocus: true, next: holding))
+        #expect(!PromptPresentation.returnsKeysToPage(hadFocus: false, next: nil))
+        #expect(!PromptPresentation.returnsKeysToPage(hadFocus: false, next: leaving))
     }
 
     @Test func aCardArrivesWithItsMotionOnlyTheFirstTime() {

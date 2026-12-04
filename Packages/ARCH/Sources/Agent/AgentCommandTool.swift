@@ -1,25 +1,10 @@
 // run_command (docs/agents.md, Terminal tool): an in-app session runs a shell command on this Mac, as the session's mode allows: without asking in Act in Agent Tabs and Always Allow, after a card that shows the command in Ask Before Acting, and never in Read Only, which does not offer it.
-// The command runs in `zsh -lc`, so it has the user's login PATH, with empty standard input, inside `sandbox-exec` with a profile that denies reading and writing Arch's data folder and the keychains, the folders the file tools keep out of reach too. It runs in a process group of its own, which its timeout or the call's cancellation, as by Stop, ends with every process the command started.
+// The command runs in `zsh -lc`, so it has the user's login PATH, with empty standard input, and reaches what the user's account reaches. It runs in a process group of its own, which its timeout or the call's cancellation, as by Stop, ends with every process the command started.
 import AgentControl
 import Darwin
 import Foundation
 
 extension AgentToolHost {
-    /// The sandbox profile: everything a command may do, except reach the protected folders.
-    static func commandSandboxProfile(protecting folders: [URL]) -> String {
-        // The sandbox matches a file's real path, such as /private/var for /var, which `realpath` gives and `resolvingSymlinksInPath` does not.
-        let paths = folders.flatMap { folder -> [String] in
-            let given = folder.standardizedFileURL.resolvingSymlinksInPath().path
-            let real = realpath(given, nil).map { pointer in defer { free(pointer) }; return String(cString: pointer) }
-            return [given, real].compactMap { $0 }
-        }
-        let denials = Array(Set(paths)).sorted().map { path -> String in
-            let quoted = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            return "(deny file-read* file-write* (subpath \"\(quoted)\"))"
-        }
-        return "(version 1)(allow default)" + denials.joined()
-    }
-
     /// run_command: runs the command and returns its exit status and output.
     func runCommand(_ arguments: [String: AgentJSON], _ client: AgentToolClient, box: AgentCallBox) async -> Outcome {
         guard let command = arguments["command"]?.stringValue, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -54,8 +39,7 @@ extension AgentToolHost {
         case .actInAgentTabs, .alwaysAllow:
             break
         }
-        let profile = Self.commandSandboxProfile(protecting: protectedFolders)
-        let run = await AgentCommandRun.run(command, in: folder, profile: profile, seconds: seconds)
+        let run = await AgentCommandRun.run(command, in: folder, seconds: seconds)
         if run.wasCancelled || Task.isCancelled { return Self.ended }
         let output = Self.limited(run.output)
         var structured: [String: AgentJSON] = ["folder": .string(folder.path), "output": .string(output), "timedOut": .bool(run.timedOut)]
@@ -74,7 +58,7 @@ extension AgentToolHost {
     }
 }
 
-/// One command's run: its process group inside the sandbox, its output up to `AgentLimits.commandOutputBytes`, and its end.
+/// One command's run: its process group, with the user's account rights, its output up to `AgentLimits.commandOutputBytes`, and its end.
 enum AgentCommandRun {
     struct Result: Equatable {
         /// Nil when the process did not start or was stopped.
@@ -89,11 +73,11 @@ enum AgentCommandRun {
     static let stopGrace: TimeInterval = 2
 
     /// Runs the command in a process group of its own. Its timeout or the task's cancellation ends the group, so every process the command started ends too: SIGTERM, then SIGKILL `stopGrace` later.
-    static func run(_ command: String, in folder: URL, profile: String, seconds: Int, environment: [String: String] = ProcessInfo.processInfo.environment) async -> Result {
+    static func run(_ command: String, in folder: URL, seconds: Int, environment: [String: String] = ProcessInfo.processInfo.environment) async -> Result {
         let group = Group()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                group.start(["/usr/bin/sandbox-exec", "-p", profile, "/bin/zsh", "-lc", command], in: folder, environment: environment, seconds: seconds) {
+                group.start(["/bin/zsh", "-lc", command], in: folder, environment: environment, seconds: seconds) {
                     continuation.resume(returning: $0)
                 }
             }
@@ -132,7 +116,7 @@ enum AgentCommandRun {
             var attributes: posix_spawnattr_t?
             posix_spawnattr_init(&attributes)
             defer { posix_spawnattr_destroy(&attributes) }
-            // A process group of its own, which `sandbox-exec` and zsh keep as they exec and every process they start inherits; default signal handling; and no other descriptor of this app.
+            // A process group of its own, which zsh keeps and every process they start inherits; default signal handling; and no other descriptor of this app.
             posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT))
             posix_spawnattr_setpgroup(&attributes, 0)
             var signals = sigset_t()

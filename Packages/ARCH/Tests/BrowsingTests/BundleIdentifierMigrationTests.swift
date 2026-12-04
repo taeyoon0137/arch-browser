@@ -57,7 +57,8 @@ import Testing
         #expect(fixture.exists("HTTPStorages/\(current).binarycookies"))
     }
 
-    @Test func keychainItemsMoveWithTheirAttributesOnce() throws {
+    /// It adds items to the login keychain, so it runs only when `ARCH_LOGIN_KEYCHAIN_TESTS` is set.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ARCH_LOGIN_KEYCHAIN_TESTS"] != nil)) func keychainItemsMoveWithTheirAttributesOnce() throws {
         let fixture = try Fixture()
         let previous = fixture.migration.previousIdentifier, current = fixture.migration.identifier
         let keyService = { (identifier: String) in identifier + BundleIdentifierMigration.keychainServiceSuffixes[0] }

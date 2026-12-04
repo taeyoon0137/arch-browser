@@ -1,14 +1,13 @@
 // The tool host applies one table of rules (docs/agents.md, Permissions, approvals, and injection defenses).
 // It decides from the mode, client kind, tab, and element facts. The host classifies each call and asks `decide(_:in:)`; this file runs no step.
-// P16 checks every agent-written address, main-frame navigation, redirect hop, popup, read, and displayed result title in an agent tab.
 // `Browsing` applies P8, P9, and P10 in agent tabs and reports them as events. The word lists live only here; the page script receives the secret words with each operation.
 import AgentControl
 import Foundation
 
-/// A rule of the table, by its number. P14 is retired: no mode asks it, and its number is not reused.
+/// A rule of the table, by its number. P14 and P16 are retired: no mode asks P14, and P16's refusal of sites excluded from AI and internal pages gave way to the mode and the tab range; their numbers are not reused.
 public enum AgentRule: String, CaseIterable, Sendable {
     case p1 = "P1", p2 = "P2", p3 = "P3", p4 = "P4", p5 = "P5", p6 = "P6", p7 = "P7", p8 = "P8", p9 = "P9"
-    case p10 = "P10", p11 = "P11", p12 = "P12", p13 = "P13", p15 = "P15", p16 = "P16", p17 = "P17", p18 = "P18", p19 = "P19"
+    case p10 = "P10", p11 = "P11", p12 = "P12", p13 = "P13", p15 = "P15", p17 = "P17", p18 = "P18", p19 = "P19"
 }
 
 /// What a rule does when its trigger holds.
@@ -215,8 +214,6 @@ public enum AgentPolicy {
         AgentRuleEntry(rule: .p13, trigger: "In-app navigation by a written address that is not a seen address, the search engine's results address, or the bare origin of a site in scope; a redirect hop of a written address's navigation to a site outside the scope",
                        effect: .asks(sensitive: true), sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
         AgentRuleEntry(rule: .p15, trigger: "request_approval", effect: .asks(sensitive: true), sentence: "The agent asks the user to approve a step."),
-        AgentRuleEntry(rule: .p16, trigger: "Navigation, a redirect hop, a page's own navigation, or a popup to a site excluded from AI, a local file the user excluded, an internal page, or another scheme; any read of a page on an excluded site",
-                       effect: .refuses, sentence: excludedSentence),
         AgentRuleEntry(rule: .p17, trigger: "Acting on or closing a tab outside the session's reach: another session's agent tab, or a user's tab outside its tab range or not given to it", effect: .refuses,
                        sentence: "Agents act in their own agent tabs, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range; they close a user's tab there as the session's mode allows."),
         AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .followsMode, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
@@ -348,33 +345,11 @@ public enum AgentPolicy {
 
     /// The schemes of web addresses, which need a host.
     static let webSchemes: Set<String> = ["http", "https"]
-    /// The schemes of addresses agents open and pages they read: web pages and local files, as the AI interface sends them (`AISitePattern.sendableSchemes`), unless the user excluded them from AI.
-    static let openableSchemes: Set<String> = webSchemes.union(["file"])
 
-    static let excludedSentence = "The user excluded this site from AI in Settings \u{25B8} AI, so agents neither open nor read it."
-    static let schemeSentence = "Agents open and read only http, https, and file pages: never internal pages or other apps' links."
-
-    /// An address the agent writes, for `open_tab` and `navigate` (P16): an http or https address with a host, or a local file, that the user did not exclude from AI; a file address follows the user's exclusions as a site does (`file:`).
-    static func mayOpen(_ url: URL, allowsAI: (URL) -> Bool) -> AgentRuleOutcome {
-        guard let scheme = url.scheme?.lowercased(), openableSchemes.contains(scheme), !webSchemes.contains(scheme) || url.host?.isEmpty == false else { return .refused(.p16, schemeSentence) }
-        return allowsAI(url) ? .allowed : .refused(.p16, excludedSentence)
-    }
-
-    /// A main frame navigation, redirect hop, or popup in an agent tab, whoever started it (P16). An empty document (`about:blank` or `about:srcdoc`) loads, since it shows nothing of another site and a page's popup often starts there; reading one is refused.
-    static func mayLoad(_ url: URL, allowsAI: (URL) -> Bool) -> AgentRuleOutcome {
-        if url.scheme?.lowercased() == "about", ["blank", "srcdoc"].contains(url.absoluteString.dropFirst("about:".count).lowercased()) { return .allowed }
-        return mayOpen(url, allowsAI: allowsAI)
-    }
-
-    /// A page the agent reads or acts in, or whose title a result shows, by the address the tab committed (P16), checked at each call against the exclusions then in force.
-    static func mayRead(_ url: URL?, allowsAI: (URL) -> Bool) -> AgentRuleOutcome {
-        guard let url else { return .refused(.p16, schemeSentence) }
-        return mayOpen(url, allowsAI: allowsAI)
-    }
-
-    /// Whether a title may show for a page at `url`: not on an excluded site, an internal page, or another scheme.
-    static func showsTitle(of url: URL?, allowsAI: (URL) -> Bool) -> Bool {
-        mayRead(url, allowsAI: allowsAI) == .allowed
+    /// Whether `url` is an address a tab can open, for `open_tab` and `navigate`: one with a scheme, and for http and https a host. Any site, a local file, and an engine's internal page open as the mode allows; a link to another app opens as P11 decides.
+    static func isAddress(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty else { return false }
+        return !webSchemes.contains(scheme) || url.host?.isEmpty == false
     }
 
     /// A host's site for comparisons: its registrable domain as the site scope counts it (`AgentSite`), in lower case without IPv6 brackets or a trailing dot, so that two customers of a hosting platform, such as `alice.github.io` and `bob.github.io`, and two IP addresses are different sites.

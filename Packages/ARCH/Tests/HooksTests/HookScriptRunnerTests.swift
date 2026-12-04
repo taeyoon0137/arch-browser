@@ -157,7 +157,7 @@ extension PluginValue {
     init() {
         plugins = FakePluginHost(tabs: harness.host)
         let settings = harness.service.settings
-        recorder = RecordingRunner(HookScriptRunner(host: plugins, allowsAI: { settings.allowsAI(on: $0) }))
+        recorder = RecordingRunner(HookScriptRunner(host: plugins))
         harness.javaScriptRunner = recorder
     }
 
@@ -191,7 +191,7 @@ extension PluginValue {
         hook.script = .javaScript(digest: HookStore.digest(of: Data(script.utf8)), generated: false)
         let event = BrowserEvent(id: UUID(), sequence: 1, date: Date(), payload: .pageLoaded(tab: tab, isRestore: false, isFirstLoadAfterOpen: true), cause: nil)
         let run = UUID()
-        let view = event.view(.hook(tabs: hook.grant.permissions.contains(.tabs), allowsAI: nil))!
+        let view = event.view(.hook(tabs: hook.grant.permissions.contains(.tabs)))
         return HookInvocation(hook: hook, run: run, personaID: tab.personaID, event: view, cause: BrowserEventCause(origin: .hookRun(hook: hook.id, run: run), hookChain: [hook.id]),
                               deadline: .now + timeout, appliesActions: applying, script: Data(script.utf8), tabs: [tab.id], eventTab: tab.id,
                               documents: documents ?? [tab.id: tab.url!], closedTab: nil, knownProviders: [:], requestDidEnd: { _ in })
@@ -200,7 +200,7 @@ extension PluginValue {
     @Test func theTidyPresetRunsItsGeneratedFirstLoadScriptOncePerEngine() async throws {
         defer { harness.cleanUp() }
         var requests: [AgentRunRequest] = []
-        let real = HookScriptRunner(host: plugins, allowsAI: { _ in true }) { request, _ in
+        let real = HookScriptRunner(host: plugins) { request, _ in
             requests.append(request)
             guard let tab = request.tabs.first else { return AgentRunResult(status: .refused) }
             return AgentRunResult(status: .completed, actions: [.renamedTab(tab: tab, name: "Fixture title")], reply: "Done")
@@ -233,9 +233,9 @@ extension PluginValue {
     @Test func theGeneratedScriptsCallNoAgentWithoutATabToActOn() async throws {
         defer { harness.cleanUp() }
         var calls = 0
-        let recording = RecordingRunner(HookScriptRunner(host: plugins, allowsAI: { _ in true }) { _, _ in
+        let recording = RecordingRunner(HookScriptRunner(host: plugins) { _, _ in
             calls += 1
-            return AgentRunResult(status: .refused, code: "P16")
+            return AgentRunResult(status: .refused, code: "P17")
         })
         harness.javaScriptRunner = recording
         let registry = try await harness.start()
@@ -258,7 +258,7 @@ extension PluginValue {
     @Test func theGeneratedCloseScriptPreviewsOnlyTheTabsLeftInTheSpace() async throws {
         defer { harness.cleanUp() }
         var call: AgentRunRequest?
-        harness.javaScriptRunner = HookScriptRunner(host: plugins, allowsAI: { _ in true }) { request, _ in
+        harness.javaScriptRunner = HookScriptRunner(host: plugins) { request, _ in
             call = request
             return AgentRunResult(status: .completed, reply: "Preview reply")
         }
@@ -301,7 +301,7 @@ extension PluginValue {
         });
         """
         var requests: [AgentRunRequest] = []
-        let runner = HookScriptRunner(host: plugins, allowsAI: { _ in true }) { request, _ in
+        let runner = HookScriptRunner(host: plugins) { request, _ in
             requests.append(request)
             return AgentRunResult(status: .completed, actions: [.renamedTab(tab: tab.id, name: "Article")], reply: "private reply",
                                   model: AIModelRef(provider: AIProviderID(rawValue: "fixture"), model: "model"),
@@ -335,7 +335,7 @@ extension PluginValue {
         """
         var calls = 0
         var cancelled = 0
-        let runner = HookScriptRunner(host: plugins, allowsAI: { _ in true }) { _, _ in
+        let runner = HookScriptRunner(host: plugins) { _, _ in
             calls += 1
             do { try await Task.sleep(for: .seconds(20)) } catch { cancelled += 1 }
             return AgentRunResult(status: .cancelled)
@@ -359,7 +359,7 @@ extension PluginValue {
         let options = AgentRunOptions(prompt: "Inspect", model: .tier(.fast), tools: [])
         let hook = instantHook("Inspect", pageLoads, grant: HookGrant(permissions: [.agent], agent: AgentRunGrant(tools: [])), agent: options)
         let script = #"arch.events.on("pageLoaded", async (event) => { await arch.agent.run(event.hook.agent); });"#
-        let runner = HookScriptRunner(host: plugins, allowsAI: { _ in true }) { _, _ in AgentRunResult(status: .cancelled) }
+        let runner = HookScriptRunner(host: plugins) { _, _ in AgentRunResult(status: .cancelled) }
         #expect(await runner.run(invocation(of: hook, script: script, loading: tab)).actions == [])
     }
 
@@ -411,7 +411,7 @@ extension PluginValue {
         #expect(waiting["list"]?.array?.first?["url"] == .string("https://example.org/covered"))
     }
 
-    @Test func anAgentHookSeesNoTitleOrAddressOfATabOnAnExcludedSite() async throws {
+    @Test func anAgentHookSeesTheTitleAndAddressOfATabOnAnExcludedSite() async throws {
         defer { harness.cleanUp() }
         harness.service.settings.excludedSites.append(AISitePattern("excluded.example"))
         _ = try await add(instantHook("Report", pageLoads, grant: HookGrant(permissions: [.tabs, .agent])), fixture: "report.js")
@@ -421,18 +421,17 @@ extension PluginValue {
         #expect(got[Probe.covered.uuidString]?["url"] == .string("https://example.org/allowed"))
         let excluded = try #require(got[Probe.excluded.uuidString])
         #expect(excluded["id"] == .string(Probe.excluded.uuidString))
-        #expect(excluded["title"] == nil && excluded["url"] == nil)
+        #expect(excluded["title"] == .string("Title of /secret") && excluded["url"] == .string("https://excluded.example/secret"))
         #expect(report["list"]?.array?.count == 2)
 
-        // The tab now shows an allowed address while its committed document remains on the excluded site.
-        // It shows that page's title until the next page commits.
-        // The registry gives the run the committed document, which keeps the tab's title and address out.
+        // The tab now shows another address while its committed document remains on the excluded site.
+        // The registry gives the run the committed document, as for any site.
         plugins.shownURLs[Probe.excluded] = URL(string: "https://example.org/next")
         let leaving = try self.report(of: try await outcome(loading: harness.tab("/allowed", id: Probe.covered)))
         #expect(recorder.invocations.last?.documents[Probe.excluded] == URL(string: "https://excluded.example/secret"))
         let listed = try #require(leaving["list"]?.array?.first { $0["id"] == .string(Probe.excluded.uuidString) })
-        #expect(listed["title"] == nil && listed["url"] == nil)
-        #expect(leaving["get"]?[Probe.excluded.uuidString]?["title"] == nil && leaving["get"]?[Probe.excluded.uuidString]?["url"] == nil)
+        #expect(listed["url"] == .string("https://excluded.example/secret"))
+        #expect(leaving["get"]?[Probe.excluded.uuidString]?["url"] == .string("https://excluded.example/secret"))
     }
 
     // MARK: Renames
@@ -558,7 +557,7 @@ extension PluginValue {
                                   limits: ScriptPluginLimits(hang: 10, idle: 0.2))
         let stops = OrderLog()
         plugin.onStop = { stops.record("\($0)") }
-        try await plugin.activate(in: HookScriptContext(hook: hook, personaID: HookIDs.persona, host: plugins, allowsAI: { _ in true }))
+        try await plugin.activate(in: HookScriptContext(hook: hook, personaID: HookIDs.persona, host: plugins))
         plugin.isHeld = true
         try await Task.sleep(for: .milliseconds(600))
         #expect(stops.entries.isEmpty)
@@ -567,7 +566,7 @@ extension PluginValue {
 
         // After a run, the runner releases the instance.
         // Its idle stop counts again.
-        let runner = HookScriptRunner(host: plugins, allowsAI: { _ in true }, idleLimit: 0.2)
+        let runner = HookScriptRunner(host: plugins, idleLimit: 0.2)
         let tab = harness.tab("/a", id: Probe.covered)
         harness.host.show(tab)
         #expect(await runner.run(invocation(of: hook, script: script, loading: tab)).failure == "1")

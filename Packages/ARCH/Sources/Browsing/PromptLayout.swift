@@ -15,6 +15,13 @@ enum PromptLayout: Equatable {
         return inset < 200 ? max(paneWidth - 8, 0) : min(preferredWidth, inset)
     }
 
+    /// How far the card moves from the pane's center: toward the trailing edge only as far as `leadingClearance` needs, or, `atTrailingEdge`, to 12 points from the trailing edge, as far as the pane leaves room for.
+    static func cardOffset(inPaneWidth paneWidth: CGFloat, cardWidth: CGFloat, leadingClearance: CGFloat, atTrailingEdge: Bool) -> CGFloat {
+        let room = (paneWidth - cardWidth) / 2
+        let cleared = max(0, leadingClearance - room)
+        return atTrailingEdge ? max(cleared, room - 12) : cleared
+    }
+
     /// The pane's height less 16 points; a taller card scrolls between its identity row and its buttons.
     static func maximumHeight(inPaneHeight paneHeight: CGFloat) -> CGFloat {
         max(paneHeight - 16, 0)

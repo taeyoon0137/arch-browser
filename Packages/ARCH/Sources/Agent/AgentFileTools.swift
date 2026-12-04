@@ -1,6 +1,5 @@
 // The file tools of in-app sessions (docs/agents.md, File tools): list_files, read_file, and write_file reach the files on this Mac by path, as the session's mode allows.
 // Reading runs in every mode. Writing runs without asking in Act in Agent Tabs and Always Allow, after a card in Ask Before Acting, and never in Read Only, which does not offer write_file.
-// Arch's own data folder and the keychains stay out of reach in every mode, so that no agent reads or changes Arch's settings, grants, or keys, or the user's stored passwords.
 import AgentControl
 import Foundation
 
@@ -8,19 +7,12 @@ extension AgentToolHost {
     /// The most items `list_files` returns.
     static let listedFiles = 500
 
-    /// The file a path names: `~` is the home folder, a relative path starts there, and links resolve, so that a link into a protected folder is refused as the folder is.
+    /// The file a path names: `~` is the home folder, a relative path starts there, and links resolve.
     func filePath(_ given: String?, tool: String) -> Resolved<URL> {
         guard let given, !given.trimmingCharacters(in: .whitespaces).isEmpty else { return .outcome(Self.error("invalidArguments", "\(tool) needs a path.")) }
         let expanded = (given as NSString).expandingTildeInPath
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let url = (expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : home.appendingPathComponent(expanded)).standardizedFileURL.resolvingSymlinksInPath()
-        for folder in protectedFolders {
-            let protected = folder.standardizedFileURL.resolvingSymlinksInPath().path
-            if url.path == protected || url.path.hasPrefix(protected + "/") {
-                return .outcome(Outcome(result: AgentToolResult(status: .refused, code: "protectedFile", text: "Arch keeps \(given) out of agents' reach: it holds Arch's own data or the keychains.")))
-            }
-        }
-        return .value(url)
+        return .value((expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : home.appendingPathComponent(expanded)).standardizedFileURL.resolvingSymlinksInPath())
     }
 
     /// list_files: a folder's items, folders first, then by name.

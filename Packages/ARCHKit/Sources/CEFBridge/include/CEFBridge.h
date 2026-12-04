@@ -320,6 +320,70 @@ typedef NS_ENUM(NSInteger, ARCHCEFMediaAction) {
 @property (nonatomic, readonly) BOOL mainFrameOnly;
 @end
 
+/// What a request rule does with the requests it matches.
+typedef NS_ENUM(NSInteger, ARCHCEFRequestAction) {
+    /// Records them, with their bodies when `recordsBodies` holds.
+    ARCHCEFRequestActionObserve,
+    /// Cancels them before they leave.
+    ARCHCEFRequestActionBlock,
+    /// Sends them to `redirectURL`.
+    ARCHCEFRequestActionRedirect,
+    /// Answers them with `mockStatus`, `headers`, and `body`, sending nothing.
+    ARCHCEFRequestActionMock,
+    /// Sets `headers`, removes `removedHeaders`, and replaces the body with `body` when it is given.
+    ARCHCEFRequestActionModify,
+};
+
+/// A rule that the browser process applies to a browser's requests, from the browser process, so that it reaches every request of every document from its start: navigations, subresources, what the page's scripts send, and what its service workers send. Every rule that matches a request applies to it, as the agents' page hook combines them: any block blocks, the first mock answers, the first redirect sends it on, and modifications add up.
+@interface ARCHCEFRequestRule : NSObject
+/// `pattern` matches the request's address. A rule with a `site` matches only requests of a document whose host is that site or a subdomain of it; one with `methods`, uppercased, only those methods.
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                           pattern:(NSRegularExpression *)pattern
+                              site:(nullable NSString *)site
+                           methods:(NSArray<NSString *> *)methods
+                            action:(ARCHCEFRequestAction)action NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly, copy) NSString *identifier;
+@property (nonatomic, readonly, copy, nullable) NSString *site;
+@property (nonatomic, readonly, copy) NSArray<NSString *> *methods;
+@property (nonatomic, readonly) ARCHCEFRequestAction action;
+@property (nonatomic) BOOL recordsBodies;
+@property (nonatomic, copy, nullable) NSString *redirectURL;
+@property (nonatomic) NSInteger mockStatus;
+/// A mock's response headers, or the request headers a modification sets.
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *headers;
+@property (nonatomic, copy) NSArray<NSString *> *removedHeaders;
+/// A mock's response body, or a modification's request body.
+@property (nonatomic, copy, nullable) NSString *body;
+/// Whether the rule matches a request to `url` with `method` from a document whose host is `documentHost`. Safe on any thread.
+- (BOOL)matchesURL:(NSString *)url method:(NSString *)method documentHost:(nullable NSString *)documentHost;
+@end
+
+/// A request that request rules matched, as the browser process saw it.
+@interface ARCHCEFRequestRecord : NSObject
+@property (nonatomic, readonly, copy) NSString *url;
+@property (nonatomic, readonly, copy) NSString *method;
+/// The kind of resource, as `document`, `subdocument`, `stylesheet`, `script`, `image`, `font`, `media`, `xhr` (also for `fetch`), `ping`, `worker`, or `other`.
+@property (nonatomic, readonly, copy) NSString *resourceType;
+/// The identifiers of the rules that matched it.
+@property (nonatomic, readonly, copy) NSArray<NSString *> *rules;
+@property (nonatomic, readonly) NSDate *date;
+@property (nonatomic, readonly) BOOL blocked;
+@property (nonatomic, readonly) BOOL mocked;
+/// Whether a service worker or another worker without a tab sent it.
+@property (nonatomic, readonly) BOOL fromWorker;
+@property (nonatomic, readonly, copy, nullable) NSString *redirectedTo;
+/// The response's status, or 0 without a response.
+@property (nonatomic, readonly) NSInteger status;
+@property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *requestHeaders;
+@property (nonatomic, readonly, copy) NSDictionary<NSString *, NSString *> *responseHeaders;
+/// The bodies, cut at 8 KB, for a rule that records them.
+@property (nonatomic, readonly, copy, nullable) NSString *requestBody;
+@property (nonatomic, readonly, copy, nullable) NSString *responseBody;
+/// Why the request failed, when it did.
+@property (nonatomic, readonly, copy, nullable) NSString *error;
+@end
+
 /// One page in a browser's back-forward list.
 @interface ARCHCEFNavigationEntry : NSObject
 /// The page's place in the list, from 0 for the oldest.
@@ -433,6 +497,65 @@ typedef NS_ENUM(NSInteger, ARCHCEFPasskeyFailure) {
 - (void)cancel;
 @end
 
+/// What a step of a page's federated sign-in request (FedCM) shows, in the order of CEF's `cef_identity_step_t`.
+typedef NS_ENUM(NSInteger, ARCHCEFSignInStepKind) {
+    ARCHCEFSignInStepKindAccounts,
+    ARCHCEFSignInStepKindLoading,
+    ARCHCEFSignInStepKindVerifying,
+    ARCHCEFSignInStepKindSignedOut,
+    ARCHCEFSignInStepKindError,
+};
+
+/// What the site asks the user to do with the account, in the order of CEF's `cef_identity_context_t`.
+typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
+    ARCHCEFSignInContextSignIn,
+    ARCHCEFSignInContextSignUp,
+    ARCHCEFSignInContextUse,
+    ARCHCEFSignInContextContinue,
+};
+
+/// One account of a federated sign-in step.
+@interface ARCHCEFSignInAccount : NSObject
+@property (nonatomic, readonly, copy) NSString *name;
+/// What identifies the account to the user, such as an email address.
+@property (nonatomic, readonly, copy) NSString *identifier;
+@property (nonatomic, readonly, nullable) NSImage *picture;
+/// YES when the account signed in to the site before, NO when it would sign up.
+@property (nonatomic, readonly) BOOL isReturning;
+/// The index of the account's identity provider in the step's `providers`.
+@property (nonatomic, readonly) NSInteger providerIndex;
+@end
+
+/// One identity provider of a federated sign-in step.
+@interface ARCHCEFSignInProvider : NSObject
+@property (nonatomic, readonly, copy) NSString *name;
+@property (nonatomic, readonly, nullable) NSImage *icon;
+/// Whether `signInToProviderAtIndex:` offers to sign in to it.
+@property (nonatomic, readonly) BOOL canSignIn;
+@end
+
+/// A step of a page's federated sign-in request that the app shows, and its answers. The answers apply while the step is the request's current one; `selectAccountAtIndex:`, `showErrorDetails`, `cancel`, and `dismiss` apply once, and `signInToProviderAtIndex:` leaves the step as it is.
+@interface ARCHCEFSignInStep : NSObject
+@property (nonatomic, readonly) ARCHCEFSignInStepKind kind;
+/// YES for a request that the user's click on the page's button started, NO for one the page started by itself.
+@property (nonatomic, readonly) BOOL isActiveMode;
+/// The site that asks, as the engine shows it.
+@property (nonatomic, readonly, copy) NSString *relyingParty;
+@property (nonatomic, readonly) ARCHCEFSignInContext context;
+@property (nonatomic, readonly, copy) NSArray<ARCHCEFSignInAccount *> *accounts;
+@property (nonatomic, readonly, copy) NSArray<ARCHCEFSignInProvider *> *providers;
+/// The identity provider's error code for an error step, or empty.
+@property (nonatomic, readonly, copy) NSString *errorCode;
+@property (nonatomic, readonly) BOOL hasErrorDetails;
+- (void)selectAccountAtIndex:(NSInteger)index;
+- (void)signInToProviderAtIndex:(NSInteger)index;
+- (void)showErrorDetails;
+/// Answers for the user who closed the step: the request ends, and one that the page started by itself holds the site back for a while. The verifying step only goes away, and the request goes on.
+- (void)cancel;
+/// Ends the request for a step that went away without the user; the site is not held back.
+- (void)dismiss;
+@end
+
 @class ARCHCEFBrowser;
 
 @protocol ARCHCEFBrowserDelegate <NSObject>
@@ -530,6 +653,12 @@ typedef NS_ENUM(NSInteger, ARCHCEFPasskeyFailure) {
 - (BOOL)cefBrowserShowPasskeyStep:(ARCHCEFPasskeyStep *)step NS_SWIFT_NAME(cefBrowserShowPasskeyStep(_:));
 /// Reports that the passkey request has no step for the app to show anymore: it finished, was canceled, or went to Chromium's dialog.
 - (void)cefBrowserDidEndPasskeyRequest;
+/// Shows a step of the page's federated sign-in request (FedCM), replacing the request's step shown before, and returns YES; NO ends the request with an error. Only a distribution with Arch's identity handler calls this.
+- (BOOL)cefBrowserShowSignInStep:(ARCHCEFSignInStep *)step NS_SWIFT_NAME(cefBrowserShowSignInStep(_:));
+/// Reports that the federated sign-in request has no step for the app to show anymore: it finished or was canceled.
+- (void)cefBrowserDidEndSignInRequest;
+/// Asks for a popup that shows the identity provider's page at `url` for the page's federated sign-in request: return YES and call `completion` once with a new browser in this browser's request context that the app shows as a popup, or with nil; NO opens none. The bridge loads the page once CEF has created the browser, and closes it when the request does.
+- (BOOL)cefBrowserOpenSignInPopupAtURL:(NSString *)url completion:(void (^)(ARCHCEFBrowser *_Nullable popup))completion NS_SWIFT_NAME(cefBrowserOpenSignInPopup(atURL:completion:));
 /// Reports a value, as JSON text, that a page script sent through the channel of `world` from the frame whose document is at `frameURL`. Call `reply` with the reply's JSON text, or nil for none; the first call settles the script's promise.
 - (void)cefBrowserDidReceivePageScriptMessage:(NSString *)json
                                         world:(NSString *)world
@@ -609,8 +738,12 @@ typedef NS_ENUM(NSInteger, ARCHCEFPasskeyFailure) {
 - (void)goForward;
 /// Evaluates `script` in the main frame's page world and passes the string it evaluates to. CEF's `ExecuteJavaScript` returns nothing, so the page's renderer process runs the script and replies with a process message. Passes nil when the frame has no script context, the script throws or returns another type, the page's process quits, the browser goes, or no reply comes within ten seconds. Calls `completion` once on the main thread.
 - (void)evaluateScript:(NSString *)script completion:(void (^)(NSString *_Nullable result))completion;
-/// Replaces the page scripts, from each frame's next document on. The renderer processes of the browser's frames get them at once, and each frame created after the change gets them as well. In a renderer process that had none of the browser's frames, such as after a cross-site navigation, the first document may still run the scripts the browser was created with, because CEF does not order the message before it (needs verification).
+/// Replaces the page scripts, from each frame's next document on. The renderer processes of the browser's frames get them at once, and each frame created after the change gets them as well. In a renderer process that had none of the browser's frames, such as after a cross-site navigation, the first document starts with the scripts the browser was created with, because CEF does not order the message before it; the helper then runs the scripts that document missed when the message comes.
 - (void)setPageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts;
+/// Replaces the rules that the browser process applies to the browser's requests, from the next request on; an empty list removes them. With no rules, requests pass without a handler. Requests that a worker without a tab sends, such as a service worker's, follow the rules of the browsers in the same storage whose main frame's document has the worker's origin.
+- (void)setRequestRules:(NSArray<ARCHCEFRequestRule *> *)rules;
+/// The requests that the request rules matched since the main frame's current document committed, oldest first, at most the last 500, each once it has finished; `clear` empties the list after reading.
+- (NSArray<ARCHCEFRequestRecord *> *)requestRecordsClearing:(BOOL)clear NS_SWIFT_NAME(requestRecords(clearing:));
 /// Calls a JavaScript function expression with the channel of `world` in the main frame's current document, opening one there if the world has none. Calls `completion` once on the main thread with whether the function ran without throwing and the string it returned, or with NO when the frame has no script context, the page's process quits, the browser goes, or no reply comes within ten seconds.
 - (void)callPageScriptFunction:(NSString *)function
                        inWorld:(NSString *)world

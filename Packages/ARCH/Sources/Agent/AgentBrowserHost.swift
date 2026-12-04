@@ -60,11 +60,8 @@ public struct AgentTabInfo: Identifiable, Equatable, Sendable {
         self.isPrivate = isPrivate
     }
 
-    /// Allows sharing only a loaded user tab whose site policy permits its title.
-    func canShareWithAgent(allowsAI: (URL) -> Bool) -> Bool {
-        // A private or unloaded tab can be shared as well: reading one loads it.
-        agentOwnerID == nil && AgentPolicy.showsTitle(of: url, allowsAI: allowsAI)
-    }
+    /// Whether the user can share the tab with an agent: any tab of theirs with an address, on any site and with any scheme; a private or unloaded tab as well, since reading one loads it.
+    var canShareWithAgent: Bool { agentOwnerID == nil && url != nil }
 
     /// Checks the tab ID, document ID, and URL before reusing reviewed content.
     func showsSameDocument(as other: Self) -> Bool {
@@ -103,7 +100,7 @@ public enum AgentNavigation: Equatable, Sendable {
     case reload
 }
 
-/// What the host asks `agentTabMayLoad` about: a main frame navigation of an agent tab as it starts, a server redirect of one before the hop's request, or the first address of a tab a page in it opened. Rule P16 checks each; rule P13 checks only redirects, since a popup or a page's own navigation is no hop of the agent's.
+/// What the host asks `agentTabMayLoad` about: a main frame navigation of an agent tab as it starts, a server redirect of one before the hop's request, or the first address of a tab a page in it opened. The mode decides each; rule P13 checks only redirects, since a popup or a page's own navigation is no hop of the agent's.
 public enum AgentLoadKind: Equatable, Sendable {
     case navigation
     case redirect
@@ -154,6 +151,8 @@ public enum AgentDialogKind: String, Equatable, Sendable {
     case signIn
     /// A page's passkey request, which only the user can answer.
     case passkey
+    /// A page's federated sign-in request, which only the user can answer.
+    case federatedSignIn
 }
 
 /// A download an agent tab started, as `list_downloads` shows it: no path.
@@ -289,7 +288,7 @@ public struct AgentHistoryPage: Equatable, Sendable {
     /// Mutations of a user tab after the tool host checks a plugin's All Tabs grant and approval.
     func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool
     func closePluginTab(_ tabID: UUID) -> Bool
-    /// The tab's main frame text through `readableContent(limit:completion:)`, which may never answer while the page shows a dialog.
+    /// The tab's main frame text through `readableContentIncludingEnginePages(limit:completion:)`, so an engine's internal page reads as any page, which may never answer while the page shows a dialog.
     func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void)
     /// Runs a function expression of the agents' page script in the tab's main frame, in the script world `world`, through `executeJavaScript(_:inWorld:completion:)`. A tab that no window shows gets a viewport of a window's size first, so that its page lays out. It may never answer while the page shows a dialog.
     func runPageScript(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void)
@@ -313,6 +312,8 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func userTabs(in personaID: UUID) -> [AgentTabInfo]
     /// Whether the private window's session with this ID is still open.
     func hasPrivateSession(_ id: UUID) -> Bool
+    /// The Persona, and its space when the window in front showed one, that the user opened the private window of this session from; a session in that window reaches them by its tab range. Nil for a session that is not a private window's the user opened.
+    func privateSessionOrigin(_ id: UUID) -> (personaID: UUID, spaceID: UUID?)?
     /// The tabs inside one isolated private session, for plugins allowed in that session.
     func privateTabs(in sessionID: UUID) -> [AgentTabInfo]
     func hasPrivatePluginSession(_ id: UUID) -> Bool
@@ -320,6 +321,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func showTab(_ tabID: UUID)
     /// Shows the tab as `showTab` does, for `hand_to_user`, and returns what puts the window back on the tab and space it showed before, or nil when nothing moved. The restore does nothing once the window no longer shows the handed tab, as when the user went elsewhere meanwhile.
     func showTabRestorably(_ tabID: UUID) -> (@MainActor () -> Void)?
+    /// The address of the Arch internal page that `text` names, such as `flags://`, as the address bar reads it; nil when `text` names none.
+    func internalPageAddress(_ text: String) -> String?
+    /// Shows the Arch internal page that `text` names, such as `flags://`, as the address bar opens it: over the page area of the front main window, which comes forward. Returns the page's address, or nil when `text` names no internal page.
+    func showInternalPage(_ text: String) -> String?
     /// For `hand_to_user` on an agent tab: shows the tab in a small window of its own or in the agent panel, leaving the main windows' selections as they are, and returns what gives it back to its folder, at its place there; nil for `.mainWindow` and any other tab, which `showTabRestorably` shows. The return does nothing once the user moved or closed the tab.
     func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)?
     /// Keeps a finished hook run's remaining agent tabs as user tabs.
@@ -378,6 +383,7 @@ public extension AgentBrowserHost {
     func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool { false }
     func loadPage(of tabID: UUID) async {}
     func hasPrivateSession(_ id: UUID) -> Bool { false }
+    func privateSessionOrigin(_ id: UUID) -> (personaID: UUID, spaceID: UUID?)? { nil }
     func privateTabs(in sessionID: UUID) -> [AgentTabInfo] { userTabs(in: sessionID) }
     func hasPrivatePluginSession(_ id: UUID) -> Bool { hasPrivateSession(id) }
     func releaseAgentTabs(of ownerID: UUID) {}
@@ -386,6 +392,8 @@ public extension AgentBrowserHost {
         return nil
     }
     func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? { nil }
+    func internalPageAddress(_ text: String) -> String? { nil }
+    func showInternalPage(_ text: String) -> String? { nil }
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }
     func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
 }

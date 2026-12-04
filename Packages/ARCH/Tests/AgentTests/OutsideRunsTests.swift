@@ -7,7 +7,7 @@
 // It logs a dry run's rename as previewed.
 // It counts toward the grant's runs a day but not its 2,000 calls.
 // The client's `rename_tab` follows P19.
-// It refuses a tab that is no longer the client's, a site excluded from AI, and a tab loading another address.
+// It refuses a tab that is no longer the client's and a tab loading another address, and renames a tab on any site.
 // Before renaming a tab the user shared, it asks once on P19's card without Touch ID.
 // The card groups with the other cards for the tab's page.
 // It does not ask for a name that the user's own name keeps out.
@@ -15,7 +15,7 @@
 // The call checks the tab again after Allow for This Tab.
 // Another fragment keeps the page.
 // Loading another address returns `stale`.
-// Excluding the site meanwhile returns P16.
+// A site excluded from AI is renamed like any other.
 // Moving the tab into another agent folder returns P17 and ends the allowance.
 // Moving the tab into the client's own folder allows the rename.
 // A canceled call renames nothing.
@@ -91,10 +91,10 @@ extension FakeHost: AgentTabNaming {
         let runner = AgentRunner(host: host, client: client, activity: activity, resolve: { feature, _ in
             #expect(feature == .agentRun)
             return [AIModelRef(provider: provider.id, model: "selected")]
-        }, provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { reserved.append(($0, $1)); return true })
+        }, provider: { $0 == provider.id ? provider : nil }, reserve: { reserved.append(($0, $1)); return true })
         let approvals = AgentApprovals()
         runner.toolHost = {
-            var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+            var tools = AgentToolHost(host: host)
             tools.approvals = approvals
             return tools
         }
@@ -181,9 +181,9 @@ extension FakeHost: AgentTabNaming {
         committedAddresses[tab.id] = URL(string: "https://docs.example/start")
         #expect(try await client.callTool("rename_tab", ["tab": .string(handle), "name": "Next"]).code == "stale")
         committedAddresses[tab.id] = nil
-        // A site excluded from AI refuses with P16.
+        // A site excluded from AI is renamed like any other.
         harness.host.tabs[index].url = URL(string: "https://excluded.example/inbox")
-        #expect(try await client.callTool("rename_tab", ["tab": .string(handle), "name": "Inbox"]).code == AgentRule.p16.rawValue)
+        #expect(try await client.callTool("rename_tab", ["tab": .string(handle), "name": "Inbox"]).status == .ok && suggestedNames[tab.id] == .some("Inbox"))
         // A tab the user took over is no longer the client's: P17.
         harness.host.tabs[index].url = URL(string: "https://docs.example/start")
         harness.host.tabs[index].agentOwnerID = nil
@@ -332,14 +332,6 @@ extension FakeHost: AgentTabNaming {
         #expect(await service.approvals.answer(card.id, with: .allowOnTab))
         #expect(try await call.value.code == "stale" && suggestedNames[loading.id] == nil)
 
-        // A site excluded from AI while the card waits refuses with P16.
-        let excluded = userTab("https://private.example/inbox")
-        handle = try await share(excluded, service, client, harness)
-        (card, call) = try await renameCard(handle, "Private", service, client)
-        harness.excludedHosts.value.insert("private.example")
-        #expect(await service.approvals.answer(card.id, with: .allowOnTab))
-        #expect(try await call.value.code == AgentRule.p16.rawValue && suggestedNames[excluded.id] == nil)
-
         // A tab moved into another agent's folder while the card waits refuses with P17.
         let moved = userTab("https://mail.example/archive")
         handle = try await share(moved, service, client, harness)
@@ -402,7 +394,7 @@ extension FakeHost: AgentTabNaming {
         }
         let provider = provider
         service.runService = AgentRunner(host: harness.host, client: model, activity: service.activity, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
-                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+                                         provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in true })
         return model
     }
 
@@ -441,7 +433,7 @@ extension FakeHost: AgentTabNaming {
         }
         let provider = provider
         service.runService = AgentRunner(host: harness.host, client: model, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
-                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+                                         provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in true })
         let tools: AgentJSON = .array((tool == "click" ? ["snapshot", "click"] : ["run_script"]).map(AgentJSON.string))
         let run = Task { try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Use the requested page tool", "tabAccess": "page", "tools": tools, "limits": ["rounds": 3]]) }
         if mode == .askBeforeActing {
@@ -492,7 +484,7 @@ extension FakeHost: AgentTabNaming {
         }
         let provider = provider
         service.runService = AgentRunner(host: harness.host, client: model, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
-                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+                                         provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in true })
         let result = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "List downloads", "tabs": ["t1"], "tools": ["list_downloads"]])
         #expect(result["status"] == "completed")
         let answer = try #require(model.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
@@ -521,7 +513,7 @@ extension FakeHost: AgentTabNaming {
         }
         let provider = provider
         service.runService = AgentRunner(host: harness.host, client: model, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
-                                         provider: { $0 == provider.id ? provider : nil }, allowsAI: { _ in true }, reserve: { _, _ in true })
+                                         provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in true })
         let run = Task { try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Read the values", "tabAccess": "page", "tools": ["snapshot"], "limits": ["rounds": 3]]) }
         try await waitUntil { !service.approvals.pending.isEmpty }
         #expect(model.requests.count == 2)
@@ -580,7 +572,7 @@ extension FakeHost: AgentTabNaming {
         let index = try #require(harness.host.tabs.firstIndex { $0.id == tab.id })
         // While the tab loads another address, the run binds the committed page that the tab is leaving.
         // The tab therefore joins no run.
-        // A run with no other tab is `stale`, as `rename_tab` is, not refused for an excluded site.
+        // A run with no other tab is `stale`, as `rename_tab` is.
         harness.host.tabs[index].url = URL(string: "https://docs.example/next")
         committedAddresses[tab.id] = URL(string: "https://docs.example/start")
         let loading = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(own)]])

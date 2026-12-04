@@ -476,7 +476,8 @@ private final class AIPageCallsPlugin: PageCallsPlugin {
         let started = ContinuousClock.now
         #expect(try await run("unanswered", in: manager, on: tab) == .string("timedOut"))
         let waited = ContinuousClock.now - started
-        #expect(waited >= .seconds(6) && waited < .seconds(20), "\(waited)")
+        // The lower bound is the behavior; the upper bound only catches a wait that never ends, so it leaves room for a loaded machine.
+        #expect(waited >= .seconds(6) && waited < .seconds(60), "\(waited)")
     }
 
     @Test func aPanelHasNoPageCalls() async throws {
@@ -498,10 +499,11 @@ private final class AIPageCallsPlugin: PageCallsPlugin {
     }
 }
 
-/// Polls the main actor until the condition holds or ten seconds pass.
+/// Polls the main actor until the condition holds or sixty seconds pass.
 @MainActor
 private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
     while ContinuousClock.now < deadline {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))

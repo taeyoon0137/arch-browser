@@ -77,10 +77,23 @@ public struct AIDataScope: Codable, Sendable {
     public var kinds: Set<AIDataKind>
     /// Characters of page text per page part; nil uses the model's limit.
     public var pageTextLimit: Int?
+    /// Whether the excluded sites of Settings ▸ AI and internal pages hold back this feature's data. Agent Tasks set it off: an agent's step follows only the session's mode and tab range, so its results carry any site's data.
+    public var keepsToAISites: Bool
 
-    public init(kinds: Set<AIDataKind>, pageTextLimit: Int? = nil) {
+    public init(kinds: Set<AIDataKind>, pageTextLimit: Int? = nil, keepsToAISites: Bool = true) {
         self.kinds = kinds
         self.pageTextLimit = pageTextLimit
+        self.keepsToAISites = keepsToAISites
+    }
+
+    private enum CodingKeys: String, CodingKey { case kinds, pageTextLimit, keepsToAISites }
+
+    /// A scope written before `keepsToAISites` existed keeps to the excluded sites.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kinds = try container.decode(Set<AIDataKind>.self, forKey: .kinds)
+        pageTextLimit = try container.decodeIfPresent(Int.self, forKey: .pageTextLimit)
+        keepsToAISites = try container.decodeIfPresent(Bool.self, forKey: .keepsToAISites) ?? true
     }
 
     public static let textOnly = AIDataScope(kinds: [])

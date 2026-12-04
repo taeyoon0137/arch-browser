@@ -103,6 +103,11 @@ struct GeneralSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             isDefaultBrowser = DefaultBrowser.isDefault
         }
+        // An agent's settings tools can choose the language while the window is open.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            let chosen = LanguageSetting().chosen
+            if chosen != language { language = chosen }
+        }
     }
 
     /// The engine new tabs use, as the registry reads it from the stored value, falling back to another engine when the stored one did not register. Reading the stored value here makes the section redraw when it changes.

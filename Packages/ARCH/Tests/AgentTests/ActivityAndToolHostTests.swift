@@ -134,7 +134,7 @@ import Testing
         let excluded = AgentTabInfo(id: UUID(), spaceID: nil, title: "Secret plans", url: URL(string: "https://excluded.example/plans")!, isLoading: false, engine: .webKit, agentOwnerID: grant.id)
         let usersOwn = AgentTabInfo(id: UUID(), spaceID: nil, title: "Mine", url: URL(string: "https://mine.example/")!, isLoading: false, engine: .webKit)
         host.tabs = [first, usersOwn, excluded]
-        let toolHost = AgentToolHost(host: host, allowsAI: { $0.host != "excluded.example" })
+        let toolHost = AgentToolHost(host: host)
         let state = AgentGrantState()
 
         let tabs = await toolHost.run(AgentToolCall(name: "list_tabs"), for: grant, state: state).result
@@ -147,8 +147,9 @@ import Testing
         #expect(rows[0]["url"] == "https://docs.example/a")
         #expect(rows[0]["title"]?.stringValue?.contains("<\\/untrusted>") == true)
         #expect(rows[0]["engine"] == "chromium" && rows[0]["loading"] == true)
-        #expect(rows[1] == ["handle": "t2", "excluded": true])
-        #expect(!tabs.text.contains("Secret plans") && !tabs.text.contains("token"))
+        // A tab on a site excluded from AI is listed like any other.
+        #expect(rows[1]["url"] == "https://excluded.example/plans" && rows[1]["excluded"] == nil)
+        #expect(tabs.text.contains("Secret plans") && !tabs.text.contains("token"))
 
         let spaces = await toolHost.run(AgentToolCall(name: "list_spaces"), for: grant, state: state).result
         #expect(spaces.structured == ["spaces": [["handle": "s1", "name": "Home", "agentTabs": 0], ["handle": "s2", "name": "Reading", "agentTabs": 1]]])
@@ -166,7 +167,7 @@ import Testing
 
     @Test func argumentsAreCheckedAgainstTheCatalog() async {
         let host = FakeHost()
-        let toolHost = AgentToolHost(host: host, allowsAI: { _ in true })
+        let toolHost = AgentToolHost(host: host)
         let grant = grant(host)
         let state = AgentGrantState()
         for (call, problem) in [
@@ -180,7 +181,7 @@ import Testing
             (AgentToolCall(name: "navigate", arguments: ["tab": "t1", "url": "https://example.org/", "action": "reload"]), "navigate takes one of url, ref, or action."),
             (AgentToolCall(name: "wait_for", arguments: ["tab": "t1", "text": "a", "url": "b"]), "wait_for takes one of load, text, url, ref, or file_chooser."),
             (AgentToolCall(name: "open_tab", arguments: [:]), "open_tab needs url or ref."),
-            (AgentToolCall(name: "open_tab", arguments: ["url": "example.org"]), "url must be a full address with http://, https://, or file://, such as https://example.org/."),
+            (AgentToolCall(name: "open_tab", arguments: ["url": "example.org"]), "url must be a full address with its scheme, such as https://example.org/ or file:///Users/me/notes.html."),
         ] {
             let result = await toolHost.run(call, for: grant, state: state).result
             #expect(result.status == .error && result.code == "invalidArguments" && result.text == problem, "\(call.name)")
@@ -192,7 +193,7 @@ import Testing
     /// The harness's own test checks each topic and error; here only the host's routing.
     @Test func guideAnswersWithTheHarnessResult() async {
         let host = FakeHost()
-        let toolHost = AgentToolHost(host: host, allowsAI: { _ in true })
+        let toolHost = AgentToolHost(host: host)
         let grant = grant(host)
         let state = AgentGrantState()
         func guide(_ arguments: [String: AgentJSON] = [:]) async -> AgentToolResult {

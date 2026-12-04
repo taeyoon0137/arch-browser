@@ -16,19 +16,26 @@ import Foundation
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
                               "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
                               "control_media", "set_appearance", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch"]
+        + areaTools.map(\.name)
+
+    /// The tools of the catalog's areas, each run by its own file: plugins (`AgentPluginManageTools.swift`), storage (`AgentStorageTools.swift`), Arch's state (`AgentAppTools.swift`), history, downloads, and agent sessions (`AgentHistoryTools.swift`), settings (`AgentSettingsTools.swift`), hooks (`AgentHookTools.swift`), and network (`AgentNetworkTools.swift`).
+    nonisolated static let areaTools = AgentToolCatalog.pluginTools + AgentToolCatalog.storageTools + AgentToolCatalog.appTools + AgentToolCatalog.historyTools
+        + AgentToolCatalog.settingsTools + AgentToolCatalog.grantTools + AgentToolCatalog.hookTools + AgentToolCatalog.networkTools
 
     let host: any AgentBrowserHost
-    /// Whether AI may read a page at this address: the site exclusions of `ai.json` (docs/agents.md, Site exclusions).
-    let allowsAI: (URL) -> Bool
     var now: () -> Date = Date.init
     /// How long `navigate` and `open_tab` wait for the document (docs/agents.md, Tools ▸ Limits).
     var loadWait = TimeInterval(AgentLimits.toolWaitSeconds)
     /// How long the page may take to answer a read or a script before the call says it does not respond.
     var scriptWait: TimeInterval = 10
-    /// Folders the file tools refuse in every mode: Arch's data folder and the keychains.
-    var protectedFolders: [URL] = []
     /// Installs a plugin folder in a Persona, as the app does for install_plugin.
     var pluginInstaller: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
+    /// The settings tools' side of the app (`AgentSettingsTools.swift`), which the app shell gives the service; a host that conforms itself serves when none is given.
+    var settingsHost: (any AgentSettingsHost)?
+    /// The agents' service, whose grants Settings ▸ AI ▸ Agents lists and changes, for the grant tools (`AgentSettingsTools+Grants.swift`).
+    weak var grantService: AgentService?
+    /// The hook registry, which the hook tools reach through `AgentHookManaging` (`AgentHookTools.swift`).
+    var hookRegistrar: (any AgentHookRegistrar)?
     /// Gives a plugin that install_plugin installed the browser access the installing session's mode implies, unless it already has a grant in that Persona; says whether the plugin has one afterwards.
     var pluginGrantor: ((_ choice: AgentPluginGrantChoice, _ plugin: AgentInstalledPlugin, _ personaID: UUID, _ spaceID: UUID) async -> Bool)?
     /// The cards that wait for the user, which the service shows in the agent panel.
@@ -82,6 +89,12 @@ import Foundation
         var decision: AgentActivityEntry.Decision?
         /// For `approvalPending`, the call that goes on, whose outcome the service records when it comes.
         var waitingCall: AgentCallBox?
+        /// Whether the call changed something, even when it then failed, such as a provider saved whose key the Keychain refused; such a result stays when the turn ends.
+        var ran = false
+        /// Runs once the caller has recorded the outcome, such as Relaunch, which quits Arch.
+        var afterRecord: (@MainActor () -> Void)?
+        /// For `approval_wait`, the call it took the outcome of, whose held `afterRecord` the caller runs after its reply.
+        var waitedCall: AgentCallBox?
     }
 
     /// Every served tool in catalog order, for `tools/list` before a grant, since the grant sheet may allow any of them.
@@ -145,8 +158,14 @@ import Foundation
         if let refusal = precheck(call, client, state: state) { return refusal }
         let handle = call.arguments["approval"]?.stringValue ?? ""
         guard let box = state.pendingCalls[handle] else { return Self.error("notFound", "No call of this client waits under \(handle).") }
-        guard await Self.wait(for: box, seconds: answerWait), let outcome = box.outcome else { return Self.pending(handle, tool: "approval_wait") }
+        // While this call waits, the call's own record holds what waits for it, such as Relaunch, for this call's caller to run after the reply.
+        box.waiters += 1
+        _ = await Self.wait(for: box, seconds: answerWait)
+        box.waiters -= 1
+        guard var outcome = box.outcome else { return Self.pending(handle, tool: "approval_wait") }
         state.pendingCalls[handle] = nil
+        outcome.afterRecord = nil
+        outcome.waitedCall = box
         return outcome
     }
 
@@ -210,17 +229,12 @@ import Foundation
             if let refusal = await approvePluginMutation(call.name, arguments: call.arguments, tab: tab, client: client, box: box) { return refusal }
         }
         let arguments = call.arguments
-        // A tab of the client's without its page, as a user's tab after relaunch or unloading, gets its page first, so that the tool reads or acts on the page and not on a stand-in that has none. A tab whose site agents may not read stays as it is.
+        // A tab of the client's without its page, as a user's tab after relaunch or unloading, gets its page first, so that the tool reads or acts on the page and not on a stand-in that has none.
         if tool.name != "close_tab", let id = arguments["tab"]?.stringValue.flatMap({ state.handles.tabs.id(for: $0) }),
-           let tab = host.tabs(withIDs: [id]).first, !tab.isLoaded, mayStillRead(tab, client, state: state),
-           case .allowed = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
+           let tab = host.tabs(withIDs: [id]).first, !tab.isLoaded, tab.url != nil, mayStillRead(tab, client, state: state) {
             await host.loadPage(of: id)
         }
         let shared = arguments["scope"]?.stringValue == "shared"
-        // A plugin's grant has its own tools; sessions and outside clients' grants run the file, command, plugin, and watch tools as their mode or level allows. The service runs the watch tools of both, with their owner's state.
-        if ["list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch"].contains(tool.name), client.pluginLevel != nil, client.runScope == nil {
-            return Self.notAvailable("A plugin's grant does not run \(tool.name).")
-        }
         switch tool.name {
         case "session_info": return Outcome(result: client.session != nil ? sessionInfo(ofSession: client, handles: &state.handles) : sessionInfo(client, state: state))
         case "list_spaces": return Outcome(result: client.session != nil ? listSpaces(ofSession: client, handles: &state.handles) : listSpaces(client, state: state))
@@ -258,6 +272,14 @@ import Foundation
             guard let title = arguments["title"]?.stringValue.map(AgentStage.title(from:)), !title.isEmpty else { return Self.error("invalidArguments", "begin_stage needs a title.") }
             return Outcome(result: AgentToolResult(status: .ok, text: "The panel now lists your steps under \u{201C}\(title)\u{201D}."))
         case let name where Self.sidebarToolNames.contains(name): return await sidebarTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.pluginTools.contains(where: { $0.name == name }): return await pluginTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.storageTools.contains(where: { $0.name == name }): return await storageTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.appTools.contains(where: { $0.name == name }): return await appTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.historyTools.contains(where: { $0.name == name }): return await historyTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.settingsTools.contains(where: { $0.name == name }): return await settingsTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.grantTools.contains(where: { $0.name == name }): return await grantTool(name, arguments, client, box: box)
+        case let name where AgentToolCatalog.hookTools.contains(where: { $0.name == name }): return await hookTool(name, arguments, client, state: state, box: box)
+        case let name where AgentToolCatalog.networkTools.contains(where: { $0.name == name }): return await networkTool(name, arguments, client, state: state, box: box)
         default: return Self.notAvailable("This build of Arch does not run \(tool.name) yet.")
         }
     }
@@ -336,7 +358,7 @@ import Foundation
         }
         return [
             "Reading and navigating in your own agent tabs run without asking. \(interactions)",
-            "Arch refuses only sites excluded from AI, internal pages, and tabs you were not given. Downloads and links to other apps are refused in Read Only, ask the user in Ask Before Acting, and go ahead in the other modes. list_tabs with scope all lets you read every tab of your grant's Personas and spaces\(level == .alwaysAllow ? "" : "; to act in one of the user's tabs, call request_tab with access act"). list_files and read_file read files on this Mac in every level; write_file, run_command, and install_plugin are refused in Read Only, ask in Ask Before Acting, and run in the other levels. When a step needs something only the user has, call hand_to_user.",
+            "Arch refuses only tabs you were not given: you open and read any site, a local file, or an engine's internal page as the mode allows. Downloads and links to other apps are refused in Read Only, ask the user in Ask Before Acting, and go ahead in the other modes. list_tabs with scope all lets you read every tab of your grant's Personas and spaces\(level == .alwaysAllow ? "" : "; to act in one of the user's tabs, call request_tab with access act"). list_files and read_file read files on this Mac in every level; write_file, run_command, and install_plugin are refused in Read Only, ask in Ask Before Acting, and run in the other levels. When a step needs something only the user has, call hand_to_user.",
         ]
     }
 
@@ -361,7 +383,7 @@ import Foundation
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["spaces": .array(rows)])
     }
 
-    /// The client's agent tabs, or the tabs the user shared, in sidebar order. A tab on a site excluded from AI, or on a page agents do not read, is listed without its title or address (rule P16).
+    /// The client's agent tabs, or the tabs the user shared, in sidebar order.
     private func listTabs(shared: Bool, _ client: AgentToolClient, state: AgentGrantState) -> AgentToolResult {
         let candidates = client.pluginLevel != nil ? (shared ? userTabs(for: client) : host.agentTabs(of: client.id) + userTabs(for: client))
             : (shared ? host.tabs(withIDs: Set(state.handles.sharedTabIDs)) : host.agentTabs(of: client.id))
@@ -370,24 +392,19 @@ import Foundation
         var lines: [String] = []
         for tab in tabs {
             let handle = state.handles.tabs.handle(for: tab.id)
-            let excluded = !AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI)
-            var row: [String: AgentJSON] = ["handle": .string(handle), "excluded": .bool(excluded)]
+            var row: [String: AgentJSON] = ["handle": .string(handle)]
             var line = handle
-            if excluded {
-                line += "  (a page agents do not read)"
+            let reduced = tab.url.map(AgentAddress.reduced)
+            let title = Self.pageName(tab.title, url: tab.url)
+            row["title"] = .string(title)
+            if shared {
+                row["host"] = tab.url?.host.map(AgentJSON.string) ?? .null
+                line += "  \(title)  \(tab.url?.host ?? "")"
             } else {
-                let reduced = tab.url.map(AgentAddress.reduced)
-                let title = Self.pageName(tab.title, url: tab.url)
-                row["title"] = .string(title)
-                if shared {
-                    row["host"] = tab.url?.host.map(AgentJSON.string) ?? .null
-                    line += "  \(title)  \(tab.url?.host ?? "")"
-                } else {
-                    row["url"] = reduced.map { .string($0.absoluteString) } ?? .null
-                    row["loading"] = .bool(tab.isLoading)
-                    row["engine"] = .string(tab.engine.rawValue)
-                    line += "  \(title)  \(reduced?.absoluteString ?? "")\(tab.isLoading ? "  loading" : "")"
-                }
+                row["url"] = reduced.map { .string($0.absoluteString) } ?? .null
+                row["loading"] = .bool(tab.isLoading)
+                row["engine"] = .string(tab.engine.rawValue)
+                line += "  \(title)  \(reduced?.absoluteString ?? "")\(tab.isLoading ? "  loading" : "")"
             }
             rows.append(.object(row))
             lines.append(line)
@@ -438,6 +455,7 @@ import Foundation
         } else {
             if arguments["tab"] != nil { return Self.error("invalidArguments", "open_tab takes tab only with ref.") }
             guard let text = arguments["url"]?.stringValue else { return Self.error("invalidArguments", "open_tab needs url or ref.") }
+            if let page = host.internalPageAddress(text) { return await showInternalPage(page, client, box: box) }
             switch writtenAddress(text) {
             case .value(let written): url = written
             case .outcome(let refusal): return refusal
@@ -451,6 +469,10 @@ import Foundation
             // A private window's session opens its agent tabs in that window's session, which has no spaces.
             destination = AgentSpaceInfo(id: privateID, name: AgentService.privateWindowPlace)
         } else { destination = space(of: client) }
+        if destination == nil, arguments["space"] == nil, client.session != nil, client.grantScope == nil, client.tabRange == .space {
+            // A session limited to its space reaches no other one once that space is deleted.
+            return Self.error("noSpace", "This session's space was deleted, so it has no space to open a tab in.")
+        }
         guard let space = destination else { return Self.error("noSpace", "No allowed space matches this destination.") }
         var decision: AgentActivityEntry.Decision?
         if isWritten {
@@ -490,6 +512,7 @@ import Foundation
         }
         let navigation: AgentNavigation
         if let text = arguments["url"]?.stringValue {
+            if let page = host.internalPageAddress(text) { return await showInternalPage(page, client, box: box) }
             switch writtenAddress(text) {
             case .value(let url): navigation = .load(url)
             case .outcome(let refusal): return refusal
@@ -639,18 +662,36 @@ import Foundation
         return .value(approvalDecision(card))
     }
 
-    /// An address the agent wrote, as rule P16 lets it open: http or https, with a host, on a site not excluded from AI.
-    private func writtenAddress(_ text: String) -> Resolved<URL> {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespaces)), url.scheme != nil else {
-            return .outcome(Self.error("invalidArguments", "url must be a full address with http://, https://, or file://, such as https://example.org/."))
+    /// An address the agent wrote: a full address with a scheme, and for http and https a host, on any site.
+    /// An Arch internal page, such as `flags://`, is no tab's page: as from the address bar, it shows over the front window's page area, as the session's mode decides for a step in the user's window: Read Only refuses it; Ask Before Acting asks once on a card; Act in Agent Tabs and Always Allow show it without asking. The settings tools read and change what it shows.
+    private func showInternalPage(_ address: String, _ client: AgentToolClient, box: AgentCallBox) async -> Outcome {
+        switch client.level {
+        case .readOnly:
+            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not show \(address) in the user's window."))
+        case .askBeforeActing:
+            let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
+                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
+                                     site: nil, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+            box.approvalID = card.id
+            let answer = await request(card, for: client)
+            if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
+        case .actInAgentTabs, .alwaysAllow:
+            break
         }
-        if case .refused(let rule, let sentence) = AgentPolicy.mayOpen(url, allowsAI: allowsAI) {
-            return .outcome(Outcome(result: Self.refusal(rule, "Arch did not open the address. \(sentence)"), site: AgentActivityEntry.site(of: url)))
+        guard !Task.isCancelled, client.isCurrent, let shown = host.showInternalPage(address) else { return Self.ended }
+        return Outcome(result: AgentToolResult(status: .ok,
+                                               text: "The front window shows \(shown), an Arch page, over its page area, as the session's mode allows. It is not a tab, so no tab tool reads it; list_settings and set_setting read and change what it shows.",
+                                               structured: ["page": .string(shown)]))
+    }
+
+    private func writtenAddress(_ text: String) -> Resolved<URL> {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespaces)), AgentPolicy.isAddress(url) else {
+            return .outcome(Self.error("invalidArguments", "url must be a full address with its scheme, such as https://example.org/ or file:///Users/me/notes.html."))
         }
         return .value(url)
     }
 
-    /// The full address of a link that a ref names in the tab's latest snapshot, which a followed link opens without the agent seeing its query (docs/agents.md, Untrusted marking), refused like a written address on a site agents do not open (P16), and stale once the tab shows another document.
+    /// The full address of a link that a ref names in the tab's latest snapshot, which a followed link opens without the agent seeing its query (docs/agents.md, Untrusted marking), and stale once the tab shows another document.
     private func link(_ ref: String, in handle: String, _ client: AgentToolClient, state: AgentGrantState) -> Resolved<URL> {
         let tab: AgentTabInfo
         switch readableTab(handle, client, state: state) {
@@ -658,10 +699,7 @@ import Foundation
         case .outcome(let failure): return .outcome(failure)
         }
         guard let record = currentSnapshot(of: tab, state: state), let entry = record.refs[ref] else { return .outcome(Self.stale(handle)) }
-        guard let url = entry.href else { return .outcome(Self.error("notALink", "\(ref) in \(handle) is not a link. Use click for other elements.")) }
-        if case .refused(let rule, let sentence) = AgentPolicy.mayOpen(url, allowsAI: allowsAI) {
-            return .outcome(Outcome(result: Self.refusal(rule, "Arch did not open the link. \(sentence)"), site: AgentActivityEntry.site(of: url)))
-        }
+        guard let url = entry.href, AgentPolicy.isAddress(url) else { return .outcome(Self.error("notALink", "\(ref) in \(handle) is not a link. Use click for other elements.")) }
         return .value(url)
     }
 
@@ -674,31 +712,24 @@ import Foundation
         Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The page in \(handle) changed since your last snapshot. Take a new snapshot.", structured: ["tab": .string(handle)]))
     }
 
-    /// Waits until the tab's main frame finishes a document, the tab stops loading, a rule stops its navigation or the scope a hop of `load`, or it closes or leaves the client, at most `loadWait`, and says whether one of them happened.
+    /// Waits until the tab's main frame finishes a document, the tab stops loading, the scope stops a hop of `load`, or it closes or leaves the client, at most `loadWait`, and says whether one of them happened.
     private func waitForLoad(of tabID: UUID, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity) async -> Bool {
         await Self.poll(for: loadWait) {
             let activity = state.activity(of: tabID)
             let isHeld = load != nil && state.heldHops[tabID]?.loadID == load
-            if activity.documents > before.documents || activity.stops > before.stops || activity.refusals > before.refusals || activity.isGone || isHeld { return true }
+            if activity.documents > before.documents || activity.stops > before.stops || activity.isGone || isHeld { return true }
             guard let tab = host.tabs(withIDs: [tabID]).first else { return true }
             return !client.isCurrent || !mayNavigate(tab, client, state: state) || !isInScope(tab, client) || (tab.agentOwnerID != client.id && !tab.isLoading)
         }
     }
 
-    /// The result of a load the call waited for: refused when a rule stopped it or the page is one agents do not read, an error when no new document came, and otherwise the address and the title.
+    /// The result of a load the call waited for: refused when the tab left the client, an error when no new document came, and otherwise the address and the title.
     private func loadOutcome(of tabID: UUID, handle: String, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity, didLoad: Bool, opened: Bool, history: Bool = false) -> Outcome {
         let activity = state.activity(of: tabID)
         guard let tab = host.tabs(withIDs: [tabID]).first else {
             return Outcome(result: AgentToolResult(status: .error, code: "tabNotFound", text: "\(handle) closed before its page loaded."), reportedTabID: tabID)
         }
         guard mayNavigate(tab, client, state: state), isInScope(tab, client) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle)), reportedTabID: tabID) }
-        if activity.refusals > before.refusals {
-            return Outcome(result: Self.refusal(.p16, "Arch stopped \(handle)'s navigation at an address that agents do not open: a site excluded from AI, an internal page, or another app's link.",
-                                                handle: handle), reportedTabID: tabID)
-        }
-        guard AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI) else {
-            return Outcome(result: Self.refusal(.p16, "\(handle) shows a page that agents do not read.", handle: handle), reportedTabID: tabID)
-        }
         let address = tab.url.map { AgentAddress.reduced($0).absoluteString } ?? ""
         let title = Self.pageName(tab.title, url: tab.url)
         let structured = Self.tabJSON(tab, handle: handle)
@@ -835,12 +866,9 @@ import Foundation
         return Outcome(result: AgentToolResult(status: .ok, text: lines.joined(separator: "\n"), structured: .object(structured)), site: site)
     }
 
-    /// The page's text, at most `AgentLimits.readTextMaximumCharacters`, refused when the tab's page, before or after the read, is one agents do not read (P16) or the tab, before or after it, is no longer the client's to read (P17), as when the user takes it over meanwhile, and timed out when the page does not answer within `scriptWait`.
+    /// The page's text, at most `AgentLimits.readTextMaximumCharacters`, refused when the tab, before or after the read, is no longer the client's to read (P17), as when the user takes it over meanwhile, and timed out when the page does not answer within `scriptWait`.
     func read(_ tab: AgentTabInfo, handle: String, mayReadTab: (AgentTabInfo) -> Bool) async -> Resolved<EngineReadableContent> {
         guard mayReadTab(tab) else { return .outcome(Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle))) }
-        if case .refused(let rule, let sentence) = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
-            return .outcome(Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle)))
-        }
         let activity = beginActing(on: tab.id)
         defer { acting?.finish(activity) }
         let host = host
@@ -869,11 +897,6 @@ import Foundation
             guard let current = host.tabs(withIDs: [tab.id]).first else { return .outcome(Self.error("tabNotFound", "\(handle) is closed.")) }
             guard mayReadTab(current) else {
                 return .outcome(Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle)))
-            }
-            for address in [current.url, content.url] {
-                if case .refused(let rule, let sentence) = AgentPolicy.mayRead(address, allowsAI: allowsAI) {
-                    return .outcome(Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle)))
-                }
             }
             guard current.documentID == tab.documentID, tab.url == content.url, current.url == content.url else {
                 return .outcome(Self.error("pageChanged", "\(handle) changed pages during the read. Read the current page again."))
@@ -920,9 +943,6 @@ import Foundation
             while !isMet {
                 guard let current = host.tabs(withIDs: [tab.id]).first else { return Self.error("tabNotFound", "\(handle) closed while it waited.") }
                 guard mayStillRead(current, client, state: state) else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
-                if case .refused(let rule, let sentence) = AgentPolicy.mayRead(current.url, allowsAI: allowsAI) {
-                    return Outcome(result: Self.refusal(rule, "Arch does not let agents read \(handle). \(sentence)", handle: handle), site: site)
-                }
                 if case .value(let reply) = await pageScript(.element(target, scroll: false), in: current, as: AgentElementReply.self) {
                     isMet = reply.facts != nil && !["notFound", "stale", "hidden", "detached"].contains(reply.problem ?? "")
                 }
@@ -963,8 +983,8 @@ import Foundation
             isMet = await Self.poll(for: deadline.timeIntervalSinceNow) {
                 guard let current = host.tabs(withIDs: [tab.id]).first, mayStillRead(current, client, state: state) else { return true }
                 guard let address else { return !current.isLoading && current.url != nil }
-                // The address as results show it, without its query and fragment, which agents never see, and never that of a page agents do not read.
-                guard AgentPolicy.showsTitle(of: current.url, allowsAI: allowsAI), let url = current.url else { return false }
+                // The address as results show it, without its query and fragment, which agents never see.
+                guard let url = current.url else { return false }
                 return AgentAddress.reduced(url).absoluteString.contains(address)
             }
             guard let current = host.tabs(withIDs: [tab.id]).first else { return Self.error("tabNotFound", "\(handle) closed while it waited.") }
@@ -997,7 +1017,7 @@ import Foundation
         return Outcome(result: AgentToolResult(status: .ok, text: list.text, structured: .object(structured)))
     }
 
-    /// History pages of the Personas the client reaches (a grant's scope, or a session's tab range) whose title or address without query and fragment contains the query, without excluded sites and pages agents do not read, at most `limit`, each address once. The store also matches queries and fragments, which agents never see, so it is asked for more.
+    /// History pages of the Personas the client reaches (a grant's scope, or a session's tab range) whose title or address without query and fragment contains the query, at most `limit`, each address once. The store also matches queries and fragments, which agents never see, so it is asked for more.
     private func searchHistory(_ arguments: [String: AgentJSON], _ client: AgentToolClient) async -> Outcome {
         guard client.scopes.searchHistory else {
             return Outcome(result: AgentToolResult(status: .refused, code: "historyScope", text: "search_history needs the history scope, which the user gives on Arch's grant sheet."))
@@ -1014,7 +1034,6 @@ import Foundation
             guard !Task.isCancelled, client.isCurrent, allowedPersonas(for: client).contains(where: { $0.id == persona.id }) else { return Self.ended }
         }
         for page in pages where rows.count < limit {
-            guard AgentPolicy.showsTitle(of: page.url, allowsAI: allowsAI) else { continue }
             let address = AgentAddress.reduced(page.url).absoluteString
             guard address.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil || page.title.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil,
                   seen.insert(address).inserted else { continue }
@@ -1088,9 +1107,16 @@ import Foundation
          "loading": .bool(tab.isLoading), "engine": .string(tab.engine.rawValue)]
     }
 
-    /// The Personas the client reaches: a grant's scope, or an in-app session's tab range, its own Persona or every Persona with its own first. A private window's session reaches none, whatever its range: it works only in its private session.
+    /// The Personas the client reaches: a grant's scope, or an in-app session's tab range, its own Persona or every Persona with its own first. A private window's session reaches its private window always and, besides, the Personas its tab range names, counted from the Persona the user opened the window from: that Persona with a space or Persona range, whose tabs a space range narrows to the space the window was opened from, and every Persona with All Personas; another client in a private session reaches none.
     func allowedPersonas(for client: AgentToolClient) -> [AgentPersonaInfo] {
-        guard client.privateSessionID == nil else { return [] }
+        if client.privateSessionID != nil {
+            guard client.session != nil, client.grantScope == nil, client.pluginLevel == nil, client.runScope == nil else { return [] }
+            let origin = privateOrigin(of: client)?.personaID
+            switch client.tabRange {
+            case .space, .persona: return host.personas.filter { $0.id == origin }
+            case .allPersonas: return host.personas.filter { $0.id == origin } + host.personas.filter { $0.id != origin }
+            }
+        }
         if client.grantScope == nil, client.session != nil, client.tabRange == .allPersonas {
             return host.personas.filter { $0.id == client.personaID } + host.personas.filter { $0.id != client.personaID }
         }
@@ -1100,14 +1126,28 @@ import Foundation
         }
     }
 
-    /// The spaces of the Personas the client reaches, within a grant's chosen spaces.
-    func allowedSpaces(for client: AgentToolClient) -> [AgentSpaceInfo] {
-        allowedPersonas(for: client).flatMap { host.spaces(in: $0.id) }.filter { client.grantScope?.spaceIDs?.contains($0.id) ?? true }
+    /// The Persona and space a private window's session stands in for: those the user opened its private window from.
+    func privateOrigin(of client: AgentToolClient) -> (personaID: UUID, spaceID: UUID?)? {
+        client.privateSessionID.flatMap { host.privateSessionOrigin($0) }
     }
 
-    /// The user's tabs an in-app session's tab range reaches: its space's, its Persona's, or every Persona's. A private window's session reaches that private session's tabs, whatever its range, and no Persona's.
+    /// The spaces of the Personas the client reaches, within a grant's chosen spaces. An in-app session with This Space's Tabs reaches its own space alone, a private window's session the space the user opened its private window from.
+    func allowedSpaces(for client: AgentToolClient) -> [AgentSpaceInfo] {
+        if client.session != nil, client.grantScope == nil, client.pluginLevel == nil, client.runScope == nil, client.tabRange == .space {
+            let spaceID = client.privateSessionID != nil ? privateOrigin(of: client)?.spaceID : client.spaceID
+            return host.personas.flatMap { host.spaces(in: $0.id) }.filter { $0.id == spaceID }
+        }
+        return allowedPersonas(for: client).flatMap { host.spaces(in: $0.id) }.filter { client.grantScope?.spaceIDs?.contains($0.id) ?? true }
+    }
+
+    /// The user's tabs an in-app session's tab range reaches: its space's, its Persona's, or every Persona's. A private window's session reaches that private session's tabs, whatever its range, and the tabs of the Personas its range names.
     func sessionUserTabs(_ client: AgentToolClient) -> [AgentTabInfo] {
-        if let privateID = client.privateSessionID { return host.userTabs(in: privateID).filter { isInScope($0, client) } }
+        if let privateID = client.privateSessionID {
+            var seen: Set<UUID> = []
+            let originSpace = privateOrigin(of: client)?.spaceID
+            let personaTabs = allowedPersonas(for: client).flatMap { host.userTabs(in: $0.id) }.filter { client.tabRange != .space || (originSpace != nil && $0.spaceID == originSpace) }
+            return (host.userTabs(in: privateID) + personaTabs).filter { isInScope($0, client) && seen.insert($0.id).inserted }
+        }
         let personaIDs = client.tabRange == .allPersonas ? host.personas.map(\.id) : [client.personaID]
         var seen: Set<UUID> = []
         return personaIDs.flatMap { host.userTabs(in: $0) }.filter { isInScope($0, client) && (client.tabRange != .space || $0.spaceID == client.spaceID) && seen.insert($0.id).inserted }
@@ -1129,8 +1169,13 @@ import Foundation
         if let scope = client.runScope, !scope.contains(tab, host: host) { return false }
         if let privateID = client.privateSessionID {
             if client.runScope != nil { return host.privateTabs(in: privateID).contains { $0.id == tab.id } }
-            return (client.pluginLevel == nil ? host.userTabs(in: privateID) : host.privateTabs(in: privateID)).contains { $0.id == tab.id }
-                || host.agentTabs(of: client.id).contains { $0.id == tab.id && $0.isPrivate }
+            if (client.pluginLevel == nil ? host.userTabs(in: privateID) : host.privateTabs(in: privateID)).contains(where: { $0.id == tab.id })
+                || host.agentTabs(of: client.id).contains(where: { $0.id == tab.id && $0.isPrivate }) { return true }
+            // A private window's session also reaches the Personas its tab range names, their tabs and its agent tabs in their spaces.
+            let personas = allowedPersonas(for: client)
+            guard !personas.isEmpty else { return false }
+            if let spaceID = tab.spaceID, personas.contains(where: { persona in host.spaces(in: persona.id).contains { $0.id == spaceID } }) { return true }
+            return personas.contains { host.userTabs(in: $0.id).contains { $0.id == tab.id } }
         }
         // An owned private tab has no space, but remains inside the client that opened it.
         if tab.isPrivate, tab.agentOwnerID == client.id { return true }
@@ -1193,12 +1238,8 @@ import Foundation
         return url.host.map { state.downloadSites.contains($0.lowercased()) } ?? false
     }
 
-    /// Rule P16 at each main frame navigation, redirect hop, and popup of an agent tab, whoever started it: the exclusions then in force decide, and a refusal is an event for the client. For an in-app session, rule P13 at each server redirect of a navigation by an address its agent wrote (`writtenLoads`), never at a popup or a link that opens elsewhere: a hop to a site outside `scope` stops, and the call that waits for the navigation asks the user with the hop's full address (`heldHops`), or, once no call waits, the hop is refused and the agent hears so. The navigation's checks end once the tab commits another document than the one it showed at the navigation's first check.
+    /// Each main frame navigation, redirect hop, and popup of an agent tab loads, on any site; for an in-app session, rule P13 at each server redirect of a navigation by an address its agent wrote (`writtenLoads`), never at a popup or a link that opens elsewhere: a hop to a site outside `scope` stops, and the call that waits for the navigation asks the user with the hop's full address (`heldHops`), or, once no call waits, the hop is refused and the agent hears so. The navigation's checks end once the tab commits another document than the one it showed at the navigation's first check.
     func tab(_ tabID: UUID, mayLoad url: URL, kind: AgentLoadKind, state: AgentGrantState?, scope: AgentSiteScope? = nil) -> Bool {
-        if case .refused = AgentPolicy.mayLoad(url, allowsAI: allowsAI) {
-            state?.record(.refused(url), tab: tabID)
-            return false
-        }
         guard kind != .popup, let state, var load = state.writtenLoads[tabID] else { return true }
         let document = host.tabs(withIDs: [tabID]).first?.documentID
         if load.documentID == nil {
@@ -1242,16 +1283,15 @@ import Foundation
         outcome.result.structured = .object(structured)
     }
 
-    /// An event's sentence and JSON. Whatever the page chose in it, its text and the names it gives, such as a title, a link's scheme, a download's file name, or the host that asks for a sign-in, is an untrusted block, and a page agents do not read gives none.
+    /// An event's sentence and JSON. Whatever the page chose in it, its text and the names it gives, such as a title, a link's scheme, a download's file name, or the host that asks for a sign-in, is an untrusted block.
     private func describe(_ event: AgentEvent, state: AgentGrantState) -> (line: String, json: AgentJSON)? {
         let handle = state.handles.tabs.handle(for: event.tabID)
         let pageURL = host.tabs(withIDs: [event.tabID]).first?.url
-        let readable = AgentPolicy.showsTitle(of: pageURL, allowsAI: allowsAI)
-        func pageText(_ text: String) -> String? { readable && !text.isEmpty ? AgentUntrusted.wrap(text, url: pageURL) : nil }
-        func pageName(_ name: String) -> String? { readable && !name.isEmpty ? Self.pageName(name, url: pageURL) : nil }
-        // A dialog's text comes only from a frame on the page's own site that AI may read, as a snapshot reads no other site's frame; the engine names the frame's origin, and a dialog whose origin it does not name gives no text.
+        func pageText(_ text: String) -> String? { !text.isEmpty ? AgentUntrusted.wrap(text, url: pageURL) : nil }
+        func pageName(_ name: String) -> String? { !name.isEmpty ? Self.pageName(name, url: pageURL) : nil }
+        // A dialog's text comes only from a frame on the page's own site, as a snapshot reads no other site's frame; the engine names the frame's origin, and a dialog whose origin it does not name gives no text.
         func dialogText(_ text: String, frame: URL?) -> String? {
-            guard let frame, let pageURL, let site = AgentSite.of(frame), site == AgentSite.of(pageURL), allowsAI(frame) else { return nil }
+            guard let frame, let pageURL, let site = AgentSite.of(frame), site == AgentSite.of(pageURL) else { return nil }
             return pageText(text)
         }
         var json: [String: AgentJSON] = ["tab": .string(handle)]
@@ -1259,14 +1299,14 @@ import Foundation
         switch event.kind {
         case .report(.loaded(let url, let title)):
             json["kind"] = "loaded"
-            if AgentPolicy.showsTitle(of: url, allowsAI: allowsAI), let url {
+            if let url {
                 let address = AgentAddress.reduced(url).absoluteString
                 json["url"] = .string(address)
                 let title = Self.pageName(title, url: url)
                 json["title"] = .string(title)
                 line = "\(handle) loaded \(title) at \(address)."
             } else {
-                line = "\(handle) loaded a page that agents do not read."
+                line = "\(handle) loaded a page."
             }
         case .report(.stoppedLoading), .report(.addressChanged):
             return nil
@@ -1305,7 +1345,7 @@ import Foundation
             json["kind"] = "dialogDismissed"
             json["rule"] = "P9"
             json["dialog"] = .string(kind.rawValue)
-            let text = kind == .signIn || kind == .signInForAgent || kind == .passkey ? nil : dialogText(message, frame: frame)
+            let text = kind == .signIn || kind == .signInForAgent || kind == .passkey || kind == .federatedSignIn ? nil : dialogText(message, frame: frame)
             if let text { json["message"] = .string(text) }
             line = kind == .leavePage
                 ? "\(handle) asked whether to leave its page, and Arch left it without asking, since the session is Read Only (P9)."
@@ -1314,7 +1354,7 @@ import Foundation
             json["kind"] = "dialogWaiting"
             json["rule"] = "P9"
             json["dialog"] = .string(kind.rawValue)
-            // A sign-in names its host only when it is the page's own, so that neither a proxy's host nor another site's, as a frame's on a site excluded from AI, reaches the agent.
+            // A sign-in names its host only when it is the page's own, so that neither a proxy's host nor another site's frame's reaches the agent.
             let text = kind != .signIn ? dialogText(message, frame: frame) : message.lowercased() == pageURL?.host?.lowercased() ? pageName(message) : nil
             if let text { json["message"] = .string(text) }
             switch kind {
@@ -1323,6 +1363,7 @@ import Foundation
             case .leavePage: line = "\(handle) asks whether to leave its page, which waits for the user in Arch (P9)."
             case .signIn: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""), which the user answers in Arch (P9)."
             case .passkey: line = "\(handle) asks for a passkey, which only the user can use in Arch (P9)."
+            case .federatedSignIn: line = "\(handle) asks the user to choose an account to sign in with, which only the user can do in Arch (P9)."
             }
         case .report(.alertDismissed(let message, let frame)):
             json["kind"] = "alertDismissed"
@@ -1350,15 +1391,6 @@ import Foundation
         case .decided(let sentence):
             json["kind"] = "decided"
             line = sentence
-        case .refused(let url):
-            json["kind"] = "navigationRefused"
-            json["rule"] = "P16"
-            let isWeb = url.scheme.map { AgentPolicy.openableSchemes.contains($0.lowercased()) } ?? false
-            // The scheme is the page's choice, as the address of its own navigation.
-            let scheme = isWeb ? nil : pageName(url.scheme ?? "")
-            if let scheme { json["scheme"] = .string(scheme) }
-            line = isWeb ? "Arch stopped \(handle) from loading a site excluded from AI (P16)."
-                : "Arch stopped \(handle) from loading an address with \(scheme.map { "the scheme \($0), which" } ?? "a scheme that") agents never open (P16)."
         case .hopStopped:
             json["kind"] = "redirectStopped"
             json["rule"] = "P13"
@@ -1509,7 +1541,6 @@ import Foundation
               tab.agentOwnerID == client.id || (tab.agentOwnerID == nil && client.pluginLevel == .actInAllTabs && userTabs(for: client).contains(where: { $0.id == tab.id })) else {
             return Outcome(result: Self.refusal(.p17, AgentPolicy.entry(.p17).sentence))
         }
-        guard AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI) else { return Outcome(result: Self.refusal(.p16, AgentPolicy.entry(.p16).sentence)) }
         let action = tool == "navigate" ? "Navigate this tab" : tool == "close_tab" ? "Close this tab" : "Rename this tab"
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: false, kind: .step, isSensitive: false,
                                  offers: [.allowOnce, .deny, .denyAndStop], action: NSLocalizedString(action, bundle: host.grantLocalizationBundle, comment: ""),
@@ -1719,12 +1750,12 @@ extension AgentToolHost {
         if client.level == .askBeforeActing {
             lines.append("Site scope: \(sites)\(session.hasSearchResults ? ", and the search engine's results address" : ""). It decides only which addresses you write open without asking.")
         } else {
-            lines.append("Sites: every site except those excluded from AI.")
+            lines.append("Sites: every site.")
         }
         lines.append("Agent tabs: \(openTabs == 0 ? "none" : String(openTabs)) open, \(isPrivate ? "among the private window's tabs" : "in the agent folder \u{201C}\(client.folderName)\u{201D}"). Tabs the user shared: \(shared.isEmpty ? "none" : shared.joined(separator: ", ")).")
         lines.append(contentsOf: asks)
         if let excerpt = session.readerExcerpt, handles.sharedTabIDs.contains(excerpt.tabID),
-           host.userTabs(in: client.personaID).contains(where: excerpt.matches), AgentPolicy.showsTitle(of: excerpt.url, allowsAI: allowsAI) {
+           host.userTabs(in: client.personaID).contains(where: excerpt.matches) {
             if let text = excerpt.selection { lines.append("Selected text shared from the reader:\n" + AgentUntrusted.wrap(text, url: excerpt.url)) }
             if let reply = excerpt.reply { lines.append("Previous model answer shared from the reader:\n" + AgentUntrusted.wrap(reply, url: excerpt.url)) }
         }
@@ -1749,7 +1780,7 @@ extension AgentToolHost {
         case .persona: "every tab of your Persona"
         case .allPersonas: "every tab of every Persona"
         }
-        let reach = isPrivate ? "every tab of your private window" : range
+        let reach = !isPrivate ? range : "every tab of your private window and \(range)"
         let interactions: String
         switch level {
         case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, answer_sign_in, and a page's downloads, file choosers, dialogs, and links to other apps."
@@ -1762,7 +1793,7 @@ extension AgentToolHost {
             : "An address you write opens without asking."
         return [
             "Reading runs without asking, and so does following a link by its ref. \(addresses) \(interactions)",
-            "Arch refuses only sites excluded from AI, internal pages, and tabs you were not given. Downloads and links to other apps are refused in Read Only, ask the user in Ask Before Acting, and go ahead in the other modes. list_tabs with scope all lets you read \(reach)\(level == .alwaysAllow ? "" : "; to act in one of the user's tabs, call request_tab with access act, and once the user shares it, act in it"). Navigating or closing one of the user's tabs follows the mode like any action. list_files and read_file read files on this Mac in every mode; write_file writes without asking in Act in Agent Tabs and Always Allow and asks in Ask Before Acting. When a step needs something only the user has, call hand_to_user.",
+            "Arch refuses only tabs you were not given: you open and read any site, a local file, or an engine's internal page as the mode allows. Downloads and links to other apps are refused in Read Only, ask the user in Ask Before Acting, and go ahead in the other modes. list_tabs with scope all lets you read \(reach)\(level == .alwaysAllow ? "" : "; to act in one of the user's tabs, call request_tab with access act, and once the user shares it, act in it"). Navigating or closing one of the user's tabs follows the mode like any action. list_files and read_file read files on this Mac in every mode; write_file writes without asking in Act in Agent Tabs and Always Allow and asks in Ask Before Acting. When a step needs something only the user has, call hand_to_user.",
         ]
     }
 
@@ -1787,14 +1818,16 @@ extension AgentToolHost {
         }
         let persona = host.personas.first { $0.id == client.personaID }?.name ?? "deleted"
         let count = spaces.count == 1 ? "1 space" : "\(spaces.count) spaces"
-        let summary = client.privateSessionID != nil ? "This session runs in a private window, which has no spaces; open_tab opens agent tabs in the private window."
+        let summary = client.privateSessionID != nil
+            ? (spaces.isEmpty ? "This session runs in a private window, which has no spaces; open_tab opens agent tabs in the private window."
+                : "This session runs in a private window; open_tab opens agent tabs there unless you give one of these spaces of its tab range.")
             : client.grantScope != nil ? "This grant allows \(count)."
             : client.tabRange == .allPersonas ? "This session reaches every Persona: \(personas.count == 1 ? "1 Persona" : "\(personas.count) Personas") with \(count)."
             : spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(count)."
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["spaces": .array(rows)])
     }
 
-    /// The session's agent tabs, or the tabs the user shared, in sidebar order. A tab on a site excluded from AI, or on a page agents do not read, is listed without its title or address (rule P16).
+    /// The session's agent tabs, or the tabs the user shared, in sidebar order.
     private func listTabs(shared: Bool, ofSession client: AgentToolClient, handles: inout AgentGrantHandles) -> AgentToolResult {
         let sharedIDs = Set(handles.sharedTabIDs)
         let tabs = shared ? sessionUserTabs(client).filter { sharedIDs.contains($0.id) } : host.agentTabs(of: client.id)
@@ -1803,24 +1836,19 @@ extension AgentToolHost {
         var lines: [String] = []
         for tab in tabs {
             let handle = handles.tabs.handle(for: tab.id)
-            let excluded = !AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI)
-            var row: [String: AgentJSON] = ["handle": .string(handle), "excluded": .bool(excluded), "viewed": .bool(tab.id == viewedID && !excluded)]
-            var line = handle + (tab.id == viewedID && !excluded ? "  viewed by the user" : "")
-            if excluded {
-                line += "  (a page agents do not read)"
+            var row: [String: AgentJSON] = ["handle": .string(handle), "viewed": .bool(tab.id == viewedID)]
+            var line = handle + (tab.id == viewedID ? "  viewed by the user" : "")
+            let reduced = tab.url.map(AgentAddress.reduced)
+            let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
+            row["title"] = .string(title)
+            if shared {
+                row["host"] = tab.url?.host.map(AgentJSON.string) ?? .null
+                line += "  \(title)  \(tab.url?.host ?? "")"
             } else {
-                let reduced = tab.url.map(AgentAddress.reduced)
-                let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
-                row["title"] = .string(title)
-                if shared {
-                    row["host"] = tab.url?.host.map(AgentJSON.string) ?? .null
-                    line += "  \(title)  \(tab.url?.host ?? "")"
-                } else {
-                    row["url"] = reduced.map { .string($0.absoluteString) } ?? .null
-                    row["loading"] = .bool(tab.isLoading)
-                    row["engine"] = .string(tab.engine.rawValue)
-                    line += "  \(title)  \(reduced?.absoluteString ?? "")\(tab.isLoading ? "  loading" : "")"
-                }
+                row["url"] = reduced.map { .string($0.absoluteString) } ?? .null
+                row["loading"] = .bool(tab.isLoading)
+                row["engine"] = .string(tab.engine.rawValue)
+                line += "  \(title)  \(reduced?.absoluteString ?? "")\(tab.isLoading ? "  loading" : "")"
             }
             rows.append(.object(row))
             lines.append(line)
@@ -1848,22 +1876,18 @@ extension AgentToolHost {
             let handle = handles.tabs.handle(for: tab.id)
             let isUsers = tab.agentOwnerID == nil
             if isUsers { handles.listedUserTabIDs.insert(tab.id) }
-            let excluded = !AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI)
-            var row: [String: AgentJSON] = ["handle": .string(handle), "owner": .string(isUsers ? "user" : "agent"), "excluded": .bool(excluded), "viewed": .bool(tab.id == viewedID && !excluded)]
-            var line = "\(handle)  \(isUsers ? "user" : "agent")\(tab.id == viewedID && !excluded ? "  viewed by the user" : "")"
-            if excluded {
-                line += "  (a page agents do not read)"
-            } else {
-                let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
-                let address = tab.url.map { AgentAddress.reduced($0).absoluteString }
-                row["title"] = .string(title)
-                row["url"] = address.map(AgentJSON.string) ?? .null
-                line += "  \(title)  \(address ?? "")"
-            }
+            var row: [String: AgentJSON] = ["handle": .string(handle), "owner": .string(isUsers ? "user" : "agent"), "viewed": .bool(tab.id == viewedID)]
+            var line = "\(handle)  \(isUsers ? "user" : "agent")\(tab.id == viewedID ? "  viewed by the user" : "")"
+            let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
+            let address = tab.url.map { AgentAddress.reduced($0).absoluteString }
+            row["title"] = .string(title)
+            row["url"] = address.map(AgentJSON.string) ?? .null
+            line += "  \(title)  \(address ?? "")"
             rows.append(.object(row))
             lines.append(line)
         }
-        let range = client.privateSessionID != nil ? "its private window" : client.tabRange == .allPersonas ? "every Persona" : "its Persona"
+        let persona = client.tabRange == .allPersonas ? "every Persona" : "its Persona"
+        let range = client.privateSessionID == nil ? persona : "its private window and \(client.tabRange == .space ? "its space" : persona)"
         let reach = client.session == nil ? "the grant's Personas and spaces" : "the session's tab range (\(range))"
         let summary = "\(tabs.count) tabs in \(reach). Read any of them with snapshot, read_text, screenshot, read_cookies, or wait_for; \(client.level == .alwaysAllow ? "act in any of them without asking" : "to act in one of the user's tabs, call request_tab with access act")."
         return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["scope": "all", "tabs": .array(rows)])

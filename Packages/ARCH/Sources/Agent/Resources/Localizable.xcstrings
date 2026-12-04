@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "; %lld paused shell hooks run again too" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", 멈춰 있던 셸 훅 %lld개도 다시 실행됨"
+          }
+        }
+      }
+    },
     "%@ in %@" : {
       "localizations" : {
         "ko" : {
@@ -897,6 +907,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "훅 “%@” 추가"
+          }
+        }
+      }
+    },
+    "Add the hook “%@” and turn on Allow Shell Scripts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 추가 및 셸 스크립트 허용 켜기"
           }
         }
       }
@@ -4091,12 +4111,12 @@
         }
       }
     },
-    "The agent works on any site that is not excluded from AI." : {
+    "The agent works on any site." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트는 AI에서 제외된 사이트를 빼고 모든 사이트에서 작업합니다."
+            "value" : "에이전트는 모든 사이트에서 작업합니다."
           }
         }
       }
@@ -4507,16 +4527,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "메시지 하나에 대한 도구의 모델 요청 한도에 도달해 턴이 종료되었습니다."
-          }
-        }
-      }
-    },
-    "The user excluded this site from AI in Settings ▸ AI, so agents neither open nor read it." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용자가 설정 ▸ AI에서 이 사이트를 AI에서 제외했으므로 에이전트는 이 사이트를 열지도 읽지도 않습니다."
           }
         }
       }
@@ -5787,6 +5797,1196 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "가져온 즐겨찾기를 알맞은 Space로 옮겨 줘"
+          }
+        }
+      }
+    },
+    "Turn on “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 켜기"
+          }
+        }
+      }
+    },
+    "Turn off “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 끄기"
+          }
+        }
+      }
+    },
+    "Remove “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 제거"
+          }
+        }
+      }
+    },
+    "Allow “%@” in private windows" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 개인정보 보호 창에서 허용"
+          }
+        }
+      }
+    },
+    "Keep “%@” out of private windows" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 개인정보 보호 창에서 제외"
+          }
+        }
+      }
+    },
+    "Take %@ from “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”에서 %1$@ 회수"
+          }
+        }
+      }
+    },
+    "Allow “%@” on this site" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 이 사이트에서 허용"
+          }
+        }
+      }
+    },
+    "Run “%@” on this tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭에서 “%@” 실행"
+          }
+        }
+      }
+    },
+    "Change the setting %@ of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”의 설정 %1$@ 변경"
+          }
+        }
+      }
+    },
+    "Install the extension %@ from the Web Store" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web Store에서 확장 프로그램 %@ 설치"
+          }
+        }
+      }
+    },
+    "the list of plugins" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 목록"
+          }
+        }
+      }
+    },
+    "a plugin change" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 변경"
+          }
+        }
+      }
+    },
+    "a plugin removal" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 제거"
+          }
+        }
+      }
+    },
+    "an extension action" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 동작"
+          }
+        }
+      }
+    },
+    "Write %lld cookies to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에 쿠키 %1$lld개 쓰기"
+          }
+        }
+      }
+    },
+    "Set the cookie %@ for %@ in the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona “%3$@”에서 %2$@의 쿠키 %1$@ 설정"
+          }
+        }
+      }
+    },
+    "Delete cookies of %@ from the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona “%2$@”에서 %1$@의 쿠키 삭제"
+          }
+        }
+      }
+    },
+    "Import %lld cookies into the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona “%2$@”에 쿠키 %1$lld개 가져오기"
+          }
+        }
+      }
+    },
+    "Clear the data of %@ in the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona “%2$@”에서 %1$@의 데이터 지우기"
+          }
+        }
+      }
+    },
+    "Empty the HTTP cache of the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona “%@”의 HTTP 캐시 비우기"
+          }
+        }
+      }
+    },
+    "Copy %lld cookies of %@ from “%@” to %@ in “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%3$@”의 %2$@ 쿠키 %1$lld개를 “%5$@”의 %4$@(으)로 복사"
+          }
+        }
+      }
+    },
+    "Remove %@ from %@ of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@의 %2$@에서 %1$@ 제거"
+          }
+        }
+      }
+    },
+    "Set %@ in %@ of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@의 %2$@에 %1$@ 설정"
+          }
+        }
+      }
+    },
+    "Clear the stored data of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 저장된 데이터 지우기"
+          }
+        }
+      }
+    },
+    "Remove the network rule %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네트워크 규칙 %@ 제거"
+          }
+        }
+      }
+    },
+    "Remove every network rule" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 네트워크 규칙 제거"
+          }
+        }
+      }
+    },
+    "Change requests to %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 요청 변경"
+          }
+        }
+      }
+    },
+    "Open a private window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창 열기"
+          }
+        }
+      }
+    },
+    "Open a new window on “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 새 윈도우 열기"
+          }
+        }
+      }
+    },
+    "Close a window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "윈도우 닫기"
+          }
+        }
+      }
+    },
+    "Show a window's sidebar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "윈도우 사이드바 보기"
+          }
+        }
+      }
+    },
+    "Hide a window's sidebar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "윈도우 사이드바 가리기"
+          }
+        }
+      }
+    },
+    "Make the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona 만들기: “%@”"
+          }
+        }
+      }
+    },
+    "Rename the Persona “%@” to “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona 이름 바꾸기: “%1$@” → “%2$@”"
+          }
+        }
+      }
+    },
+    "Delete the Persona “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona 삭제: “%@”"
+          }
+        }
+      }
+    },
+    "Merge the Persona “%@” into “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona 병합: “%1$@” → “%2$@”"
+          }
+        }
+      }
+    },
+    "Change the look of the space “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 모양 바꾸기: “%@”"
+          }
+        }
+      }
+    },
+    "Clear the home page of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "홈 페이지 지우기: “%@”"
+          }
+        }
+      }
+    },
+    "Set the home page of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "홈 페이지 설정: “%@”"
+          }
+        }
+      }
+    },
+    "Move the space “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 이동: “%@”"
+          }
+        }
+      }
+    },
+    "Merge the space “%@” into “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 병합: “%1$@” → “%2$@”"
+          }
+        }
+      }
+    },
+    "Go back to a pinned tab's saved page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 저장된 페이지로 돌아가기"
+          }
+        }
+      }
+    },
+    "Use a pinned tab's current page as its saved page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 현재 페이지를 저장된 페이지로 사용"
+          }
+        }
+      }
+    },
+    "Edit a pinned tab's saved address" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 저장된 주소 편집"
+          }
+        }
+      }
+    },
+    "Keep an agent folder's tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 폴더의 탭 유지"
+          }
+        }
+      }
+    },
+    "Open a small window's tab in a main window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 윈도우의 탭을 기본 윈도우에서 열기"
+          }
+        }
+      }
+    },
+    "Always open a small window's site in regular windows" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 윈도우의 사이트를 항상 일반 윈도우에서 열기"
+          }
+        }
+      }
+    },
+    "Move a small window to another space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 윈도우를 다른 Space로 이동"
+          }
+        }
+      }
+    },
+    "Open %@ in a tab of yours" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@을(를) 사용자 탭에서 열기"
+          }
+        }
+      }
+    },
+    "Open the pinned tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 열기: “%@”"
+          }
+        }
+      }
+    },
+    "Edit the pinned tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 편집: “%@”"
+          }
+        }
+      }
+    },
+    "Close the pinned tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 닫기: “%@”"
+          }
+        }
+      }
+    },
+    "Move the pinned tab “%@” to “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀을 탭으로 이동: “%1$@” → “%2$@”"
+          }
+        }
+      }
+    },
+    "Color the folder “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 색상 바꾸기: “%@”"
+          }
+        }
+      }
+    },
+    "Move the folder “%@” out one level" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더를 한 단계 밖으로 이동: “%@”"
+          }
+        }
+      }
+    },
+    "Show tabs from other Macs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 Mac의 탭 보기"
+          }
+        }
+      }
+    },
+    "Hide tabs from other Macs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 Mac의 탭 가리기"
+          }
+        }
+      }
+    },
+    "Open %@ from %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 열기"
+          }
+        }
+      }
+    },
+    "Run “%@” of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 “%1$@” 실행"
+          }
+        }
+      }
+    },
+    "Go to the home page in “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에서 홈 페이지로 이동"
+          }
+        }
+      }
+    },
+    "Duplicate the tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 복제: “%@”"
+          }
+        }
+      }
+    },
+    "Rename the tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 이름 바꾸기: “%@”"
+          }
+        }
+      }
+    },
+    "Delete the pinned tab “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 탭 삭제: “%@”"
+          }
+        }
+      }
+    },
+    "Run %@ on “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”에서 %1$@ 실행"
+          }
+        }
+      }
+    },
+    "Save “%@” to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”을(를) %2$@에 저장"
+          }
+        }
+      }
+    },
+    "Close the other tabs of the space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space의 다른 탭 닫기"
+          }
+        }
+      }
+    },
+    "Move the tab “%@” out of its folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 폴더 밖으로 이동: “%@”"
+          }
+        }
+      }
+    },
+    "Skip to the next track" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 트랙으로 건너뛰기"
+          }
+        }
+      }
+    },
+    "Go back to the previous track" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 트랙으로 돌아가기"
+          }
+        }
+      }
+    },
+    "Delete %@ from the history of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”의 방문 기록에서 %1$@ 삭제"
+          }
+        }
+      }
+    },
+    "Clear the last hour of the history of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 지난 1시간 방문 기록 지우기"
+          }
+        }
+      }
+    },
+    "Clear today's history of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 오늘 방문 기록 지우기"
+          }
+        }
+      }
+    },
+    "Clear today's and yesterday's history of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 오늘과 어제 방문 기록 지우기"
+          }
+        }
+      }
+    },
+    "Clear all history of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 모든 방문 기록 지우기"
+          }
+        }
+      }
+    },
+    "Pause the download “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 일시 정지: “%@”"
+          }
+        }
+      }
+    },
+    "Resume the download “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 재개: “%@”"
+          }
+        }
+      }
+    },
+    "Retry the download “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 재시도: “%@”"
+          }
+        }
+      }
+    },
+    "Cancel the download “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 취소: “%@”"
+          }
+        }
+      }
+    },
+    "Remove the download “%@” from the list" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목록에서 다운로드 제거: “%@”"
+          }
+        }
+      }
+    },
+    "Restore the original name of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원래 이름 복원: “%@”"
+          }
+        }
+      }
+    },
+    "Open the downloaded file “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드한 파일 열기: “%@”"
+          }
+        }
+      }
+    },
+    "Show the downloaded file “%@” in the Finder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드한 파일을 Finder에서 보기: “%@”"
+          }
+        }
+      }
+    },
+    "Clear the finished downloads from the list" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목록에서 끝난 다운로드 지우기"
+          }
+        }
+      }
+    },
+    "Rename the session “%@” to “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 이름 바꾸기: “%1$@” → “%2$@”"
+          }
+        }
+      }
+    },
+    "Stop the session “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 중단: “%@”"
+          }
+        }
+      }
+    },
+    "Archive the session “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 보관: “%@”"
+          }
+        }
+      }
+    },
+    "Move the session “%@” back from the archive" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관함에서 세션 되돌리기: “%@”"
+          }
+        }
+      }
+    },
+    "Delete the session “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션 삭제: “%@”"
+          }
+        }
+      }
+    },
+    "Change the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 변경"
+          }
+        }
+      }
+    },
+    "Change the hook “%@” and turn on Allow Shell Scripts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 변경 및 셸 스크립트 허용 켜기"
+          }
+        }
+      }
+    },
+    "Pause the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 일시 정지"
+          }
+        }
+      }
+    },
+    "Resume the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 재개"
+          }
+        }
+      }
+    },
+    "Move the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 이동"
+          }
+        }
+      }
+    },
+    "Duplicate the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 복제"
+          }
+        }
+      }
+    },
+    "Run the hook “%@” on this tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭에서 훅 “%@” 실행"
+          }
+        }
+      }
+    },
+    "Delete the hook “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 “%@” 삭제"
+          }
+        }
+      }
+    },
+    "Clear the hooks’ activity" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 활동 지우기"
+          }
+        }
+      }
+    },
+    "the list of hooks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 목록"
+          }
+        }
+      }
+    },
+    "a hook change" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 변경"
+          }
+        }
+      }
+    },
+    "a hook deletion" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 삭제"
+          }
+        }
+      }
+    },
+    "a hook run" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훅 실행"
+          }
+        }
+      }
+    },
+    "Change the setting “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 “%@” 변경"
+          }
+        }
+      }
+    },
+    "%@ in Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에서 %@"
+          }
+        }
+      }
+    },
+    "Set %@ to %@ for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%3$@의 %1$@ 권한을 %2$@(으)로 설정"
+          }
+        }
+      }
+    },
+    "Forget the %@ answer for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 권한 응답 지우기"
+          }
+        }
+      }
+    },
+    "Open %@ in the space “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@을(를) “%2$@” Space에서 열기"
+          }
+        }
+      }
+    },
+    "Remove the site rule for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 사이트 규칙 제거"
+          }
+        }
+      }
+    },
+    "Save the site search “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 검색 “%@” 저장"
+          }
+        }
+      }
+    },
+    "Remove the site search “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 검색 “%@” 제거"
+          }
+        }
+      }
+    },
+    "Restore the shortcut of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 단축키 복원"
+          }
+        }
+      }
+    },
+    "Change the shortcut of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 단축키 변경"
+          }
+        }
+      }
+    },
+    "Delete the keychain item “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키체인 항목 “%@” 삭제"
+          }
+        }
+      }
+    },
+    "Change the keychain item “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키체인 항목 “%@” 변경"
+          }
+        }
+      }
+    },
+    "Add the AI provider “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 제공자 “%@” 추가"
+          }
+        }
+      }
+    },
+    "Change the AI provider “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 제공자 “%@” 변경"
+          }
+        }
+      }
+    },
+    "Remove the AI provider “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 제공자 “%@” 제거"
+          }
+        }
+      }
+    },
+    "Change the access of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 접근 권한 변경"
+          }
+        }
+      }
+    },
+    "Change where “%@” can browse" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 Persona / Space 범위 변경"
+          }
+        }
+      }
+    },
+    "Revoke the access of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 접근 권한 철회"
           }
         }
       }

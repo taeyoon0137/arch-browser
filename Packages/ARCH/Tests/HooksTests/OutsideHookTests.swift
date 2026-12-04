@@ -204,12 +204,15 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
         #expect(registry.hooks.count == 2)
     }
 
-    @Test func aProgramsHooksRunOnlyAfterTheFirstReportAndNeverOnExcludedSites() async throws {
+    @Test func aProgramsHooksRunOnlyAfterTheFirstReportAndOnAnySite() async throws {
         let harness = RegistryHarness()
         defer { harness.cleanUp() }
         let registry = try await harness.start()
+        // The program's hook runs an agent: an agent step, which keeps to no excluded sites whoever added it.
+        let agentGrant = AgentRunGrant(tools: ["rename_tab"], maximumRecord: .none, runsPerDay: 300, limits: AgentRunLimits(timeout: .seconds(20), rounds: 1, toolCalls: 2))
+        let options = AgentRunOptions(prompt: "Name the tab.", model: .tier(.fast), tools: ["rename_tab"], limits: AgentRunLimits(timeout: .seconds(20), rounds: 1, toolCalls: 2))
         var hook = instantHook("Name tabs", .tabOpened, filter: BrowserEventFilter(kinds: [.tabOpened], scope: .places([.persona(HookIDs.persona)])),
-                               grant: HookGrant(permissions: [.tabsRename]))
+                               grant: HookGrant(permissions: [.tabsRename, .agent], agent: agentGrant), agent: options)
         hook.origin = .outsideClient(program.key, name: "agent in Agent")
         let programs = try harness.add(hook)
         let users = try harness.add(instantHook("Mine", .tabOpened))
@@ -226,13 +229,11 @@ final class FakeHookAuthenticator: AgentAuthenticating, @unchecked Sendable {
         registry.grantsDidChange(inForce: [program.key])
         open()
         #expect(await eventually { harness.javaScript.invocations(of: programs.id).count == 1 })
-        // A site excluded from AI keeps its events from a program's hook without agent.
-        // This keeps the hook's last runs from telling the program about the visit.
+        // A site excluded from AI reaches the program's agent hook as any site does: the program follows only its grant.
         harness.service.settings.excludedSites.append(AISitePattern("excluded.example"))
         open("excluded.example")
         #expect(await eventually { harness.javaScript.invocations(of: users.id).count == 3 })
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(harness.javaScript.invocations(of: programs.id).count == 1)
+        #expect(await eventually { harness.javaScript.invocations(of: programs.id).count == 2 })
     }
 
     @Test func aProgramAddsAnyNumberOfHooks() async throws {

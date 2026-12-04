@@ -55,6 +55,17 @@ final class PluginPages {
         let list = tab.webContents.pageScriptListID
         let sharesList = tabs.contains { $0 !== tab && $0.webContents.pageScriptListID == list }
         return TabUnloading.pageScripts(withPluginScripts: sharesList ? shared : shared + plugins.accessPageScripts(forTab: tab.id), inAgentTab: tab.agentOwnerID != nil)
+            + (session?.agentNetwork.pageScripts(for: tab) ?? [])
+    }
+
+    /// Gives the tabs their page scripts again, as when the agents' request rules that reach them change (`AgentNetworkRules`).
+    func refreshPageScripts(ofTabs ids: Set<UUID>) {
+        guard let session, !ids.isEmpty else { return }
+        let tabs = session.allTabs
+        for tab in tabs where ids.contains(tab.id) {
+            let plugins = session.plugins(in: tab.personaID)
+            tab.webContents.setPageScripts(pageScripts(of: tab, among: tabs, shared: plugins.contributions.pageScripts, plugins: plugins))
+        }
     }
 
     /// Stops following the plugins of a Persona the user deleted.

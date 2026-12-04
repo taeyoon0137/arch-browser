@@ -1,4 +1,4 @@
-// The plugin identifier migration on a temporary Application Support folder, Keychain services named for each test, and a defaults suite of its own, so the user's own plugins, secrets, and shortcuts are never read or moved.
+// The plugin identifier migration on a temporary Application Support folder, Keychain items in memory, and a defaults suite of its own, so the user's own plugins, secrets, and shortcuts are never read or moved.
 import Foundation
 import Testing
 @testable import Plugins
@@ -20,7 +20,7 @@ import Testing
     private func migration(suiteName: String = Self.suiteName) throws -> PluginIdentifierMigration {
         let services = "test.arch.plugin-migration.\(UUID().uuidString.lowercased())"
         return PluginIdentifierMigration(directory: folder.url, previousServicePrefix: "\(services).previous.plugin.", servicePrefix: "\(services).current.plugin.",
-                                         defaults: try #require(UserDefaults(suiteName: suiteName)))
+                                         defaults: try #require(UserDefaults(suiteName: suiteName)), keychain: PluginKeychain(backing: MemoryKeychainItems()))
     }
 
     @Test func pluginsKeepTheirDataUnderTheNewIdentifiers() throws {
@@ -105,15 +105,8 @@ import Testing
         let migration = try migration(suiteName: Self.secretsSuiteName)
         // A run that stopped before its cleanup left the suite saying that the secrets moved.
         migration.defaults.removePersistentDomain(forName: Self.secretsSuiteName)
-        let keychain = PluginKeychain()
-        defer {
-            migration.defaults.removePersistentDomain(forName: Self.secretsSuiteName)
-            for prefix in [migration.previousServicePrefix, migration.servicePrefix] {
-                for item in (try? keychain.items(withServicePrefix: prefix)) ?? [] {
-                    try? keychain.setSecret(nil, service: item.service, account: item.account)
-                }
-            }
-        }
+        let keychain = migration.keychain
+        defer { migration.defaults.removePersistentDomain(forName: Self.secretsSuiteName) }
         let account = "\(persona.uuidString)/key"
         for (id, secret) in [("local.arch.browser.page-address", "one"), ("local.arch.generated.abc", "two"), ("org.example.sample", "three"), ("org.example.kept", "previous")] {
             try keychain.setSecret(secret, service: migration.previousServicePrefix + id, account: account)
@@ -134,12 +127,7 @@ import Testing
 
     @Test func secretsNotMovedYetGoWithTheirPluginAndPersona() throws {
         let previousPrefix = "test.arch.plugin-migration.\(UUID().uuidString.lowercased()).previous.plugin."
-        let keychain = PluginKeychain(previousServicePrefix: previousPrefix)
-        defer {
-            for item in (try? keychain.items(withServicePrefix: previousPrefix)) ?? [] {
-                try? keychain.setSecret(nil, service: item.service, account: item.account)
-            }
-        }
+        let keychain = PluginKeychain(previousServicePrefix: previousPrefix, backing: MemoryKeychainItems())
         // Items the migration left under the previous services, as when the user refused the keychain prompt.
         let other = UUID()
         for (id, owner) in [("local.arch.generated.abc", persona), ("org.example.sample", persona), ("org.example.sample", other)] {
@@ -184,3 +172,27 @@ import Testing
 
 /// A part of the defaults names that stays the same on every run in a checkout and differs between checkouts, so that runs in two checkouts at the same time keep apart, while SwiftPM runs one command at a time in a checkout's build folder: a hash of this file's path.
 private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)
+
+/// Generic password items in memory, so that `PluginKeychain`'s tests never show a keychain prompt or touch the login keychain.
+final class MemoryKeychainItems: PluginKeychainItems, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String: [String: Data]] = [:]
+
+    func data(service: String, account: String) throws -> Data? {
+        lock.withLock { stored[service]?[account] }
+    }
+
+    func contains(service: String, account: String) throws -> Bool {
+        lock.withLock { stored[service]?[account] != nil }
+    }
+
+    func setData(_ data: Data?, service: String, account: String, label: String) throws {
+        lock.withLock { stored[service, default: [:]][account] = data }
+    }
+
+    func list(service: String?) throws -> [(service: String, account: String)] {
+        lock.withLock {
+            stored.filter { service == nil || $0.key == service }.flatMap { entry in entry.value.keys.map { (entry.key, $0) } }
+        }
+    }
+}

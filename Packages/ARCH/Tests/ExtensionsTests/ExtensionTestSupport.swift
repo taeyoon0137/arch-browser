@@ -39,6 +39,7 @@ final class NoSecrets: PluginSecretStore {
     func setSecret(_ secret: String?, service: String, account: String) throws {}
     func containsSecret(service: String, account: String) throws -> Bool { false }
     func secretCount(service: String, accountPrefix: String) throws -> Int { 0 }
+    func secretAccounts(service: String, accountPrefix: String) throws -> [String] { [] }
     func removeSecrets(service: String?, accountPrefix: String) throws {}
 }
 

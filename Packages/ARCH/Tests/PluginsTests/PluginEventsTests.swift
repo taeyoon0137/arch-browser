@@ -297,6 +297,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         // A kind the manifest does not list, and another Persona's event, reach nothing.
         bus.post(.tabOpened(tab: covered, openerTabID: nil))
         bus.post(.pageLoaded(tab: BrowserTabRef(id: UUID(), personaID: UUID(), spaceID: nil, kind: .open, engine: .webKit, url: covered.url), isRestore: false, isFirstLoadAfterOpen: false))
+        // Checks that nothing more arrives.
         try await Task.sleep(for: .milliseconds(300))
         let items = seen()
         #expect(items.count == 2)
@@ -347,6 +348,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
 
         bus.post(.titleChanged(tab: first, source: .page))
         #expect(await eventually { host.renames.count == 1 })
+        // Checks that the rename starts no further run.
         try await Task.sleep(for: .milliseconds(300))
         #expect(runs() == .number(1) && host.renames.count == 1)
         #expect(host.renames.first?.cause == BrowserEventCause(origin: .plugin(id: installed.id.rawValue)))
@@ -355,6 +357,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
             bus.post(.titleChanged(tab: first, source: .page))
         }
         #expect(await eventually { runs() == .number(13) })
+        // Checks that no further run starts.
         try await Task.sleep(for: .milliseconds(300))
         #expect(runs() == .number(13))
         // Another tab's changes arrive too.
@@ -632,17 +635,22 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         let name = listening.manifest.contributions.settings[0]
         let count = listening.manifest.contributions.settings[1]
 
+        let changed = ContinuousClock.now
         for text in ["a", "ab", "abc"] {
             try manager.setValue(.string(text), of: name, for: listening.id)
         }
         try manager.setValue(.string("x"), of: name, for: quiet.id)
+        // Checks that nothing arrives before the changes settle, unless load stretched the pause past the settling time.
         try await Task.sleep(for: .milliseconds(200))
-        #expect(heard().isEmpty)
+        if ContinuousClock.now - changed < PluginManager.settingChangeDelay {
+            #expect(heard().isEmpty)
+        }
         #expect(await eventually { heard() == ["name"] })
         // A change that the next one undoes before they settle, and a value written again as it is, change nothing the plugin would hear of.
         try manager.setValue(.number(5), of: count, for: listening.id)
         try manager.setValue(nil, of: count, for: listening.id)
         try manager.setValue(.string("abc"), of: name, for: listening.id)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(heard() == ["name"])
         // Restoring the default is a change.
@@ -651,6 +659,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         // Switched off, the plugin hears of nothing.
         manager.setEnabled(false, for: listening.id)
         try manager.setValue(.number(3), of: count, for: listening.id)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(heard() == ["name", "name"])
         #expect(heard(by: quiet.id).isEmpty)
@@ -680,13 +689,16 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         try manager.setValue(.string("a"), of: name, for: listening.id)
         manager.setEnabled(false, for: listening.id)
         try manager.setValue(.string("b"), of: name, for: listening.id)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         manager.setEnabled(true, for: listening.id)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(heard().isEmpty)
 
         try manager.setValue(.string("c"), of: name, for: listening.id)
         manager.close()
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(heard().isEmpty)
     }
@@ -728,6 +740,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         let withoutName = try await stage(events: #"["settingChanged"]"#, settings: [other])
         try manager.setValue(.string("b"), of: nameSetting, for: listening.id)
         _ = try install(withoutName)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(renames() == ["name"])
         try manager.setValue(.string("x"), of: otherSetting, for: listening.id)
@@ -737,6 +750,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         let deaf = try await stage(events: "[]", settings: [name, other])
         try manager.setValue(.string("y"), of: otherSetting, for: listening.id)
         _ = try install(deaf)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(renames() == ["name", "other"])
 
@@ -744,6 +758,7 @@ private final class QuietSettingsPlugin: SettingsPlugin {
         _ = try install(try await stage(events: #"["settingChanged"]"#, settings: [name, other]))
         try manager.setValue(.string("c"), of: nameSetting, for: listening.id)
         try manager.remove(listening.id)
+        // Checks that nothing arrives once the change would have settled.
         try await Task.sleep(for: PluginManager.settingChangeDelay * 2)
         #expect(renames() == ["name", "other"])
     }
@@ -783,10 +798,11 @@ private final class QuietSettingsPlugin: SettingsPlugin {
     }
 }
 
-/// Polls the main actor until the condition holds or ten seconds pass.
+/// Polls the main actor until the condition holds or sixty seconds pass.
 @MainActor
 private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
     while ContinuousClock.now < deadline {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))

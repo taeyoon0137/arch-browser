@@ -88,21 +88,14 @@ import Testing
                 #expect(Expected(AgentPolicy.decide(row.step, client: .outside, mode: mode)) == row.outside[index], "\(row.rule.rawValue), outside, \(mode)")
             }
         }
-        // P16 refuses addresses and reads before any step is classified, whoever asks.
-        for address in ["https://excluded.example/", "arch://settings", "chrome://version", "javascript:alert(1)", "mailto:a@b.example"] {
-            let url = URL(string: address)!
-            #expect(AgentPolicy.mayOpen(url, allowsAI: { $0.host != "excluded.example" }) != .allowed, "\(address)")
-            #expect(AgentPolicy.mayRead(url, allowsAI: { $0.host != "excluded.example" }) != .allowed, "\(address)")
+        // No rule refuses an address for its site or scheme: any site, a local file, and an engine's internal page are addresses an agent opens as the mode allows. Only a text without a scheme, or a web address without a host, is not an address.
+        for address in ["https://excluded.example/", "arch://settings", "chrome://version", "file:///Users/someone/notes.html", "about:blank", "mailto:a@b.example"] {
+            #expect(AgentPolicy.isAddress(URL(string: address)!), "\(address)")
         }
-        // A local file opens and reads unless the user excluded files from AI, which the exclusions decide as for a site.
-        let file = URL(string: "file:///Users/someone/notes.html")!
-        #expect(AgentPolicy.mayOpen(file, allowsAI: { _ in true }) == .allowed && AgentPolicy.mayRead(file, allowsAI: { _ in true }) == .allowed)
-        #expect(AgentPolicy.mayOpen(file, allowsAI: { $0.scheme != "file" }) == .refused(.p16, AgentPolicy.excludedSentence))
-        #expect(AgentPolicy.mayLoad(URL(string: "about:blank")!, allowsAI: { _ in true }) == .allowed)
-        #expect(AgentPolicy.mayRead(URL(string: "about:blank")!, allowsAI: { _ in true }) != .allowed)
+        #expect(!AgentPolicy.isAddress(URL(string: "notes.html")!) && !AgentPolicy.isAddress(URL(string: "https:///path")!))
         // Every rule has a row here or above.
         // P19, which renames, has its own test.
-        #expect(Set(Self.table.map(\.rule)).union([.p16, .p19]) == Set(AgentRule.allCases))
+        #expect(Set(Self.table.map(\.rule)).union([.p19]) == Set(AgentRule.allCases))
     }
 
     static let fileInput = AgentElementFacts(tag: "input", role: "button", name: "Receipt", inputType: "file", isFileInput: true)

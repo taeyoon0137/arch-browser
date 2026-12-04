@@ -681,16 +681,6 @@
         }
       }
     },
-    "This hook gets no events from this site, since the site is excluded from AI." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 사이트는 AI에서 제외되어 이 훅이 이 사이트의 이벤트를 받지 않습니다."
-          }
-        }
-      }
-    },
     "This hook's filter does not cover this tab." : {
       "localizations" : {
         "ko" : {
@@ -897,6 +887,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@만"
+          }
+        }
+      }
+    },
+    "%@ Copy" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 사본"
+          }
+        }
+      }
+    },
+    "A shell script is trusted for its own hook only. Make a new hook with its file instead." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셸 스크립트는 해당 훅에 대해서만 신뢰됩니다. 대신 해당 파일로 새 훅을 만드세요."
+          }
+        }
+      }
+    },
+    "Arch cannot read the script of %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 %@ 훅의 스크립트를 읽을 수 없습니다."
+          }
+        }
+      }
+    },
+    "The script of %@ changed outside Arch. Review it before you duplicate the hook." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 훅의 스크립트가 Arch 외부에서 변경되었습니다. 훅을 복제하기 전에 검토하세요."
           }
         }
       }

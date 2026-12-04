@@ -151,7 +151,7 @@ import Foundation
 
     public func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(.failure(EngineReadableContentError.unreadable)) }
-        tab.webContents.readableContent(limit: limit, completion: completion)
+        tab.webContents.readableContentIncludingEnginePages(limit: limit, completion: completion)
     }
 
     /// Gives a hidden tab a viewport before running an agent page script.
@@ -256,6 +256,11 @@ import Foundation
         session.isUserPrivateSession(id)
     }
 
+    public func privateSessionOrigin(_ id: UUID) -> (personaID: UUID, spaceID: UUID?)? {
+        guard session.isUserPrivateSession(id) else { return nil }
+        return session.privateOrigin(of: id).map { ($0, session.privateOriginSpace(of: id)) }
+    }
+
     /// Shows a tab by the rule a step's tab button follows (`BrowserWindowModel.showAgentTab(_:)`): a small window's tab brings its small window forward, since the main window selecting it would close that window and leave the tab out of every list; any other tab is selected in the front main window, which comes forward. A tab that has closed shows nothing.
     public func showTab(_ tabID: UUID) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return }
@@ -268,6 +273,18 @@ import Foundation
         let window = session.sidebarTarget()
         window.showAgentTab(tabID)
         if !tab.isInSmallWindow { window.nsWindow?.makeKeyAndOrderFront(nil) }
+    }
+
+    public func internalPageAddress(_ text: String) -> String? {
+        InternalPage(address: text)?.address
+    }
+
+    public func showInternalPage(_ text: String) -> String? {
+        guard let page = InternalPage(address: text) else { return nil }
+        let window = session.sidebarTarget()
+        window.showInternalPage(page)
+        window.nsWindow?.makeKeyAndOrderFront(nil)
+        return page.address
     }
 
     /// `hand_to_user`'s `showTab`: a tab the front main window selects comes back with what that window showed before, its tab and space, once the step ends, unless the window has left the handed tab meanwhile; a remembered tab that closed or moved to a small window stays where it is. A small window's or private window's tab, and a tab the window already showed, need no restore.
@@ -402,7 +419,7 @@ import Foundation
                         self.followed[tabID] = nil
                         if let tab = self.agentVisibleTabs.first(where: { $0.id == tabID }) {
                             let plugins = self.session.plugins(in: tab.personaID).contributions.pageScripts
-                            tab.webContents.setPageScripts(TabUnloading.pageScripts(withPluginScripts: plugins, inAgentTab: tab.agentOwnerID != nil))
+                            tab.webContents.setPageScripts(TabUnloading.pageScripts(withPluginScripts: plugins, inAgentTab: tab.agentOwnerID != nil) + self.session.agentNetwork.pageScripts(for: tab))
                         }
                         self.agentTabDidReport?(owner, tabID, .takenOver)
                     }

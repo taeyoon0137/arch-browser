@@ -47,7 +47,7 @@ import Testing
                                isLoading: false, engine: .webKit, agentOwnerID: owner)
         host.tabs = [tab]
         let state = AgentGrantState(), acting = AgentActingState(now: Date.init, schedulesExpiry: false)
-        var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        var tools = AgentToolHost(host: host)
         tools.acting = acting
         tools.connectionID = UUID()
         host.beforeReturningContent = {
@@ -71,7 +71,7 @@ import Testing
         let session = AgentSession(title: "Review this page", personaID: persona, spaceID: space, origin: .app, mode: level,
                                    model: nil, effort: nil, scope: AgentSiteScope(), attachedTabIDs: [tab.id], tools: ["read_text"])
         let acting = AgentActingState(now: Date.init, schedulesExpiry: false)
-        var tools = AgentToolHost(host: host, allowsAI: { _ in true })
+        var tools = AgentToolHost(host: host)
         tools.acting = acting
         host.beforeReturningContent = {
             #expect(acting.tabIDs == [tab.id])

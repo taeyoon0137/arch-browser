@@ -195,14 +195,14 @@ public struct AgentReaderExcerpt: Equatable {
     }
 
     /// The selected tab when it has a document the user can share with this session.
-    public func attachableTab(allowsAI: (URL) -> Bool) -> AgentTabInfo? {
-        guard let tab, tab.canShareWithAgent(allowsAI: allowsAI) else { return nil }
+    public var attachableTab: AgentTabInfo? {
+        guard let tab, tab.canShareWithAgent else { return nil }
         return tab
     }
 
     /// A session that starts here at once, as the palette's Ask Agent does, using this draft's model, effort, and range.
-    public func sessionStart(task: String, mode: AgentAccessLevel, allowsAI: (URL) -> Bool) -> AgentService.SessionStart {
-        let tab = attachableTab(allowsAI: allowsAI)
+    public func sessionStart(task: String, mode: AgentAccessLevel) -> AgentService.SessionStart {
+        let tab = attachableTab
         var start = AgentService.SessionStart(task: task, personaID: personaID, spaceID: spaceID, attachedTabIDs: tab.map { [$0.id] } ?? [],
                                               mode: mode, model: model, effort: effort)
         start.tabRange = tabRange
@@ -239,7 +239,7 @@ public struct AgentComposer: View {
         self.permissionNote = permissionNote
         self.accessNamespace = accessNamespace
         self.didStart = didStart
-        let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab(allowsAI: AIService.shared.settings.allowsAI(on:)) : nil
+        let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab : nil
         let isNewToArch = Self.isNewToArch(context)
         _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab, isNewToArch: isNewToArch))
         _suggestionSymbols = State(initialValue: AgentTaskSuggestions.immediateSymbols(for: tab, isNewToArch: isNewToArch))
@@ -253,7 +253,7 @@ public struct AgentComposer: View {
     private var models: [AIModelRef] { service.agentModels() }
 
     private var attachableTab: AgentTabInfo? {
-        context.attachableTab(allowsAI: settings.allowsAI(on:))
+        context.attachableTab
     }
 
     public var body: some View {

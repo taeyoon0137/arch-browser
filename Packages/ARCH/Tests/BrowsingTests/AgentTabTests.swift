@@ -1,4 +1,4 @@
-// Agent tabs in the browser (docs/agents.md, In the browser ▸ Agent folders; Rules): a tab belongs to an agent while an agent folder holds it. `session.json` omits agent folders and their tabs, so an unkept agent tab is gone after a relaunch. It never writes a folder's `agentSessionID`. An agent tab records no visits. Closing one adds it to neither the closed list nor the tab close log. It does not count for ⌘Z. An agent folder goes once its last tab leaves. Keep Tabs makes the folder and its tabs the user's. An agent tab denies permission requests without asking (P8). It dismisses alerts (P10). It refuses downloads (P6) and other apps (P11). It hands every file chooser to the agents' service before any panel. It ends the chooser with no file when its page moves on, its engine changes, its tab closes, or Arch quits (P7). It asks the agent monitor about each navigation (P16).
+// Agent tabs in the browser (docs/agents.md, In the browser ▸ Agent folders; Rules): a tab belongs to an agent while an agent folder holds it. `session.json` omits agent folders and their tabs, so an unkept agent tab is gone after a relaunch. It never writes a folder's `agentSessionID`. An agent tab records no visits. Closing one adds it to neither the closed list nor the tab close log. It does not count for ⌘Z. An agent folder goes once its last tab leaves. Keep Tabs makes the folder and its tabs the user's. An agent tab denies permission requests without asking (P8). It dismisses alerts (P10). It refuses downloads (P6) and other apps (P11). It hands every file chooser to the agents' service before any panel. It ends the chooser with no file when its page moves on, its engine changes, its tab closes, or Arch quits (P7). It asks the agent monitor about each navigation, which the mode and P13 decide.
 import AppKit
 import Combine
 import Agent
@@ -416,7 +416,7 @@ import Testing
         agentTab.webContents(page, openExternally: URL(string: "mailto:someone@example.org")!, isUserInitiated: true)
         monitor.allowedDownloads = [URL(string: "https://example.org/allowed.zip")!]
         #expect(agentTab.webContents(page, shouldDownload: URL(string: "https://example.org/allowed.zip")!, hasPage: true))
-        // P16: the monitor decides each navigation.
+        // The monitor decides each navigation.
         monitor.allows = false
         #expect(agentTab.webContents(page, decidePolicyFor: EngineNavigationAction(url: URL(string: "https://excluded.example/")!, disposition: .currentTab, isUserInitiated: false)) == .cancel)
         monitor.allows = true
@@ -781,6 +781,55 @@ extension AgentTabTests {
         let waiting = AgentTabReport.dialogWaiting(.passkey, message: "example.org")
         #expect(monitor.reports.filter { $0 == waiting } == [waiting, waiting, waiting] && monitor.reports.count == 4)
     }
+
+    /// A federated sign-in request from the page's button waits for the user on a card that holds the page, and one that the page started by itself shows on a card that leaves the page working; an agent hears of each request once. Signing in to another account shows the accounts again under the same request, a card that ends without the user dismisses the request, and Read Only declines the step without a card.
+    @Test func federatedSignInShowsBothModesAndFollowsTheSessionMode() {
+        let folders = Folders()
+        let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
+        folders.folders = [agentFolder]
+        let (agentTab, page) = tab(in: agentFolder, folders: folders)
+        let monitor = MonitorDouble()
+        monitor.dialogDecision = .allow
+        agentTab.agentMonitor = monitor
+        var cards: [PromptContent] = []
+        var cardAnswer: ((PromptResponse) -> Void)?
+        agentTab.presentPrompt = { content, completion in
+            cards.append(content)
+            cardAnswer = completion
+        }
+        var answers: [EngineSignInAnswer] = []
+        let accounts = EngineSignInStep(kind: .accounts, relyingParty: "example.org", accounts: [.init(name: "Ada", identifier: "ada@example.net")],
+                                        providers: [.init(name: "Provider", canSignIn: true)])
+        #expect(agentTab.webContents(page, showSignInStep: accounts) { answers.append($0) })
+        cardAnswer?(.answered(PromptAnswer(buttonID: "provider-0")))
+        #expect(answers == [.signIn(provider: 0)] && cards.count == 2 && cards.allSatisfy(\.blocksPage))
+        cardAnswer?(.answered(PromptAnswer(buttonID: "account-0")))
+        #expect(answers == [.signIn(provider: 0), .selectAccount(0)] && cards.count == 2)
+        let waiting = AgentTabReport.dialogWaiting(.federatedSignIn, message: "example.org")
+        #expect(monitor.reports == [waiting])
+        agentTab.webContentsDidEndSignInRequest(page)
+
+        var passive = accounts
+        passive.isActiveMode = false
+        #expect(agentTab.webContents(page, showSignInStep: passive) { answers.append($0) })
+        #expect(cards.count == 3 && !cards[2].blocksPage)
+        cardAnswer?(.dismissed)
+        #expect(answers.last == .dismiss)
+        #expect(monitor.reports == [waiting, waiting])
+
+        monitor.dialogDecision = .refuse(nil, "Read Only")
+        let count = answers.count
+        #expect(!agentTab.webContents(page, showSignInStep: passive) { answers.append($0) })
+        #expect(answers.count == count && cards.count == 3)
+        #expect(monitor.reports.last == .dialogDismissed(.federatedSignIn, message: "example.org"))
+
+        // Read Only declines the step that signs in by itself too, which ends the request in the engine.
+        let verifying = EngineSignInStep(kind: .verifying, isActiveMode: false, relyingParty: "example.org",
+                                         accounts: [.init(name: "Ada", identifier: "ada@example.net")], providers: [.init(name: "Provider")])
+        #expect(!agentTab.webContents(page, showSignInStep: verifying) { answers.append($0) })
+        #expect(answers.count == count && cards.count == 3)
+        #expect(monitor.reports.last == .dialogDismissed(.federatedSignIn, message: "example.org"))
+    }
 }
 
 /// Answers nothing; the tests give a challenge a sender only because one is required.
@@ -889,6 +938,15 @@ final class PageDouble: EngineWebContents {
         if let listOwner { listOwner.setPageScripts(scripts) } else { ownPageScripts = scripts }
     }
     func executeJavaScript(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {}
+    /// A Chromium page applies request rules itself, as the Chromium engine does.
+    var appliesRequestRules: Bool { engineKind == .chromium }
+    private(set) var requestRules: [EngineRequestRule] = []
+    var recordedRequests: [EngineRequestRecord] = []
+    func setRequestRules(_ rules: [EngineRequestRule]) { requestRules = rules }
+    func requestRecords(clearing: Bool) -> [EngineRequestRecord] {
+        defer { if clearing { recordedRequests = [] } }
+        return recordedRequests
+    }
     func executeJavaScriptWithoutUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {}
     func postPageScriptMessage(_ json: String, toWorld world: String) {}
     func readableContent(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {}

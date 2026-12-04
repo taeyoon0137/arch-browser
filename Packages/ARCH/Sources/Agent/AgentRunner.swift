@@ -25,7 +25,6 @@ public final class AgentRunner: ObservableObject {
     var hookActivityName: ((UUID) -> String?)?
     private let resolve: (AIFeatureID, AIRouteChoice) throws -> [AIModelRef]
     private let provider: (AIProviderID) -> AIProviderConfiguration?
-    private let allowsAI: (URL) -> Bool
     private let reserve: (AIFeatureID, Int) -> Bool
     var startCLI: ((AgentHookCLIRun, AIFeatureID, [AIModelRef], Int, String) throws -> any AgentSessionRunning)?
     var finishCLI: ((AgentHookCLIRun) -> Void)?
@@ -39,19 +38,18 @@ public final class AgentRunner: ObservableObject {
     init(host: any AgentBrowserHost, client: any AIClient, activity: AgentActivityLog? = nil,
          resolve: @escaping (AIFeatureID, AIRouteChoice) throws -> [AIModelRef],
          provider: @escaping (AIProviderID) -> AIProviderConfiguration?,
-         allowsAI: @escaping (URL) -> Bool, reserve: @escaping (AIFeatureID, Int) -> Bool) {
+         reserve: @escaping (AIFeatureID, Int) -> Bool) {
         self.host = host
         self.client = client
         self.activity = activity
         self.resolve = resolve
         self.provider = provider
-        self.allowsAI = allowsAI
         self.reserve = reserve
     }
 
     convenience init(host: any AgentBrowserHost, ai: AIService, activity: AgentActivityLog) {
         self.init(host: host, client: ai, activity: activity, resolve: { try ai.resolvedModels(for: $0, route: $1) },
-                  provider: { id in ai.settings.providers.first { $0.id == id } }, allowsAI: { ai.settings.allowsAI(on: $0) },
+                  provider: { id in ai.settings.providers.first { $0.id == id } },
                   reserve: { ai.usage.reserveAgentRun(for: $0, dailyLimit: $1) })
     }
 
@@ -134,7 +132,7 @@ public final class AgentRunner: ObservableObject {
         let requested = Set(request.tabs)
         let open = request.tabs.compactMap { currentTab($0, of: request, personaID: personaID) }
         guard Set(open.map(\.id)) == requested else { return Self.refused("notGranted", "A requested tab is no longer one this run may use.") }
-        // A tab that shows another document than the run's, as while it loads another address, is left out, as a tab on an excluded site is. A run left with no tab says which: `stale`, which a later run can pass once the page has loaded, as `rename_tab` answers, or P16.
+        // A tab that shows another document than the run's, as while it loads another address, is left out. A run left with no tab says so with `stale`, which a later run can pass once the page has loaded, as `rename_tab` answers.
         var showsAnotherDocument = false
         let selected = open.filter { tab in
             guard request.documentIDs[tab.id] == tab.documentID, let document = request.documents[tab.id],
@@ -142,12 +140,12 @@ public final class AgentRunner: ObservableObject {
                 showsAnotherDocument = true
                 return false
             }
-            return AgentPolicy.showsTitle(of: document, allowsAI: allowsAI)
+            return true
         }
-        let closed = request.closedTab.flatMap { AgentPolicy.showsTitle(of: $0.url, allowsAI: allowsAI) ? $0 : nil }
+        let closed = request.closedTab
         guard !selected.isEmpty || closed != nil else {
             if showsAnotherDocument { return Self.refused("stale", "A run tab is loading another page, or shows another page than the run's. Run again once it has loaded.") }
-            return Self.refused("P16", "No eligible tab remains for this run.")
+            return Self.refused("noTab", "No tab remains for this run.")
         }
         let resolved: [AIModelRef]
         do { resolved = try resolve(request.feature, options.model) }
@@ -237,7 +235,7 @@ public final class AgentRunner: ObservableObject {
         }
         return host.tabs(withIDs: [id]).first { tab in
             if let browserGrant = request.browserGrant, browserGrant.scope != nil,
-               !AgentToolHost(host: host, allowsAI: allowsAI).isInScope(tab, AgentToolClient(grant: browserGrant)) { return false }
+               !AgentToolHost(host: host).isInScope(tab, AgentToolClient(grant: browserGrant)) { return false }
             return request.sharedTabs.contains(id) ? tab.agentOwnerID == nil : tab.agentOwnerID == grant
         }
     }
@@ -502,7 +500,7 @@ public final class AgentRunner: ObservableObject {
             if tool.name == "snapshot", call.arguments["mode"]?.stringValue == "full", !run.request.options.tools.contains("read_text") {
                 return AgentToolHost.error("notGranted", "A full outline includes page text; this run grants only an interactive snapshot.").result
             }
-            return await context.run(call, tool: tool, using: toolHost?() ?? AgentToolHost(host: host, allowsAI: allowsAI))
+            return await context.run(call, tool: tool, using: toolHost?() ?? AgentToolHost(host: host))
         }
         let args = call.arguments
         guard run.isLive else { return response("cancelled", error: true) }
@@ -512,9 +510,9 @@ public final class AgentRunner: ObservableObject {
             return response("invalidArguments", error: true)
         }
         guard context.scope.contains(tab, host: host), context.scope.documents[id] == tab.documentID,
-              let document = tab.url, AgentPolicy.showsTitle(of: document, allowsAI: allowsAI) else { return response("stale", error: true) }
+              let document = tab.url else { return response("stale", error: true) }
         guard let name = args["name"]?.stringValue else { return response("invalidArguments", error: true) }
-        let tools = toolHost?() ?? AgentToolHost(host: host, allowsAI: allowsAI)
+        let tools = toolHost?() ?? AgentToolHost(host: host)
         let access = tools.access(to: tab, client, state: context.state)
         let decision = AgentPolicy.renameDecision(client: client.kind, tab: access,
                                                   allowedOnce: context.state.handles.renamingSharedTabIDs.contains(id), mode: client.level)

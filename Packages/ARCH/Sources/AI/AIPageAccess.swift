@@ -193,11 +193,11 @@ struct AIPartPolicy {
         }
     }
 
-    /// Throws for a kind the feature did not declare and for an address on an excluded site.
+    /// Throws for a kind the feature did not declare and, for a feature that keeps to the sites AI may read, for an address on an excluded site or an internal page.
     private func allow(_ kind: AIDataKind, urls: [URL]) throws {
         guard scope.kinds.contains(kind) else { throw AIError.blockedByPolicy(.dataNotDeclared(kind)) }
         for url in urls {
-            if let site = AISitePattern.excludedSite(of: url, in: excludedSites) { throw AIError.blockedByPolicy(.siteExcluded(site)) }
+            if scope.keepsToAISites, let site = AISitePattern.excludedSite(of: url, in: excludedSites) { throw AIError.blockedByPolicy(.siteExcluded(site)) }
         }
     }
 

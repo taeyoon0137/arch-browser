@@ -36,6 +36,14 @@
 #define ARCH_CEF_HAS_WEBAUTHN_HANDLER 0
 #endif
 
+// A distribution with Arch's identity handler (`cef_identity_handler.h`) shows federated sign-in (FedCM) through the app; with an older one, such requests fail.
+#if __has_include("include/cef_identity_handler.h")
+#include "include/cef_identity_handler.h"
+#define ARCH_CEF_HAS_IDENTITY_HANDLER 1
+#else
+#define ARCH_CEF_HAS_IDENTITY_HANDLER 0
+#endif
+
 using namespace cef_bridge;
 
 namespace {
@@ -418,6 +426,153 @@ CefRefPtr<CefListValue> PageScriptList(NSArray<ARCHCEFPageScript *> *scripts) {
 
 @end
 
+#pragma mark - Federated sign-in
+
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+// The image at twice its size in points, for Retina screens, or nil.
+static NSImage *SignInImage(CefRefPtr<CefImage> image) {
+    if (!image || image->IsEmpty()) {
+        return nil;
+    }
+    int pixelWidth = 0;
+    int pixelHeight = 0;
+    CefRefPtr<CefBinaryValue> png = image->GetAsPNG(2.0f, true, pixelWidth, pixelHeight);
+    if (!png || png->GetSize() == 0) {
+        return nil;
+    }
+    NSMutableData *data = [NSMutableData dataWithLength:png->GetSize()];
+    png->GetData(data.mutableBytes, data.length, 0);
+    NSImage *result = [[NSImage alloc] initWithData:data];
+    result.size = NSMakeSize(image->GetWidth(), image->GetHeight());
+    return result;
+}
+#endif
+
+@interface ARCHCEFSignInAccount ()
+- (instancetype)initWithName:(NSString *)name identifier:(NSString *)identifier picture:(nullable NSImage *)picture isReturning:(BOOL)isReturning providerIndex:(NSInteger)providerIndex;
+@end
+
+@implementation ARCHCEFSignInAccount
+
+- (instancetype)initWithName:(NSString *)name identifier:(NSString *)identifier picture:(NSImage *)picture isReturning:(BOOL)isReturning providerIndex:(NSInteger)providerIndex {
+    self = [super init];
+    if (self) {
+        _name = [name copy];
+        _identifier = [identifier copy];
+        _picture = picture;
+        _isReturning = isReturning;
+        _providerIndex = providerIndex;
+    }
+    return self;
+}
+
+@end
+
+@interface ARCHCEFSignInProvider ()
+- (instancetype)initWithName:(NSString *)name icon:(nullable NSImage *)icon canSignIn:(BOOL)canSignIn;
+@end
+
+@implementation ARCHCEFSignInProvider
+
+- (instancetype)initWithName:(NSString *)name icon:(NSImage *)icon canSignIn:(BOOL)canSignIn {
+    self = [super init];
+    if (self) {
+        _name = [name copy];
+        _icon = icon;
+        _canSignIn = canSignIn;
+    }
+    return self;
+}
+
+@end
+
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+@interface ARCHCEFSignInStep ()
+- (instancetype)initWithRequest:(CefRefPtr<CefIdentityRequest>)request;
+@end
+#endif
+
+@implementation ARCHCEFSignInStep {
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    CefRefPtr<CefIdentityRequest> _request;
+#endif
+}
+
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+// Takes what the request shows now. CEF's enumerations and the bridge's share their order.
+- (instancetype)initWithRequest:(CefRefPtr<CefIdentityRequest>)request {
+    self = [super init];
+    if (self) {
+        _request = request;
+        _kind = static_cast<ARCHCEFSignInStepKind>(request->GetStep());
+        _isActiveMode = request->IsActiveMode();
+        _relyingParty = ToNSString(request->GetRelyingParty());
+        _context = static_cast<ARCHCEFSignInContext>(request->GetContext());
+        NSMutableArray<ARCHCEFSignInAccount *> *accounts = [NSMutableArray array];
+        for (size_t index = 0; index < request->GetAccountCount(); ++index) {
+            [accounts addObject:[[ARCHCEFSignInAccount alloc] initWithName:ToNSString(request->GetAccountName(index))
+                                                                 identifier:ToNSString(request->GetAccountIdentifier(index))
+                                                                    picture:SignInImage(request->GetAccountPicture(index))
+                                                                isReturning:request->IsAccountReturning(index)
+                                                              providerIndex:static_cast<NSInteger>(request->GetAccountProvider(index))]];
+        }
+        _accounts = [accounts copy];
+        NSMutableArray<ARCHCEFSignInProvider *> *providers = [NSMutableArray array];
+        for (size_t index = 0; index < request->GetProviderCount(); ++index) {
+            [providers addObject:[[ARCHCEFSignInProvider alloc] initWithName:ToNSString(request->GetProviderName(index))
+                                                                        icon:SignInImage(request->GetProviderIcon(index))
+                                                                   canSignIn:request->CanSignInToProvider(index)]];
+        }
+        _providers = [providers copy];
+        _errorCode = ToNSString(request->GetErrorCode());
+        _hasErrorDetails = request->HasErrorDetails();
+    }
+    return self;
+}
+#endif
+
+- (void)selectAccountAtIndex:(NSInteger)index {
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    if (_request && index >= 0) {
+        _request->SelectAccount(static_cast<size_t>(index));
+    }
+#endif
+}
+
+- (void)signInToProviderAtIndex:(NSInteger)index {
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    if (_request && index >= 0) {
+        _request->SignInToProvider(static_cast<size_t>(index));
+    }
+#endif
+}
+
+- (void)showErrorDetails {
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    if (_request) {
+        _request->ShowErrorDetails();
+    }
+#endif
+}
+
+- (void)cancel {
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    if (_request) {
+        _request->Cancel();
+    }
+#endif
+}
+
+- (void)dismiss {
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    if (_request) {
+        _request->Dismiss();
+    }
+#endif
+}
+
+@end
+
 #pragma mark - Browser
 
 @interface ARCHCEFBrowser ()
@@ -428,6 +583,10 @@ CefRefPtr<CefListValue> PageScriptList(NSArray<ARCHCEFPageScript *> *scripts) {
 - (void)handleDevToolsClosed;
 - (void)handleDialog:(ARCHCEFDialogKind)kind origin:(NSString *)origin message:(NSString *)message defaultText:(NSString *)defaultText completion:(void (^)(BOOL, NSString *_Nullable))completion;
 - (void)handleLeavePageDialog:(void (^)(BOOL))completion;
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+/// Answers a federated sign-in request's popup, which this browser shows, with CEF's browser as soon as CEF has created it, before its first page loads, or with null when the browser closes or goes first.
+- (void)continueSignInPopup:(CefRefPtr<CefIdentityPopupCallback>)callback;
+#endif
 - (void)handleResetDialogs;
 - (void)handleFileChooser:(ARCHCEFFileChooserMode)mode
               defaultPath:(NSString *)defaultPath
@@ -444,6 +603,7 @@ CefRefPtr<CefListValue> PageScriptList(NSArray<ARCHCEFPageScript *> *scripts) {
 - (void)handleScriptReply:(int)request succeeded:(BOOL)succeeded result:(nullable NSString *)result;
 - (void)handlePageScriptMessage:(CefRefPtr<CefListValue>)arguments frame:(CefRefPtr<CefFrame>)frame;
 - (void)handleFrameCreated:(CefRefPtr<CefFrame>)frame;
+- (void)handleRequestRecord:(ARCHCEFRequestRecord *)record;
 - (void)handleURL:(NSString *)url;
 - (void)handleLoadingState:(BOOL)isLoading canGoBack:(BOOL)canGoBack canGoForward:(BOOL)canGoForward;
 - (void)handleDocumentCommit:(NSString *)url;
@@ -597,11 +757,20 @@ class BridgeClient : public CefClient,
 #if ARCH_CEF_HAS_WEBAUTHN_HANDLER
                    , public CefWebAuthnHandler
 #endif
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+                   , public CefIdentityHandler
+#endif
 {
 public:
-    explicit BridgeClient(ARCHCEFBrowser *owner) : owner_(owner) {}
+    explicit BridgeClient(ARCHCEFBrowser *owner) : owner_(owner) {
+        __weak ARCHCEFBrowser *weakOwner = owner;
+        requestRules_ = RequestRuleHolder::Create(^(ARCHCEFRequestRecord *record) { [weakOwner handleRequestRecord:record]; });
+    }
 
-    void Detach() { owner_ = nil; }
+    void Detach() {
+        owner_ = nil;
+        requestRules_->Close();
+    }
 
     // The view that the developer tools fill while they are open. CEF holds only a raw handle to it, so the client, which CEF keeps until the browser has closed, keeps the view until the tools or the browser close, even after the owner goes.
     NSView *DevToolsView() const { return devToolsView_; }
@@ -623,6 +792,9 @@ public:
     CefRefPtr<CefPictureInPictureHandler> GetPictureInPictureHandler() override { return this; }
 #if ARCH_CEF_HAS_WEBAUTHN_HANDLER
     CefRefPtr<CefWebAuthnHandler> GetWebAuthnHandler() override { return this; }
+#endif
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    CefRefPtr<CefIdentityHandler> GetIdentityHandler() override { return this; }
 #endif
 
     void OnFrameCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) override { [owner_ handleFrameCreated:frame]; }
@@ -768,6 +940,16 @@ public:
         return true;
     }
 
+    // The request rules, which the app sets on the main thread and CEF applies on the IO thread.
+    CefRefPtr<RequestRuleHolder> RequestRules() const { return requestRules_; }
+
+    // While the browser has request rules, every request of its frames goes through a handler that applies them, so that they reach navigations, subresources, and what scripts send alike.
+    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
+                                                                   bool is_navigation, bool is_download, const CefString &request_initiator,
+                                                                   bool &disable_default_handling) override {
+        return RequestRulesHandlerForBrowser(requestRules_, browser, request);
+    }
+
     // A link with a scheme Chromium does not load goes to the app's own question instead of Chromium's. The delegate decides every other main frame navigation, and CEF asks again before each server redirect's request, with `is_redirect` set, so a hop the delegate refuses sends nothing. A frame inside the page loads without asking.
     bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture,
                         bool is_redirect) override {
@@ -830,6 +1012,11 @@ public:
     }
 
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
+        // Workers without a tab follow the rules of the browsers that share their storage. The client's first browser is its own; a later one, such as developer tools that CEF opens with this client, changes nothing here.
+        if (rulesBrowserIdentifier_ == 0) {
+            rulesBrowserIdentifier_ = browser->GetIdentifier();
+            requestRules_->SetRequestContext(browser->GetHost()->GetRequestContext());
+        }
         [owner_ handleAfterCreated:browser];
     }
 
@@ -873,6 +1060,10 @@ public:
     }
 
     void OnBeforeClose(CefRefPtr<CefBrowser> browser) override {
+        // The closed browser's rules leave the listing at once, so that its storage's workers no longer meet them while the app still holds the object.
+        if (browser->GetIdentifier() == rulesBrowserIdentifier_) {
+            requestRules_->Close();
+        }
         // CEF reports no close of tools in a view whose browser closes first. It takes their front-end's view out of the container right after this.
         FinishDevTools();
         [owner_ handleBeforeClose];
@@ -999,6 +1190,41 @@ public:
     void OnWebAuthnDismissed(CefRefPtr<CefBrowser> browser) override { [owner_.delegate cefBrowserDidEndPasskeyRequest]; }
 #endif
 
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    // CEF asks on the UI thread, which is the main thread. Without a delegate, or when it declines, the request ends with an error.
+    bool OnIdentityStep(CefRefPtr<CefBrowser> browser, CefRefPtr<CefIdentityRequest> request) override {
+        id<ARCHCEFBrowserDelegate> delegate = owner_.delegate;
+        if (!delegate) {
+            return false;
+        }
+        return [delegate cefBrowserShowSignInStep:[[ARCHCEFSignInStep alloc] initWithRequest:request]];
+    }
+
+    void OnIdentityDismissed(CefRefPtr<CefBrowser> browser) override { [owner_.delegate cefBrowserDidEndSignInRequest]; }
+
+    // The delegate makes a browser for the popup; CEF takes it once it exists, as for a service worker's new tab, and loads the provider's page there.
+    bool OnIdentityPopup(CefRefPtr<CefBrowser> browser, const CefString &url, CefRefPtr<CefIdentityPopupCallback> callback) override {
+        id<ARCHCEFBrowserDelegate> delegate = owner_.delegate;
+        if (!delegate || !gInitialized) {
+            return false;
+        }
+        CefRefPtr<CefIdentityPopupCallback> answer = callback;
+        __block BOOL answered = NO;
+        return [delegate cefBrowserOpenSignInPopupAtURL:ToNSString(url)
+                                             completion:^(ARCHCEFBrowser *popup) {
+                                                 if (answered) {
+                                                     return;
+                                                 }
+                                                 answered = YES;
+                                                 if (popup) {
+                                                     [popup continueSignInPopup:answer];
+                                                 } else {
+                                                     answer->Continue(nullptr);
+                                                 }
+                                             }];
+    }
+#endif
+
 private:
     bool TakeLinkActivation(CefRefPtr<CefFrame> frame, const CefString &url) {
         bool matches = frame && linkFrame_ == frame->GetIdentifier() && !linkURL_.empty() && linkURL_ == url;
@@ -1019,6 +1245,9 @@ private:
 
     __unsafe_unretained ARCHCEFBrowser *owner_;
     NSView *devToolsView_ = nil;
+    CefRefPtr<RequestRuleHolder> requestRules_;
+    /// The identifier of the browser whose rules `requestRules_` holds, set in `OnAfterCreated` on the UI thread.
+    int rulesBrowserIdentifier_ = 0;
     IMPLEMENT_REFCOUNTING(BridgeClient);
 };
 
@@ -1199,6 +1428,8 @@ private:
     NSArray<ARCHCEFPageScript *> *_pageScripts;
     /// Whether the page scripts changed after they went to the renderer in the browser's extra info.
     BOOL _pageScriptsChanged;
+    /// The requests the client's request rules matched in the main frame's current document.
+    NSMutableArray<ARCHCEFRequestRecord *> *_requestRecords;
     /// Set from `close` or `tryCloseWithCompletion:` until the browser closes or the user chooses to stay, so that `DoClose` tells the app's closes from the page's own.
     BOOL _closeRequested;
     /// The address the app last asked to load before CEF created the browser, which loads once it has.
@@ -1207,6 +1438,10 @@ private:
     ARCHCEFReferrer *_pendingReferrer;
     /// The answer to a service worker's request for this tab, from `continueOpenTab:` until CEF has created the browser or the app closes it first.
     CefRefPtr<CefOpenTabCallback> _openTabCallback;
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    /// The answer to a federated sign-in request's popup that this browser shows, from `continueSignInPopup:` until CEF has created the browser or the app closes it first.
+    CefRefPtr<CefIdentityPopupCallback> _signInPopupCallback;
+#endif
 }
 
 @synthesize delegate = _delegate;
@@ -1243,6 +1478,8 @@ private:
         _pendingReferrer = referrer;
         initialURL = @"";
     }
+    // A context that keeps its storage in memory has no cache path, so the rules take its object's key for the storage that its service workers share with this browser.
+    _client->RequestRules()->SetMemoryStorageKey(requestContext ? [requestContext rulesMemoryKey] : nil);
     CefWindowInfo windowInfo;
     [self placeInWindowInfo:windowInfo];
     CefBrowserSettings settings;
@@ -1518,6 +1755,8 @@ private:
 }
 
 - (void)handleDocumentCommit:(NSString *)url {
+    [_requestRecords removeAllObjects];
+    _client->RequestRules()->SetDocumentURL(url);
     _audioSpectrumRendererTerminated = NO;
     if (_audioSpectrumEnabled) {
         // A new document gets fresh FFT buffers; queued samples from the old one are discarded.
@@ -1559,7 +1798,7 @@ private:
     return delegate == nil || [delegate cefBrowserShouldOpenURL:url disposition:PopupDisposition(disposition) userGesture:userGesture referrer:referrer];
 }
 
-/// Fills CEF's parameters for a popup the page opens: CEF creates it in this browser's browsing context, as the bridge's own browser object, with its own client and a container view of this browser's size, and its renderers start with this browser's page scripts. CEF uses this browser's request context and settings. The object waits in `gPendingPopups` until CEF creates the popup or aborts it.
+/// Fills CEF's parameters for a popup the page opens: CEF creates it in this browser's browsing context, as the bridge's own browser object, with its own client and a container view of this browser's size, and its renderers start with this browser's page scripts, and its requests with this browser's request rules. CEF uses this browser's request context and settings. The object waits in `gPendingPopups` until CEF creates the popup or aborts it.
 - (void)handleBeforePopup:(int)popupID
                 ofBrowser:(int)browserIdentifier
                       url:(NSString *)url
@@ -1570,6 +1809,10 @@ private:
                 extraInfo:(CefRefPtr<CefDictionaryValue> &)extraInfo {
     NSView *container = [[NSView alloc] initWithFrame:_parentView.bounds];
     ARCHCEFBrowser *popup = [[ARCHCEFBrowser alloc] initForBrowserInParentView:container url:url pageScripts:_pageScripts delegate:nil];
+    // The popup's requests meet this browser's request rules until the app sets its own.
+    popup->_client->RequestRules()->SetRules(_client->RequestRules()->Rules());
+    // The popup uses this browser's context, so its rules take this browser's storage key for storage in memory.
+    popup->_client->RequestRules()->SetMemoryStorageKey(_client->RequestRules()->MemoryStorageKey());
     gPendingPopups[{browserIdentifier, popupID}] = {popup, self, url, PopupDisposition(disposition), static_cast<bool>(isUserInitiatedLink)};
     [popup placeInWindowInfo:windowInfo];
     client = popup->_client;
@@ -2012,7 +2255,29 @@ private:
     if (callback) {
         callback->Continue(browser);
     }
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+    CefRefPtr<CefIdentityPopupCallback> popupCallback = _signInPopupCallback;
+    _signInPopupCallback = nullptr;
+    if (popupCallback) {
+        popupCallback->Continue(browser);
+    }
+#endif
 }
+
+#if ARCH_CEF_HAS_IDENTITY_HANDLER
+// As `continueOpenTab:`: a browser that CEF has created, or one whose creation will not come, answers at once.
+- (void)continueSignInPopup:(CefRefPtr<CefIdentityPopupCallback>)callback {
+    if (_browser || _closeRequested || ![gBrowsersInTransition containsObject:self]) {
+        callback->Continue(_closeRequested ? nullptr : _browser);
+        return;
+    }
+    CefRefPtr<CefIdentityPopupCallback> previous = _signInPopupCallback;
+    _signInPopupCallback = callback;
+    if (previous) {
+        previous->Continue(nullptr);
+    }
+}
+#endif
 
 - (void)replaceMisspellingWithWord:(NSString *)word {
     if (_browser) {
@@ -2242,11 +2507,33 @@ static CefMouseEvent InputMouseEvent(NSPoint point, uint32_t flags) {
     }
 }
 
-/// A frame created after the scripts changed may be the first of the browser in its renderer process, which then has only the scripts of the browser's extra info. CEF queues the message until the frame attaches and does not order it before the frame's first document, so that document may still run the extra info's scripts (needs verification).
+/// A frame created after the scripts changed may be the first of the browser in its renderer process, which then has only the scripts of the browser's extra info. CEF queues the message until the frame attaches and does not order it before the frame's first document, so that document starts with the extra info's scripts; the helper runs the ones it missed there when the message comes. A reload or a same-site navigation that commits in a new frame of a process that has the browser keeps the process's current scripts (the helper's `OnBrowserCreated`).
 - (void)handleFrameCreated:(CefRefPtr<CefFrame>)frame {
     if (_pageScriptsChanged) {
         [self sendPageScriptsToFrame:frame];
     }
+}
+
+- (void)setRequestRules:(NSArray<ARCHCEFRequestRule *> *)rules {
+    _client->RequestRules()->SetRules(rules);
+}
+
+- (void)handleRequestRecord:(ARCHCEFRequestRecord *)record {
+    if (!_requestRecords) {
+        _requestRecords = [NSMutableArray array];
+    }
+    [_requestRecords addObject:record];
+    if (_requestRecords.count > 500) {
+        [_requestRecords removeObjectsInRange:NSMakeRange(0, _requestRecords.count - 500)];
+    }
+}
+
+- (NSArray<ARCHCEFRequestRecord *> *)requestRecordsClearing:(BOOL)clear {
+    NSArray<ARCHCEFRequestRecord *> *records = [_requestRecords copy] ?: @[];
+    if (clear) {
+        [_requestRecords removeAllObjects];
+    }
+    return records;
 }
 
 - (void)sendPageScriptsToFrame:(CefRefPtr<CefFrame>)frame {

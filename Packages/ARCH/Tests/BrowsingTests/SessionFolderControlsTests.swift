@@ -19,7 +19,7 @@ import Testing
         let service = AgentService(directory: directory, host: host, version: "test", dependencies: .init(
             location: nil, keys: UnusedFolderKeys(), peerChecks: .init(read: { _ in throw CancellationError() }, verify: { _ in throw CancellationError() }),
             identify: { _ in throw CancellationError() }, processStart: { _ in nil }, prompt: AgentGrantSheetPresenter(host: host),
-            authenticator: AgentDeviceOwnerAuthentication(), allowsAI: { _ in true }, now: Date.init, processRecord: { _ in nil },
+            authenticator: AgentDeviceOwnerAuthentication(), now: Date.init, processRecord: { _ in nil },
             startRunner: { _ in throw CancellationError() }, sessionRoute: { .http(pinnedModel: $0) }, apiClient: client,
             mcpExecutable: directory, sessionFolder: { _ in directory }, agentModels: models, subscriptionToolName: { _ in nil }, attention: { _ in }))
         browser.agents = service
@@ -35,16 +35,16 @@ import Testing
         let home = try #require(browser.spaces.first)
         let window = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: home.id,
                                                                       selectedTabID: nil, isSidebarVisible: true), kind: .main)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let task = "Compare these plans"
         let address = try #require(URL(string: "https://fixture.invalid/plans"))
         let page = browser.openTab(url: address, in: home.id, select: false)
         window.renameTab(page.id, to: "Product plans")
-        func offer() throws -> AskAgentOffer { try #require(window.askAgentOffer(for: task, settings: settings)) }
+        func offer() throws -> AskAgentOffer { try #require(window.askAgentOffer(for: task)) }
         func expectDraft(_ reviewed: AskAgentOffer) {
             let count = service.sessions.count
             window.isLibraryVisible = true
-            window.askAgent(reviewed, settings: settings)
+            window.askAgent(reviewed)
             guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected an unsent draft"); return }
             #expect(!window.isLibraryVisible)
             #expect(service.sessions.count == count && draft.text == task && draft.tab == nil && draft.problem != nil)
@@ -57,26 +57,21 @@ import Testing
         var reviewed = try offer()
         #expect(reviewed.sharingDetail == "Shares Product plans")
         models = []
-        #expect(window.askAgentOffer(for: task, settings: settings) == nil)
-        window.askAgent(reviewed, settings: settings)
+        #expect(window.askAgentOffer(for: task) == nil)
+        window.askAgent(reviewed)
         guard case .composer(let setup) = window.agentPanel else { Issue.record("Expected local model setup"); return }
         #expect(service.sessions.isEmpty && setup.text == task && setup.tab?.documentID == page.documentID)
         models = [QuestionClient.model]
         window.isLibraryVisible = true
-        window.askAgent(reviewed, settings: settings)
+        window.askAgent(reviewed)
         let attached = try #require(service.sessions.first)
         #expect(!window.isLibraryVisible)
         #expect(attached.handles.sharedTabIDs == [page.id] && window.agentPanel == .session(attached.id))
 
+        // Excluding the site from AI changes nothing for an agent: the offer still shares the page.
         settings.setAllowsAI(false, on: address)
-        expectDraft(reviewed)
-        reviewed = try offer()
-        #expect(reviewed.sharingDetail == "No page shared")
-        window.askAgent(reviewed, settings: settings)
-        let detached = try #require(service.sessions.first { $0 !== attached })
-        #expect(detached.handles.sharedTabIDs.isEmpty && window.agentPanel == .session(detached.id))
+        #expect(try offer().sharingDetail == "Shares Product plans")
         settings.setAllowsAI(true, on: address)
-        expectDraft(reviewed)
 
         reviewed = try offer()
         let engine = try #require(page.webContents as? PageDouble)
@@ -110,7 +105,7 @@ import Testing
         let elsewhere = browser.addPersona(named: "Elsewhere")
         window.switchToSpace(try #require(browser.spaces(in: elsewhere.id).first).id)
         expectDraft(reviewed)
-        #expect(service.sessions.count == 2)
+        #expect(service.sessions.count == 1)
         await service.endSessionsForQuit()
     }
 
@@ -125,7 +120,7 @@ import Testing
         let requested = browser.openTab(url: URL(string: "https://fixture.invalid/background"), in: space.id, select: false)
         window.selectTab(selected.id)
         #expect(!window.canStartAgentTask && !window.canToggleAgentPanel && service.agentModels().isEmpty)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let reviewed = try #require(window.sidebarAgentDraft(for: requested, settings: settings))
         window.askAgentAboutSidebarTab(requested, reviewed: reviewed, settings: settings)
         guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected a local task draft"); return }
@@ -149,7 +144,7 @@ import Testing
         #expect(window.sidebarAgentDraft(for: requested, settings: settings) == nil)
     }
 
-    @Test func aMountedSidebarMenuFollowsSiteExclusionsInBothDirections() async throws {
+    @Test func aMountedSidebarMenuOffersTheAgentWhateverTheSiteChoice() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let (browser, _, service) = try fixture(in: directory, client: WaitingFolderClient())
@@ -158,7 +153,7 @@ import Testing
         let window = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         let url = try #require(URL(string: "https://fixture.invalid/note"))
         let tab = browser.openTab(url: url, in: space.id, select: false)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let host = NSHostingController(rootView: Text("Fixture tab").frame(width: 200, height: 50).contentShape(Rectangle()).contextMenu {
             SidebarAgentMenuItem(windowModel: window, tab: tab, settings: settings)
             Button("Copy Address") {}
@@ -181,7 +176,7 @@ import Testing
                         menu.delegate?.menuNeedsUpdate?(menu)
                         menu.update()
                         if menu.item(withTitle: "Copy Address") != nil {
-                            matched = (menu.item(withTitle: "Ask Agent About This Tab…") != nil) == allowed
+                            matched = menu.item(withTitle: "Ask Agent About This Tab…") != nil
                             break
                         }
                     }
@@ -190,7 +185,7 @@ import Testing
                 if matched { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            #expect(matched, "The same sidebar menu should reflect the current site choice.")
+            #expect(matched, "The sidebar menu offers the agent on a site excluded from AI too.")
         }
         #expect(!native.isVisible && window.agentPanel == nil && service.sessions.isEmpty)
     }
@@ -203,7 +198,7 @@ import Testing
         let space = try #require(browser.spaces.first)
         let window = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         let tab = browser.openTab(url: URL(string: "https://fixture.invalid/page"), in: space.id, select: false)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let reviewed = try #require(window.sidebarAgentDraft(for: tab, settings: settings))
         // The page commits another document while the menu shows.
         tab.webContents(tab.webContents, didCommitDocumentAt: tab.url)
@@ -221,7 +216,7 @@ import Testing
         let space = try #require(browser.spaces.first { $0.resolvedPersonaID == persona.id })
         let window = BrowserWindowModel(session: browser, record: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         let tab = browser.openTab(url: URL(string: "https://fixture.invalid/reviewed"), in: space.id, select: false)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let draft = try #require(window.sidebarAgentDraft(for: tab, settings: settings))
         window.askAgentAboutSidebarTab(tab, reviewed: draft, settings: settings)
         guard case .composer(let context) = window.agentPanel else { Issue.record("Expected the reviewed draft"); return }
@@ -262,7 +257,7 @@ import Testing
         let page = browser.openTab(for: favorite)
         let selected = browser.openTab(url: URL(string: "https://fixture.invalid/selected"), in: home.id, select: false)
         window.selectTab(selected.id)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let reviewed = try #require(window.sidebarAgentDraft(for: page, settings: settings))
         window.switchToSpace(otherSpace.id)
         window.askAgentAboutSidebarTab(page, reviewed: reviewed, settings: settings)
@@ -289,7 +284,7 @@ import Testing
         let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true)
         let window = BrowserWindowModel(session: browser, record: record, kind: .main)
         let tab = browser.openTab(url: URL(string: "https://fixture.invalid/reviewed"), in: space.id, select: false)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let reviewed = try #require(window.sidebarAgentDraft(for: tab, settings: settings))
         window.askAgentAboutSidebarTab(tab, reviewed: reviewed, settings: settings)
         guard case .composer(let draft) = window.agentPanel else { Issue.record("Expected a reviewed draft"); return }

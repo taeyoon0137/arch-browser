@@ -13,7 +13,7 @@ import Testing
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         let browser = try BrowserSession(testRegistry: registry, directory: directory)
-        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: AIKeychain())
+        let settings = AISettingsStore(fileURL: directory.appendingPathComponent("ai.json"), keys: MemoryAIKeys())
         let space = try #require(browser.spaces.first)
         let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true)
         let window = BrowserWindowModel(session: browser, record: record, kind: .main)

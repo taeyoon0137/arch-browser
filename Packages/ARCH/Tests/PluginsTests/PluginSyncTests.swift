@@ -25,6 +25,21 @@ import UniformTypeIdentifiers
         return root
     }
 
+    /// The keychain tools list a Persona's declared secrets from disk while its plugins have not loaded: an installed package's `plugin.json` names them, and reading it moves no file.
+    @Test func readsTheDeclaredSecretsOfInstalledPackagesFromDisk() async throws {
+        let manager = manager()
+        let package = try await manager.stage(package())
+        try manager.install(package, grant: PluginGrant(requestedBy: package.manifest), isEnabled: false)
+        manager.close()
+        let declared = PluginManager.declaredSecrets(ofPersona: persona, in: folder.url, builtIns: [])
+        #expect(declared == [PluginDeclaredSecret(pluginID: identifier.rawValue, pluginName: "Synced", key: "token", title: "Token")])
+        #expect(PluginManager.declaredSecrets(ofPersona: UUID(), in: folder.url, builtIns: []).isEmpty)
+        let pluginFolder = folder.url.appendingPathComponent("Plugins/\(persona.uuidString)/\(identifier.rawValue)/package/plugin.json")
+        try Data("not json".utf8).write(to: pluginFolder)
+        #expect(PluginManager.declaredSecrets(ofPersona: persona, in: folder.url, builtIns: []).isEmpty)
+        #expect(FileManager.default.fileExists(atPath: pluginFolder.path))
+    }
+
     @Test func projectsDeclaredSettingsWithoutSecretsStorageOrPaths() async throws {
         let manager = manager()
         let package = try await manager.stage(package())

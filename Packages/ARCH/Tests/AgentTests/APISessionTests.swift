@@ -176,14 +176,14 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
     }
 
     @Test func aResultThatDidNotSucceedSaysSoFirst() throws {
-        let refused = AgentAPISession.result(AgentToolResult(status: .refused, code: "P16", text: "Arch does not read pages on sites excluded from AI."),
+        let refused = AgentAPISession.result(AgentToolResult(status: .refused, code: "P17", text: "t2 is not one of your tabs."),
                                              of: AgentToolCall(name: "read_text", arguments: ["tab": "t2"]), callID: "c2")
         #expect(refused.isError)
-        guard case .text("Status: refused (P16).") = refused.parts.first, case .text("Arch does not read pages on sites excluded from AI.") = refused.parts.last else {
+        guard case .text("Status: refused (P17).") = refused.parts.first, case .text("t2 is not one of your tabs.") = refused.parts.last else {
             Issue.record("Unexpected parts: \(refused.parts)")
             return
         }
-        #expect(refused.note == "Earlier read_text on t2: refused (P16), 51 characters, left out to save space.")
+        #expect(refused.note == "Earlier read_text on t2: refused (P17), 27 characters, left out to save space.")
         // A tab argument that is not a handle stays out of the note.
         let odd = AgentAPISession.result(AgentToolResult(status: .ok, text: "x"), of: AgentToolCall(name: "read_text", arguments: ["tab": "<page text>"]), callID: "c4")
         #expect(odd.note == "Earlier read_text: ok, 1 character, left out to save space.")
@@ -232,6 +232,22 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
 
 @MainActor
 @Suite struct APISessionTurnTests {
+    /// Task suggestions run on their own rather than as a step the user asked for, so a page on a site excluded from AI sends neither its title nor its address.
+    @Test func taskSuggestionsKeepToTheSitesAIMayRead() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let client = ScriptedClient { _ in roundSteps(text: "Summarize it") }
+        harness.titleClient = client
+        harness.suggestsTasks = { $0.host != "excluded.example" }
+        let service = try harness.makeService()
+        let excluded = AgentTabInfo(id: UUID(), spaceID: nil, title: "Secret plans", url: URL(string: "https://excluded.example/plans"), isLoading: false, engine: .webKit)
+        #expect(await service.suggestTasks(for: excluded, model: model) == nil)
+        #expect(client.requests.isEmpty)
+        let allowed = AgentTabInfo(id: UUID(), spaceID: nil, title: "Docs", url: URL(string: "https://docs.example/a"), isLoading: false, engine: .webKit)
+        _ = await service.suggestTasks(for: allowed, model: model)
+        #expect(client.requests.count == 1 && client.requests.first?.messages.description.contains("Secret plans") == false)
+    }
+
     @Test(arguments: [false, true]) func browserStartsAnAPISessionUsingItsRealToolGate(choosesModel: Bool) async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -281,11 +297,11 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         #expect(pages.map(\.text) == (choosesModel ? ["Fixture body", selection, previousReply] : ["Fixture body"]))
         #expect(pages.allSatisfy { $0.url.absoluteString == "https://example.org/fixture" })
         #expect(session.callsThisSession == 2)
-        harness.excludedHosts.value.insert("example.org")
         try session.send("Show the current reader excerpt.")
         try await waitUntil { client.requests.count == 4 && session.state == .done }
         let latest = toolResults(in: client.requests[3].messages.last).flatMap(\.parts)
-        #expect(!latest.contains { if case .page = $0 { return true }; return false })
+        // The reader excerpt's pages come back on any site.
+        #expect(latest.contains { if case .page = $0 { return true }; return false } == choosesModel)
         #expect(session.items.contains { if case .step(let step) = $0.kind { return step.tool == "read_text" }; return false })
         #expect(service.activity.entries.contains { $0.sessionID == session.id && $0.tool == "read_text" && $0.outcome == "ok" })
         #expect(session.ticket == nil && !service.sessionsNeedChannel && harness.requests.isEmpty)
@@ -382,13 +398,13 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         let approved = tabs[0], other = tabs[1]
         harness.host.pages[try #require(approved.url)] = (approved.title, "Chosen body sentinel")
         harness.host.pages[try #require(other.url)] = (other.title, "Unchosen body sentinel")
-        harness.excludedHosts.value.insert("excluded.invalid")
         let start = AgentService.SessionStart(task: "Review the source", personaID: persona, spaceID: space.id, attachedTabIDs: [], mode: .readOnly, model: model, effort: nil)
         let session = try service.startSession(start)
         try await waitUntil { !service.approvals.pending.isEmpty }
         let card = try #require(service.approvals.pending.first)
         #expect(card.ownerID == session.id && !card.needsAuthentication(for: .tab(approved.id)))
-        #expect(card.kind == .shareSessionTab([approved, other, tabs[4]]))
+        // A site excluded from AI and an engine's internal page are offered like any other tab.
+        #expect(card.kind == .shareSessionTab(Array(tabs[0 ... 4])))
         #expect(client.requests.count == 1 && session.handles.sharedTabIDs.isEmpty && session.handles.tabs.id(for: "t1") == nil)
         let initial = try #require(client.requests.first)
         let initialTool = try #require(initial.tools.first { $0.name == "request_tab" })
@@ -887,15 +903,15 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
         }
     }
 
-    @Test func aRunOverTheToolHostSendsTitlesAsPagesAndExcludedTabsByHandle() async throws {
+    @Test func aRunOverTheToolHostSendsTitlesAsPagesOnAnySite() async throws {
         let host = FakeHost()
         let grant = AgentGrant(client: AgentClientIdentity(key: .unsigned(path: "/opt/agent", codeHash: "00"), name: "agent", executablePath: "/opt/agent", host: nil, isInterpreter: false),
                                personaID: FakeHost.defaultPersona.id, spaceID: UUID(), level: .readOnly, scopes: AgentGrantScopes(), expiry: .whenArchQuits, grantedAt: Date())
         // The grant's agent tabs, which an agent folder of the grant holds.
         let docs = AgentTabInfo(id: UUID(), spaceID: nil, title: "Docs", url: URL(string: "https://docs.example/a?token=1")!, isLoading: false, engine: .webKit, agentOwnerID: grant.id)
-        let excluded = AgentTabInfo(id: UUID(), spaceID: nil, title: "Secret plans", url: URL(string: "https://excluded.example/plans")!, isLoading: false, engine: .chromium, agentOwnerID: grant.id)
-        host.tabs = [docs, excluded]
-        let tools = GrantSessionTools(toolHost: AgentToolHost(host: host, allowsAI: { $0.host != "excluded.example" }), grant: grant)
+        let plans = AgentTabInfo(id: UUID(), spaceID: nil, title: "Secret plans", url: URL(string: "https://excluded.example/plans")!, isLoading: false, engine: .chromium, agentOwnerID: grant.id)
+        host.tabs = [docs, plans]
+        let tools = GrantSessionTools(toolHost: AgentToolHost(host: host), grant: grant)
         let client = ScriptedClient { number in number == 0 ? roundSteps([toolCall("c1", "list_tabs")]) : roundSteps(text: "Two tabs.") }
         let session = AgentAPISession(client: client, tools: tools)
         let events = SessionEvents(session)
@@ -907,13 +923,12 @@ private func toolResults(in message: AIMessage?) -> [AIToolResult] {
             if case .page(let page) = part { return page }
             return nil
         }
-        #expect(pages.map(\.url.absoluteString) == ["https://docs.example/a"])
-        #expect(pages.map(\.text) == ["Docs"])
+        #expect(pages.map(\.url.absoluteString) == ["https://docs.example/a", "https://excluded.example/plans"])
+        #expect(pages.map(\.text) == ["Docs", "Secret plans"])
         let text = parts.compactMap { part -> String? in
             if case .text(let text) = part { return text }
             return nil
         }.joined()
-        #expect(text.contains("t2  (a page agents do not read)"))
-        #expect(!text.contains("Secret plans") && !text.contains("token") && !text.contains("excluded.example"))
+        #expect(!text.contains("token"))
     }
 }

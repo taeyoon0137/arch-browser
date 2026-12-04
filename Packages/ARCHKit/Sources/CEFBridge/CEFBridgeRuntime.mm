@@ -191,9 +191,8 @@ public:
             // Without it Chromium shows its own sign-in window and never asks GetAuthCredentials.
             command_line->AppendSwitch("disable-chrome-login-prompt");
             // The app feeds Now Playing and answers the media keys for both engines. Chromium's own media controls would use the same process-wide centers, so they stay off.
-            // The embedded engine has no window for federated sign-in (FedCM): a sign-in button that uses it, as Google's does, fails without showing anything. With FedCM off, such buttons open their sign-in popup, which the app shows.
             std::string disabled = command_line->GetSwitchValue("disable-features").ToString();
-            command_line->AppendSwitchWithValue("disable-features", disabled.empty() ? "HardwareMediaKeyHandling,FedCm" : disabled + ",HardwareMediaKeyHandling,FedCm");
+            command_line->AppendSwitchWithValue("disable-features", disabled.empty() ? "HardwareMediaKeyHandling" : disabled + ",HardwareMediaKeyHandling");
         }
     }
 

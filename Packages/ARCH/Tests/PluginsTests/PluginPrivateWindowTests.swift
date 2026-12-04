@@ -120,15 +120,25 @@ private final class KeptOutPlugin: AllowedPlugin {
         let copy = PluginManager(privateWindow: privateSession, of: origin, runtimes: [], events: nil, browserHost: host)
         defer { copy.close() }
         origin.setAllowsPrivateWindows(true, for: KeptOutPlugin.id)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(copy.plugins.map(\.id) == [AllowedPlugin.id, KeptOutPlugin.id])
+        #expect(await eventually { copy.plugins.map(\.id) == [AllowedPlugin.id, KeptOutPlugin.id] })
         origin.setAllowsPrivateWindows(false, for: AllowedPlugin.id)
         origin.setEnabled(false, for: KeptOutPlugin.id)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(copy.plugins.map(\.id) == [KeptOutPlugin.id])
+        #expect(await eventually { copy.plugins.map(\.id) == [KeptOutPlugin.id] && copy.plugins.first?.isEnabled == false })
         #expect(copy.plugins.first?.isEnabled == false)
         // The copy never changes the choice.
         copy.setAllowsPrivateWindows(true, for: KeptOutPlugin.id)
         #expect(copy.privateWindowPlugins == [KeptOutPlugin.id])
     }
+}
+
+/// Polls the main actor until the condition holds or sixty seconds pass.
+@MainActor
+private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
 }

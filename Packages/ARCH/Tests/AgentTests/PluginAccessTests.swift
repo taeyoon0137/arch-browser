@@ -66,12 +66,14 @@ import Testing
         }
     }
 
-    @Test func pluginToolsKeepTheSharedSitePolicy() async throws {
+    /// P16 is retired: a plugin's own tab opens a site excluded from AI as its grant allows, as any other site.
+    @Test func pluginToolsOpenAnExcludedSiteAsTheirGrantAllows() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try harness.makeService()
-        let result = await call("open_tab", ["url": "https://excluded.example/private"], service: service, accessID: UUID())
-        #expect(result.status == .refused && harness.host.openedOwners.isEmpty)
+        let access = UUID()
+        let result = await call("open_tab", ["url": "https://excluded.example/private"], service: service, accessID: access)
+        #expect(result.status == .ok && harness.host.openedOwners.map(\.id) == [access])
     }
 
     @Test func pluginNamesWithSlashesRemainDisplayNames() async throws {

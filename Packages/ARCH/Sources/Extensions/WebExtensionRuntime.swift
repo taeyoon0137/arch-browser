@@ -502,10 +502,12 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         return true
     }
 
-    /// Allows the extension, or the version of its pair that the tab's engine runs, on the tab's site, where the engine kept it from running.
-    public func grantSiteAccess(of id: PluginID, for tab: any EngineWebContents) {
-        guard let version = versionRunningAction(of: id, for: tab) else { return }
+    /// Allows the extension, or the version of its pair that the tab's engine runs, on the tab's site, where the engine kept it from running. Returns false when the tab's engine runs no version of it.
+    @discardableResult
+    public func grantSiteAccess(of id: PluginID, for tab: any EngineWebContents) -> Bool {
+        guard let version = versionRunningAction(of: id, for: tab) else { return false }
         version.engine.grantSiteAccess(of: Self.extensionID(of: version.installed), for: tab)
+        return true
     }
 
     /// Runs the action of the extension on an open tab, for its command in the palette.

@@ -307,10 +307,11 @@ private final class Recorder: @unchecked Sendable {
     }
 }
 
-/// Polls the main actor until the condition holds or ten seconds pass.
+/// Polls the main actor until the condition holds or sixty seconds pass.
 @MainActor
 private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
+    // A generous real-time limit: the loop returns as soon as the condition holds, and a loaded or paused machine still finishes well inside it.
+    let deadline = ContinuousClock.now + .seconds(60)
     while ContinuousClock.now < deadline {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))

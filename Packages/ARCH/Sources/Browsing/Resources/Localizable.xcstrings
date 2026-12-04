@@ -7440,6 +7440,256 @@
           }
         }
       }
+    },
+    "Sign In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인"
+          }
+        }
+      }
+    },
+    "Choose an account for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 사용할 계정 선택"
+          }
+        }
+      }
+    },
+    "The account’s provider" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 제공자"
+          }
+        }
+      }
+    },
+    "If you continue with an account that hasn’t signed in here before, %@ shares its name, email address, and profile picture with %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트에 로그인한 적이 없는 계정으로 계속하면 %1$@이(가) 계정의 이름, 이메일 주소, 프로필 사진을 %2$@에 공유합니다."
+          }
+        }
+      }
+    },
+    "Signing in to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 로그인하는 중"
+          }
+        }
+      }
+    },
+    "Waiting for the account’s provider." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 제공자의 응답을 기다리는 중입니다."
+          }
+        }
+      }
+    },
+    "Signing in as %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(으)로 로그인하는 중입니다."
+          }
+        }
+      }
+    },
+    "the account’s provider" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 제공자"
+          }
+        }
+      }
+    },
+    "You’re signed out of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 로그아웃된 상태입니다"
+          }
+        }
+      }
+    },
+    "Sign in to %@ to continue to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@에 로그인한 후 %2$@(으)로 계속하세요."
+          }
+        }
+      }
+    },
+    "Couldn’t sign in to %@ with %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@(으)로 %1$@에 로그인하지 못했습니다"
+          }
+        }
+      }
+    },
+    "More Details" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자세히 보기"
+          }
+        }
+      }
+    },
+    "Sign in to %@ with %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@(으)로 %1$@에 로그인"
+          }
+        }
+      }
+    },
+    "Sign up for %@ with %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@(으)로 %1$@에 가입"
+          }
+        }
+      }
+    },
+    "Use %@ with %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@(으)로 %1$@ 사용"
+          }
+        }
+      }
+    },
+    "Continue to %@ with %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@(으)로 %1$@에서 계속"
+          }
+        }
+      }
+    },
+    "Use another %@ account" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 %@ 계정 사용"
+          }
+        }
+      }
+    },
+    "Use another account" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 계정 사용"
+          }
+        }
+      }
+    },
+    "Continue with %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(으)로 계속"
+          }
+        }
+      }
+    },
+    "The site’s request isn’t one the provider accepts." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공자가 받아들이지 않는 사이트 요청입니다."
+          }
+        }
+      }
+    },
+    "The site isn’t allowed to use this account’s provider." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트는 이 계정 제공자를 사용할 수 없습니다."
+          }
+        }
+      }
+    },
+    "The account’s provider refused access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 제공자가 접근을 거부했습니다."
+          }
+        }
+      }
+    },
+    "The account’s provider is busy. Try again later." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 제공자가 응답하지 않습니다. 나중에 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "The account’s provider had a problem. Try again later." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 제공자에 문제가 생겼습니다. 나중에 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "Try again from the page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지에서 다시 시도하세요."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

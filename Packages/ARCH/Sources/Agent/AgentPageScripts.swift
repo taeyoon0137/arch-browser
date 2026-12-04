@@ -327,7 +327,7 @@ struct AgentBoxesReply: Decodable, Equatable {
         var h: Double
         /// `hidden`, `personal`, `frame` (another site's), `extension`, `shared` (any other field of a tab the user shared), or `file` (a file input that holds files, whose control shows their names).
         var kind: String
-        /// A frame's address, by which the host paints over only frames of sites the user excluded from AI when the mode reveals the page.
+        /// A frame's address; when the mode reveals the page, the host paints over only frames without one.
         var url: String?
     }
 

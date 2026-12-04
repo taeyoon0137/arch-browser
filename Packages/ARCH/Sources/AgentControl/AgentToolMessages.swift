@@ -34,7 +34,7 @@ public struct AgentToolCall: Codable, Equatable, Sendable {
 /// `tools/call`'s result (docs/agents.md, Tools ▸ Results).
 public struct AgentToolResult: Codable, Equatable, Sendable {
     public var status: AgentResultStatus
-    /// What went wrong for `error`, such as `tabNotFound`, or the rule that refused, such as `P16`.
+    /// What went wrong for `error`, such as `tabNotFound`, or the rule that refused, such as `P17`.
     public var code: String?
     /// Text and images. The text starts with one sentence about what happened.
     public var content: [AgentToolContent]

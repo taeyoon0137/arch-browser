@@ -15,9 +15,6 @@ extension AgentToolHost {
         case .value(let resolved): (tab, handle) = resolved
         case .outcome(let failure): return .outcome(failure)
         }
-        if case .refused(let rule, let sentence) = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
-            return .outcome(Outcome(result: Self.refusal(rule, "Arch does not let agents reach \(handle). \(sentence)", handle: handle)))
-        }
         let step = AgentInteraction(tool: tool, tab: access(to: tab, client, state: state), pageHost: tab.url?.host?.lowercased())
         switch AgentPolicy.decide(.interaction(step), client: client.kind, mode: client.level) {
         case .allow: return .value((tab, handle, nil))
@@ -105,9 +102,6 @@ extension AgentToolHost {
         switch readableTab(arguments["tab"]?.stringValue ?? "", client, state: state) {
         case .value(let resolved): (tab, handle) = resolved
         case .outcome(let failure): return failure
-        }
-        if case .refused(let rule, let sentence) = AgentPolicy.mayRead(tab.url, allowsAI: allowsAI) {
-            return Outcome(result: Self.refusal(rule, "Arch does not let agents reach \(handle). \(sentence)", handle: handle))
         }
         guard let host = tab.url?.host?.lowercased() else { return Self.error("noSite", "\(handle) shows no site.") }
         let cookies = await allCookies(of: tab).filter { Self.cookie($0, appliesTo: host) }

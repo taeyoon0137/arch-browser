@@ -8,6 +8,7 @@ let cefWrapperSources = [
     "CEFBridgeExtensions.mm",
     "CEFBridgeHelper.mm",
     "CEFBridgeRequestContext.mm",
+    "CEFBridgeRequestRules.mm",
     "CEFBridgeRuntime.mm",
     "wrapper_src/base",
     "wrapper_src/cpptoc",

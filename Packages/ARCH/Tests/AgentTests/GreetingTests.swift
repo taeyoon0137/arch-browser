@@ -166,7 +166,7 @@ struct GreetingTests {
     }
 
     private func waitForRequests(_ client: ScriptedClient, _ count: Int) async throws {
-        for _ in 0..<200 where client.requests.count < count { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { client.requests.count >= count }
     }
 
     @Test func wakingActivationAndSettingsChangesRefreshOnlyWhenDue() async throws {
@@ -179,6 +179,7 @@ struct GreetingTests {
         workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
         app.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         settings.send()
+        // A period in which nothing may happen: none of the three starts a request during it.
         try await Task.sleep(for: .milliseconds(50))
         #expect(client.requests.count == 1)
         let triggers: [() -> Void] = [
@@ -210,7 +211,7 @@ struct GreetingTests {
         let client = ScriptedClient { _ in [.event(.text("Unfinished")), .hold] }
         let greeting = store(client, providers: [p], selected: AIModelRef(provider: p.id, model: "haiku"))
         let task = try #require(greeting.inFlight)
-        for _ in 0..<100 where client.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !client.requests.isEmpty }
         task.cancel()
         await task.value
         #expect(greeting.latest == nil && client.requests.count == 1)

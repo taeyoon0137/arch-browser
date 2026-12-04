@@ -6,6 +6,7 @@
 #include "include/cef_extension_runtime.h"
 #include "include/cef_request_context.h"
 #include "include/cef_request_context_handler.h"
+#include "include/cef_resource_request_handler.h"
 
 namespace cef_bridge {
 
@@ -68,6 +69,33 @@ void ExtensionsBrowserDidCreate(ARCHCEFBrowser *browser);
 // Answers the requests that wait for the browser, which CEF is closing, and the waits of the extension windows whose tabs include it.
 void ExtensionsBrowserWillClose(ARCHCEFBrowser *browser);
 
+// The request rules' side of browsers and request contexts. `CEFBridgeRequestRules.mm` holds them.
+
+// One browser's request rules, which the app sets on the main thread and CEF reads on the IO thread, with what the browser's records go to. While it has rules it is listed for the requests of workers without a tab.
+class RequestRuleHolder : public CefBaseRefCounted {
+public:
+    // `deliver` runs on the main thread with each finished record.
+    static CefRefPtr<RequestRuleHolder> Create(void (^deliver)(ARCHCEFRequestRecord *record));
+    virtual void SetRules(NSArray<ARCHCEFRequestRule *> *rules) = 0;
+    virtual NSArray<ARCHCEFRequestRule *> *Rules() = 0;
+    // The browser's request context, which tells which workers share its storage.
+    virtual void SetRequestContext(CefRefPtr<CefRequestContext> context) = 0;
+    // The storage key of the browser's context when it keeps its storage in memory (`-[ARCHCEFRequestContext rulesMemoryKey]`), which the app sets before CEF creates the browser.
+    virtual void SetMemoryStorageKey(NSString *key) = 0;
+    virtual NSString *MemoryStorageKey() = 0;
+    // The address of the main frame's current document, whose origin workers' requests are matched against.
+    virtual void SetDocumentURL(NSString *url) = 0;
+    // Ends the listing and the deliveries, as the browser goes.
+    virtual void Close() = 0;
+};
+
+// The handler for a request of a browser's frame, or nullptr while the browser has no rules.
+CefRefPtr<CefResourceRequestHandler> RequestRulesHandlerForBrowser(CefRefPtr<RequestRuleHolder> holder, CefRefPtr<CefBrowser> browser, CefRefPtr<CefRequest> request);
+// The key of a context's storage, which contexts that share storage share: its cache path, or `memoryKey` for a context that keeps its storage in memory, which has none. Call it on the UI thread.
+NSString *RequestRulesStorageKey(CefRefPtr<CefRequestContext> context, NSString *memoryKey);
+// The handler for a request that a worker without a tab sends from `initiator`, through a context whose storage key (`RequestRulesStorageKey`) is `storageKey`: the rules of the browsers of that storage whose main frame's document has the initiator's origin, when all of them have the same rules, or nullptr.
+CefRefPtr<CefResourceRequestHandler> RequestRulesHandlerForWorker(NSString *storageKey, const CefString &initiator);
+
 }  // namespace cef_bridge
 
 @interface ARCHCEFRequestContext () {
@@ -91,6 +119,8 @@ void ExtensionsBrowserWillClose(ARCHCEFBrowser *browser);
 - (void)whenReady:(dispatch_block_t)call;
 /// The context for browsers of this profile, or null without one.
 - (CefRefPtr<CefRequestContext>)cefContext;
+/// A key unique to this object, which its handler and its browsers' request rules use for its storage when the context keeps it in memory. It is made when the object is and never changes, so any thread may read it.
+- (NSString *)rulesMemoryKey;
 @end
 
 @interface ARCHCEFRequestContext (ExtensionRuntime)

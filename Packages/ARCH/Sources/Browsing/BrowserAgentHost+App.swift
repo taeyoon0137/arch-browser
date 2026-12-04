@@ -1,0 +1,349 @@
+// The app tools' browser side (docs/agents.md, Tools ▸ Arch's state): each change runs the session or window call that Arch's menus, buttons, and sidebar run for the user.
+// A page command that needs a window runs in the window that shows the tab, or selects the tab in a main window of its space or Persona first, as control_media does for picture in picture.
+import Agent
+import AppKit
+import ARCHEngine
+import Foundation
+import PDFKit
+import Plugins
+
+extension BrowserAgentHost: AgentAppHost {
+    public func appWindows() -> [AgentWindowInfo] {
+        session.windows.map { window in
+            AgentWindowInfo(id: window.id, kind: window.isPrivate ? "private" : window.kind == .small ? "small" : "main",
+                            personaID: window.isPrivate ? nil : window.personaID, spaceID: window.isPrivate ? nil : window.currentSpaceID,
+                            selectedTabID: window.selectedTabID, isSidebarVisible: window.isSidebarVisible)
+        }
+    }
+
+    public func spaceDetails(inPersona personaID: UUID) -> [AgentSpaceDetail] {
+        session.spaces(in: personaID).map { AgentSpaceDetail(id: $0.id, name: $0.name, tint: $0.tint.rawValue, icon: $0.symbol, home: $0.homeURL) }
+    }
+
+    public func remoteTabsState() -> String {
+        guard session.isSyncing else { return "syncOff" }
+        return session.showRemoteTabs ? "shown" : "hidden"
+    }
+
+    public func remoteTabGroups(inSpace spaceID: UUID) -> [AgentRemoteTabGroupInfo] {
+        guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return [] }
+        return session.remoteTabs(in: space).map { group in
+            AgentRemoteTabGroupInfo(id: group.id, device: group.deviceName, tabs: group.orderedTabs.map { ($0.title, $0.url) })
+        }
+    }
+
+    public func pluginCommands(inPersona personaID: UUID) -> [AgentPluginCommandInfo] {
+        guard session.personas.contains(where: { $0.id == personaID }) || session.hasPrivateSession(personaID) else { return [] }
+        let contributions = session.plugins(in: personaID).contributions
+        var places: [PluginCommandRef: [String]] = [:]
+        for (location, place) in [(PluginMenuLocation.pluginsMenu, "plugins_menu"), (.tabContextMenu, "tab_menu"), (.spaceMenu, "space_menu")] {
+            for section in contributions.menuSections(at: location) {
+                for entry in section.items where places[entry.command]?.contains(place) != true { places[entry.command, default: []].append(place) }
+            }
+        }
+        for item in contributions.sidebarItems {
+            guard case let .command(id) = item.item.action else { continue }
+            let ref = PluginCommandRef(plugin: item.plugin, command: id)
+            if places[ref]?.contains("sidebar") != true { places[ref, default: []].append("sidebar") }
+        }
+        return contributions.allCommands.map { command in
+            AgentPluginCommandInfo(plugin: command.plugin.rawValue, pluginName: command.pluginName, command: command.item.id, title: command.item.title,
+                                   takesArgument: command.item.takesArgument, places: (places[command.ref] ?? []) + ["palette"])
+        }
+    }
+
+    public func perform(_ command: AgentAppCommand) async -> AgentAppResult {
+        switch command {
+        // Windows
+        case let .openWindow(isPrivate, spaceID):
+            if isPrivate { return AgentAppResult(windowID: session.openPrivateWindow().id) }
+            let window = session.openWindow()
+            if let spaceID, window.currentSpaceID != spaceID { window.switchToSpace(spaceID) }
+            return AgentAppResult(windowID: window.id)
+        case .closeWindow(let id):
+            guard let window = session.windows.first(where: { $0.id == id }), let nsWindow = window.nsWindow else { return .failed("The window is not on the screen.") }
+            // The close button's path, so that a question about the window or a page that asks before leaving holds it as for the user.
+            nsWindow.performClose(nil)
+            return await gone({ !self.session.windows.contains { $0.id == id } }) ? .done
+                : .failed("The window is still open: a page that asks before leaving, or a question about the window, holds it until the user answers.")
+        case let .setSidebarShown(id, isShown):
+            guard let window = session.windows.first(where: { $0.id == id }), window.kind == .main else { return .failed("Only a main window has a sidebar.") }
+            if window.isSidebarVisible != isShown { window.toggleSidebar() }
+            return .done
+        // Personas
+        case .createPersona(let name):
+            return AgentAppResult(personaID: session.addPersona(named: name).id)
+        case let .renamePersona(id, name):
+            guard session.persona(withID: id) != nil else { return .failed("The Persona is gone.") }
+            session.renamePersona(id, to: name)
+            return .done
+        case .deletePersona(let id):
+            guard session.canDeletePersona(id) else { return .failed("The default Persona stays.") }
+            session.deletePersona(id)
+            return session.persona(withID: id) == nil ? .done : .failed("The Persona stayed.")
+        case let .mergePersona(id, targetID):
+            guard session.personaMergeTargets(for: id).contains(where: { $0.id == targetID }) else { return .failed("This Persona cannot merge into that one.") }
+            do {
+                try await session.mergePersona(id, into: targetID)
+            } catch {
+                return .failed(error.localizedDescription)
+            }
+            return session.persona(withID: id) == nil ? .done : .failed("The Persona stayed.")
+        // Spaces
+        case let .setSpaceStyle(id, tint, icon):
+            guard session.spaces.contains(where: { $0.id == id }) else { return .failed("The space is gone.") }
+            if let tint = tint.flatMap(SpaceTint.init(rawValue:)) { session.setTint(tint, ofSpace: id) }
+            if let icon { session.setSymbol(icon, ofSpace: id) }
+            return .done
+        case let .setSpaceHome(id, tabID):
+            guard session.spaces.contains(where: { $0.id == id }) else { return .failed("The space is gone.") }
+            guard let tabID else {
+                session.clearHome(ofSpace: id)
+                return .done
+            }
+            // Set Current Page as Home takes a web page only, as `BrowserWindowModel.canSetCurrentPageAsHome` does.
+            guard let tab = anyTab(tabID), !tab.isPrivate, let url = tab.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+                return .failed("Only a web page of a tab outside private windows can be a home page.")
+            }
+            session.updateSpace(id) { $0.homeURL = url }
+            return .done
+        case .goHome(let tabID):
+            guard let tab = anyTab(tabID), let window = window(selecting: tab) else { return .failed("No window can show the tab.") }
+            guard window.canGoHome else { return .failed("The tab's space has no home page, or something covers the page.") }
+            window.goHome()
+            return .done
+        case let .moveSpace(id, targetID):
+            guard let space = session.spaces.first(where: { $0.id == id }), let target = session.spaces.first(where: { $0.id == targetID }),
+                  space.resolvedPersonaID == target.resolvedPersonaID else { return .failed("A space moves only among its own Persona's spaces.") }
+            session.moveSpace(id, to: target)
+            return .done
+        case let .mergeSpace(id, targetID):
+            guard session.spaceMergeTargets(for: id).contains(where: { $0.id == targetID }) else { return .failed("This space cannot merge into that one.") }
+            session.mergeSpace(id, into: targetID)
+            return session.spaces.contains(where: { $0.id == id }) ? .failed("The space stayed.") : .done
+        // Tabs
+        case .duplicateTab(let id):
+            guard let tab = anyTab(id) else { return .failed("The tab is gone.") }
+            guard let copy = session.duplicateTab(tab) else { return .failed("A grid pinned tab's tab and a small window's tab have no row to duplicate.") }
+            return AgentAppResult(tabID: copy.id)
+        case let .renameTab(id, name):
+            guard anyTab(id) != nil else { return .failed("The tab is gone.") }
+            session.renameTab(id, to: name)
+            return .done
+        case let .savedPage(tabID, favoriteID, action):
+            return savedPage(tabID: tabID, favoriteID: favoriteID, action)
+        case .deletePinnedTab(let id):
+            guard let tab = anyTab(id), tab.isPinned, tab.spaceID != nil else { return .failed("Only a pinned tab of a space is deleted; close other tabs with close_sidebar_tab.") }
+            session.requestDeleteTab(tab)
+            return await gone({ self.anyTab(id) == nil }) ? .done
+                : .failed("The pinned tab stays: its page asks before leaving, and the user answers it in the tab.")
+        case let .page(id, command, percent):
+            guard let tab = anyTab(id) else { return .failed("The tab is gone.") }
+            return pageCommand(command, on: tab, percent: percent)
+        case let .savePage(id, destination, asPDF):
+            guard let tab = anyTab(id), tab.isLoaded else { return .failed("The tab has no page loaded.") }
+            guard !FileManager.default.fileExists(atPath: destination.path) else { return .failed("A file is already at \(destination.path).") }
+            guard asPDF else {
+                guard let url = tab.committedURL, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .failed("Only a web page is saved as a page.") }
+                session.savePageAs(tab, url: url, to: destination)
+                return .done
+            }
+            let rendered = await withCheckedContinuation { continuation in tab.webContents.createPDF { continuation.resume(returning: $0) } }
+            guard case .success(let data) = rendered, let document = PDFDocument(data: data) else { return .failed("The page could not be rendered as PDF.") }
+            return document.write(to: destination) ? .done : .failed("The PDF could not be saved at \(destination.path).")
+        case .closeOtherTabs(let id):
+            guard let tab = anyTab(id), tab.spaceID != nil, let window = window(selecting: tab), window.selectedTab === tab else { return .failed("No window can show the tab.") }
+            window.closeOtherTabs()
+            return .done
+        case .moveTabOutOfFolder(let id):
+            guard let tab = anyTab(id), tab.folderID != nil else { return .failed("The tab is in no folder.") }
+            session.moveOutOfFolder(tab)
+            return .done
+        case let .keepAgentTabs(ownerID, spaceIDs):
+            let folders = session.folders.filter { $0.agentSessionID == ownerID && spaceIDs.contains($0.spaceID) }
+            guard !folders.isEmpty else { return .failed("That session has no agent folder in the tab range.") }
+            folders.forEach { session.keepTabs(ofFolder: $0.id) }
+            return .done
+        case let .smallWindow(id, action, spaceID):
+            guard let window = session.windows.first(where: { $0.id == id }), window.kind == .small, !window.isPrivate else { return .failed("The small window is gone.") }
+            switch action {
+            case .openInMainWindow:
+                session.moveToMainWindow(window)
+            case .alwaysOpenInRegularWindow:
+                guard RegularWindowSites.host(from: window.selectedTab?.url) != nil, !window.isSelectedPageCovered else { return .failed("The small window shows no site to remember.") }
+                session.alwaysOpenSmallWindowSiteInRegularWindow(window)
+            case .moveToSpace:
+                guard let spaceID, session.spaces.contains(where: { $0.id == spaceID }) else { return .failed("The space is gone.") }
+                session.moveSmallWindow(window, toSpace: spaceID)
+            }
+            return .done
+        case let .mediaTrack(id, next):
+            guard let tab = anyTab(id), tab.isLoaded else { return .failed("The tab has no page loaded.") }
+            if next { tab.webContents.mediaSession.nextTrack() } else { tab.webContents.mediaSession.previousTrack() }
+            return .done
+        case let .openLink(url, spaceID, smallWindow, allowedSpaceIDs, fallbackSpaceID):
+            var destination = spaceID
+            // Where Arch would open the link: a site rule's space, or the front main window's. One outside the tab range gives way to the session's space.
+            if destination == nil, let allowedSpaceIDs, let base = session.lastMainWindow?.currentSpace ?? session.spaces.first {
+                let routed = session.destination(forOpening: base, url: url)?.space.id ?? base.id
+                if !allowedSpaceIDs.contains(routed) { destination = fallbackSpaceID }
+            }
+            let window = session.openExternalLink(url, prefersSmallWindow: smallWindow, destinationSpaceID: destination)
+            return AgentAppResult(windowID: window.id, tabID: window.selectedTab?.id)
+        // Pinned tabs of the grid
+        case .openFavorite(let id):
+            guard let favorite = session.favorites.first(where: { $0.id == id }) else { return .failed("The pinned tab is gone.") }
+            let personaID = favorite.resolvedPersonaID
+            let window = session.windows.first { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID } ?? session.regularWindow(in: session.preferredSpace(in: personaID).id)
+            window.openFavorite(favorite)
+            window.nsWindow?.makeKeyAndOrderFront(nil)
+            return AgentAppResult(windowID: window.id, tabID: session.favoriteTabs[id]?.id)
+        case let .editFavorite(id, name, address):
+            guard session.editFavorite(id, name: name, address: address) else { return .failed("That is no address, or another pinned tab of the Persona has it.") }
+            return .done
+        case .closeFavorite(let id):
+            guard let favorite = session.favorites.first(where: { $0.id == id }) else { return .failed("The pinned tab is gone.") }
+            guard session.hasTab(favorite) else { return .failed("The pinned tab has no page open.") }
+            session.closeFavorite(favorite)
+            return .done
+        case let .favoriteToTab(id, spaceID, pinned):
+            guard let favorite = session.favorites.first(where: { $0.id == id }), let space = session.spaces.first(where: { $0.id == spaceID }) else { return .failed("The pinned tab or the space is gone.") }
+            guard let tab = session.moveFavoriteToTab(favorite, in: space, pinned: pinned) else { return .failed("The space belongs to another Persona.") }
+            return AgentAppResult(tabID: tab.id)
+        // Folders
+        case let .setFolderColor(id, color):
+            guard session.folders.contains(where: { $0.id == id && $0.agentSessionID == nil }) else { return .failed("The folder is gone.") }
+            session.setTint(color.flatMap(SpaceTint.init(rawValue:)), ofFolder: id)
+            return .done
+        case .moveFolderOut(let id):
+            guard let folder = session.folders.first(where: { $0.id == id && $0.agentSessionID == nil }), folder.parentID != nil else { return .failed("The folder is at the top level already.") }
+            session.moveFolderOut(id)
+            return session.folders.first(where: { $0.id == id })?.parentID != folder.parentID ? .done : .failed("The folder stayed.")
+        case let .placeFolder(id, beforeID, pinned):
+            guard let folder = session.folders.first(where: { $0.id == id && $0.agentSessionID == nil }) else { return .failed("The folder is gone.") }
+            let target: FolderTree.DropTarget
+            if let beforeID {
+                guard let next = session.folders.first(where: { $0.id == beforeID && $0.spaceID == folder.spaceID }) else { return .failed("The other folder is not in the same space.") }
+                target = .between(parentID: next.parentID, beforeID: next.id, pinned: next.isPinned == folder.isPinned ? nil : next.isPinned)
+            } else {
+                target = .between(parentID: nil, beforeID: nil, pinned: pinned == folder.isPinned ? nil : pinned)
+            }
+            guard session.folderTree.canMoveFolder(id, to: target) else { return .failed("The folder cannot go there: it is there already, would go into itself, or would nest past four levels.") }
+            session.moveFolder(id, to: target)
+            return .done
+        // Remote tabs
+        case .setRemoteTabsShown(let isShown):
+            session.showRemoteTabs = isShown
+            return .done
+        case let .openRemoteTab(spaceID, groupID, index):
+            guard let space = session.spaces.first(where: { $0.id == spaceID }), let group = session.remoteTabs(in: space).first(where: { $0.id == groupID }),
+                  group.orderedTabs.indices.contains(index), let tab = session.openRemoteTab(group.orderedTabs[index], from: group) else { return .failed("The tab from the other Mac is gone.") }
+            return AgentAppResult(tabID: tab.id)
+        // Plugin commands
+        case let .runPluginCommand(plugin, commandID, personaID, tabID, spaceID, argument):
+            guard let ref = session.plugins(in: personaID).contributions.allCommands.first(where: { $0.plugin.rawValue == plugin && $0.item.id == commandID })?.ref else {
+                return .failed("The command is gone.")
+            }
+            if let tabID {
+                guard let tab = anyTab(tabID) else { return .failed("The tab is gone.") }
+                guard let window = session.windows.first(where: { $0.shows(tab) }) ?? window(selecting: tab) else { return .failed("No window can show the tab.") }
+                window.runPluginCommand(ref, onTab: tab)
+            } else if let spaceID {
+                guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return .failed("The space is gone.") }
+                let window = session.windows.first { $0.kind == .main && !$0.isPrivate && $0.currentSpaceID == spaceID } ?? session.regularWindow(in: spaceID)
+                window.runPluginCommand(ref, inSpace: space)
+            } else {
+                let window = session.windows.first { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID } ?? session.regularWindow(in: session.preferredSpace(in: personaID).id)
+                window.runPluginCommand(ref, source: .palette, argument: argument)
+            }
+            return .done
+        }
+    }
+
+    // MARK: Helpers
+
+    /// Whether a close the user's path asked for happened within a few seconds; a page's leave question or a window's card holds it until the user answers.
+    private func gone(_ isGone: @escaping @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<30 {
+            if isGone() { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return isGone()
+    }
+
+    public func personaID(ofTab id: UUID) -> UUID? {
+        anyTab(id).map { $0.privateSessionID ?? $0.personaID }
+    }
+
+    /// A tab of a space, a grid pinned tab's tab, or a private window's tab.
+    private func anyTab(_ id: UUID) -> Tab? {
+        session.allTabs.first { $0.id == id }
+    }
+
+    /// The window that selects the tab: one that shows it already, or a main window of its space or Persona that selects it now.
+    private func window(selecting tab: Tab) -> BrowserWindowModel? {
+        if let window = session.windows.first(where: { $0.selectedTabID == tab.id }) { return window }
+        let candidates = session.windows.filter { $0.privateSessionID == tab.privateSessionID && ($0.kind == .main || $0.shows(tab)) }
+        guard let window = candidates.first(where: { $0.shows(tab) }) ?? candidates.first(where: { tab.spaceID != nil && $0.currentSpaceID == tab.spaceID })
+                ?? candidates.first(where: { $0.personaID == tab.personaID }) ?? (tab.isPrivate ? nil : session.lastMainWindow) else { return nil }
+        window.selectTab(tab.id)
+        return window.selectedTab === tab ? window : nil
+    }
+
+    private func pageCommand(_ command: AgentPageCommand, on tab: Tab, percent: Int?) -> AgentAppResult {
+        switch command {
+        case .zoomIn, .zoomOut, .zoomReset, .setZoom:
+            let current = tab.webContents.zoomFactor
+            let factor: Double? = switch command {
+            case .zoomIn: BrowserWindowModel.zoomFactor(after: current, zoomingIn: true)
+            case .zoomOut: BrowserWindowModel.zoomFactor(after: current, zoomingIn: false)
+            case .setZoom: percent.map { Double($0) / 100 }
+            default: 1
+            }
+            guard let factor else { return .failed("The zoom is at its limit.") }
+            session.setZoom(factor, of: tab)
+            session.windows.first { $0.shows(tab) }?.zoomIndicator.show(factor, for: tab.id)
+            return .done
+        default: break
+        }
+        guard let window = window(selecting: tab) else { return .failed("No window can show the tab.") }
+        guard !window.isSelectedPageCovered else { return .failed("A preview or an internal page covers the tab's page.") }
+        switch command {
+        case .stop: window.stopLoading()
+        case .reload: window.reload(.normal)
+        case .hardReload: window.reload(.ignoringCache)
+        case .emptyCacheAndReload: window.reload(.emptyingCache)
+        case .toggleDeveloperTools:
+            guard window.canShowDeveloperTools else { return .failed("The tab's engine offers no developer tools for it.") }
+            window.toggleDeveloperTools()
+        case .print:
+            guard window.canPrint else { return .failed("The window cannot print now: a card, a prompt, or another PDF is in the way.") }
+            window.printPage()
+        default: break
+        }
+        return .done
+    }
+
+    private func savedPage(tabID: UUID?, favoriteID: UUID?, _ action: AgentSavedPageAction) -> AgentAppResult {
+        let tab: Tab
+        if let favoriteID {
+            guard let open = session.favoriteTabs[favoriteID] else { return .failed("The pinned tab has no page open; open it with open_favorite.") }
+            tab = open
+        } else {
+            guard let tabID, let found = anyTab(tabID) else { return .failed("The tab is gone.") }
+            tab = found
+        }
+        switch action {
+        case .goBack:
+            guard session.isOffSavedPage(tab) else { return .failed("The tab shows its saved page already, or has none.") }
+            session.goBackToSavedPage(tab)
+        case .useCurrentPage:
+            guard session.canUseCurrentPageAsSavedPage(tab) else { return .failed("The tab is no pinned tab, has no address, or another pinned tab of the Persona has it.") }
+            session.useCurrentPageAsSavedPage(tab)
+        case .setAddress(let text):
+            guard tab.isPinned else { return .failed("Only a pinned tab of a space has a saved address; a grid pinned tab changes with edit_favorite.") }
+            guard tab.setSavedAddress(fromInput: text) else { return .failed("That is no address.") }
+        }
+        return .done
+    }
+}

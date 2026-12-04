@@ -451,18 +451,69 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     }
     /// The helper's renderer runs the script in the page's world and replies with its result, which CEF's `ExecuteJavaScript` cannot return and the DevTools protocol would return only by attaching a debugger. The page's scripts can change what the script sees there, which changes only the page's own text. Chromium's own pages, such as the error page it shows in place of a page that failed to load, are unreadable.
     public func readableContent(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {
+        readableContent(limit: limit, includingEnginePages: false, completion: completion)
+    }
+    /// Reads Chromium's own pages too, such as `chrome://version`, except the error page it shows in place of a page that failed to load.
+    public func readableContentIncludingEnginePages(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {
+        readableContent(limit: limit, includingEnginePages: true, completion: completion)
+    }
+    private func readableContent(limit: Int, includingEnginePages: Bool, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {
         guard let browser else { return completion(.failure(EngineReadableContentError.unreadable)) }
         browser.evaluateScript("(\(EngineReadableContent.script))(\(limit))") { result in
             completion(Result {
                 let content = try EngineReadableContent(scriptResult: result)
-                guard !Self.internalSchemes.contains(content.url.scheme?.lowercased() ?? "") else { throw EngineReadableContentError.unreadable }
+                guard Self.readsContent(at: content.url, includingEnginePages: includingEnginePages) else { throw EngineReadableContentError.unreadable }
                 return content
             })
         }
     }
+    /// Whether a read keeps the text of the page at `url`: every page but Chromium's own, which only a read including them keeps, and never its error page.
+    static func readsContent(at url: URL, includingEnginePages: Bool) -> Bool {
+        let scheme = url.scheme?.lowercased() ?? ""
+        guard internalSchemes.contains(scheme) else { return true }
+        return includingEnginePages && scheme != "chrome-error"
+    }
     public func setPageScripts(_ scripts: [EnginePageScript]) {
         pageScripts = scripts
         browser?.setPageScripts(Self.bridgeScripts(scripts))
+    }
+    /// The browser process applies the rules before each request leaves, so they reach every document from its start, also the first one in a new renderer process, every kind of request, and the requests of the page's service workers.
+    public var appliesRequestRules: Bool { true }
+    public func setRequestRules(_ rules: [EngineRequestRule]) {
+        browser?.setRequestRules(rules.compactMap(Self.bridgeRule))
+    }
+    public func requestRecords(clearing: Bool) -> [EngineRequestRecord] {
+        (browser?.requestRecords(clearing: clearing) ?? []).map {
+            EngineRequestRecord(url: $0.url, method: $0.method, resourceType: $0.resourceType, rules: $0.rules, date: $0.date, blocked: $0.blocked, mocked: $0.mocked,
+                                fromWorker: $0.fromWorker, redirectedTo: $0.redirectedTo, status: $0.status == 0 ? nil : $0.status, requestHeaders: $0.requestHeaders,
+                                responseHeaders: $0.responseHeaders, requestBody: $0.requestBody, responseBody: $0.responseBody, error: $0.error)
+        }
+    }
+    /// The bridge's form of a rule, or nil when its filter is not a regular expression.
+    static func bridgeRule(_ rule: EngineRequestRule) -> ARCHCEFRequestRule? {
+        guard let pattern = try? NSRegularExpression(pattern: rule.urlFilter, options: [.caseInsensitive]) else { return nil }
+        let action: ARCHCEFRequestAction = switch rule.action {
+        case .observe: .observe
+        case .block: .block
+        case .redirect: .redirect
+        case .mock: .mock
+        case .modify: .modify
+        }
+        let bridged = ARCHCEFRequestRule(identifier: rule.id, pattern: pattern, site: rule.site, methods: rule.methods, action: action)
+        switch rule.action {
+        case .observe(let bodies): bridged.recordsBodies = bodies
+        case .block: break
+        case .redirect(let target): bridged.redirectURL = target
+        case .mock(let status, let headers, let body):
+            bridged.mockStatus = status
+            bridged.headers = headers
+            bridged.body = body
+        case .modify(let set, let remove, let body):
+            bridged.headers = set
+            bridged.removedHeaders = remove
+            bridged.body = body
+        }
+        return bridged
     }
     /// The helper's renderer calls the function in the page's world, where every world's scripts run, and replies with its result, which CEF's `ExecuteJavaScript` cannot return.
     public func executeJavaScript(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {
@@ -1024,6 +1075,53 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
 
     public func cefBrowserDidEndPasskeyRequest() {
         uiDelegate?.webContentsDidEndPasskeyRequest(self)
+    }
+
+    /// Shows a step of the page's federated sign-in request (FedCM) in Arch's card. Without a UI delegate, or when the delegate declines the step, the request ends with an error.
+    public func cefBrowserShowSignInStep(_ step: ARCHCEFSignInStep) -> Bool {
+        guard let uiDelegate else { return false }
+        return uiDelegate.webContents(self, showSignInStep: Self.signInStep(step)) { answer in
+            switch answer {
+            case let .selectAccount(index): step.selectAccount(at: index)
+            case let .signIn(provider): step.signInToProvider(at: provider)
+            case .showErrorDetails: step.showErrorDetails()
+            case .cancel: step.cancel()
+            case .dismiss: step.dismiss()
+            }
+        }
+    }
+
+    public func cefBrowserDidEndSignInRequest() {
+        uiDelegate?.webContentsDidEndSignInRequest(self)
+    }
+
+    /// The identity provider's page of a federated sign-in request opens as a popup of this page, in its profile and with its page scripts, which the UI delegate adopts as it does a page's own popup. The bridge hands its browser to Chromium, which loads the page there and closes it when the request does. Without a UI delegate, none opens.
+    public func cefBrowserOpenSignInPopup(atURL url: String, completion: @escaping (ARCHCEFBrowser?) -> Void) -> Bool {
+        guard let uiDelegate else { return false }
+        let popup = ChromiumWebContents(context: context, requestContext: requestContext, configuration: EngineWebContentsConfiguration(initialURL: nil, pageScripts: pageScripts))
+        uiDelegate.webContents(self, didCreateNewWebContents: popup, targetURL: URL(engineString: url), disposition: .newPopup, isUserInitiatedLink: false)
+        completion(popup.browser)
+        return true
+    }
+
+    static func signInStep(_ step: ARCHCEFSignInStep) -> EngineSignInStep {
+        let kind: EngineSignInStep.Kind = switch step.kind {
+        case .accounts: .accounts
+        case .loading: .loading
+        case .verifying: .verifying
+        case .signedOut: .signedOut
+        default: .error
+        }
+        let context: EngineSignInStep.Context = switch step.context {
+        case .signUp: .signUp
+        case .use: .use
+        case .continue: .continue
+        default: .signIn
+        }
+        return EngineSignInStep(kind: kind, isActiveMode: step.isActiveMode, relyingParty: step.relyingParty, context: context,
+                                accounts: step.accounts.map { .init(name: $0.name, identifier: $0.identifier, picture: $0.picture, isReturning: $0.isReturning, provider: $0.providerIndex) },
+                                providers: step.providers.map { .init(name: $0.name, icon: $0.icon, canSignIn: $0.canSignIn) },
+                                errorCode: step.errorCode, hasErrorDetails: step.hasErrorDetails)
     }
 
     static func passkeyStep(_ step: ARCHCEFPasskeyStep) -> EnginePasskeyStep {

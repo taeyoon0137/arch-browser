@@ -76,7 +76,7 @@ public struct HookInvocation: Sendable {
     public var run: UUID
     /// The event's Persona, used as the default place for new tabs.
     public var personaID: UUID
-    /// The event in the hook's script view: addresses and download details with `tabs`, nothing from a site excluded from AI for a hook with `agent`.
+    /// The event in the hook's script view: addresses and download details with `tabs`, from any site, one excluded from AI included.
     public var event: BrowserEventScriptView
     /// What the run's actions carry: the run, and the triggering event's hook chain followed by the hook (Loop protection).
     public var cause: BrowserEventCause
@@ -272,6 +272,8 @@ public final class HookRegistry: ObservableObject {
     private let store: HookStore
     private let ai: AIService
     private let scheduler: AIHookScheduler
+    /// The latest load of `hooks.json`, which `waitUntilIdle()` waits for.
+    private var loading: Task<Void, Never>?
     private let host: any HookBrowserHost
     private let javaScript: any HookScriptRunning
     private let shell: any HookScriptRunning
@@ -332,7 +334,7 @@ public final class HookRegistry: ObservableObject {
         scheduler.$pausedOwners
             .sink { [weak self] owners in MainActor.assumeIsolated { self?.schedulerPausesDidChange(owners) } }
             .store(in: &cancellables)
-        Task { await load() }
+        loading = Task { await load() }
     }
 
     // MARK: Loading and saving
@@ -340,7 +342,13 @@ public final class HookRegistry: ObservableObject {
     /// Settings' Try Again after the Keychain did not give the key.
     public func retryLoading() {
         guard !isReady else { return }
-        Task { await load() }
+        loading = Task { await load() }
+    }
+
+    /// Waits until the latest load of `hooks.json` has ended and the steps posted so far have run, so that a test waits for the work instead of for a time to pass.
+    func waitUntilIdle() async {
+        await loading?.value
+        await scheduler.waitUntilIdle()
     }
 
     /// Loads saved hooks and run summaries, registers AI features, and reconciles current settings.
@@ -474,6 +482,16 @@ public final class HookRegistry: ObservableObject {
         guard hook.script.isShell else { return }
         guard allowsShellScripts else { throw HookRegistryError.shellScriptsOff }
         if let problem = HookShellScript.problem(in: script) { throw HookRegistryError.invalidScript(problem) }
+    }
+
+    /// The paused shell hooks that turning Allow Shell Scripts on resumes: those it paused, which no other reason holds.
+    public var shellHooksWaitingForShellScripts: Int {
+        hooks.filter { hook in
+            guard hook.state == .paused(.shellScriptsOff) else { return false }
+            // As `mayResume(_:from:)` decides once the switch is on: a hook with no place left stays paused.
+            if case .places(let places) = hook.filter.scope, places.isEmpty { return false }
+            return true
+        }.count
     }
 
     /// Allow Shell Scripts: turning it off stops every shell hook's runs and pauses each active one with `shellScriptsOff`; turning it on resumes the shell hooks it paused.
@@ -674,7 +692,7 @@ public final class HookRegistry: ObservableObject {
         ai.register(AIFeature(id: id, name: hook.name,
                               summary: readsPages ? localized("Runs an agent for this hook with the titles, addresses, and text of the tabs it reaches.")
                                                   : localized("Runs an agent for this hook with the titles and addresses of the tabs it reaches."),
-                              trigger: .automatic, data: AIDataScope(kinds: [.page], pageTextLimit: readsPages ? nil : 0), requirements: [.agent], routing: .perRequest))
+                              trigger: .automatic, data: AIDataScope(kinds: [.page], pageTextLimit: readsPages ? nil : 0, keepsToAISites: false), requirements: [.agent], routing: .perRequest))
     }
 
     // MARK: Places, scripts, providers, and the scheduler's pauses
@@ -801,8 +819,6 @@ public final class HookRegistry: ObservableObject {
         for (index, hook) in hooks.enumerated() where hook.state == .active && hook.trigger.kind == event.kind {
             guard filter(hook.filter, in: event.personaID).matches(event), programAllows(hook, event: event),
                   hook.trigger.matches(event, previousDocument: previousDocument, carriesFirstLoad: carryOvers.contains(hook.id)) else { continue }
-            // A hook that may reach a model, or an outside program's hook, gets nothing from a site excluded from AI, which its log therefore does not name either.
-            if hook.keepsToAISites, !event.urls.allSatisfy(ai.settings.allowsAI(on:)) { continue }
             if !mayRunProgramHook(hook) { continue }
             // A hook never runs for its own run's effect, or for an effect of a chain it is already in; a chain of other hooks runs at any length.
             if (event.cause?.hookChain ?? []).contains(hook.id) {
@@ -859,7 +875,6 @@ public final class HookRegistry: ObservableObject {
                 return decline(run, .documentChanged)
             }
         }
-        if hook.keepsToAISites, !event.urls.allSatisfy(ai.settings.allowsAI(on:)) { return decline(run, .excludedSite) }
         return true
     }
 
@@ -882,7 +897,7 @@ public final class HookRegistry: ObservableObject {
             run.outcome = .failed(code: "scriptChanged", message: localized("Its script changed outside Arch."))
             return
         }
-        guard let invocation = invocation(for: current, run: run, script: script, deadline: deadline, applying: true, requestDidEnd: requestDidEnd) else { return }
+        let invocation = self.invocation(for: current, run: run, script: script, deadline: deadline, applying: true, requestDidEnd: requestDidEnd)
         let runner = runner(for: current)
         let outcome = await perform(invocation, run: run, on: runner)
         run.errorOutput = runner.takeErrorOutput(of: run.id)
@@ -913,13 +928,11 @@ public final class HookRegistry: ObservableObject {
         }
     }
 
-    /// The run's invocation, or nil when the event no longer reaches the hook in its script view.
+    /// The run's invocation, with the event in the hook's script view, which every event reaches, from any site (hook decision 14).
     private func invocation(for hook: Hook, run: HookRun, script: Data, deadline: ContinuousClock.Instant, applying: Bool,
-                            requestDidEnd: @escaping @MainActor @Sendable ((any Error)?) -> Void) -> HookInvocation? {
+                            requestDidEnd: @escaping @MainActor @Sendable ((any Error)?) -> Void) -> HookInvocation {
         let event = run.event
-        let settings = ai.settings
-        let access = BrowserEventScriptAccess.hook(tabs: hook.grant.permissions.contains(.tabs), allowsAI: hook.keepsToAISites ? { settings.allowsAI(on: $0) } : nil)
-        guard let view = event.view(access) else { return nil }
+        let view = event.view(.hook(tabs: hook.grant.permissions.contains(.tabs)))
         // A close's own tab is gone, and a test treats it as closed.
         let closedID = event.kind == .tabClosed ? event.subject : nil
         let personas = run.isPrivate ? [event.personaID] : host.places.map(\.id)
@@ -1069,9 +1082,7 @@ public final class HookRegistry: ObservableObject {
         guard let event = Self.testEvent(for: hook.trigger, tab: tab) else { return .notRun(localized("A test on a tab cannot stand in for a finished download.")) }
         let run = HookRun(hookID: id, event: event, closedTab: hook.trigger.kind == .tabClosed ? host.closingTab(tabID) : nil, isTest: true, isPrivate: isPrivate)
         let deadline = ContinuousClock.now + hook.timing.timeout
-        guard var invocation = invocation(for: hook, run: run, script: script, deadline: deadline, applying: applying, requestDidEnd: { _ in }) else {
-            return .notRun(localized("This hook gets no events from this site, since the site is excluded from AI."))
-        }
+        var invocation = self.invocation(for: hook, run: run, script: script, deadline: deadline, applying: applying, requestDidEnd: { _ in })
         if draftOwner[id] != nil, !store.hasFile, store.trustsCurrentProviders {
             invocation.knownProviders = Dictionary(ai.settings.providers.map { ($0.id, HookKnownProvider($0).destination) }, uniquingKeysWith: { first, _ in first })
         }
@@ -1226,7 +1237,7 @@ extension HookDayCount {
 final class HookRun {
     /// Why the registry's own checks declined the run after its delay.
     enum Decline {
-        case inactive, dailyLimit, subjectGone, documentChanged, excludedSite
+        case inactive, dailyLimit, subjectGone, documentChanged
     }
 
     let id = UUID()
@@ -1268,11 +1279,6 @@ extension HookOrigin {
         if case .outsideClient(let key, _) = self { return key }
         return nil
     }
-}
-
-extension Hook {
-    /// Whether site exclusions keep events from the hook (hook decision 14): it may reach a model, or an outside program added it.
-    var keepsToAISites: Bool { usesAgent || origin.programKey != nil }
 }
 
 extension HookRegistry: AgentHookRegistrar {

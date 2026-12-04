@@ -4,13 +4,13 @@ import Foundation
 /// Hosts whose links from other apps skip small windows. This preference stays on this Mac.
 ///
 /// An entry is a host, which matches itself, with `www.` and its `SiteEquivalents` group, or `*.` and a host, which also matches its subdomains. Lists saved before entries could name subdomains covered them, so the first launch with this build rewrites each such host as `*.` and the host once (`exactHostsKey`).
-struct RegularWindowSites {
+public struct RegularWindowSites {
     static let defaultsKey = "ARCHRegularWindowSites"
     /// Set once the saved list uses `*.` for the entries that cover subdomains.
     static let exactHostsKey = "ARCHRegularWindowSitesExactHosts"
-    private(set) var hosts: [String]
+    public private(set) var hosts: [String]
 
-    init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard) {
         hosts = []
         let saved = defaults.stringArray(forKey: Self.defaultsKey) ?? []
         let isFromEarlierBuild = !defaults.bool(forKey: Self.exactHostsKey)
@@ -25,15 +25,15 @@ struct RegularWindowSites {
     }
 
     @discardableResult
-    mutating func add(_ text: String) -> Bool {
+    public mutating func add(_ text: String) -> Bool {
         guard let host = Self.host(parsing: text), !hosts.contains(host) else { return false }
         hosts.append(host)
         return true
     }
 
-    mutating func remove(_ host: String) { hosts.removeAll { $0 == host } }
+    public mutating func remove(_ host: String) { hosts.removeAll { $0 == host } }
 
-    func save(in defaults: UserDefaults = .standard) { defaults.set(hosts, forKey: Self.defaultsKey) }
+    public func save(in defaults: UserDefaults = .standard) { defaults.set(hosts, forKey: Self.defaultsKey) }
 
     func contains(_ url: URL) -> Bool {
         guard let host = Self.host(from: url) else { return false }
@@ -61,7 +61,7 @@ struct RegularWindowSites {
     }
 
     /// The entry that `text` names: its host, or `*.` and its host when the text starts with `*.`, which an IP address or `localhost` drops since they have no subdomains.
-    static func host(parsing text: String) -> String? {
+    public static func host(parsing text: String) -> String? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let includesSubdomains = text.hasPrefix("*.")
         if includesSubdomains { text.removeFirst(2) }

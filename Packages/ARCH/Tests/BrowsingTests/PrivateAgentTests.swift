@@ -129,7 +129,7 @@ import Testing
             let context = window.agentComposerContext(text: "Compare prices")
             #expect(context.privateSessionID == privateID && context.personaID == privateID && context.spaceID == privateID)
             #expect(context.place == AgentService.privateWindowPlace && context.tab?.id == tab.id)
-            #expect(context.sessionStart(task: "Compare prices", mode: .readOnly, allowsAI: { _ in true }).privateSessionID == privateID)
+            #expect(context.sessionStart(task: "Compare prices", mode: .readOnly).privateSessionID == privateID)
 
             window.showAgentComposer(text: "Compare prices")
             guard case .composer(let shown)? = window.agentPanel else {

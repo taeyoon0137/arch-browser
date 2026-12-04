@@ -149,6 +149,11 @@ public final class AISettingsStore: ObservableObject {
         removeRouteModels { $0.provider == id }
     }
 
+    /// The provider's key as the Keychain keeps it, nil for none, read as a request to the provider reads it; the agent's keychain tools read it here.
+    public func key(for provider: AIProviderID) async throws -> String? {
+        try await keys.key(for: provider)
+    }
+
     /// Writes the key to the Keychain and sets the provider's `hasKey`.
     public func setKey(_ key: String, for provider: AIProviderID) async throws {
         guard let configuration = providers.first(where: { $0.id == provider }), case .http = configuration.kind else { return }

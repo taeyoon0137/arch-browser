@@ -279,15 +279,14 @@ import Testing
     }
 
     /// Without `--json`, an event's line shows its time, kind, tab handle or watch ID, address or site, engine, and tab kind.
-    /// An excluded site shows neither address nor site.
     @Test func eventLines() throws {
         let event: AgentJSON = ["seq": 812, "kind": "pageLoaded", "date": "2026-11-14T09:30:12Z",
                                 "tab": ["watch": "w4", "space": "s1", "kind": "open", "engine": "chromium", "site": "example.org"], "isRestore": false, "isFirstLoadAfterOpen": true]
         #expect(AgentEventLine.text(for: event, timeZone: TimeZone(identifier: "UTC")!) == "09:30:12 pageLoaded w4 example.org (chromium, open)")
         let switched: AgentJSON = ["seq": 813, "kind": "spaceSwitched", "date": "2026-11-14T09:31:02Z", "window": "win1", "to": ["otherPersona": true], "from": ["space": "s1"]]
         #expect(AgentEventLine.text(for: switched, timeZone: TimeZone(identifier: "UTC")!) == "09:31:02 spaceSwitched win1 s1 \u{2192} another Persona")
-        let excluded: AgentJSON = ["seq": 814, "kind": "addressChanged", "tab": ["handle": "t2", "kind": "agent", "engine": "webkit", "excluded": true], "byThisClient": true]
-        #expect(AgentEventLine.text(for: excluded) == "addressChanged t2 (excluded site) (webkit, agent) [this client]")
+        let agentTab: AgentJSON = ["seq": 814, "kind": "addressChanged", "tab": ["handle": "t2", "kind": "agent", "engine": "webkit", "site": "excluded.example"], "byThisClient": true]
+        #expect(AgentEventLine.text(for: agentTab) == "addressChanged t2 excluded.example (webkit, agent) [this client]")
         #expect(AgentToolCatalog.tool(named: "watch_events")?.toolClass == .reads)
         #expect(!AgentToolCatalog.tools.contains { $0.name == "watch_events" })
     }

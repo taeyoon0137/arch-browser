@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -294,15 +295,43 @@ namespace {
 // Passes a service worker's request for a new tab, which `clients.openWindow()` makes after a click on its notification, to its context object. CEF calls it on the UI thread, which is the main thread, with the handler of a context that shares the worker's storage.
 class TabRequestHandler : public CefRequestContextHandler {
   public:
-    explicit TabRequestHandler(ARCHCEFRequestContext *owner) : owner_(owner) {}
+    explicit TabRequestHandler(ARCHCEFRequestContext *owner) : owner_(owner), memoryKey_([owner rulesMemoryKey]) {}
 
     bool OnOpenTab(CefRefPtr<CefRequestContext> request_context, const CefString &url, CefRefPtr<CefOpenTabCallback> callback) override {
         ARCHCEFRequestContext *owner = owner_;
         return owner && [owner handleOpenTabWithURL:ToNSString(url) callback:callback];
     }
 
+    // CEF calls it on the UI thread once the context has initialized, so its storage key is read there and the IO thread reads only the key.
+    void OnRequestContextInitialized(CefRefPtr<CefRequestContext> request_context) override {
+        NSString *key = RequestRulesStorageKey(request_context, memoryKey_);
+        std::lock_guard<std::mutex> lock(storageKeyMutex_);
+        storageKey_ = key;
+    }
+
+    // CEF asks the context's handler for a request only when no browser's handler took it, as for a request that a service worker or another worker without a tab sends. Such a request follows the request rules of the browsers that share the context's storage and show the worker's origin (`RequestRulesHandlerForWorker`). CEF calls this on the IO thread.
+    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request,
+                                                                   bool is_navigation, bool is_download, const CefString &request_initiator,
+                                                                   bool &disable_default_handling) override {
+        if (browser) {
+            return nullptr;
+        }
+        NSString *key;
+        {
+            std::lock_guard<std::mutex> lock(storageKeyMutex_);
+            key = storageKey_;
+        }
+        return key ? RequestRulesHandlerForWorker(key, request_initiator) : nullptr;
+    }
+
   protected:
     __weak ARCHCEFRequestContext *owner_;
+
+  private:
+    /// The owner's key for storage in memory, read on the main thread when the handler is made.
+    NSString *memoryKey_;
+    std::mutex storageKeyMutex_;
+    NSString *storageKey_ = nil;
 };
 
 // The handler of the context that shares the global context's storage, which has no handler of its own.
@@ -319,7 +348,10 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
   public:
     explicit ContextReadiness(ARCHCEFRequestContext *owner) : TabRequestHandler(owner) {}
 
-    void OnRequestContextInitialized(CefRefPtr<CefRequestContext> request_context) override { Arrive(); }
+    void OnRequestContextInitialized(CefRefPtr<CefRequestContext> request_context) override {
+        TabRequestHandler::OnRequestContextInitialized(request_context);
+        Arrive();
+    }
 
     // The cookie manager calls it once its storage has initialized.
     void OnComplete() override { Arrive(); }
@@ -343,6 +375,8 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
     /// For the global context, a context that shares its storage with a handler, which CEF asks for the storage's service workers.
     CefRefPtr<CefRequestContext> _handlerContext;
     CefRefPtr<CefCookieManager> _cookieManager;
+    /// The key for the context's storage in memory (`rulesMemoryKey`), made in `initWithoutContext`, which every initializer calls, and never changed.
+    NSString *_rulesMemoryKey;
     /// The calls made before Chromium reported the context and its cookie store initialized, oldest first. Nil once calls run at once.
     NSMutableArray<dispatch_block_t> *_waitingCalls;
 }
@@ -357,6 +391,8 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
 - (instancetype)initWithoutContext {
     self = [super init];
     if (self) {
+        // Made once here and only read afterwards, so any thread may read it.
+        _rulesMemoryKey = [@"memory:" stringByAppendingString:NSUUID.UUID.UUIDString];
         [gRequestContexts addObject:self];
     }
     return self;
@@ -444,6 +480,10 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
 
 - (CefRefPtr<CefRequestContext>)cefContext {
     return _context;
+}
+
+- (NSString *)rulesMemoryKey {
+    return _rulesMemoryKey;
 }
 
 - (BOOL)handleOpenTabWithURL:(NSString *)url callback:(CefRefPtr<CefOpenTabCallback>)callback {

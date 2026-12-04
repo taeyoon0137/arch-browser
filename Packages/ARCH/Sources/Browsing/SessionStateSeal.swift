@@ -48,6 +48,36 @@ enum SessionStateKeychain {
     static let service = "xyz.taeyoon.arch.session"
     private static let account = "page-state"
 
+    /// Runs `existingKey()`'s read off the main thread, since it can wait while macOS asks for the keychain password.
+    private static let readQueue = DispatchQueue(label: "xyz.taeyoon.arch.session.keychain")
+
+    /// The saved key without making one: nil when the keychain has none or holds no 32-byte key, and a throw when it does not give it. It reads on a queue of its own, off the main thread. The agent's keychain tools read it here.
+    static func existingKey() async throws -> SymmetricKey? {
+        try await withCheckedThrowingContinuation { continuation in
+            readQueue.async { continuation.resume(with: Result(catching: readExistingKey)) }
+        }
+    }
+
+    private static func readExistingKey() throws -> SymmetricKey? {
+        var read: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false,
+        ]
+        read[kSecReturnData as String] = true
+        read[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(read as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data, data.count == 32 else { return nil }
+            return SymmetricKey(data: data)
+        case errSecItemNotFound: return nil
+        default: throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [NSLocalizedDescriptionKey: (SecCopyErrorMessageString(status, nil) as String?) ?? "Keychain error \(status)."])
+        }
+    }
+
     /// The saved key, or a new one saved now when there is none. Nil when the keychain gives neither.
     static func key() -> SymmetricKey? {
         let query: [String: Any] = [

@@ -1,4 +1,4 @@
-// The choices of a prompt card, such as the accounts that hold a passkey for a site: one row each, a symbol, a title, and an optional second line, together in one box in the sidebar's field fill, as one list, with no edge or lines between the rows, and the row under the pointer in the hover fill. A click on a row, or Space on it with full keyboard access, answers the prompt with that choice.
+// The choices of a prompt card, such as the accounts that hold a passkey for a site: one row each, a symbol or a round picture, a title, and an optional second line, together in one box in the sidebar's field fill, as one list, with no edge or lines between the rows, and the row under the pointer in the hover fill. A click on a row, or Space on it with full keyboard access, answers the prompt with that choice.
 import Controls
 import SwiftUI
 
@@ -34,11 +34,21 @@ private struct PromptChoiceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: choice.symbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
+                Group {
+                    if let image = choice.image {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 22, height: 22)
+                            .clipShape(Circle())
+                    } else {
+                        Image(systemName: choice.symbol)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18)
+                    }
+                }
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(choice.title)
                         .font(.system(size: 13))

@@ -20,7 +20,7 @@ extension AgentToolHost {
         let reason = arguments["reason"]?.stringValue ?? ""
         // An in-app session picks from the tabs its tab range reaches, of its Persona or of every Persona.
         let candidates = client.session != nil ? sessionUserTabs(client) : userTabs(for: client)
-        let choices = candidates.filter { $0.canShareWithAgent(allowsAI: allowsAI) }
+        let choices = candidates.filter { $0.canShareWithAgent }
         let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requestTab(choices, acting: acting),
                                  isSensitive: false, offers: [.deny], action: acting ? "Share one of your tabs for the agent to read and act in" : "Share one of your tabs for the agent to read",
                                  agentSays: reason, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -30,7 +30,7 @@ extension AgentToolHost {
             return userEnded(answer, ask: "share a tab", decision: answer == .timedOut ? .timedOut : .denied)
         }
         guard let choice = choices.first(where: { $0.id == tabID }),
-              let tab = (client.session != nil ? sessionUserTabs(client) : userTabs(for: client)).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent(allowsAI: allowsAI) }) else {
+              let tab = (client.session != nil ? sessionUserTabs(client) : userTabs(for: client)).first(where: { $0.showsSameDocument(as: choice) && $0.canShareWithAgent }) else {
             return Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The reviewed tab changed. No tab was shared."), decision: .refused)
         }
         let handle = state.handles.tabs.handle(for: tab.id)
@@ -86,7 +86,7 @@ extension AgentToolHost {
             let what = Self.approvalKinds[kind] ?? "take a step"
             let sentence = "Approve the agent's request to \(what)" + (tab.flatMap { $0.url?.host }.map { " on \($0)" } ?? "")
             var card: AgentApproval
-            if let tab, let handle, AgentPolicy.showsTitle(of: tab.url, allowsAI: allowsAI) {
+            if let tab, let handle {
                 card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil, exactText: nil, typing: false, agentSays: summary, kind: .requested(kind),
                                       shown: AgentCardText.requested(kind, host: tab.url?.host))
             } else {
@@ -186,7 +186,7 @@ extension AgentToolHost {
     }
 
     /// An outside client's or in-app session's `rename_tab` (`docs/hooks.md`, Tools; P19) renames its own agent tab freely. A shared tab needs one P19 card, which is not sensitive, so Allow for This Tab needs no Touch ID. That allowance lasts while the tab stays shared.
-    /// Another tab is refused with P17; an AI-excluded site is refused with P16. A user-named or declined name answers `userNamed` without a card.
+    /// Another tab is refused with P17. A user-named or declined name answers `userNamed` without a card.
     /// A name belongs to the committed document, ignoring its fragment. Loading another address answers `stale`; a shared tab's document ending or tab closing withdraws its card and also answers `stale`.
     /// After Allow, cancellation renames nothing. The tab is checked again: one moved into the client's agent folder follows the agent-tab rule; one that left the client is refused with P17.
     /// The first line is trimmed and cut to 60 characters. An empty name clears the suggestion through `BrowserAgentHost` and `AgentTabNaming`, with the grant as its cause.
@@ -215,7 +215,6 @@ extension AgentToolHost {
         guard let url = naming.committedAddress(ofTab: id), AgentRunner.sameDocument(tab.url, url) else {
             return stale("\(handle) is loading another page. Rename it once the page has loaded.")
         }
-        guard AgentPolicy.showsTitle(of: url, allowsAI: allowsAI) else { return refused(AgentRule.p16.rawValue, AgentPolicy.entry(.p16).sentence) }
         let given = arguments["name"]?.stringValue ?? ""
         let name = String(given.prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces).prefix(60)).trimmingCharacters(in: .whitespaces)
         let site = AgentActivityEntry.site(of: url)
@@ -259,7 +258,6 @@ extension AgentToolHost {
             guard current.documentID == tab.documentID, AgentRunner.sameDocument(naming.committedAddress(ofTab: id), url), AgentRunner.sameDocument(current.url, url) else {
                 return stale("\(handle) showed another page before the user answered, so it kept its name.")
             }
-            guard AgentPolicy.showsTitle(of: url, allowsAI: allowsAI) else { return refused(AgentRule.p16.rawValue, AgentPolicy.entry(.p16).sentence) }
         }
         guard client.isCurrent, !Task.isCancelled else { return Self.ended }
         guard naming.suggestName(name.isEmpty ? nil : name, forTab: id, showing: url, byGrant: client.id, applying: true) else { return userNamed }

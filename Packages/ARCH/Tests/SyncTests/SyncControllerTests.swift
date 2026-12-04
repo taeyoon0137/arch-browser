@@ -61,6 +61,8 @@ import Testing
         var checks = 0
         var answer: (() async -> SyncAvailability.Status)?
         var controller: SyncController!
+        /// The remote tabs debounce, which ends only when a test opens it, so that a slow run cannot publish this Mac's tabs partway through a test.
+        let debounce = ManualDebounce()
 
         init() {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
@@ -76,7 +78,7 @@ import Testing
                     if let answer { return await answer() }
                     return .available(database)
                 }, factory: FakeSyncEngine.factory { [weak self] engine in self?.engines.append(engine); self?.onCreate?(engine) },
-                now: { [weak self] in self?.clock ?? Date(timeIntervalSinceReferenceDate: 100) })
+                now: { [weak self] in self?.clock ?? Date(timeIntervalSinceReferenceDate: 100) }, sleep: { [debounce] _ in try await debounce.sleep() })
         }
         var file: URL { directory.appendingPathComponent(SyncMirror.fileName) }
         var copy: SyncMirror { SyncMirror.read(from: file, database: database) }
@@ -92,10 +94,10 @@ import Testing
             try await engine.sendChanges()
             return engine
         }
-        /// Waits for the send that the controller starts once a hold ends.
-        func waitForBatches(_ count: Int, of engine: FakeSyncEngine) async {
-            let deadline = ContinuousClock.now + .seconds(3)
-            while engine.batches.count < count && ContinuousClock.now < deadline { await Task.yield() }
+        /// Waits until the notifications posted so far are delivered and the tasks the controller started, such as the send it starts once a hold ends, have ended.
+        func settle() async {
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+            await controller.waitUntilIdle()
         }
         func setAppearance(_ value: String) {
             defaults.set(value, forKey: "ARCHAppearance")
@@ -304,7 +306,7 @@ import Testing
         await f.controller.refresh()
         let resumed = try #require(f.engines.last)
         #expect(resumed.startedFrom == previous.engineState && previous.pendingSaves.map(\.recordName) == [id])
-        await f.waitForBatches(1, of: resumed)
+        await f.settle()
         #expect(resumed.batches.first?.records.first?.encryptedValues["name"] as? String == "Offline")
         #expect(f.copy.pendingSaves.isEmpty && resumed.batches.count == 1 && resumed.pendingChanges.isEmpty)
         let other = SyncDatabase(containerIdentifier: "different", environment: "Production")
@@ -326,7 +328,7 @@ import Testing
         engine.deliver([.fetchEnded(failure: nil)])
         #expect(engine.pendingChanges == [.saveRecord(f.space.id.uuidString)])
         // The engine asked for this batch while the fetch held it and asks for none again, so the controller sends it.
-        await f.waitForBatches(2, of: engine)
+        await f.settle()
         #expect(f.copy.records[f.space.id.uuidString]?.encryptedValues["name"] as? String == "Written during fetch")
         #expect(engine.batches.count == 2 && engine.pendingChanges.isEmpty)
     }
@@ -359,7 +361,7 @@ import Testing
         #expect(engine.batches.count == 4 && engine.pendingChanges.isEmpty && f.controller.lastError != nil)
         #expect(f.copy.pendingSaves.count == 1)
         await f.controller.refresh()
-        await f.waitForBatches(5, of: engine)
+        await f.settle()
         #expect(engine.batches.count == 5 && engine.pendingChanges.isEmpty && f.copy.pendingSaves.isEmpty)
     }
 
@@ -378,14 +380,15 @@ import Testing
         }
         engine.saveFailures[id] = .unknownItem
         try await engine.sendChanges()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while (!f.controller.canSendRecords || engine.fetchCount < 2) && ContinuousClock.now < deadline { await Task.yield() }
-        #expect(f.controller.canSendRecords && f.copy.records[id] == nil)
+        await f.settle()
+        // The refused save waits for the recovery fetch; once it ends, the controller sends what it held.
+        #expect(f.controller.canSendRecords && engine.fetchCount == 2)
         if tombstone {
-            #expect(f.space.id.uuidString != id && !engine.pendingChanges.contains(.saveRecord(id)))
+            #expect(f.copy.records[id] == nil && f.space.id.uuidString != id && !engine.pendingChanges.contains(.saveRecord(id)))
         } else {
             #expect(f.space.id.uuidString == id && f.space.name == "Local edit")
-            #expect(engine.pendingChanges == [.saveRecord(id)] && f.controller.record(toSave: id)?["priorZoneField"] == nil)
+            let resent = try #require(engine.batches.last?.records.first { $0.recordID.recordName == id })
+            #expect(resent["priorZoneField"] == nil && f.copy.records[id]?["priorZoneField"] == nil)
         }
         try await engine.sendChanges()
         #expect(engine.pendingChanges.isEmpty)
@@ -407,8 +410,7 @@ import Testing
         try f.sidebar.saveNow().get()
         engine.saveFailures[id] = .zoneNotFound
         try await engine.sendChanges()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while f.controller.isEnabled && ContinuousClock.now < deadline { await Task.yield() }
+        await f.settle()
         #expect(!f.controller.isEnabled && f.space.name == "Keep this Mac")
         #expect(!FileManager.default.fileExists(atPath: f.file.path))
         #expect(!engine.pendingChanges.contains(.saveZone))
@@ -500,8 +502,7 @@ import Testing
         #expect(f.controller.isEnabled && f.controller.offReason == nil && f.engines.isEmpty)
         f.answer = { .available(f.database) }
         f.center.post(name: .CKAccountChanged, object: container)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while f.engines.isEmpty && ContinuousClock.now < deadline { await Task.yield() }
+        await f.settle()
         #expect(f.engines.count == 1 && f.engines.first?.startedFrom == nil)
     }
 
@@ -551,12 +552,11 @@ import Testing
         #expect(try Data(contentsOf: f.file) == state)
         await f.controller.setEnabled(true)
         let resumed = try #require(f.engines.last)
-        await f.waitForBatches(1, of: resumed)
+        await f.settle()
         #expect(resumed.startedFrom == token && Set(resumed.batches.flatMap(\.records).map(\.recordID.recordName)) == [id, "ARCHAppearance"])
         let n = resumed.fetchCount
         resumed.deliver([.accountChange(.signIn)])
-        let deadline = ContinuousClock.now + .seconds(3)
-        while resumed.fetchCount == n && ContinuousClock.now < deadline { await Task.yield() }
+        await f.settle()
         #expect(resumed.fetchCount == n + 1 && f.engines.count == 2 && resumed.pendingChanges.isEmpty)
     }
 
@@ -657,7 +657,7 @@ import Testing
         let resumed = try #require(f.engines.last)
         #expect(f.engines.count == 2 && engine.isStopped && resumed.startedFrom == token)
         #expect(!resumed.pendingChanges.contains(.deleteZone) && FileManager.default.fileExists(atPath: f.file.path))
-        await f.waitForBatches(1, of: resumed)
+        await f.settle()
         #expect(resumed.batches.first?.records.map(\.recordID.recordName) == [f.space.id.uuidString])
         resumed.zoneFailure = .zoneNotFound
         await f.controller.deleteCloudData()
@@ -675,8 +675,7 @@ import Testing
         #expect(f.controller.availability == .unavailable(.noAccount))
         f.answer = { .available(f.database) }
         f.center.post(name: .CKAccountChanged, object: container)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while f.checks < 2 && ContinuousClock.now < deadline { await Task.yield() }
+        await f.settle()
         #expect(f.controller.availability == .available(f.database) && f.engines.isEmpty)
         var delayed: CheckedContinuation<SyncAvailability.Status, Never>?
         f.answer = { await withCheckedContinuation { delayed = $0 } }
@@ -689,8 +688,7 @@ import Testing
         #expect(f.controller.availability == .unavailable(.restricted) && f.engines.isEmpty)
         f.answer = { .available(f.database) }
         f.center.post(name: .CKAccountChanged, object: container)
-        let restarted = ContinuousClock.now + .seconds(5)
-        while !f.controller.canSendRecords && ContinuousClock.now < restarted { await Task.yield() }
+        await f.settle()
         #expect(f.engines.count == 1 && f.controller.canSendRecords)
     }
 

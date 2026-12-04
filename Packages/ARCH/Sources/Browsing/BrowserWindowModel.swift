@@ -396,15 +396,7 @@ public enum BrowserWindowKind {
 
     /// The name the tab's row shows already (`Tab.shownTitle`), which its rename field starts with, changes nothing. An empty name or the page's own title as the row names the page (`Tab.shownPageTitle`), the extension's name for an extension's page without a title, restores the page's title, which hooks then leave until the tab moves to another address. The session saves the name, as it saves every change to a tab.
     public func renameTab(_ id: UUID, to name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let tab = session.tabs.first(where: { $0.id == id }), trimmed != tab.shownTitle {
-            if trimmed.isEmpty || trimmed == tab.shownPageTitle {
-                tab.customTitle = nil
-                tab.suggestedTitle = tab.url.map { SuggestedTitle(title: nil, url: $0) }
-            } else {
-                tab.customTitle = trimmed
-            }
-        }
+        session.renameTab(id, to: name)
         endRenaming(id)
     }
 
@@ -1080,6 +1072,11 @@ public enum BrowserWindowKind {
 
     public func focusCommandBar(from origin: CommandPaletteOrigin = .keyboard) { showCommandPalette(selectedTab == nil ? .newTab : .editCurrent, from: origin) }
 
+    /// Shows an internal page over the page area, as the command palette does for its address.
+    func showInternalPage(_ page: InternalPage) {
+        internalPage = page
+    }
+
     /// Reveals the selected tab and returns keyboard focus to its page.
     public func closeInternalPage() {
         internalPage = nil
@@ -1267,17 +1264,17 @@ public enum BrowserWindowKind {
               session.allTabs.contains(where: { $0 === tab }) else { return nil }
         if let privateSessionID {
             let context = Self.privateAgentComposerContext(privateSessionID, selectedTab: BrowserAgentHost.info(of: tab), isPageCovered: false, text: "")
-            return context.attachableTab(allowsAI: settings.allowsAI(on:)) == nil ? nil : context
+            return context.attachableTab == nil ? nil : context
         }
-        return Self.sidebarAgentDraft(for: BrowserAgentHost.info(of: tab), in: currentSpace, personas: session.personas, allowsAI: settings.allowsAI(on:))
+        return Self.sidebarAgentDraft(for: BrowserAgentHost.info(of: tab), in: currentSpace, personas: session.personas)
     }
 
     /// Builds a draft for a sidebar tab only when it belongs to the space and can be attached.
-    static func sidebarAgentDraft(for tab: AgentTabInfo, in space: Space, personas: [Persona], allowsAI: (URL) -> Bool) -> AgentComposerContext? {
+    static func sidebarAgentDraft(for tab: AgentTabInfo, in space: Space, personas: [Persona]) -> AgentComposerContext? {
         // An open favorite belongs to its Persona across spaces. Its window supplies the task's destination.
         guard tab.spaceID == nil || tab.spaceID == space.id else { return nil }
         let context = agentComposerContext(in: space, personas: personas, selectedTab: tab, isPageCovered: false, text: "")
-        return context.attachableTab(allowsAI: allowsAI) == nil ? nil : context
+        return context.attachableTab == nil ? nil : context
     }
 
     /// Opens a reviewed sidebar tab in the agent composer, dropping its attachment if the page changed.
@@ -1304,17 +1301,17 @@ public enum BrowserWindowKind {
         showAgentPanel(.composer(context))
     }
 
-    func askAgentOffer(for text: String, settings: AISettingsStore) -> AskAgentOffer? {
-        AskAgentOffer(text: text, canRunSession: canStartAgentTask, context: agentComposerContext(), allowsAI: settings.allowsAI(on:))
+    func askAgentOffer(for text: String) -> AskAgentOffer? {
+        AskAgentOffer(text: text, canRunSession: canStartAgentTask, context: agentComposerContext())
     }
 
     /// Start only with the place and disclosure offered in the palette. A changed context leaves the task for review.
-    func askAgent(_ offer: AskAgentOffer, settings: AISettingsStore) {
+    func askAgent(_ offer: AskAgentOffer) {
         guard let agents = session.agents else { return }
         // The palette can open over the library; accepting its task reveals an interactive panel.
         isLibraryVisible = false
         let context = agentComposerContext(text: offer.task)
-        guard offer.matches(context, allowsAI: settings.allowsAI(on:)) else {
+        guard offer.matches(context) else {
             context.tab = nil
             context.problem = localized("The page, sharing setting, or destination changed. Review the task before starting.")
             showAgentPanel(.composer(context))
@@ -1326,7 +1323,7 @@ public enum BrowserWindowKind {
         }
         context.applyDefaults(from: agents)
         do {
-            let started = try agents.startSession(context.sessionStart(task: offer.task, mode: agents.newSessionMode, allowsAI: settings.allowsAI(on:)))
+            let started = try agents.startSession(context.sessionStart(task: offer.task, mode: agents.newSessionMode))
             showAgentSession(started.id)
         } catch {
             context.problem = error.localizedDescription
@@ -1345,7 +1342,7 @@ public enum BrowserWindowKind {
             return
         }
         let context = agentComposerContext(text: question)
-        if let excerpt, let attached = context.attachableTab(allowsAI: settings.allowsAI(on:)), excerpt.matches(attached) {
+        if let excerpt, let attached = context.attachableTab, excerpt.matches(attached) {
             context.readerExcerpt = excerpt
         }
         closePageQuestion()
@@ -1832,9 +1829,14 @@ public enum BrowserWindowKind {
     /// Zooming needs a selected tab that no internal page or preview covers.
     public var canZoom: Bool { selectedTab != nil && !isSelectedPageCovered }
 
-    public func zoomIn() { changeZoom { current in Self.zoomFactors.first { $0 > current + 0.01 } } }
-    public func zoomOut() { changeZoom { current in Self.zoomFactors.last { $0 < current - 0.01 } } }
+    public func zoomIn() { changeZoom { Self.zoomFactor(after: $0, zoomingIn: true) } }
+    public func zoomOut() { changeZoom { Self.zoomFactor(after: $0, zoomingIn: false) } }
     public func resetZoom() { changeZoom { _ in 1 } }
+
+    /// The next step of `zoomFactors` in or out from `current`, or nil at a limit.
+    static func zoomFactor(after current: Double, zoomingIn: Bool) -> Double? {
+        zoomingIn ? zoomFactors.first { $0 > current + 0.01 } : zoomFactors.last { $0 < current - 0.01 }
+    }
 
     /// The percentage bar that each zoom change shows over the selected page.
     lazy var zoomIndicator = PageZoomIndicator(selectedTabID: $selectedTabID)

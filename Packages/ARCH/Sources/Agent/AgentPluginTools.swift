@@ -23,7 +23,6 @@ extension AgentService {
             guard let tabID = card.tabID else { return true }
             guard let tab = self.host.tabs(withIDs: [tabID]).first else { return false }
             return self.toolHost().access(to: tab, AgentToolClient(plugin: access), state: access.state) != .notTheClients
-                && AgentPolicy.showsTitle(of: tab.url, allowsAI: self.dependencies.allowsAI)
         }
         approvals.pluginAnswer = { [weak self] card in
             guard let self else { return nil }
@@ -89,6 +88,7 @@ extension AgentService {
             guard AgentToolHost.tools(for: access.grant.level, scopes: access.grant.scopes).contains(where: { $0.name == call.name }) || call.name == "rename_tab" else {
                 return AgentToolHost.Outcome(result: AgentToolResult(status: .refused, code: "notGranted", text: "This plugin's grant does not include this tool."))
             }
+            if let watched = await runPluginWatchTool(call, access: access) { return watched }
             return await toolHost().run(call, for: AgentToolClient(plugin: access), state: access.state)
         }
         guard call.name == "watch_events" ? access.grant.scopes.watchEvents : access.grant.scopes.startTasks else {
@@ -126,8 +126,7 @@ extension AgentService {
             guard isPrivate ? access.privateSessionID == event.personaID : access.privateSessionID == nil else { continue }
             let grant = access.grant
             let buffer = outsidePrograms.buffer(for: grant.id)
-            let reader = AgentEventReader(grant: grant, state: access.state, buffer: buffer, ownTabs: Set((access.privateSessionID.map { host.privateTabs(in: $0) } ?? host.agentTabs(of: grant.id)).map(\.id)),
-                                          allowsAI: dependencies.allowsAI, personaID: event.personaID,
+            let reader = AgentEventReader(grant: grant, state: access.state, buffer: buffer, ownTabs: Set((access.privateSessionID.map { host.privateTabs(in: $0) } ?? host.agentTabs(of: grant.id)).map(\.id)), personaID: event.personaID,
                                           allowsPlace: { [host] persona, space in access.privateSessionID.map { $0 == persona } ?? grant.allows(persona: persona, space: space, in: host) })
             if let view = reader.view(of: event) { buffer.append(AgentBufferedEvent(event: event, view: view)) }
             else { buffer.passed(event.sequence) }
