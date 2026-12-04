@@ -22,7 +22,7 @@ extension BrowserAgentHost: AgentKeychainHost {
         for personaID in personaIDs {
             guard let persona = session.personas.first(where: { $0.id == personaID }) else { continue }
             // The Keychain gives the stored secrets of every plugin, installed or not. A loaded Persona's manager gives the declared ones; one whose plugins have not loaded reads its manifests from disk, so that listing loads no plugin.
-            let stored = (try? await PluginManager.storedSecrets(ofPersona: personaID)) ?? []
+            let stored = (try? await PluginManager.storedSecrets(ofPersona: personaID, in: session.pluginSecrets)) ?? []
             let declared: [PluginDeclaredSecret]
             var names: [String: String] = [:]
             if let plugins = session.loadedPlugins(in: personaID) {
@@ -54,7 +54,7 @@ extension BrowserAgentHost: AgentKeychainHost {
             case .pluginSecret(let plugins, let plugin, let key):
                 return .success(try await plugins.secret(forKey: key, for: plugin))
             case .unloadedPluginSecret(let personaID, let pluginID, let key):
-                return .success(try await PluginManager.storedSecret(forKey: key, plugin: pluginID, persona: personaID))
+                return .success(try await PluginManager.storedSecret(forKey: key, plugin: pluginID, persona: personaID, in: session.pluginSecrets))
             case .sessionSeal:
                 guard let key = try await SessionStateKeychain.existingKey() else { return .success(nil) }
                 return .success(key.withUnsafeBytes { Data($0) }.base64EncodedString())
@@ -91,7 +91,7 @@ extension BrowserAgentHost: AgentKeychainHost {
                 if case .pluginSecret(let plugins, let plugin, _) = pluginSecretRef(personaID, pluginID, key) {
                     try await plugins.setSecret(value, forKey: key, for: plugin)
                 } else {
-                    try await PluginManager.setStoredSecret(value, forKey: key, plugin: pluginID, persona: personaID)
+                    try await PluginManager.setStoredSecret(value, forKey: key, plugin: pluginID, persona: personaID, in: session.pluginSecrets)
                 }
             case .seal, .sessionSeal:
                 throw AgentSettingRefusal("Arch makes the seal keys itself and has no call that changes them.")

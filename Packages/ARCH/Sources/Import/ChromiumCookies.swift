@@ -1,6 +1,7 @@
 // Reads the cookies of a Chromium-format profile's `Cookies` database from a copy (see `DatabaseCopy`) and decrypts their values with the browser's Safe Storage password from the keychain.
 import ARCHEngine
 import CommonCrypto
+import AI
 import Foundation
 import Security
 import SQLite3
@@ -22,6 +23,7 @@ enum ChromiumCookies {
 
     /// The browser's Safe Storage password, the generic password item with `service` and `account`. The caller passes the names from the browser's source definition. Reading it can show the keychain's own access prompt.
     static func safeStoragePassword(service: String, account: String) throws -> Data {
+        LoginKeychainGuard.check("ChromiumCookies")
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,

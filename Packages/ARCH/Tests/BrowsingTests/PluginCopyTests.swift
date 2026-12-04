@@ -18,7 +18,7 @@ import Testing
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
-                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
         defer { for persona in session.personas { session.plugins(in: persona.id).close() } }
         let work = session.addPersona(named: "Work")
         let home = session.addPersona(named: "Home")
@@ -66,7 +66,7 @@ import Testing
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
-                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
         defer { for persona in session.personas { session.plugins(in: persona.id).close() } }
         let work = session.addPersona(named: "Work")
         let home = session.addPersona(named: "Home")
@@ -98,7 +98,7 @@ import Testing
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
-                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
         return (session, names.map { session.addPersona(named: $0) }, directory, package)
     }
 

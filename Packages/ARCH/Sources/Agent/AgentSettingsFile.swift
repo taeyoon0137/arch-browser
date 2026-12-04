@@ -1,6 +1,7 @@
 // Sealed settings files (docs/agents.md, Sealed settings; docs/hooks.md, Storage): `agent.json` and `hooks.json` are each sealed with an HMAC-SHA256 whose key only the Keychain gives Arch, so that a program with the user's shell cannot grant itself access or add a hook by editing the file. A file is `{"seal": <base64>, "settings": {…}}`, the seal computed over the settings' JSON with sorted keys, members this build does not know included, so that a later build's fields do not break an earlier build's check. The settings carry a generation that each write raises and that the Keychain keeps with the key, so that an earlier copy of the file put back, as one from before a Revoke, no longer opens. A file whose seal does not match, that does not read, or whose generation is below the Keychain's is renamed `<name>.unreadable`; a key the Keychain does not give leaves the file untouched for that launch.
 import AgentControl
 import CryptoKit
+import AI
 import Foundation
 import Security
 
@@ -115,7 +116,8 @@ public final class AgentKeychainSealKey: AgentSealKeyStore, @unchecked Sendable 
 
     /// Runs a Keychain operation on the instance's serial queue.
     private func onQueue<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
+        LoginKeychainGuard.check("AgentKeychainSealKey")
+        return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
         }
     }

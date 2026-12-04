@@ -1,4 +1,5 @@
 // Plugin secrets in the login keychain: one generic password item per key, with the service `xyz.taeyoon.arch.plugin.<plugin id>` and the account `<persona id>/<key>`, so that each Persona keeps its own secrets for a plugin, with no count or size cap. Secret settings and the secrets a plugin keeps itself share the items.
+import AI
 import Foundation
 import Security
 
@@ -78,9 +79,49 @@ final class PluginKeychain: PluginSecretStore, @unchecked Sendable {
     static let previousServicePrefix = "local.arch.browser.plugin."
 }
 
+/// Where the plugin secrets of a session live, for the modules that make plugin managers: the login keychain in the app, memory in the tests, so that the tests never read, list, write, or delete the user's keychain items.
+public struct PluginSecretsLocation: Sendable {
+    let keychain: PluginKeychain
+
+    init(_ keychain: PluginKeychain) {
+        self.keychain = keychain
+    }
+
+    /// The app's place.
+    public static var loginKeychain: Self { Self(PluginKeychain()) }
+
+    /// A new, empty place in memory, for the tests.
+    public static func memory() -> Self { Self(PluginKeychain(backing: MemoryPluginKeychainItems())) }
+}
+
+/// Generic password items in memory, kept until the process ends.
+final class MemoryPluginKeychainItems: PluginKeychainItems, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String: [String: Data]] = [:]
+
+    func data(service: String, account: String) throws -> Data? {
+        lock.withLock { items[service]?[account] }
+    }
+
+    func contains(service: String, account: String) throws -> Bool {
+        lock.withLock { items[service]?[account] != nil }
+    }
+
+    func setData(_ data: Data?, service: String, account: String, label: String) throws {
+        lock.withLock { items[service, default: [:]][account] = data }
+    }
+
+    func list(service: String?) throws -> [(service: String, account: String)] {
+        lock.withLock {
+            items.filter { service == nil || $0.key == service }.flatMap { entry in entry.value.keys.map { (entry.key, $0) } }
+        }
+    }
+}
+
 /// Accessible when unlocked, not synchronizable, in the login keychain, as the AI module keeps provider keys.
 final class LoginKeychainItems: PluginKeychainItems {
     func data(service: String, account: String) throws -> Data? {
+        LoginKeychainGuard.check("LoginKeychainItems")
         var query = Self.query(service: service, account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -94,6 +135,7 @@ final class LoginKeychainItems: PluginKeychainItems {
     }
 
     func setData(_ data: Data?, service: String, account: String, label: String) throws {
+        LoginKeychainGuard.check("LoginKeychainItems")
         let query = Self.query(service: service, account: account)
         guard let data else {
             let status = SecItemDelete(query as CFDictionary)
@@ -112,6 +154,7 @@ final class LoginKeychainItems: PluginKeychainItems {
     }
 
     func contains(service: String, account: String) throws -> Bool {
+        LoginKeychainGuard.check("LoginKeychainItems")
         var query = Self.query(service: service, account: account)
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -124,6 +167,7 @@ final class LoginKeychainItems: PluginKeychainItems {
     }
 
     func list(service: String?) throws -> [(service: String, account: String)] {
+        LoginKeychainGuard.check("LoginKeychainItems")
         var query = Self.query(service: service, account: nil)
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
@@ -242,10 +286,11 @@ struct PluginKeychainError: LocalizedError {
 
 extension PluginManager {
     /// The plugin and key of each secret the Keychain keeps in the Persona, for a Persona whose plugins have not loaded, so that listing them loads no manager. It reads only the items' attributes, on the secrets' Keychain queue.
-    nonisolated public static func storedSecrets(ofPersona persona: PersonaID) async throws -> [(pluginID: String, key: String)] {
+    nonisolated public static func storedSecrets(ofPersona persona: PersonaID, in secrets: PluginSecretsLocation = .loginKeychain) async throws -> [(pluginID: String, key: String)] {
         let prefix = ScopedPluginSecrets.accountPrefix(of: persona)
+        let keychain = secrets.keychain
         return try await ScopedPluginSecrets.onKeychainQueue {
-            try PluginKeychain().items(withServicePrefix: PluginKeychain.servicePrefix).compactMap { item -> (pluginID: String, key: String)? in
+            try keychain.items(withServicePrefix: PluginKeychain.servicePrefix).compactMap { item -> (pluginID: String, key: String)? in
                 guard item.account.hasPrefix(prefix) else { return nil }
                 return (String(item.service.dropFirst(PluginKeychain.servicePrefix.count)), String(item.account.dropFirst(prefix.count)))
             }.sorted { ($0.pluginID, $0.key) < ($1.pluginID, $1.key) }
@@ -253,15 +298,17 @@ extension PluginManager {
     }
 
     /// One secret of a Persona whose plugins have not loaded, read from the Keychain on the secrets' queue.
-    nonisolated public static func storedSecret(forKey key: String, plugin pluginID: String, persona: PersonaID) async throws -> String? {
+    nonisolated public static func storedSecret(forKey key: String, plugin pluginID: String, persona: PersonaID, in secrets: PluginSecretsLocation = .loginKeychain) async throws -> String? {
         let (service, account) = (PluginKeychain.servicePrefix + pluginID, ScopedPluginSecrets.accountPrefix(of: persona) + key)
-        return try await ScopedPluginSecrets.onKeychainQueue { try PluginKeychain().secret(service: service, account: account) }
+        let keychain = secrets.keychain
+        return try await ScopedPluginSecrets.onKeychainQueue { try keychain.secret(service: service, account: account) }
     }
 
     /// Writes or, for nil, deletes one secret of a Persona whose plugins have not loaded, on the secrets' queue; no plugin of the Persona runs to hear of it.
-    nonisolated public static func setStoredSecret(_ secret: String?, forKey key: String, plugin pluginID: String, persona: PersonaID) async throws {
+    nonisolated public static func setStoredSecret(_ secret: String?, forKey key: String, plugin pluginID: String, persona: PersonaID, in secrets: PluginSecretsLocation = .loginKeychain) async throws {
         let (service, account) = (PluginKeychain.servicePrefix + pluginID, ScopedPluginSecrets.accountPrefix(of: persona) + key)
-        try await ScopedPluginSecrets.onKeychainQueue { try PluginKeychain().setSecret(secret, service: service, account: account) }
+        let keychain = secrets.keychain
+        try await ScopedPluginSecrets.onKeychainQueue { try keychain.setSecret(secret, service: service, account: account) }
     }
 }
 

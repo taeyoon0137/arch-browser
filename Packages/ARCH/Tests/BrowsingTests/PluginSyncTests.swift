@@ -23,7 +23,7 @@ import Testing
             let registry = EngineRegistry()
             registry.register(SessionTestEngine())
             session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
-                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
         }
 
         func item(source: PluginSyncSource? = nil, enabled: Bool = true) -> PluginSyncItem {
@@ -88,7 +88,7 @@ import Testing
         try session.applyPluginSync([.init(personaID: Persona.defaultID, item: item)], deleted: [])
         let manager = session.plugins(in: Persona.defaultID)
         #expect(manager.pendingSyncItems == [item] && manager.plugins.isEmpty)
-        let reloaded = PluginManager(persona: Persona.defaultID, directory: fixture.directory, builtIns: [])
+        let reloaded = PluginManager(persona: Persona.defaultID, directory: fixture.directory, builtIns: [], secrets: fixture.session.pluginSecrets)
         #expect(reloaded.pendingSyncItems == [item])
         reloaded.close()
         var notified = false
