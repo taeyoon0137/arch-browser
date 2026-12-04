@@ -1,4 +1,5 @@
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import CloudKit
 import Foundation
@@ -52,6 +53,7 @@ import Testing
         let database = SyncDatabase(containerIdentifier: "test.container", environment: "Development")
         let name = UUID().uuidString
         let directory: URL
+        let suite: TestDefaults
         let defaults: UserDefaults
         let center = NotificationCenter()
         let sidebar = Sidebar()
@@ -66,7 +68,8 @@ import Testing
 
         init() {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            defaults = UserDefaults(suiteName: name)!
+            suite = TestDefaults(named: name)
+            defaults = suite.defaults
             newController()
         }
         func newController() {
@@ -85,7 +88,8 @@ import Testing
         var space: Space { sidebar.sidebarSyncState.spaces[0] }
 
         func clean() {
-            defaults.removePersistentDomain(forName: name)
+            controller = nil
+            suite.remove()
             try? FileManager.default.removeItem(at: directory)
         }
         func startAndSend() async throws -> FakeSyncEngine {

@@ -1,3 +1,4 @@
+import ARCHTestSupport
 import ARCHEngine
 @testable import Browsing
 import Foundation
@@ -5,9 +6,9 @@ import Testing
 
 @Suite struct RegularWindowSitesTests {
     private func withSites(_ body: (inout RegularWindowSites, UserDefaults) throws -> Void) throws {
-        let suite = "ArchRegularWindowSites-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         var sites = RegularWindowSites(defaults: defaults)
         try body(&sites, defaults)
     }
@@ -76,9 +77,9 @@ import Testing
     }
 
     @Test func listsFromEarlierBuildsKeepCoveringSubdomainsOnce() throws {
-        let suite = "ArchRegularWindowSites-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(["example.org", "localhost", "127.0.0.1", "::1"], forKey: RegularWindowSites.defaultsKey)
         let sites = RegularWindowSites(defaults: defaults)
         #expect(sites.hosts == ["*.example.org", "localhost", "127.0.0.1", "::1"])

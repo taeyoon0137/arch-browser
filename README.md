@@ -160,7 +160,7 @@ arch-browser
 │   │   ├── ARCHEngineWebKit/       # WebKit adapter
 │   │   ├── ARCHPrivateAPI/         # Private API registry and flags
 │   │   └── CEFBridge/              # Objective-C++ bridge to the CEF C++ API
-│   └── ARCHKit/Tests/              # Tests: ARCHEngineChromiumTests, ARCHEngineReadCheck, ARCHEngineTests, ARCHEngineWebKitTests, ARCHPrivateAPITests
+│   └── ARCHKit/Tests/              # Tests: ARCHEngineChromiumTests, ARCHEngineReadCheck, ARCHEngineTests, ARCHEngineWebKitTests, ARCHPrivateAPITests, ARCHTestSupport, ARCHTestSupportTests
 ├── docs/                           # Design documents
 ├── resources/                      # README source, hero images, app icon, and DMG background
 ├── scripts/                        # Build, install, and README scripts (see Scripts)

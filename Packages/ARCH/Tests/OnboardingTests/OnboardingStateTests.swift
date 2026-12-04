@@ -1,23 +1,25 @@
 // Onboarding's state logic on defaults suites of their own: the first-run flag, step movement and skipping, Install in Every Persona's pending copies, and the setup suggestions' window.
 import Agent
+import ARCHTestSupport
 import Foundation
 import Testing
 @testable import Onboarding
 
 @Suite struct OnboardingStateTests {
-    /// A defaults suite that only this test uses, removed when the test ends.
+    /// A defaults suite that only this test uses, removed with its file when the test ends. A test keeps it in a local constant, so it ends it with `defer { store.remove() }`, which also keeps it alive until then.
     private final class Defaults {
-        let name = "OnboardingTests-\(UUID().uuidString)"
-        let defaults: UserDefaults
-        init() { defaults = UserDefaults(suiteName: name)! }
-        deinit { defaults.removePersistentDomain(forName: name) }
+        private let suite = TestDefaults()
+        var defaults: UserDefaults { suite.defaults }
+        func remove() { suite.remove() }
     }
 
     @Test func aNewProfileShowsOnboardingOnceAndAnExistingProfileNever() {
         let fresh = Defaults()
+        defer { fresh.remove() }
         #expect(OnboardingRecord(defaults: fresh.defaults).showsAtLaunch(hadSavedSession: false))
         #expect(!OnboardingRecord(defaults: fresh.defaults).showsAtLaunch(hadSavedSession: false))
         let existing = Defaults()
+        defer { existing.remove() }
         #expect(!OnboardingRecord(defaults: existing.defaults).showsAtLaunch(hadSavedSession: true))
         // A profile marked at an update does not show it after a later reset of its session either.
         #expect(!OnboardingRecord(defaults: existing.defaults).showsAtLaunch(hadSavedSession: false))
@@ -103,6 +105,7 @@ import Testing
 
     @Test func setupSuggestionsLastFourteenDaysOrThreeTasksFromOnboardingsEnd() {
         let store = Defaults()
+        defer { store.remove() }
         let window = AgentSetupSuggestionWindow(defaults: store.defaults)
         let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
         #expect(!window.isOpen(at: start))

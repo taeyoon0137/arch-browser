@@ -1,5 +1,6 @@
 // The Settings list that sync copies (docs/sync.md, Settings list; sync decision 12): each listed key against the app's constant, reading and applying values, refusing what the list does not allow, finding changes made here, and what the settings comparison covers.
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import Foundation
 import Preferences
@@ -270,20 +271,8 @@ private final class Seen {
     var keys: [[String]] = []
 }
 
-/// Defaults of their own for one test, named after the checkout and the test and emptied when it starts and when it ends. macOS keeps an empty file for a removed domain, so each test reuses its name on every run in a checkout.
+/// Defaults of their own for one test, removed with their file when the test ends.
 private final class TemporaryDefaults {
-    private let name = "test.arch.synced-settings.\(checkoutID).\(Test.current.map { String($0.name.prefix { $0 != "(" }) } ?? UUID().uuidString)"
-    let store: UserDefaults
-
-    init() {
-        store = UserDefaults(suiteName: name)!
-        store.removePersistentDomain(forName: name)
-    }
-
-    deinit {
-        store.removePersistentDomain(forName: name)
-    }
+    private let suite = TestDefaults()
+    var store: UserDefaults { suite.defaults }
 }
-
-/// A part of the defaults names that stays the same on every run in a checkout and differs between checkouts, so that runs in two checkouts at the same time keep apart: a hash of this file's path.
-private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)

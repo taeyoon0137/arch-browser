@@ -1,3 +1,4 @@
+import ARCHTestSupport
 import ARCHEngine
 import Foundation
 import JavaScriptCore
@@ -8,9 +9,9 @@ import Testing
     private func page() -> PageStub { PageStub(engine: .webKit, url: URL(string: "https://example.org/video")!) }
 
     @Test func settingIsOnByDefaultAndHonorsAnExplicitChoice() throws {
-        let suite = "ArchAutomaticPiP-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         #expect(AutomaticPictureInPictureSetting.isEnabled(in: defaults))
         defaults.set(false, forKey: AutomaticPictureInPictureSetting.defaultsKey)
         #expect(!AutomaticPictureInPictureSetting.isEnabled(in: defaults))

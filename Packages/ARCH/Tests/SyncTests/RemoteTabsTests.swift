@@ -1,4 +1,5 @@
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import CloudKit
 import Foundation
@@ -117,6 +118,7 @@ import Testing
     @MainActor final class Fixture {
         let name = UUID().uuidString
         let directory: URL
+        let suite: TestDefaults
         let defaults: UserDefaults
         let database = SyncDatabase(containerIdentifier: "test.container", environment: "Development")
         let sidebar = Sidebar()
@@ -129,7 +131,8 @@ import Testing
 
         init() {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            defaults = UserDefaults(suiteName: name)!
+            suite = TestDefaults(named: name)
+            defaults = suite.defaults
             makeController()
         }
         func makeController() {
@@ -167,7 +170,8 @@ import Testing
         }
         func clean() async {
             await controller.setEnabled(false)
-            defaults.removePersistentDomain(forName: name)
+            controller = nil
+            suite.remove()
             try? FileManager.default.removeItem(at: directory)
         }
     }

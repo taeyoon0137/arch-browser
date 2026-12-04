@@ -1,5 +1,6 @@
 // The settings host's AI provider side (docs/agents.md, Tools ▸ Settings): the sheets' checks, and no key left in the Keychain by a provider that stops being an HTTP provider; and Delete iCloud Data's result saying what happened.
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import Foundation
 import Sync
@@ -68,9 +69,9 @@ private final class MemoryKeys: AIKeyStore, @unchecked Sendable {
 
     /// With sync off, Delete iCloud Data does nothing, and its result says so rather than that it deleted.
     @Test func deletingICloudDataWithSyncOffSaysNothingWasDeleted() async throws {
-        let name = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let name = suite.name, defaults = suite.defaults
         let controller = SyncController(sidebar: Sidebar(), directory: FileManager.default.temporaryDirectory.appendingPathComponent(name), defaults: defaults)
         try #require(!controller.isEnabled)
         let earlier = PreferencesWindowController.syncController

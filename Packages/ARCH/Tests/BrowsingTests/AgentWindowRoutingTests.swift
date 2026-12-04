@@ -1,4 +1,5 @@
 // A conversation chosen in another Persona stays in its invoking window. Its tab buttons follow the tab's place.
+import ARCHTestSupport
 @testable import Agent
 import AppKit
 import Combine
@@ -179,9 +180,9 @@ import Testing
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let suite = "ArchEngineFixture-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let registry = EngineRegistry(defaults: defaults)
         let chromium = SessionTestEngine(kind: .chromium)
         registry.register(chromium)

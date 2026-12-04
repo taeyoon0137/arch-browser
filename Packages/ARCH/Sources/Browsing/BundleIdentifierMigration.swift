@@ -35,14 +35,25 @@ public struct BundleIdentifierMigration {
         migration.moveKeychainItems()
     }
 
-    /// Copies each preference of the previous domain that the current domain lacks, except `unmovedPreferences`, then removes the previous domain.
+    /// Copies each preference of the previous domain that the current domain lacks, except `unmovedPreferences`, then removes the previous domain and its empty file. A run after the move, which finds the domain empty, removes the file that an earlier run left.
     func movePreferences() {
+        defer { removeEmptyPreviousPreferencesFile() }
         guard let previous = defaults.persistentDomain(forName: previousIdentifier), !previous.isEmpty else { return }
         let current = defaults.persistentDomain(forName: identifier) ?? [:]
         for (key, value) in previous where current[key] == nil && !Self.unmovedPreferences.contains(key) {
             defaults.set(value, forKey: key)
         }
         defaults.removePersistentDomain(forName: previousIdentifier)
+    }
+
+    /// macOS keeps an empty property list in `Preferences` for a removed domain. Once the previous domain holds nothing, this writes it out and deletes that file, but only while the file itself holds an empty dictionary, so a file that still has preferences stays whatever the domain reads.
+    func removeEmptyPreviousPreferencesFile() {
+        CFPreferencesAppSynchronize(previousIdentifier as CFString)
+        guard defaults.persistentDomain(forName: previousIdentifier)?.isEmpty ?? true else { return }
+        let file = library.appendingPathComponent("Preferences/\(previousIdentifier).plist")
+        guard let data = try? Data(contentsOf: file),
+              let contents = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any], contents.isEmpty else { return }
+        try? FileManager.default.removeItem(at: file)
     }
 
     /// Renames each of `movedItems` that has no counterpart under the current identifier. A rename within one folder leaves no partial copy.

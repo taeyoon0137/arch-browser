@@ -1,4 +1,5 @@
 // Settings ▸ General ▸ Language (`docs/localization.md`): a language writes `AppleLanguages` in the app's own domain and System removes it; the system's languages, which every domain reads, count as no choice; a language Arch has no catalogs for counts as the system's; and each language goes by its own name.
+import ARCHTestSupport
 import Foundation
 import Testing
 @testable import Preferences
@@ -6,10 +7,9 @@ import Testing
 @Suite struct LanguageSettingTests {
     /// A domain of its own, which stands in for Arch's.
     private func withDomain(_ body: (UserDefaults, String) throws -> Void) rethrows {
-        let name = "LanguageSettingTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
-        try body(defaults, name)
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        try body(suite.defaults, suite.name)
     }
 
     @Test func choosingALanguageWritesAppleLanguagesAndSystemRemovesIt() {

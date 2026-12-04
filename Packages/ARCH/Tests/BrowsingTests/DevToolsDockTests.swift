@@ -1,6 +1,7 @@
 // Where a window's dock puts developer tools that the engine shows in a view: beside the page on the shared side, or in a window of their own while they float, what every dock and window learn when the tools close, and the size docked tools show at in the page area.
 import AppKit
 import ARCHEngine
+import ARCHTestSupport
 import Combine
 import Foundation
 import Testing
@@ -187,21 +188,12 @@ private final class FakeDevTools: EngineDevTools {
     func openNetworkView() { open() }
 }
 
-/// Dock settings in defaults of their own for one test, named after the checkout and the test and emptied when it starts and when it ends. macOS keeps an empty file for a removed domain, so each test reuses its name on every run in a checkout.
+/// Dock settings in defaults of their own for one test, removed with their file when the test ends.
 private final class TemporaryDefaults {
-    private let name = "test.arch.devtools-dock.\(checkoutID).\(Test.current.map { String($0.name.prefix { $0 != "(" }) } ?? UUID().uuidString)"
+    private let suite = TestDefaults()
     let settings: DevToolsDockSettings
 
     init() {
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        settings = DevToolsDockSettings(defaults: defaults)
-    }
-
-    deinit {
-        UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+        settings = DevToolsDockSettings(defaults: suite.defaults)
     }
 }
-
-/// A part of the defaults names that stays the same on every run in a checkout and differs between checkouts, so that runs in two checkouts at the same time keep apart, while SwiftPM runs one command at a time in a checkout's build folder: a hash of this file's path.
-private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)

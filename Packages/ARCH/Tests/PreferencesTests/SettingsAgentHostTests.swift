@@ -2,6 +2,7 @@
 import Agent
 import AppKit
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import Plugins
 import Testing
@@ -145,14 +146,14 @@ import Testing
 /// The shortcut tools follow Settings ▸ Shortcuts: a shortcut another command uses moves to the command, as Replace does, and a shortcut the recorder does not take fails.
 @MainActor
 @Suite struct SettingsAgentHostShortcutTests {
-    private let name = "test.arch.agentShortcuts.\(UUID().uuidString)"
+    private let suite = TestDefaults()
     private let store: UserDefaults
     private let settings: ShortcutSettings
     private let host: SettingsAgentHost
     private let menuBar = NSMenu()
 
     init() {
-        store = UserDefaults(suiteName: name)!
+        store = suite.defaults
         // Without a global shortcut, the tests register no hot key.
         store.set(["newTabFromAnyApp": [String: Any]()], forKey: ShortcutSettings.defaultsKey)
         settings = ShortcutSettings(defaults: store)
@@ -179,7 +180,6 @@ import Testing
     }
 
     @Test func takesAShortcutFromTheCommandThatUsedItAndRestoresTheDefaultBack() throws {
-        defer { store.removePersistentDomain(forName: name) }
         let copyShortcut = shortcut("Copy")
         let result = host.setKeyboardShortcut(try id("Minimize"), shortcut: "cmd+c")
         guard case .success(let text) = result else { Issue.record("\(result)"); return }
@@ -194,7 +194,6 @@ import Testing
     }
 
     @Test func failsForAShortcutTheRecorderDoesNotTake() throws {
-        defer { store.removePersistentDomain(forName: name) }
         guard case .failure = host.setKeyboardShortcut(try id("Minimize"), shortcut: "k") else { Issue.record("A menu command took a key without Command or Control."); return }
         guard case .failure = host.setKeyboardShortcut(try id("Minimize"), shortcut: "hyper+k") else { Issue.record("An unknown modifier was taken."); return }
         #expect(shortcut("Minimize") != nil)

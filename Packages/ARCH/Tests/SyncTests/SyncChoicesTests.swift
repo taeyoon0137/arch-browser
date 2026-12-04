@@ -1,4 +1,5 @@
 import ARCHEngine
+import ARCHTestSupport
 import Browsing
 import CloudKit
 import Foundation
@@ -65,7 +66,7 @@ import Testing
     }
 
     @MainActor private final class Fixture {
-        let suite = UUID().uuidString
+        let suite = TestDefaults()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let database = SyncDatabase(containerIdentifier: "test.sync.choices", environment: "Development")
         let state = State()
@@ -76,7 +77,7 @@ import Testing
         var server: [String: CKRecord] = [:]
         var now = Date(timeIntervalSinceReferenceDate: 100_000)
         let debounce = ManualDebounce()
-        init() { defaults = UserDefaults(suiteName: suite)!; makeController() }
+        init() { defaults = suite.defaults; makeController() }
         func makeController() {
             controller = SyncController(sidebar: state, plugins: state, directory: directory, defaults: defaults,
                 notifications: NotificationCenter(), check: { [weak self] in
@@ -186,7 +187,7 @@ import Testing
         func clean() {
             controller?.applicationWillTerminate()
             controller = nil
-            defaults.removePersistentDomain(forName: suite)
+            suite.remove()
             try? FileManager.default.removeItem(at: directory)
         }
     }

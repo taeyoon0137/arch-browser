@@ -1,4 +1,5 @@
 // Favorite row moves use the targets reported by the rendered grid, without a window.
+import ARCHTestSupport
 import AppKit
 import ARCHEngine
 import SwiftUI
@@ -18,9 +19,9 @@ import Testing
         let space = try #require(session.spaces.first)
         let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         defer { session.windowWillClose(window) }
-        let suite = "ArchFavoriteRowDrag-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(4, forKey: FavoriteTileLayout.columnsKey)
         session.addFavorites((0..<4).map {
             Favorite(url: URL(string: "about:blank#favorite-\($0)")!, title: "Favorite \($0)")

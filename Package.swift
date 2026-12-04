@@ -117,12 +117,15 @@ let package = Package(
         .testTarget(name: "AITests", dependencies: ["AI", "Plugins"], path: "Packages/ARCH/Tests/AITests", resources: [.copy("Fixtures")]),
         .testTarget(name: "ARCHEngineTests", dependencies: ["ARCHEngine"], path: "Packages/ARCHKit/Tests/ARCHEngineTests"),
         .testTarget(name: "ARCHEngineWebKitTests", dependencies: ["ARCHEngineWebKit"], path: "Packages/ARCHKit/Tests/ARCHEngineWebKitTests"),
-        .testTarget(name: "ARCHPrivateAPITests", dependencies: ["ARCHPrivateAPI"], path: "Packages/ARCHKit/Tests/ARCHPrivateAPITests"),
+        .testTarget(name: "ARCHPrivateAPITests", dependencies: ["ARCHPrivateAPI", "ARCHTestSupport"], path: "Packages/ARCHKit/Tests/ARCHPrivateAPITests"),
+        // Test helpers that every test target may use: `TestDefaults` makes defaults suites that leave no file in the user's Preferences folder.
+        .target(name: "ARCHTestSupport", path: "Packages/ARCHKit/Tests/ARCHTestSupport"),
+        .testTarget(name: "ARCHTestSupportTests", dependencies: ["ARCHTestSupport"], path: "Packages/ARCHKit/Tests/ARCHTestSupportTests"),
         .testTarget(name: "AgentControlTests", dependencies: ["AgentControl"], path: "Packages/ARCH/Tests/AgentControlTests"),
         // `Fixtures` holds the pages the snapshot and action scripts run on in WebKit.
         .testTarget(name: "AgentTests", dependencies: ["Agent", "ARCHEngineWebKit", "Events"], path: "Packages/ARCH/Tests/AgentTests", resources: [.copy("Fixtures")]),
         // Reads store pages from hosts that stand in for the Web Store's through `Extensions`.
-        .testTarget(name: "BrowsingTests", dependencies: ["Browsing", "Extensions", "Import", "Controls"], path: "Packages/ARCH/Tests/BrowsingTests"),
+        .testTarget(name: "BrowsingTests", dependencies: ["Browsing", "Extensions", "Import", "Controls", "ARCHTestSupport"], path: "Packages/ARCH/Tests/BrowsingTests"),
         .testTarget(name: "EventsTests", dependencies: ["Events"], path: "Packages/ARCH/Tests/EventsTests"),
         // `Fixtures` holds a sample web extension that the tests load into WebKit.
         .testTarget(name: "ExtensionsTests", dependencies: ["Extensions", "ARCHEngineWebKit"], path: "Packages/ARCH/Tests/ExtensionsTests", resources: [.copy("Fixtures")]),
@@ -131,12 +134,12 @@ let package = Package(
         .testTarget(name: "HooksTests", dependencies: ["Hooks"], path: "Packages/ARCH/Tests/HooksTests", resources: [.copy("Fixtures")]),
         // Links SQLite to build its synthetic databases.
         .testTarget(name: "ImportTests", dependencies: ["Import", "Browsing", "History", "Extensions"], path: "Packages/ARCH/Tests/ImportTests", linkerSettings: [.linkedLibrary("sqlite3")]),
-        .testTarget(name: "OnboardingTests", dependencies: ["Onboarding", "Agent", "Browsing"], path: "Packages/ARCH/Tests/OnboardingTests"),
+        .testTarget(name: "OnboardingTests", dependencies: ["Onboarding", "Agent", "Browsing", "ARCHTestSupport"], path: "Packages/ARCH/Tests/OnboardingTests"),
         // `Fixtures` holds a sample script plugin that the tests install and run.
-        .testTarget(name: "PluginsTests", dependencies: ["Plugins"], path: "Packages/ARCH/Tests/PluginsTests", resources: [.copy("Fixtures")]),
-        .testTarget(name: "PreferencesTests", dependencies: ["Preferences", "Browsing", "Sync"], path: "Packages/ARCH/Tests/PreferencesTests"),
+        .testTarget(name: "PluginsTests", dependencies: ["Plugins", "ARCHTestSupport"], path: "Packages/ARCH/Tests/PluginsTests", resources: [.copy("Fixtures")]),
+        .testTarget(name: "PreferencesTests", dependencies: ["Preferences", "Browsing", "Sync", "ARCHTestSupport"], path: "Packages/ARCH/Tests/PreferencesTests"),
         // The settings tests compare the synced keys and values with the constants of `ARCHEngine`, `Browsing`, and `Preferences`.
-        .testTarget(name: "SyncTests", dependencies: ["Sync", "ARCHEngine", "Browsing", "Preferences"], path: "Packages/ARCH/Tests/SyncTests"),
+        .testTarget(name: "SyncTests", dependencies: ["Sync", "ARCHEngine", "Browsing", "Preferences", "ARCHTestSupport"], path: "Packages/ARCH/Tests/SyncTests"),
         .testTarget(name: "TerminalTests", dependencies: ["Terminal"], path: "Packages/ARCH/Tests/TerminalTests"),
     ],
     cxxLanguageStandard: .cxx20

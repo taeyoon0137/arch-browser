@@ -1,13 +1,13 @@
 // The plugin identifier migration on a temporary Application Support folder, Keychain items in memory, and a defaults suite of its own, so the user's own plugins, secrets, and shortcuts are never read or moved.
+import ARCHTestSupport
 import Foundation
 import Testing
 @testable import Plugins
 
 @MainActor
 @Suite struct PluginIdentifierMigrationTests {
-    /// macOS keeps an empty file for a removed domain, so the tests reuse these names on every run in a checkout. Tests run in parallel, so each test that writes preferences has a suite of its own.
-    nonisolated private static let suiteName = "test.arch.plugin-migration.\(checkoutID)"
-    nonisolated private static let secretsSuiteName = "test.arch.plugin-migration.\(checkoutID).secrets"
+    /// A suite of the test's own, removed with its file when the test ends.
+    private let suite = TestDefaults()
 
     private let folder = TemporaryFolder()
     private let persona = UUID()
@@ -16,11 +16,11 @@ import Testing
         folder.url.appendingPathComponent("Plugins/\(persona.uuidString)", isDirectory: true)
     }
 
-    /// A migration of the temporary folder, with Keychain services that start with a name of their own and the defaults suite `suiteName`.
-    private func migration(suiteName: String = Self.suiteName) throws -> PluginIdentifierMigration {
+    /// A migration of the temporary folder, with Keychain services that start with a name of their own and the test's defaults suite.
+    private func migration() throws -> PluginIdentifierMigration {
         let services = "test.arch.plugin-migration.\(UUID().uuidString.lowercased())"
         return PluginIdentifierMigration(directory: folder.url, previousServicePrefix: "\(services).previous.plugin.", servicePrefix: "\(services).current.plugin.",
-                                         defaults: try #require(UserDefaults(suiteName: suiteName)), keychain: PluginKeychain(backing: MemoryKeychainItems()))
+                                         defaults: suite.defaults, keychain: PluginKeychain(backing: MemoryKeychainItems()))
     }
 
     @Test func pluginsKeepTheirDataUnderTheNewIdentifiers() throws {
@@ -102,11 +102,8 @@ import Testing
     }
 
     @Test func secretsMoveToTheServicesOfTheNewIdentifiers() throws {
-        let migration = try migration(suiteName: Self.secretsSuiteName)
-        // A run that stopped before its cleanup left the suite saying that the secrets moved.
-        migration.defaults.removePersistentDomain(forName: Self.secretsSuiteName)
+        let migration = try migration()
         let keychain = migration.keychain
-        defer { migration.defaults.removePersistentDomain(forName: Self.secretsSuiteName) }
         let account = "\(persona.uuidString)/key"
         for (id, secret) in [("local.arch.browser.page-address", "one"), ("local.arch.generated.abc", "two"), ("org.example.sample", "three"), ("org.example.kept", "previous")] {
             try keychain.setSecret(secret, service: migration.previousServicePrefix + id, account: account)
@@ -145,7 +142,6 @@ import Testing
 
     @Test func shortcutsFollowTheirCommands() throws {
         let migration = try migration()
-        defer { migration.defaults.removePersistentDomain(forName: Self.suiteName) }
         migration.defaults.set([
             "runCommand:#local.arch.browser.page-address/copy": ["key": "c"],
             "runCommand:#local.arch.generated.abc/run": ["key": "r"],
@@ -169,9 +165,6 @@ import Testing
         try Data(text.utf8).write(to: url)
     }
 }
-
-/// A part of the defaults names that stays the same on every run in a checkout and differs between checkouts, so that runs in two checkouts at the same time keep apart, while SwiftPM runs one command at a time in a checkout's build folder: a hash of this file's path.
-private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)
 
 /// Generic password items in memory, so that `PluginKeychain`'s tests never show a keychain prompt or touch the login keychain.
 final class MemoryKeychainItems: PluginKeychainItems, @unchecked Sendable {

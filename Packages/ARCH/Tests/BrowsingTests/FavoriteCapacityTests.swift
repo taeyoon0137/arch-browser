@@ -1,4 +1,5 @@
 // Favorite additions keep wrapping beyond the configured rows; removals shrink only their source row.
+import ARCHTestSupport
 import AppKit
 import ARCHEngine
 import SwiftUI
@@ -70,9 +71,9 @@ import Testing
         let space = try #require(session.spaces.first)
         let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         defer { session.windowWillClose(window) }
-        let suite = "ArchFavoriteCapacity-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(1, forKey: FavoriteTileLayout.columnsKey)
         let favorites = (0..<7).map { Favorite(url: URL(string: "https://example.org/favorite/\($0)")!, title: "Favorite \($0)") }
         session.addFavorites(favorites, in: space.resolvedPersonaID)
@@ -189,9 +190,9 @@ import Testing
         let space = try #require(session.spaces.first)
         let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         defer { session.windowWillClose(window) }
-        let suite = "ArchFavoriteCapacity-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(3, forKey: FavoriteTileLayout.columnsKey)
         let drag = SidebarDragState(scheduleHover: { _, action in action() }), frames = CapacityFrames()
         let host = NSHostingView(rootView: SidebarSpaceContent(session: session, translation: 0)

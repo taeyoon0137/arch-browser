@@ -2,6 +2,7 @@
 import Agent
 import AppKit
 import ARCHEngine
+import ARCHTestSupport
 import Foundation
 import Testing
 @testable import Browsing
@@ -266,11 +267,9 @@ import Testing
 
     @Test func theUnloadSettingReadsItsHoursAndDefaultsToTwelve() throws {
         #expect(TabUnloading.unloadAfterHoursKey == "ARCHUnloadAfterHours")
-        // The test empties its own domain at the start and end. macOS keeps an empty file for a removed domain. The name therefore stays the same on every run in a checkout.
-        let name = "test.arch.tab-unloading.\(checkoutID)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defaults.removePersistentDomain(forName: name)
-        defer { defaults.removePersistentDomain(forName: name) }
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        let defaults = suite.defaults
         #expect(TabUnloading.unloadAfterHours(in: defaults) == 12)
         defaults.set(5, forKey: TabUnloading.unloadAfterHoursKey)
         #expect(TabUnloading.unloadAfterHours(in: defaults) == 5)
@@ -426,6 +425,3 @@ import Testing
         #expect(reopened.isOffSavedPage)
     }
 }
-
-/// A hash of this file's path forms part of the defaults name. It stays the same on every run in a checkout. It differs between checkouts, keeping concurrent runs in two checkouts apart. SwiftPM runs one command at a time in a checkout's build folder.
-private let checkoutID = String(#filePath.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36)
