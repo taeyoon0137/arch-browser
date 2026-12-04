@@ -327,6 +327,20 @@ import Foundation
         pageDownloads.userDidAct()
     }
 
+    /// The last left or right click that reached the page, where a download it starts flies from (`DownloadFlight`).
+    private(set) var lastPageClick: PageClick?
+
+    /// A left or right click reached the page at `location` in the window numbered `windowNumber`, at `time`, the event's time since the system started. `opensMenu` is set for a click that opens the page's context menu: a right click or a left click with Control.
+    public func userDidClickInPage(at location: CGPoint, time: TimeInterval, windowNumber: Int, opensMenu: Bool) {
+        lastPageClick = PageClick(location: location, time: time, windowNumber: windowNumber, opensMenu: opensMenu)
+    }
+
+    /// A download chosen in the page's context menu flies from the click that opened the menu, however long the menu stayed open: that click counts as made now. A menu opened from the keyboard has no such click, and its download starts at the middle of the page.
+    func renewPageClickForMenuDownload(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let click = lastPageClick, click.opensMenu else { return }
+        lastPageClick = PageClick(location: click.location, time: now, windowNumber: click.windowNumber, opensMenu: true)
+    }
+
     /// Arch loads a page in the tab for the user, as an address typed in the palette, Back, or Reload, so a download it starts is not the page's (`PageDownloadGate`).
     func userDidNavigate() {
         pageDownloads.userDidNavigate()
@@ -709,7 +723,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     /// Offers an explicit download for an HTTP link or image in the context menu.
     private func downloadItem(_ title: String, for url: URL) -> NSMenuItem? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        return EngineActionMenuItem(title) { [weak self] in self?.download(url, savingPage: false) }
+        return EngineActionMenuItem(title) { [weak self] in
+            self?.renewPageClickForMenuDownload()
+            self?.download(url, savingPage: false)
+        }
     }
 
     /// Downloads the address for the user through the tab's engine. Saving the page asks where to save it, unless `destination` names the file, as an agent's `save_page` does.

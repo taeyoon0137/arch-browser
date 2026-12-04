@@ -7,6 +7,7 @@ import SwiftUI
 struct LibraryPanel: View {
     @ObservedObject var session: BrowserSession
     let windowButtons: WindowButtonMetrics
+    @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: SidebarView.rowSpacing) {
@@ -16,7 +17,7 @@ struct LibraryPanel: View {
             LibraryView(session: session)
                 .frame(maxHeight: .infinity)
             HStack {
-                LibraryButton(session: session)
+                LibraryButton(session: session, isFlightTarget: windowModel.isLibraryVisible)
                 Spacer(minLength: 0)
             }
             .frame(height: SidebarBottomBar.height)
@@ -216,18 +217,21 @@ struct LibraryToolRow: View {
     }
 }
 
-/// Opens and closes the library. While files download it shows a download symbol over their combined progress.
+/// Opens and closes the library. While files download it shows a download symbol over their combined progress. The sidebar's and the library's buttons are where a download's icon flies (`DownloadFlight`).
 struct LibraryButton: View {
     @ObservedObject var session: BrowserSession
     /// The downloads' progress, which redraws this button without the views that follow the session.
     @ObservedObject private var downloads: DownloadSummary
     let activityOnly: Bool
+    /// Whether a download's icon flies to this button: the sidebar's, while the library's own does not cover it, the library's, and a small window's.
+    let isFlightTarget: Bool
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.sidebarIsFloating) private var isFloating
 
-    init(session: BrowserSession, activityOnly: Bool = false) {
+    init(session: BrowserSession, activityOnly: Bool = false, isFlightTarget: Bool = false) {
         self.session = session
         self.activityOnly = activityOnly
+        self.isFlightTarget = isFlightTarget
         _downloads = ObservedObject(wrappedValue: session.downloadSummary)
     }
 
@@ -250,9 +254,12 @@ struct LibraryButton: View {
         return count == 0 ? "" : count == 1 ? localized("1 new download") : localized("\(count) new downloads")
     }
 
+    // A flight's target shows while a download's icon flies to it, also before the download reports its progress.
     var body: some View {
-        if !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty {
-            button
+        FlightPresence(center: windowModel.downloadFlights) { isFlying in
+            if !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying) {
+                button
+            }
         }
     }
 
@@ -293,6 +300,17 @@ struct LibraryButton: View {
         .help(session.menuShortcut("toggleDownloads").map { "\(label) (\($0))" } ?? label)
         .accessibilityLabel(label)
         .accessibilityValue(accessibilityValue)
+        .archFlightTarget(windowModel.downloadFlights, isTarget: isFlightTarget)
+    }
+}
+
+/// Tells its content whether its target should show for a flight on its way or a highlight (`ArchFlightCenter.wantsTargetShown`).
+private struct FlightPresence<Content: View>: View {
+    @ObservedObject var center: ArchFlightCenter
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        content(center.wantsTargetShown)
     }
 }
 
