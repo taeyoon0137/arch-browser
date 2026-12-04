@@ -6,7 +6,8 @@ import Combine
 /// One waiting prompt in `TabPromptQueue`: its content, what the user entered, and its arming.
 final class PromptState: ObservableObject, Identifiable {
     let id = UUID()
-    let tabID: UUID
+    /// The tab or popup in Peek whose page asked, which changes when the popup becomes a tab (`TabPromptQueue.move(from:to:)`).
+    fileprivate(set) var tabID: UUID
     /// What the card shows. A prompt with `makeContent` takes it again each time a card shows it, and while a card shows it when Arch's notification permission changes (`remake()`).
     @Published private(set) var content: PromptContent
     /// Makes the content again each time a card shows the prompt, for a prompt whose notes and buttons follow what can change while it waits, such as Arch's notification permission on a website's notification card. Nil keeps `content`.
@@ -39,4 +40,9 @@ final class PromptState: ObservableObject, Identifiable {
         guard let makeContent else { return }
         content = makeContent().keepingFirstOfEachID()
     }
+}
+
+extension PromptState {
+    /// The prompt now belongs to the tab `id` (`TabPromptQueue.move(from:to:)`).
+    func moveToTab(_ id: UUID) { tabID = id }
 }

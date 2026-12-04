@@ -586,6 +586,11 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
             completion(numbers[0].intValue, position > 0 ? position : nil)
         }
     }
+    /// The page view keeps its web view at its bounds after every change in size (`WebKitPageView.fillWithWebView()`); once a scale ends, it checks again.
+    public func viewDidEndScale() {
+        (view as? WebKitPageView)?.fillWithWebView()
+    }
+
     public func captureViewport(completion: @escaping (NSImage?) -> Void) {
         webView.takeSnapshot(with: nil) { image, _ in completion(image) }
     }

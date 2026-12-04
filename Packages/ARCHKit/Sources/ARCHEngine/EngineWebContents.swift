@@ -114,6 +114,8 @@ public protocol EngineWebContents: AnyObject {
     /// Reads as `readableContent(limit:completion:)` and also reads the engine's own pages, such as `chrome://version`, which that read refuses where an engine refuses them, for an agent's step, which the session's mode alone decides on. An engine's error page stays unreadable. An engine that refuses no page of its own reads as `readableContent(limit:completion:)` (the default implementation).
     func readableContentIncludingEnginePages(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void)
     func captureViewport(completion: @escaping (NSImage?) -> Void)
+    /// The app removed a scale that it applied to an ancestor of `view`, as when a page that receded under Peek or a page in Peek's opening animation returns to its own size. An engine that sizes its page from the view's scaled rectangle in the window sizes it again; the others do nothing (the default implementation).
+    func viewDidEndScale()
     func captureFullPage(completion: @escaping (NSImage?) -> Void)
     /// Renders the page as a paginated PDF on the system's default paper with the page's print styles, for printing and export.
     func createPDF(completion: @escaping (Result<Data, Error>) -> Void)
@@ -143,6 +145,7 @@ public extension EngineWebContents {
     func readableContentIncludingEnginePages(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {
         readableContent(limit: limit, completion: completion)
     }
+    func viewDidEndScale() {}
     var canSetAudioMuted: Bool { false }
     var isAudioMuted: Bool { false }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool { false }

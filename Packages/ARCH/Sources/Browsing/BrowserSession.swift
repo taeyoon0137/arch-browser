@@ -146,6 +146,10 @@ final class EngineRuntime {
     public var rendererCrashCount: Int { crashCounts.values.reduce(0, +) }
     /// Tabs that only ever pointed at a file. Each closes once the engine creates the download its page started.
     private var downloadOnlyTabIDs: Set<UUID> = []
+    /// The popups in Peek of each tab's page that wait while no window shows them over their tab, by the tab's ID, bottom first (`BrowserWindowModel.followPopupHost()`). They follow their tab from window to window and close with its page (`closePopups(ofTab:)`).
+    var parkedPopups: [UUID: [PagePreview]] = [:]
+    /// The tabs whose popups close with them now, so that a popup's question does not move to its tab's card.
+    private var tabsClosingPopups: Set<UUID> = []
     /// The downloads a page's `PageDownloadGate` let through. WebKit asks for a destination again when Resume starts a download over without resume data, which the gate does not count again.
     private let admittedDownloads = NSHashTable<AnyObject>.weakObjects()
 
@@ -1202,8 +1206,12 @@ final class EngineRuntime {
     func deletePersona(_ id: Persona.ID) {
         guard canDeletePersona(id), let destination = spaces.first(where: { $0.resolvedPersonaID != id }) else { return }
         // Its previews close, and every main window on its spaces moves to the first space of the first remaining Persona, where window rule 3 picks the tab. A small window closes below with its tab.
+        for (tabID, stack) in parkedPopups where stack.first?.personaID == id { closePopups(ofTab: tabID) }
         for window in windows {
-            if window.preview?.personaID == id { window.closePreview() }
+            // A tab's popups close through `closePopups(ofTab:)`, so that what they asked ends without a refusal.
+            if let preview = window.preview, preview.personaID == id {
+                if let tabID = preview.hostTabID { closePopups(ofTab: tabID) } else { window.closePreview() }
+            }
             if window.kind == .main, window.personaID == id { window.switchToSpace(destination.id) }
         }
         for tab in allTabs where tab.personaID == id { closeTab(tab, reason: .persona) }
@@ -1602,6 +1610,11 @@ final class EngineRuntime {
                     return
                 }
             }
+            // A popup that a script opens, as `window.open` with a popup's features or a site's sign-in request does, shows in Peek over its tab, with the tab's page as its opener, so it can report back; it closes with the panel, and the panel with it when it closes itself. A popup to an address that a site rule names opens as a tab of the opener's space instead, as below, since its page already has the opener's profile; so does one of a tab held for a script plugin.
+            if disposition == .newPopup, !isHeld, let window, window.shows(tab), let url = targetURL ?? popup.url,
+               self.siteRule(for: url).flatMap(self.siteRuleDestination) == nil {
+                return window.showPreview(popup, openedURL: url, in: personaID, requestedEngine: tab.preferredEngine, opener: tab.webContents, hostTab: tab)
+            }
             if !isHeld, let window, let url = targetURL ?? popup.url,
                self.siteRule(for: url).flatMap(self.siteRuleDestination) == nil,
                PeekPolicy.shouldPeek(from: tab.url, to: url, isPinnedOrFavorite: tab.isPinned || tab.spaceID == nil,
@@ -1863,8 +1876,10 @@ final class EngineRuntime {
     }
 
     /// Puts `replacement`, which the Persona's runtime for its engine owns, in place of the tab's web contents and closes the old one. Prompts and searches belong to the old page, and the window that selects the tab docks the new page's tools.
-    private func replaceWebContents(of tab: Tab, with replacement: any EngineWebContents) {
+    func replaceWebContents(of tab: Tab, with replacement: any EngineWebContents) {
         let old = tab.webContents
+        closePopups(ofTab: tab.id)
+        abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
         endAgentFileChoosers(of: tab.id)
         let window = windows.first { $0.selectedTabID == tab.id }
@@ -1897,7 +1912,7 @@ final class EngineRuntime {
         }
     }
 
-    /// Runs `leave` with the tab once its page agrees to leave, which a page with a `beforeunload` handler can refuse, for a close the user asked for from the tab's row, its favorite, or a menu. While the tab's leave-page card shows, that card is the question, so the tab only comes forward to show it; otherwise the tab's prompts end first (`TabPromptQueue.endForClose`). The user's request replaces an automatic unload's that waits for the page, so the page's question shows.
+    /// Runs `leave` with the tab once its page agrees to leave, which a page with a `beforeunload` handler can refuse, for a close the user asked for from the tab's row, its favorite, or a menu. While the tab's leave-page card shows, that card is the question, so the tab only comes forward to show it; otherwise the tab's prompts end first (`TabPromptQueue.endForClose`), all but its download question, which stays for a page that answers Stay and otherwise ends without a refusal as the tab leaves (`removeTab`, `unloadToSavedPage`). The user's request replaces an automatic unload's that waits for the page, so the page's question shows.
     func whenPageAgreesToLeave(_ tab: Tab, then leave: @escaping (Tab) -> Void) {
         guard prompts.endForClose(tabID: tab.id) else {
             tab.requestSelection?()
@@ -1939,7 +1954,9 @@ final class EngineRuntime {
     func removeTab(_ tab: Tab, closedRecord: SessionSnapshot.TabRecord?, reason: TabCloseReason, eventReason: BrowserTabCloseReason? = nil) -> Bool {
         guard tabs.contains(where: { $0.id == tab.id }) || favoriteTabs.values.contains(where: { $0 === tab }) else { return false }
         windows.forEach { $0.setPageFullscreen(false, of: tab) }
-        // Ending the tab's prompts runs the code that asked for them before `dismiss` returns. The lists are read afterwards, and a tab that closed meanwhile is left alone.
+        // Its popups close first, so that what they asked ends with the tab. Ending the tab's prompts runs the code that asked for them before `dismiss` returns. The lists are read afterwards, and a tab that closed meanwhile is left alone.
+        closePopups(ofTab: tab.id)
+        abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
         endAgentFileChoosers(of: tab.id)
         let index = tabs.firstIndex(where: { $0.id == tab.id })
@@ -1971,7 +1988,9 @@ final class EngineRuntime {
     private func unloadToSavedPage(_ tab: Tab, reason: TabCloseReason) -> Bool {
         guard tabs.contains(where: { $0 === tab }) else { return false }
         windows.forEach { $0.setPageFullscreen(false, of: tab) }
-        // Ending the tab's prompts runs the code that asked for them, which can close the tab, so the list is read again afterwards.
+        // Its popups close first. Ending the tab's prompts runs the code that asked for them, which can close the tab, so the list is read again afterwards.
+        closePopups(ofTab: tab.id)
+        abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
         guard tabs.contains(where: { $0 === tab }) else { return false }
         downloadOnlyTabIDs.remove(tab.id)
@@ -2011,6 +2030,73 @@ final class EngineRuntime {
     /// Gives an unloaded tab its page again at once when a window shows it after all, as one that a window selected while its page was asked to leave.
     private func loadPageIfShown(_ tab: Tab) {
         if window(showing: tab) != nil { loadPage(of: tab) }
+    }
+
+    /// Closes a preview's page unless a tab took it, ending the prompts of a tab's popup first.
+    func retire(_ preview: PagePreview) {
+        if preview.isTabPopup {
+            prompts.detachPopup(preview.promptID)
+            prompts.dismiss(tabID: preview.promptID)
+            endAgentFileChoosers(of: preview.promptID)
+        }
+        guard !allTabs.contains(where: { $0.webContents === preview.webContents }) else { return }
+        // The page stops reporting to the panel before it closes.
+        preview.webContents.uiDelegate = nil
+        retire(preview.webContents, of: preview.personaID)
+    }
+
+    /// The popups of a tab's page close with the page, from whichever path closes, archives, or unloads it: those that wait for the tab and those in a window's panel. What they asked ends without asking the tab again (`tabsClosingPopups`).
+    func closePopups(ofTab id: UUID) {
+        tabsClosingPopups.insert(id)
+        defer { tabsClosingPopups.remove(id) }
+        if let stack = parkedPopups.removeValue(forKey: id) { stack.reversed().forEach(retire) }
+        for window in windows where window.preview?.hostTabID == id { window.closePreview() }
+    }
+
+    /// Whether a tab's page has popups in Peek, shown or waiting.
+    func hasPopups(_ tabID: UUID) -> Bool {
+        parkedPopups[tabID] != nil || windows.contains { $0.preview?.hostTabID == tabID }
+    }
+
+    /// The window whose panel holds `preview`, shown or under another, or else the window that shows its tab, an agent panel only in a window of the tab's Persona, or else a main window in its tab's space: where a popup's page opens pages and closes, also after its tab moved to another window or its window closed. Nil when no such window is open, so that no window switches its space for the popup (`openPageWithoutWindow(_:from:runtime:)`).
+    func window(holding preview: PagePreview) -> BrowserWindowModel? {
+        if let window = windows.first(where: { $0.holdsPreview(preview) }) { return window }
+        guard let tab = preview.hostTab else { return nil }
+        return windows.first { $0.shows(tab) || ($0.showsInAgentPanel(tab) && $0.personaID == tab.personaID) }
+            ?? windows.first { $0.kind == .main && !$0.isPrivate && tab.spaceID != nil && $0.currentSpaceID == tab.spaceID }
+    }
+
+    /// A page that a tab's popup in Peek opened while no window shows its tab's space becomes a tab in that space, or the Persona's preferred space for a favorite's tab, without selecting it or switching any window's space. The popups that wait with the tab become tabs there first, the opener's page among them, so the opened page keeps its opener, as when a page under the top one opens a tab.
+    func openPageWithoutWindow(_ page: any EngineWebContents, from preview: PagePreview, runtime: EngineRuntime) {
+        runtime.browser.takeOwnership(of: page)
+        let spaceID = preview.hostTab?.spaceID ?? preferredSpace(in: preview.personaID).id
+        if let id = preview.hostTabID, let stack = parkedPopups[id], stack.contains(where: { $0 === preview }) {
+            parkedPopups[id] = nil
+            for popup in stack {
+                _ = adopt(popup.webContents, spaceID: spaceID, personaID: popup.personaID, pinned: false, select: false, opener: popup.opener, preferredEngine: popup.requestedEngine)
+                carryPrompts(of: popup)
+            }
+        }
+        _ = adopt(page, spaceID: spaceID, personaID: preview.personaID, pinned: false, select: false, opener: preview.webContents, preferredEngine: preview.requestedEngine)
+    }
+
+    /// A popup's waiting prompts, an agent's file choosers, and its waiting downloads go with its page to the tab that took it, so that an open `confirm()` stays the page's question; without such a tab its prompts end.
+    func carryPrompts(of preview: PagePreview) {
+        guard preview.isTabPopup else { return }
+        prompts.detachPopup(preview.promptID)
+        guard let tab = allTabs.first(where: { $0.webContents === preview.webContents }) else { return prompts.dismiss(tabID: preview.promptID) }
+        prompts.move(from: preview.promptID, to: tab.id)
+        moveAgentFileChoosers(from: preview.promptID, to: tab.id)
+        movePopupDownloads(of: preview, to: tab)
+    }
+
+    /// The page of a popup that waits for its tab closed itself, with no window to take it: it leaves its stack.
+    func dropParkedPopup(_ preview: PagePreview) {
+        if let id = preview.hostTabID, var stack = parkedPopups[id] {
+            stack.removeAll { $0 === preview }
+            parkedPopups[id] = stack.isEmpty ? nil : stack
+        }
+        retire(preview)
     }
 
     /// Closes a page of the Persona that no tab shows any more, through the runtime that created it. A page whose downloads would stop with it stays open on a blank page until they finish. A tab without its page has none to close.
@@ -2388,6 +2474,27 @@ final class EngineRuntime {
     /// Queues a prompt whose content `makeContent` makes again each time a card shows it, from what is true then.
     func enqueuePrompt(making makeContent: @escaping () -> PromptContent, for tab: Tab, completion: @escaping (PromptResponse) -> Void) {
         prompts.enqueue(makeContent(), for: tab.id, makeContent: makeContent, completion: completion)
+    }
+
+    /// Answers a permission request of a popup in Peek that `tab`'s page opened as the tab's own request would be answered, from the Persona's remembered answers or on the popup's card, under the site that asks.
+    func requestPermission(_ request: EnginePermissionRequest, ofPopup popup: PagePreview, of tab: Tab, completion: @escaping (Bool) -> Void) {
+        let identity = PromptSiteIdentity.make(for: request.origin, tabURL: popup.url, favicon: nil)
+        permissionAnswers.answer(request, forTab: popup.promptID, personaID: tab.personaID, in: runtime(of: tab)?.context, identity: identity,
+                                 persona: permissionCardPersonaName(for: tab), ask: { [weak self] makeContent, response in
+            guard let self else { return response(.dismissed) }
+            self.prompts.enqueue(makeContent(), for: popup.promptID, makeContent: makeContent, completion: response)
+        }, completion: completion)
+    }
+
+    /// Shows a file chooser of a popup in Peek as a sheet on the window, after the popup's prompts before it, naming who asks from the engine's report.
+    func chooseFiles(_ request: EngineFileChooserRequest, ofPopup popup: PagePreview, completion: @escaping ([URL]?) -> Void) {
+        // An agent that decides the tab's choosers decides the popup's, which a new document in the tab does not end.
+        if let tab = popup.hostTab, let owner = tab.agentOwnerID ?? agents?.actingSession(onUserTab: tab.id) {
+            return chooseFiles(inAgentTab: tab, owner: owner, request: request, key: popup.promptID, completion: completion)
+        }
+        let panel = FileChooserPanel.make(for: request)
+        let content = TabPromptContent.fileChooser(identity: PromptSiteIdentity.make(for: request.origin ?? request.pageOrigin, tabURL: popup.url, favicon: nil))
+        prompts.enqueue(content, panel: panel, for: popup.promptID) { completion(TabPromptContent.fileChooserResult($0) ? FileChooserPanel.chosenURLs(of: panel) : nil) }
     }
 
     // MARK: Zoom
@@ -2942,8 +3049,9 @@ final class EngineRuntime {
     private var agentFileChoosers: [UUID: [AgentFileChooser]] = [:]
 
     /// Rule P7, the seam in place of the agent tab's answer of no file: the chooser queues no panel among the tab's prompts, since no window shows the tab. The agent monitor decides on its card first, before any panel, and on Allow, Arch's panel opens as a sheet on the window of that card, naming who asks as the tab's own panel does (`FileChooserPanel`). A new document in the tab, a change of its engine, its close, and quitting end the chooser with no file, and so does a session without a monitor.
-    func chooseFiles(inAgentTab tab: Tab, owner: UUID, request: EngineFileChooserRequest, completion: @escaping ([URL]?) -> Void) {
-        let tabID = tab.id
+    /// `key` names the page that asks when it is not the tab's own: a popup's in Peek, whose choosers end with it.
+    func chooseFiles(inAgentTab tab: Tab, owner: UUID, request: EngineFileChooserRequest, key: UUID? = nil, completion: @escaping ([URL]?) -> Void) {
+        let tabID = key ?? tab.id
         let chooser = AgentFileChooser(request: request, asker: FileChooserPanel.asker(of: request), present: { window, answer in
             let panel = FileChooserPanel.make(for: request)
             panel.beginSheetModal(for: window) { response in answer(response == .OK ? FileChooserPanel.chosenURLs(of: panel) : nil) }
@@ -2952,15 +3060,22 @@ final class EngineRuntime {
                 window.endSheet(panel, returnCode: .cancel)
             }
         }, answer: { [weak self] files in
-            if let self, var waiting = self.agentFileChoosers[tabID] {
-                waiting.removeAll(where: \.hasEnded)
-                self.agentFileChoosers[tabID] = waiting.isEmpty ? nil : waiting
-            }
+            // The chooser may have moved with a popup's page to a tab (`moveAgentFileChoosers`), so every list drops what ended.
+            self?.agentFileChoosers = self?.agentFileChoosers.compactMapValues { waiting in
+                let open = waiting.filter { !$0.hasEnded }
+                return open.isEmpty ? nil : open
+            } ?? [:]
             completion(files)
         })
         agentFileChoosers[tabID, default: []].append(chooser)
         guard let agentMonitor, !isQuitting else { return chooser.deny() }
         agentMonitor.agentTab(tab, owner: owner, choosesFiles: chooser)
+    }
+
+    /// The file choosers of a popup's page go with it to the tab that took it, as its prompts do.
+    func moveAgentFileChoosers(from key: UUID, to tabID: UUID) {
+        guard let moving = agentFileChoosers.removeValue(forKey: key) else { return }
+        agentFileChoosers[tabID, default: []] += moving
     }
 
     /// Ends an agent tab's file choosers with no file: a panel that shows closes with Cancel, and a card that waits goes.
@@ -3528,6 +3643,9 @@ extension BrowserSession {
             if let favorite = favoriteTabs.first(where: { $0.value === old })?.key {
                 favoriteTabs[favorite] = copy
                 showing.forEach { $0.selectTab(copy.id) }
+                // The old tab goes without `removeTab`, so its popups close here, as they do with a tab that closes, and its waiting downloads go with its page to the copy.
+                closePopups(ofTab: old.id)
+                carryPageDownloads(from: old, to: copy)
                 prompts.dismiss(tabID: old.id)
                 tabObservers[old.id] = nil
                 retire(old.webContents, of: old.personaID)
@@ -3537,6 +3655,9 @@ extension BrowserSession {
                 tabs.insert(copy, at: index)
                 copy.isRestored = false
                 showing.forEach { $0.selectTab(copy.id) }
+                // Its waiting downloads go with its page to the copy, after its popups close with it.
+                closePopups(ofTab: old.id)
+                carryPageDownloads(from: old, to: copy)
                 _ = removeTab(old, closedRecord: nil, reason: .sync)
             }
         }
@@ -3741,7 +3862,8 @@ extension BrowserSession {
         if page.closingStopsDownloads || downloadOnlyTabIDs.contains(tab.id) { exclusions.insert(.downloads) }
         if tab.isInSmallWindow { exclusions.insert(.smallWindow) }
         if page.devTools?.isOpen == true { exclusions.insert(.developerTools) }
-        if allTabs.contains(where: { $0.opener === page && window(showing: $0) != nil }) { exclusions.insert(.opener) }
+        // A page whose popups are open in Peek, shown or waiting, keeps them their opener.
+        if allTabs.contains(where: { $0.opener === page && window(showing: $0) != nil }) || hasPopups(tab.id) { exclusions.insert(.opener) }
         let kind: UnloadCandidate.Kind = tab.spaceID == nil ? .favorite : tab.isPinned ? .pinned : .open
         return UnloadCandidate(id: tab.id, kind: kind, lastActivatedAt: tab.lastActivatedAt, exclusions: exclusions)
     }
@@ -3758,9 +3880,11 @@ extension BrowserSession {
     }
 
     /// An automatic unload: the tab keeps its place, folder, split view, and ID, and a favorite's tab its favorite, with a stand-in that keeps its address, title, icon, and its engine's page state (`Tab.unloadKeepingPage()`), while its page closes. Nothing joins the closed list or the tab close log, and its row keeps its icon, so it requests none. A window loads each pane again as it shows the split view.
-    private func unloadKeepingPage(_ tab: Tab) {
+    func unloadKeepingPage(_ tab: Tab) {
         guard allTabs.contains(where: { $0 === tab }) else { return }
-        // A prompt that came after the page was asked to leave ends; its code can close the tab, so the lists are read again afterwards.
+        // A popup that the page opened after it was asked to leave closes, and a prompt that came meanwhile ends; their code can close the tab, so the lists are read again afterwards.
+        closePopups(ofTab: tab.id)
+        abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
         guard allTabs.contains(where: { $0 === tab }), tab.isLoaded else { return }
         // The favorites grid reads from the session whether a favorite's page is open (`hasOpenPage(_:)`).
@@ -3895,6 +4019,14 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
         let sourceTabID = allTabs.first { $0.webContents === item.webContents }?.id
         let entry = DownloadEntry(item: item, personaID: personaID, session: self, sourceTabID: sourceTabID)
         if privateRuntimes[personaID] != nil { privateDownloads.append(entry) } else { self.downloads.append(entry) }
+        // A popup in Peek that only pointed at the file closes as such a tab does, once the engine has chosen the destination.
+        if let popup = item.webContents?.uiDelegate as? PagePreview, popup.isDownloadOnly, let page = item.webContents {
+            DispatchQueue.main.async { [weak page] in
+                guard let page, let popup = page.uiDelegate as? PagePreview else { return }
+                popup.didClose?()
+            }
+            return
+        }
         guard let tab = allTabs.first(where: { downloadOnlyTabIDs.contains($0.id) && $0.webContents === item.webContents }) else { return }
         downloadOnlyTabIDs.remove(tab.id)
         // The engine is still choosing the file's destination, so the tab closes once that callback returns.
@@ -3931,8 +4063,28 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
             return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, alwaysAsks: request.savesPage, completion: completion)
         }
         let choose = { [weak self] in self?.chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, completion: completion) ?? completion(nil) }
+        // A popup in Peek that a tab's page opened downloads through that tab's gate, asking on the popup's card.
+        if let popup = item.webContents?.uiDelegate as? PagePreview, let tab = popup.hostTab, tab.agentOwnerID == nil, !admittedDownloads.contains(item) {
+            let decide = { [weak self] (allowed: Bool) in
+                guard allowed else {
+                    completion(nil)
+                    return item.remove()
+                }
+                self?.admittedDownloads.add(item)
+                choose()
+            }
+            switch tab.pageDownloads.admit(from: popup.isDownloadOnly ? nil : popup.promptID, decide) {
+            case .allow: decide(true)
+            case .deny: decide(false)
+            case .wait: break
+            // A popup that only pointed at the file closes on its own, so the question goes on the tab's card, as for a tab that only pointed at one.
+            case .ask: askToAllowDownloads(from: tab, popup: popup.isDownloadOnly ? nil : popup)
+            }
+            return
+        }
         guard let source = allTabs.first(where: { $0.webContents === item.webContents }), source.agentOwnerID == nil, !admittedDownloads.contains(item),
-              let tab = source.isDownloadOnly ? allTabs.first(where: { $0.webContents === source.opener }) : source, tab.agentOwnerID == nil else { return choose() }
+              let tab = source.isDownloadOnly ? allTabs.first(where: { $0.webContents === source.opener }) ?? (source.opener?.uiDelegate as? PagePreview)?.hostTab : source,
+              tab.agentOwnerID == nil else { return choose() }
         let decide = { [weak self] (allowed: Bool) in
             guard allowed else {
                 completion(nil)
@@ -3949,14 +4101,54 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
         }
     }
 
-    /// Asks with a card over the tab whether its page may download more files (`TabPromptContent.pageDownloads`). Only Allow allows; Don't Allow and a card that ended without the user, as when the tab closes, answer no.
-    private func askToAllowDownloads(from tab: Tab) {
-        let content = TabPromptContent.pageDownloads(identity: PromptSiteIdentity.make(for: tab.url, in: tab))
-        enqueuePrompt(content, for: tab) { [weak tab] response in
-            guard let tab else { return }
+    /// Asks with a card over the tab, or over its popup in Peek, whether its page may download more files (`TabPromptContent.pageDownloads`). Only Allow allows; Don't Allow and a tab's card that ended without the user, as when the tab closes, answer no. A popup's card that ends without the user refuses nothing: it asks again on the tab's card when only the popup closed. A tab that takes the popup's page takes its card and its waiting downloads (`movePopupDownloads(of:to:)`), and its answer decides that tab's downloads.
+    private func askToAllowDownloads(from tab: Tab, popup: PagePreview? = nil) {
+        let identity = popup.map { PromptSiteIdentity.make(for: $0.url, tabURL: $0.url, favicon: nil) } ?? PromptSiteIdentity.make(for: tab.url, in: tab)
+        let content = TabPromptContent.pageDownloads(identity: identity)
+        let popupID = popup?.promptID
+        prompts.enqueue(content, for: popupID ?? tab.id) { [weak self, weak tab, weak popupPage = popup?.webContents] response in
+            guard let self else { return }
+            let taker = popupPage.flatMap { page in self.allTabs.first { $0.webContents === page } }
+            if let popupID, taker == nil, response == .dismissed {
+                // A popup's card that ended without the user decides nothing. It asks again on the tab's card when only the popup closed. When the popups close with the tab's page, the popup's own downloads end as not now, without a refusal, and the path that closes them ends the tab's own.
+                guard let tab else { return }
+                let isOpen = self.allTabs.contains { $0 === tab }
+                let (ended, asksAgain) = tab.pageDownloads.popupCardDidEnd(source: popupID, abandoning: !isOpen || self.tabsClosingPopups.contains(tab.id))
+                ended.forEach { $0(false) }
+                // A tab whose page goes with its popups ends its own downloads too (`abandonPageDownloads(of:)`), so it asks only when the popup alone closed.
+                if asksAgain, isOpen, !self.tabsClosingPopups.contains(tab.id) { self.askToAllowDownloads(from: tab) }
+                return
+            }
+            guard let answering = taker ?? tab else { return }
             let allowed = TabPromptContent.pageDownloadsResult(response)
-            tab.pageDownloads.answer(allowed).forEach { $0(allowed) }
+            answering.pageDownloads.answer(allowed).forEach { $0(allowed) }
         }
+    }
+
+    /// A tab took the page of a tab's popup in Peek, with its prompts: the popup's waiting downloads leave its tab's gate for the new tab's, so that they end with the new tab and its answer decides them. The new tab asks on its own card when the popup's card did not ask, and the popup's tab asks again on its card for its own downloads that waited on the popup's.
+    func movePopupDownloads(of popup: PagePreview, to tab: Tab) {
+        guard let host = popup.hostTab, host !== tab else { return }
+        let handOff = host.pageDownloads.handOff(source: popup.promptID)
+        if handOff.asksAgain { askToAllowDownloads(from: host) }
+        if !handOff.decisions.isEmpty { endEmptyDownloadQuestion(of: host) }
+        if tab.pageDownloads.receive(handOff.decisions, asked: handOff.carriesQuestion) { askToAllowDownloads(from: tab) }
+    }
+
+    /// A tab whose gate no longer holds a waiting download after a hand-off ends its download card, which would ask about nothing. The gate has ended the question, so the card's end records no answer.
+    private func endEmptyDownloadQuestion(of tab: Tab) {
+        guard !tab.pageDownloads.hasWaiting else { return }
+        prompts.dismiss(tabID: tab.id) { $0 == .pageDownloads }
+    }
+
+    /// The downloads that wait on a tab's gate end as not now, without a refusal, when its page goes: a closing tab's card no longer asks for them, and one that a popup's card carried to the tab would otherwise wait for good.
+    private func abandonPageDownloads(of tab: Tab) {
+        tab.pageDownloads.abandon().forEach { $0(false) }
+    }
+
+    /// The page of `old` moved to `copy`: the downloads that wait on the old tab's gate move to the copy's, which asks on its card, so that they neither end nor wait for good.
+    private func carryPageDownloads(from old: Tab, to copy: Tab) {
+        if copy.pageDownloads.receive(old.pageDownloads.abandon(), asked: false) { askToAllowDownloads(from: copy) }
+        endEmptyDownloadQuestion(of: old)
     }
 
     /// Saves in the downloads folder with an unused name, or opens a save panel when the profile is set to ask or `alwaysAsks`, as for Save Page As…: a sheet on the key window, or a panel of its own over a small window. A small window closes with its tab, which a tab that only downloads does on the next turn of the run loop, and closing would cancel a sheet on it.

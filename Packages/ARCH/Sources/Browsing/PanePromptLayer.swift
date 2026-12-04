@@ -3,13 +3,16 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The layer over one pane that shows its tab's oldest prompt as a `PromptCard` with the dimming behind it. `SplitView` puts one on each pane.
+/// The layer over one pane that shows its tab's oldest prompt as a `PromptCard` with the dimming behind it. `SplitView` puts one on each pane, and the preview panel one over a popup of a tab's page, for the popup's own prompts (`PagePreview.promptID`).
 struct PanePromptLayer: View {
     /// How far the card reaches above the page frame into the window's margin.
     static let edgeOverlap: CGFloat = 3
 
     @ObservedObject var prompts: TabPromptQueue
-    @ObservedObject var tab: Tab
+    /// The key of the prompts in the queue: the tab's ID, or a popup's `promptID`.
+    let promptID: UUID
+    /// The page the card holds: the tab's, or the popup's.
+    let pageView: NSView
     @EnvironmentObject private var windowModel: BrowserWindowModel
     /// Whether the window shows the tab's page now (`BrowserWindowModel.tabsOnScreen`).
     let isOnScreen: Bool
@@ -38,7 +41,7 @@ struct PanePromptLayer: View {
 
     /// The prompt the pane should show now.
     private var target: PromptState? {
-        PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered)
+        PromptPresentation.shownPrompt(in: prompts, tabID: promptID, isOnScreen: isOnScreen, isCovered: isCovered)
     }
 
     /// The prompt the pane should show as a card now: any but a file chooser, whose panel shows instead.
@@ -88,7 +91,7 @@ struct PanePromptLayer: View {
             .clipped()
             .offset(y: -Self.edgeOverlap)
         }
-        .background(PromptFocusGuard(isEngaged: holdsPage, pageView: tab.webContents.view, isPageFieldFocused: isPageFieldFocused,
+        .background(PromptFocusGuard(isEngaged: holdsPage, pageView: pageView, isPageFieldFocused: isPageFieldFocused,
                                      requestCardFocus: requestFocus).allowsHitTesting(false))
         .onAppear {
             sync()
@@ -148,8 +151,8 @@ struct PanePromptLayer: View {
         // With no more prompts, or a next card that leaves the page working, the keys return to the page.
         if PromptPresentation.returnsKeysToPage(hadFocus: hadFocus, next: next) { windowModel.focusPage() }
         guard let next else { return }
-        let work = DispatchWorkItem { [prompts, tab] in
-            guard prompts.current(for: tab.id)?.id == next.id else { return }
+        let work = DispatchWorkItem { [prompts, promptID] in
+            guard prompts.current(for: promptID)?.id == next.id else { return }
             show(next, afterFocusedCard: hadFocus)
         }
         pendingShow = work
@@ -161,8 +164,8 @@ struct PanePromptLayer: View {
         guard let state, prompts.isAccepting else { return }
         let isFirst = PromptPresentation.markAppeared(state)
         if isFirst {
-            if windowModel.fullscreenTabID == tab.id { windowModel.exitPageFullscreen() }
-            if windowModel.regionCaptureTabID == tab.id { windowModel.cancelRegionCapture() }
+            if windowModel.fullscreenTabID == promptID { windowModel.exitPageFullscreen() }
+            if windowModel.regionCaptureTabID == promptID { windowModel.cancelRegionCapture() }
         }
         state.remake()
         state.arming.restart(at: Date())
@@ -182,7 +185,7 @@ struct PanePromptLayer: View {
     private func canTakeFocus() -> Bool {
         guard windowModel.commandPaletteMode == nil else { return false }
         guard let window = windowModel.nsWindow else { return isFocusedPane }
-        return PromptPresentation.takesFocus(firstResponder: window.firstResponder, pageView: tab.webContents.view, window: window,
+        return PromptPresentation.takesFocus(firstResponder: window.firstResponder, pageView: pageView, window: window,
                                              isFocusedPane: isFocusedPane, isPageFieldFocused: isPageFieldFocused)
     }
 
@@ -233,8 +236,8 @@ struct PanePromptLayer: View {
     private func focusDidChange(_ isFocused: Bool) {
         hasFocus = isFocused
         if isFocused {
-            if windowModel.focusedPromptTabID != tab.id { windowModel.focusedPromptTabID = tab.id }
-        } else if windowModel.focusedPromptTabID == tab.id {
+            if windowModel.focusedPromptTabID != promptID { windowModel.focusedPromptTabID = promptID }
+        } else if windowModel.focusedPromptTabID == promptID {
             windowModel.focusedPromptTabID = nil
         }
     }

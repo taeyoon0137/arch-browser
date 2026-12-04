@@ -11,6 +11,8 @@ import SwiftUI
     private var completions: [PromptState.ID: (PromptResponse) -> Void] = [:]
     /// False while Arch quits, when every new prompt ends at once.
     private(set) var isAccepting = true
+    /// The tab of each popup in Peek whose prompts wait under the popup's own ID (`PagePreview.promptID`), so that the tab's marks show them as the tab's own.
+    private var popupTabs: [UUID: UUID] = [:]
 
     /// Adds a prompt after the tab's others, with `content`, or, with `makeContent`, the content that it makes each time a card shows the prompt (`PromptState.remake()`). While Arch quits, it ends at once with `.dismissed`.
     func enqueue(_ content: PromptContent, panel: NSSavePanel? = nil, for tabID: UUID, makeContent: (() -> PromptContent)? = nil, completion: @escaping (PromptResponse) -> Void) {
@@ -20,15 +22,26 @@ import SwiftUI
         waiting[tabID, default: []].append(state)
     }
 
-    /// The prompt a card shows for the tab: its oldest that its page waits for, or else its oldest (`PromptContent.blocksPage`).
+    /// The prompt a card shows for the tab: its leave-page check, which a close the user asked for waits on, or else its oldest that its page waits for, or else its oldest (`PromptContent.blocksPage`).
     func current(for tabID: UUID) -> PromptState? {
         guard let queue = waiting[tabID] else { return nil }
-        return queue.first(where: \.content.blocksPage) ?? queue.first
+        return queue.first(where: { $0.content.kind == .leavePage }) ?? queue.first(where: \.content.blocksPage) ?? queue.first
     }
 
     /// Whether the tab has a prompt that its page waits for, which the sidebar marks and which holds the page's keys and the commands that act on the page. A prompt that leaves the page working does not count.
     func hasPrompt(for tabID: UUID?) -> Bool {
-        tabID.map { waiting[$0]?.contains(where: \.content.blocksPage) == true } ?? false
+        guard let tabID else { return false }
+        return ([tabID] + popupTabs.filter { $0.value == tabID }.map(\.key)).contains { waiting[$0]?.contains(where: \.content.blocksPage) == true }
+    }
+
+    /// The prompts of the popup `popupID` count as its tab's for the tab's marks, until `detachPopup(_:)`.
+    func attachPopup(_ popupID: UUID, toTab tabID: UUID) {
+        popupTabs[popupID] = tabID
+    }
+
+    /// The popup left Peek, closing or becoming a tab.
+    func detachPopup(_ popupID: UUID) {
+        popupTabs[popupID] = nil
     }
 
     /// Whether the prompt still waits for its answer.
@@ -55,10 +68,17 @@ import SwiftUI
         finish(ending)
     }
 
-    /// Readies the tab for a close the user asked for, and says whether the close goes on: while the tab's leave-page card shows, that card is the question, so nothing changes and the close stops; otherwise the tab's prompts end, so that a page that waits on its own dialog can answer its `beforeunload` check.
+    /// Moves the waiting prompts of a popup in Peek to the tab that takes its page, after the tab's own, so that the page's open dialog stays its question.
+    func move(from oldID: UUID, to newID: UUID) {
+        guard oldID != newID, let queue = waiting.removeValue(forKey: oldID) else { return }
+        queue.forEach { $0.moveToTab(newID) }
+        waiting[newID, default: []].append(contentsOf: queue)
+    }
+
+    /// Readies the tab for a close the user asked for, and says whether the close goes on: while the tab has a leave-page card, which shows before its other prompts, that card is the question, so nothing changes and the close stops; otherwise the tab's prompts end, so that a page that waits on its own dialog can answer its `beforeunload` check. Its download question stays: the page does not wait on it, a page that answers Stay keeps it, and a tab that leaves ends it without a refusal.
     func endForClose(tabID: UUID) -> Bool {
-        guard current(for: tabID)?.content.kind != .leavePage else { return false }
-        dismiss(tabID: tabID)
+        guard waiting[tabID]?.contains(where: { $0.content.kind == .leavePage }) != true else { return false }
+        dismiss(tabID: tabID) { $0 != .pageDownloads }
         return true
     }
 

@@ -110,10 +110,8 @@ import Foundation
     var didCancelDialogs: (() -> Void)?
     /// The session sets this callback to end the card of the page's passkey request, as its next step replaces it or the request ends.
     var endPasskeyPrompts: (() -> Void)?
-    /// Counts the steps of the page's passkey requests, so that the card of a step that a later step or the request's end replaced gives no answer.
-    fileprivate var passkeyStepCount = 0
-    /// Whether a step of the page's passkey request shows, so that an agent hears of a request once.
-    fileprivate var isPasskeyRequestShown = false
+    /// The state of the tab's own page's requests. A popup's in Peek has its own (`PagePreview.requests`).
+    private let ownRequests = PageRequestState()
     /// The session sets this callback to end the card of the page's federated sign-in request, as its next step replaces it or the request ends.
     var endSignInPrompts: (() -> Void)?
     /// Counts the steps of the page's federated sign-in requests, so that the card of a step that a later step or the request's end replaced gives no answer.
@@ -150,10 +148,6 @@ import Foundation
     var shouldPreviewNavigation: ((EngineNavigationAction) -> Bool)?
     /// The session sets this callback to fill the window with the page while it is in fullscreen. Only engines that leave the transition to the app report it.
     var didChangeFullscreen: ((Bool) -> Void)?
-    /// Set while a card asks to open a link in another app, so that a page cannot queue more of them.
-    private var isOfferingExternalApp = false
-    /// The site whose own request to open another app the user declined: its host as `SiteEquivalents` compares sites, or its scheme for a page without one, such as a file. The page asks no more until the tab moves to another site, so changing its own address or reloading does not bring the question back. A link the user clicks or an address the user types still asks.
-    private var declinedExternalAppSite: String?
     /// The last page recorded in history, so it counts only once until the tab moves to another page. Restored tabs use their saved page as the initial value.
     var recordedURL: URL?
     /// The session sets this callback to record a visit to a page, with its title, in its history store.
@@ -381,7 +375,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if agentOwnerID == nil, url != previous { agentMonitor?.userTabAddressDidChange(id) }
         if let originalEngineState, let url, originalEngineState.url != url { self.originalEngineState = nil }
         reportToAgent(.addressChanged(url))
-        if Self.declineSite(of: url) != declinedExternalAppSite { declinedExternalAppSite = nil }
+        if Self.declineSite(of: url) != ownRequests.declinedExternalAppSite { ownRequests.declinedExternalAppSite = nil }
         if !webContents.isLoading { commit(url) }
         if isPinned, savedPage == nil, let url { savedPage = SavedPage(url: url, title: "") }
     }
@@ -502,8 +496,8 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         webContents.navigationDelegate = nil
         webContents.pageScriptDelegate = nil
         // The old page's passkey request ends with it, though its end no longer reaches the tab.
-        passkeyStepCount += 1
-        isPasskeyRequestShown = false
+        ownRequests.passkeyStepCount += 1
+        ownRequests.isPasskeyRequestShown = false
         // So does its federated sign-in request.
         signInStepCount += 1
         isSignInRequestShown = false
@@ -544,7 +538,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             reportDialog(.alertDismissed(message: message, frame: frameOrigin), to: owner)
             return completion()
         }
-        showPrompt(TabPromptContent.alert(message: message, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) { _ in completion() }
+        showPrompt(TabPromptContent.alert(message: message, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) { _ in completion() }
     }
 
     /// The agent whose mode decides the page's dialogs and HTTP sign-ins (rule P9): the agent tab's owner, or the in-app session acting now in the user's tab that may act there, as in its own agent tabs.
@@ -582,7 +576,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             return completion(true)
         }
         reportDialog(.dialogWaiting(.confirm, message: message, frame: frameOrigin), to: owner)
-        showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) { completion(TabPromptContent.confirmResult($0)) }
+        showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) { completion(TabPromptContent.confirmResult($0)) }
     }
 
     /// Shows a page's text prompt under its committed site's identity and reports an agent wait.
@@ -598,14 +592,15 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             return completion(defaultText ?? "")
         }
         reportDialog(.dialogWaiting(.prompt, message: message, frame: frameOrigin), to: owner)
-        showPrompt(TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin), identity: dialogIdentity(frameOrigin))) {
+        showPrompt(TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) {
             completion(TabPromptContent.textInputResult($0))
         }
     }
 
     /// Asks before the page is left. A page cannot choose this card's text, so the message is ignored, as in other browsers. Closing a background tab brings it forward so the question can show; an agent's tab stays where it is, and the agent hears that the question waits for the user (rule P9). Only Stay keeps the page, so a card that ends without the user, as when Arch quits, leaves it. An automatic unload stays without asking.
     public func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
-        if answersBeforeUnloadWithStay { return completion(false) }
+        let popup = popup(of: webContents)
+        if answersBeforeUnloadWithStay, popup == nil { return completion(false) }
         let owner = dialogOwnerID
         let decision = dialogDecision(of: owner)
         if Self.refuses(decision) {
@@ -617,11 +612,12 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             return completion(true)
         }
         reportDialog(.dialogWaiting(.leavePage, message: ""), to: owner)
-        if agentOwnerID == nil { requestSelection?() }
-        showPrompt(TabPromptContent.leavePage(identity: pageIdentity)) { completion(TabPromptContent.leavePageResult($0)) }
+        if agentOwnerID == nil, popup == nil { requestSelection?() }
+        showPrompt(TabPromptContent.leavePage(identity: pageIdentity(of: webContents)), in: webContents) { completion(TabPromptContent.leavePageResult($0)) }
     }
 
     public func webContentsDidCancelDialogs(_ webContents: any EngineWebContents) {
+        if let popup = popup(of: webContents) { return popup.dismissPrompts?(\.isPageDialog) ?? () }
         didCancelDialogs?()
     }
 
@@ -629,6 +625,11 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     /// The session answers every chooser, and in an agent tab asks the agent monitor first, whatever started it, including a DOM `click()` from the agents' world (rule P7).
     public func webContents(_ webContents: any EngineWebContents, runFileChooser request: EngineFileChooserRequest, completion: @escaping ([URL]?) -> Void) {
+        // A popup's chooser shows over the popup, or goes to the agent that decides the tab's, keyed by the popup's page (`BrowserSession.chooseFiles(_:ofPopup:completion:)`).
+        if let popup = popup(of: webContents) {
+            guard let choose = popup.chooseFiles else { return completion(nil) }
+            return choose(request, completion)
+        }
         guard let chooseFiles else { return completion(nil) }
         chooseFiles(request, completion)
     }
@@ -741,12 +742,12 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     public func webContents(_ webContents: any EngineWebContents, openExternally url: URL, isUserInitiated: Bool) {
         if agentOwnerID != nil { return reportToAgent(.externalAppAsked(url)) }
         if isUserInitiated { forgetExternalAppDecline() }
-        offerExternalApp(for: url)
+        offerExternalApp(for: url, from: webContents)
     }
 
     /// The user asked for the next page, as by typing its address, so a site's earlier decline no longer applies.
     func forgetExternalAppDecline() {
-        declinedExternalAppSite = nil
+        ownRequests.declinedExternalAppSite = nil
     }
 
     /// The site the download gate compares: the exact host, or the scheme for a page without one.
@@ -756,28 +757,30 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     }
 
     /// The site a declined request to open another app holds for: the host as `SiteEquivalents` compares sites, or the scheme for a page without one.
-    private static func declineSite(of url: URL?) -> String? {
+    nonisolated static func declineSite(of url: URL?) -> String? {
         guard let url else { return nil }
         return SiteEquivalents.canonicalSite(of: url) ?? "\(url.scheme ?? ""):"
     }
 
     /// Asks before a page hands a link to another app, with the app's name and icon, then opens the link there. Nothing happens without an app for the link. One question shows at a time, and a site the user said no to asks no more.
-    private func offerExternalApp(for url: URL) {
-        guard !isOfferingExternalApp, declinedExternalAppSite == nil || declinedExternalAppSite != Self.declineSite(of: self.url),
+    private func offerExternalApp(for url: URL, from webContents: any EngineWebContents) {
+        let pageURL = pageURL(of: webContents)
+        let requests = requests(of: webContents)
+        guard !requests.isOfferingExternalApp, requests.declinedExternalAppSite == nil || requests.declinedExternalAppSite != Self.declineSite(of: pageURL),
               let appURL = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
-        isOfferingExternalApp = true
+        requests.isOfferingExternalApp = true
         let appName = FileManager.default.displayName(atPath: appURL.path).replacingOccurrences(of: ".app", with: "")
         let content = TabPromptContent.openInApp(appName: appName, appIcon: NSWorkspace.shared.icon(forFile: appURL.path),
-                                                 hasHost: self.url?.host?.isEmpty == false, identity: pageIdentity)
-        let pageSite = Self.declineSite(of: self.url)
-        showPrompt(content) { [weak self] response in
-            self?.isOfferingExternalApp = false
+                                                 hasHost: pageURL?.host?.isEmpty == false, identity: pageIdentity(of: webContents))
+        let pageSite = Self.declineSite(of: pageURL)
+        showPrompt(content, in: webContents) { [weak self, weak webContents] response in
+            requests.isOfferingExternalApp = false
             switch TabPromptContent.openInAppResult(response) {
             case .open:
                 NSWorkspace.shared.open(url)
             case .decline:
                 // Only Cancel, clicked or through Escape, counts as an answer; a card that ended without the user, as for an engine switch, does not.
-                if let self, Self.declineSite(of: self.url) == pageSite { self.declinedExternalAppSite = pageSite }
+                if let self, let webContents, Self.declineSite(of: self.pageURL(of: webContents)) == pageSite { requests.declinedExternalAppSite = pageSite }
             case .none:
                 break
             }
@@ -803,45 +806,55 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         } else {
             reportDialog(.dialogWaiting(.signIn, message: space.host), to: owner)
         }
-        let identity = PromptSiteIdentity.signIn(space, tabURL: url, favicon: favicon)
+        let isOwnPage = popup(of: webContents) == nil
+        let identity = PromptSiteIdentity.signIn(space, tabURL: pageURL(of: webContents), favicon: isOwnPage ? favicon : nil)
         let content = TabPromptContent.signIn(space, proposedUser: challenge.proposedCredential?.user, failed: challenge.previousFailureCount > 0, identity: identity)
-        showPrompt(content) { answerOnce(TabPromptContent.signInCredential($0)) }
+        showPrompt(content, in: webContents) { answerOnce(TabPromptContent.signInCredential($0)) }
     }
 
     // MARK: Passkeys
 
     /// Shows a step of the page's passkey request on the Chromium engine in a card under the page's identity, in place of the step before. A PIN the card's own check refuses shows the step again with what was wrong. The card ends with the request; one that ends without the user, as when the tab closes or its page is replaced, cancels the request. Read Only cancels the request without showing it; in other modes an agent hears that it waits for the user, who alone can use a passkey (rule P9). The tab takes every step.
     public func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool {
-        passkeyStepCount += 1
-        endPasskeyPrompts?()
+        let requests = requests(of: webContents)
+        requests.passkeyStepCount += 1
+        endPasskeyPrompts(of: webContents)
         let owner = dialogOwnerID
         if Self.refuses(dialogDecision(of: owner)) {
-            isPasskeyRequestShown = false
+            requests.isPasskeyRequestShown = false
             reportDialog(.dialogDismissed(.passkey, message: step.relyingPartyID), to: owner)
             answer(.cancel)
             return true
         }
-        if !isPasskeyRequestShown {
-            isPasskeyRequestShown = true
+        if !requests.isPasskeyRequestShown {
+            requests.isPasskeyRequestShown = true
             reportDialog(.dialogWaiting(.passkey, message: step.relyingPartyID), to: owner)
         }
-        showPasskeyStep(step, problem: nil, count: passkeyStepCount, answer: answer)
+        showPasskeyStep(step, problem: nil, count: requests.passkeyStepCount, in: webContents, answer: answer)
         return true
     }
 
     public func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents) {
-        passkeyStepCount += 1
-        isPasskeyRequestShown = false
+        let requests = requests(of: webContents)
+        requests.passkeyStepCount += 1
+        requests.isPasskeyRequestShown = false
+        endPasskeyPrompts(of: webContents)
+    }
+
+    /// Ends the passkey cards of the page that asks: the tab's own, or a popup's on its card.
+    private func endPasskeyPrompts(of webContents: any EngineWebContents) {
+        if let popup = popup(of: webContents) { return popup.dismissPrompts?({ $0 == .passkey }) ?? () }
         endPasskeyPrompts?()
     }
 
-    private func showPasskeyStep(_ step: EnginePasskeyStep, problem: TabPromptContent.PasskeyPINProblem?, count: Int, answer: @escaping (EnginePasskeyAnswer) -> Void) {
-        showPrompt(TabPromptContent.passkey(step, problem: problem, identity: pageIdentity)) { [weak self] response in
-            guard let self, self.passkeyStepCount == count else { return }
+    private func showPasskeyStep(_ step: EnginePasskeyStep, problem: TabPromptContent.PasskeyPINProblem?, count: Int, in webContents: any EngineWebContents, answer: @escaping (EnginePasskeyAnswer) -> Void) {
+        let requests = requests(of: webContents)
+        showPrompt(TabPromptContent.passkey(step, problem: problem, identity: pageIdentity(of: webContents)), in: webContents) { [weak self, weak webContents] response in
+            guard let self, let webContents, requests.passkeyStepCount == count else { return }
             // A card that ends without the user cancels the request, so the next request is new to an agent.
-            if response == .dismissed { self.isPasskeyRequestShown = false }
+            if response == .dismissed { requests.isPasskeyRequestShown = false }
             if let problem = TabPromptContent.passkeyPINProblem(response, step: step) {
-                return self.showPasskeyStep(step, problem: problem, count: count, answer: answer)
+                return self.showPasskeyStep(step, problem: problem, count: count, in: webContents, answer: answer)
             }
             answer(TabPromptContent.passkeyAnswer(response))
         }
@@ -874,7 +887,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     }
 
     private func showSignInStep(_ step: EngineSignInStep, count: Int, answer: @escaping (EngineSignInAnswer) -> Void) {
-        showPrompt(TabPromptContent.signIn(step, identity: pageIdentity)) { [weak self] response in
+        showPrompt(TabPromptContent.signIn(step, identity: pageIdentity), in: self.webContents) { [weak self] response in
             guard let self, self.signInStepCount == count else { return }
             // A card that ends without the user dismisses the request, so the next request is new to an agent.
             if response == .dismissed { self.isSignInRequestShown = false }
@@ -899,23 +912,52 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         PromptSiteIdentity.make(for: url, in: self)
     }
 
-    /// The page that shows a dialog of the frame at `frameOrigin`: the document the main frame last committed, or before the first one, the frame's own, as for the empty page of a new tab whose opener's script runs it.
-    private func dialogPage(of frameOrigin: URL?) -> URL? {
-        engineCommittedURL ?? frameOrigin
+    /// The popup in Peek that the tab's page opened (`PagePreview.hostTab`) when `webContents` is its page, or nil for the tab's own page. A popup asks under its own site, on its own card over the panel, by the tab's rules.
+    private func popup(of webContents: any EngineWebContents) -> PagePreview? {
+        guard webContents !== self.webContents, let popup = webContents.uiDelegate as? PagePreview, popup.hostTab === self else { return nil }
+        return popup
+    }
+
+    /// The request state of the page that asks: the tab's own, or a popup's.
+    private func requests(of webContents: any EngineWebContents) -> PageRequestState {
+        popup(of: webContents)?.requests ?? ownRequests
+    }
+
+    /// The address of the page that asks: the tab's, or a popup's.
+    private func pageURL(of webContents: any EngineWebContents) -> URL? {
+        guard let popup = popup(of: webContents) else { return url }
+        return popup.url
+    }
+
+    /// The page that asks as the asker of its prompts.
+    private func pageIdentity(of webContents: any EngineWebContents) -> PromptIdentity {
+        guard let popup = popup(of: webContents) else { return pageIdentity }
+        return PromptSiteIdentity.make(for: popup.url, tabURL: popup.url, favicon: nil) { self.extensionName?($0) }
+    }
+
+    /// The page that shows a dialog of the frame at `frameOrigin`: the document the main frame last committed, or before the first one, the frame's own, as for the empty page of a new tab whose opener's script runs it. A popup's dialog names the popup's document the same way.
+    private func dialogPage(of frameOrigin: URL?, in webContents: any EngineWebContents) -> URL? {
+        guard let popup = popup(of: webContents) else { return engineCommittedURL ?? frameOrigin }
+        return popup.committedURL ?? frameOrigin
     }
 
     /// The page of a dialog as its asker.
-    private func dialogIdentity(_ frameOrigin: URL?) -> PromptIdentity {
-        let page = dialogPage(of: frameOrigin)
-        return PromptSiteIdentity.make(for: page, tabURL: page, favicon: favicon) { self.extensionName?($0) }
+    private func dialogIdentity(_ frameOrigin: URL?, in webContents: any EngineWebContents) -> PromptIdentity {
+        let page = dialogPage(of: frameOrigin, in: webContents)
+        return PromptSiteIdentity.make(for: page, tabURL: page, favicon: popup(of: webContents) == nil ? favicon : nil) { self.extensionName?($0) }
     }
 
     /// The frame that shows a page dialog when it is not the page's own (`PromptSiteIdentity.embeddedFrame`).
-    private func embeddedFrame(of frameOrigin: URL?) -> PromptSiteIdentity.EmbeddedFrame? {
-        PromptSiteIdentity.embeddedFrame(of: frameOrigin, pageURL: dialogPage(of: frameOrigin))
+    private func embeddedFrame(of frameOrigin: URL?, in webContents: any EngineWebContents) -> PromptSiteIdentity.EmbeddedFrame? {
+        PromptSiteIdentity.embeddedFrame(of: frameOrigin, pageURL: dialogPage(of: frameOrigin, in: webContents))
     }
 
-    private func showPrompt(_ content: PromptContent, completion: @escaping (PromptResponse) -> Void) {
+    /// Shows a prompt of the page that asks: the tab's on the tab's card, a popup's on the popup's.
+    private func showPrompt(_ content: PromptContent, in webContents: any EngineWebContents, completion: @escaping (PromptResponse) -> Void) {
+        if let popup = popup(of: webContents) {
+            guard let present = popup.presentPrompt else { return completion(.dismissed) }
+            return present(content, completion)
+        }
         guard let presentPrompt else { return completion(.dismissed) }
         presentPrompt(content, completion)
     }
@@ -985,4 +1027,16 @@ extension URL {
         components.password = nil
         return components.url ?? self
     }
+}
+
+/// What one page's requests have going: the tab's own page's or a popup's in Peek (`PagePreview.requests`), so that one page's request does not change another's.
+final class PageRequestState {
+    /// Counts the steps of the page's passkey requests, so that the card of a step that a later step or the request's end replaced gives no answer.
+    var passkeyStepCount = 0
+    /// Whether a step of the page's passkey request shows, so that an agent hears of a request once.
+    var isPasskeyRequestShown = false
+    /// Set while a card asks to open a link in another app, so that a page cannot queue more of them.
+    var isOfferingExternalApp = false
+    /// The site whose own request to open another app the user declined: its host as `SiteEquivalents` compares sites, or its scheme for a page without one, such as a file. The page asks no more until it moves to another site, so changing its own address or reloading does not bring the question back. A link the user clicks or an address the user types still asks.
+    var declinedExternalAppSite: String?
 }

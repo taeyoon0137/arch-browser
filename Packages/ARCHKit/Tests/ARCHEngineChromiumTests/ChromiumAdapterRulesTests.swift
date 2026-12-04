@@ -31,6 +31,43 @@ import Testing
         #expect(ChromiumBrowser.bridgeCookie(EngineCookie(name: "id", value: "1", domain: ".example.org", isSecure: true, sameSite: .noRestriction)).sameSite == .noRestriction)
     }
 
+    /// Cookies that reach the store name the origins whose recorded sign-out as an identity provider the profile forgets, once each.
+    @Test func onlySecureCrossSiteCookiesNameTheirDomainsForAnIdentityProviderSignIn() {
+        let now = Date()
+        let cookies = [EngineCookie(name: "a", value: "1", domain: "accounts.example.org", isSecure: true, sameSite: .noRestriction),
+                       EngineCookie(name: "b", value: "1", domain: ".Example.org", isSecure: true, sameSite: .noRestriction),
+                       EngineCookie(name: "c", value: "1", domain: "accounts.example.org", expires: now.addingTimeInterval(60), isSecure: true, sameSite: .noRestriction),
+                       EngineCookie(name: "d", value: "1", domain: "", isSecure: true, sameSite: .noRestriction),
+                       EngineCookie(name: "e", value: "1", domain: "lax.example", isSecure: true, sameSite: .lax),
+                       EngineCookie(name: "f", value: "1", domain: "plain.example", sameSite: .noRestriction),
+                       EngineCookie(name: "g", value: "1", domain: "old.example", expires: now.addingTimeInterval(-60), isSecure: true, sameSite: .noRestriction)]
+        // A domain cookie keeps its dot, which reaches subdomains; a host-only cookie names its host alone.
+        #expect(ChromiumBrowser.identityProviderCookieDomains(of: cookies, now: now) == ["accounts.example.org", ".example.org"])
+    }
+
+    // MARK: Viewport after a scale
+
+    /// A page that Chromium sized while an ancestor's scale shrank its view, as under Peek, reads smaller than its view and is sized again; one that fills its view, at any zoom, is left alone.
+    @Test func aViewportSmallerThanItsViewIsSizedAgain() throws {
+        let read = try #require(ChromiumWebContents.viewportSize("904 747"))
+        #expect(read == CGSize(width: 904, height: 747))
+        #expect(!ChromiumWebContents.viewport(read, fits: CGSize(width: 940, height: 784), zoom: 1))
+        #expect(ChromiumWebContents.viewport(CGSize(width: 940, height: 784), fits: CGSize(width: 940, height: 784), zoom: 1))
+        // A band of one point is a stale viewport too.
+        #expect(!ChromiumWebContents.viewport(CGSize(width: 939, height: 784), fits: CGSize(width: 940, height: 784), zoom: 1))
+        #expect(!ChromiumWebContents.viewport(CGSize(width: 940, height: 783), fits: CGSize(width: 940, height: 784), zoom: 1))
+        // At 120%, 940 by 784 points hold 783.3 by 653.3 CSS pixels, which the page rounds either way, and nothing more.
+        #expect(ChromiumWebContents.viewport(CGSize(width: 783, height: 653), fits: CGSize(width: 940, height: 784), zoom: 1.2))
+        #expect(ChromiumWebContents.viewport(CGSize(width: 784, height: 654), fits: CGSize(width: 940, height: 784), zoom: 1.2))
+        #expect(!ChromiumWebContents.viewport(CGSize(width: 782, height: 653), fits: CGSize(width: 940, height: 784), zoom: 1.2))
+        #expect(!ChromiumWebContents.viewport(CGSize(width: 768, height: 638), fits: CGSize(width: 940, height: 784), zoom: 1.2))
+        // At 300%, the tolerance stays under one CSS pixel.
+        #expect(ChromiumWebContents.viewport(CGSize(width: 313, height: 261), fits: CGSize(width: 940, height: 784), zoom: 3))
+        #expect(!ChromiumWebContents.viewport(CGSize(width: 312, height: 261), fits: CGSize(width: 940, height: 784), zoom: 3))
+        #expect(ChromiumWebContents.viewportSize("") == nil)
+        #expect(ChromiumWebContents.viewportSize("940") == nil)
+    }
+
     // MARK: Start
 
     /// The app's debug window shows why the engine or a Persona's profile did not start, in the interface's language.

@@ -88,6 +88,13 @@ public enum BrowserWindowKind {
     }
     /// The page in the preview panel over the page area, or nil while no panel shows. Its web contents belongs to no tab.
     @Published private(set) var preview: PagePreview?
+    /// The previews under `preview`, bottom first: each opened the popup above it, which shows in the panel until it closes and the one under it shows again. Their pages stay open, so a popup can report back to its opener.
+    private var coveredPreviews: [PagePreview] = []
+    /// The popups of a tab's page that wait while no window shows them over their tab, by the tab's ID, bottom first, with their pages open; the panel of the window that shows the tab selected shows them again (`PagePreview.hostTab`). The session keeps them, so they follow their tab to another window.
+    private var parkedPopups: [UUID: [PagePreview]] {
+        get { session.parkedPopups }
+        set { session.parkedPopups = newValue }
+    }
     /// User dismissal fades the panel before its live page closes. Programmatic teardown stays immediate.
     @Published private(set) var isPreviewDismissing = false
     private var previewDismissal: DispatchWorkItem?
@@ -229,7 +236,7 @@ public enum BrowserWindowKind {
     /// 2. The window leaves its internal page and another tab's page fullscreen, stamps the tab's activation, clears its unread dot, follows its space, and, while the agent panel shows an outside client, switches it to the client that owns the newly selected agent tab. Only for another tab, the command palette, the search, and the question popover, which belong to the old tab's page, close.
     /// 3. The session updates the focused tab.
     /// 4. The docked developer tools follow the tab.
-    /// 5. The window republishes the tab's changes, and keyboard focus leaves another pane of the split view.
+    /// 5. The window republishes the tab's changes, the popups of a tab's page in Peek wait while another tab is selected and show again with their tab (`followPopupHost()`), and keyboard focus leaves another pane of the split view.
     ///
     /// The prompts of the tabs that left the screen wait, and the panes that show a tab with a prompt show its card (`PanePromptLayer`). Step 1 can close another window, so every step reads the selection as it is when the step runs, not `id`.
     public func selectTab(_ id: UUID?) {
@@ -278,6 +285,7 @@ public enum BrowserWindowKind {
         devToolsDock.track(selectedTab)
         // 5.
         followSelectedTab()
+        followPopupHost()
         focusSelectedPane()
     }
 
@@ -703,13 +711,22 @@ public enum BrowserWindowKind {
     }
 
     /// Takes an engine's new page into Peek without reloading, preserving the native request and opener.
+    /// With `coveringPreview`, the page is a popup that the preview's page opened, which shows over it (`coveredPreviews`); otherwise it replaces every preview. `hostTab` is the tab whose page opened a popup; a popup over a preview has the preview's.
     func showPreview(_ webContents: any EngineWebContents, openedURL: URL, in personaID: Persona.ID,
                      requestedEngine: EngineKind, opener: (any EngineWebContents)? = nil, presentationSourcePoint: CGPoint? = nil,
-                     presentationSource: PagePreview.PresentationSource? = nil) {
+                     presentationSource: PagePreview.PresentationSource? = nil, coveringPreview: Bool = false, hostTab: Tab? = nil) {
         guard !isPrivate, session.personas.contains(where: { $0.id == personaID }) else { return }
         let sourcePoint = presentationSourcePoint ?? previewPresentationPoint()
         let source = presentationSource ?? (presentationSourcePoint == nil ? previewPresentationSource(in: personaID, opener: opener, point: sourcePoint) : nil)
-        closePreview()
+        let host = coveringPreview ? (tab: preview?.hostTab, id: preview?.hostTabID) : (tab: hostTab, id: hostTab?.id)
+        if coveringPreview, let covered = preview {
+            removePreview(closingPage: false)
+            covered.settlePresentation()
+            coveredPreviews.append(covered)
+        } else {
+            // A tab's popups wait under a link's preview, and show again when it closes.
+            setAsidePreview()
+        }
         // The panel covers the page that a search, a region capture, or the question popover belongs to, so all three end.
         hideFindBar()
         cancelRegionCapture()
@@ -720,23 +737,9 @@ public enum BrowserWindowKind {
             preview.presentationSourceRectInWindow = CGRect(x: point.x - 40, y: point.y - 20, width: 80, height: 40)
         }
         preview.opener = opener
-        // A page opened by the preview keeps the preview as its native opener. Both become tabs; the panel leaves on the next run loop turn, after the engine's callback.
-        preview.openNewTab = { [weak self, weak preview] popup in
-            guard let self, let preview else { return }
-            runtime.browser.takeOwnership(of: popup)
-            self.showOpenedPage(preview.webContents, personaID: personaID, opener: preview.opener, preferredEngine: preview.requestedEngine)
-            self.showOpenedPage(popup, personaID: personaID, opener: preview.webContents, preferredEngine: preview.requestedEngine)
-            DispatchQueue.main.async { [weak self] in
-                if let self, self.preview === preview { self.removePreview(closingPage: false) }
-            }
-        }
-        // A preview asks the user nothing, so its page's permission requests are denied without changing the profile's kept answers.
-        preview.requestPermission = { [weak self] request, completion in
-            guard let self else { return completion(false) }
-            if self.isPrivate { return completion(false) }
-            self.session.permissionAnswers.denyWithoutAsking(request, personaID: personaID, in: runtime.context, completion: completion)
-        }
-        preview.didClose = { [weak self] in self?.closePreview() }
+        preview.hostTab = host.tab
+        preview.hostTabID = host.id
+        configure(preview, personaID: personaID, runtime: runtime)
         preview.presentationDidBecomeReady = { [weak self, weak preview] in
             guard let self, let preview, self.preview === preview else { return }
             self.objectWillChange.send()
@@ -752,6 +755,134 @@ public enum BrowserWindowKind {
         self.preview = preview
         nsWindow?.makeFirstResponder(nil)
         focusPage()
+    }
+
+    /// Sets how the preview's page asks and closes. A link's preview asks the user nothing, so its page's permission requests are denied without changing the profile's kept answers. A popup of a tab's page asks as its tab would, on its own card over the panel (`PagePreview.hostTab`). A page that closes itself takes only its own panel away: the preview it covered shows again.
+    /// A tab's popup answers through the session and opens and closes pages in the window that holds it when it acts (`BrowserSession.window(holding:)`), since it follows its tab to other windows and outlives the window that opened it.
+    private func configure(_ preview: PagePreview, personaID: Persona.ID, runtime: EngineRuntime) {
+        // A page opened by the preview keeps the preview as its native opener.
+        // A window that the session does not list, as one being made, answers for its own previews.
+        preview.openNewTab = { [weak self, weak session, weak preview] page, disposition, targetURL in
+            guard let session, let preview else { return }
+            // A window that the session lists answers only through `window(holding:)`, so that a page of one Persona never opens in another's window.
+            let unlisted = self.flatMap { window in session.windows.contains { $0 === window } ? nil : window }
+            guard let window = session.window(holding: preview) ?? unlisted else { return session.openPageWithoutWindow(page, from: preview, runtime: runtime) }
+            window.openPage(page, from: preview, disposition: disposition, targetURL: targetURL, runtime: runtime)
+        }
+        preview.didClose = { [weak self, weak session, weak preview] in
+            guard let session, let preview else { return }
+            guard let window = session.window(holding: preview) ?? self else { return session.dropParkedPopup(preview) }
+            window.closeOwnPreview(preview)
+        }
+        if preview.isTabPopup, let tabID = preview.hostTabID {
+            // The tab's row marks the popup's prompts, also while the popup waits for its tab.
+            session.prompts.attachPopup(preview.promptID, toTab: tabID)
+            preview.presentPrompt = { [weak session, weak preview] content, completion in
+                guard let session, let preview else { return completion(.dismissed) }
+                session.prompts.enqueue(content, for: preview.promptID, completion: completion)
+            }
+            preview.dismissPrompts = { [weak session, weak preview] matching in
+                guard let session, let preview else { return }
+                session.prompts.dismiss(tabID: preview.promptID, matching: matching)
+            }
+            preview.chooseFiles = { [weak session, weak preview] request, completion in
+                guard let session, let preview else { return completion(nil) }
+                session.chooseFiles(request, ofPopup: preview, completion: completion)
+            }
+            preview.requestPermission = { [weak session, weak preview] request, completion in
+                guard let session, let preview, let tab = preview.hostTab else { return completion(false) }
+                session.requestPermission(request, ofPopup: preview, of: tab, completion: completion)
+            }
+        } else {
+            preview.requestPermission = { [weak self] request, completion in
+                guard let self else { return completion(false) }
+                if self.isPrivate { return completion(false) }
+                self.session.permissionAnswers.denyWithoutAsking(request, personaID: personaID, in: runtime.context, completion: completion)
+            }
+        }
+    }
+
+    /// Whether the panel holds `preview`, shown or under another.
+    func holdsPreview(_ preview: PagePreview) -> Bool {
+        self.preview === preview || coveredPreviews.contains { $0 === preview }
+    }
+
+    /// Opens a page that `preview`'s page opened. A script's popup shows over the preview, as one from a tab does, also from a preview that another popup covers, and waits over a popup that waits for its tab; another page and the previews of the panel or of the waiting tab become tabs, and the panel leaves on the next run loop turn, after the engine's callback.
+    func openPage(_ page: any EngineWebContents, from preview: PagePreview, disposition: EngineNavigationDisposition, targetURL: URL?, runtime: EngineRuntime) {
+        runtime.browser.takeOwnership(of: page)
+        if disposition == .newPopup, let url = targetURL ?? page.url {
+            if holdsPreview(preview) {
+                return showPreview(page, openedURL: url, in: preview.personaID, requestedEngine: preview.requestedEngine, opener: preview.webContents,
+                                   coveringPreview: true)
+            }
+            if let id = preview.hostTabID, parkedPopups[id]?.contains(where: { $0 === preview }) == true {
+                return park(makeParkedPopup(page, openedURL: url, over: preview, runtime: runtime), forTab: id)
+            }
+        }
+        let shown = self.preview
+        let adopted = adoptPreviews(around: preview)
+        showOpenedPage(page, personaID: preview.personaID, opener: preview.webContents, preferredEngine: preview.requestedEngine)
+        if let shown, adopted.contains(where: { $0 === shown }) {
+            DispatchQueue.main.async { [weak self, weak shown] in
+                if let self, let shown, self.preview === shown { self.removePreview(closingPage: false) }
+            }
+        }
+    }
+
+    /// A popup that a waiting popup's page opened, which waits over it with its tab.
+    private func makeParkedPopup(_ webContents: any EngineWebContents, openedURL: URL, over opener: PagePreview, runtime: EngineRuntime) -> PagePreview {
+        let popup = PagePreview(webContents: webContents, personaID: opener.personaID, requestedEngine: opener.requestedEngine, openedURL: openedURL)
+        popup.opener = opener.webContents
+        popup.hostTab = opener.hostTab
+        popup.hostTabID = opener.hostTabID
+        configure(popup, personaID: opener.personaID, runtime: runtime)
+        return popup
+    }
+
+    private func park(_ popup: PagePreview, forTab id: UUID) {
+        popup.settlePresentation()
+        parkedPopups[id, default: []].append(popup)
+    }
+
+    /// The popups of a tab's page show only while the window shows their tab selected: they wait when another tab is selected or another window takes the tab (window rule 2), as their tab's prompts do, and show again in the window that shows it selected. The session closes the popups of a tab that closes (`BrowserSession.closePopups(ofTab:)`).
+    func followPopupHost() {
+        if let preview, let id = preview.hostTabID, !session.allTabs.contains(where: { $0.webContents === preview.webContents }) {
+            let host = session.allTabs.first { $0.id == id }
+            if id != selectedTabID || !(host.map(shows) ?? false) {
+                setAsidePreview()
+                // The window that took the tab shows its popups.
+                if let host, let other = session.window(showing: host), other !== self { other.followPopupHost() }
+            }
+        }
+        guard preview == nil, internalPage == nil, let id = selectedTabID, let tab = selectedTab, shows(tab),
+              let stack = parkedPopups.removeValue(forKey: id), let top = stack.last else { return }
+        coveredPreviews = Array(stack.dropLast())
+        preview = top
+        focusPage()
+    }
+
+    /// Takes the panel away without closing a tab's popups: they wait with their tab (`parkedPopups`). A link's preview closes, and so does a popup that the user is closing as its panel fades.
+    private func setAsidePreview() {
+        guard let preview, let id = preview.hostTabID, !isPreviewDismissing,
+              !session.allTabs.contains(where: { $0.webContents === preview.webContents }) else { return closePreview() }
+        let stack = coveredPreviews + [preview]
+        coveredPreviews.removeAll()
+        removePreview(closingPage: false)
+        stack.forEach { $0.settlePresentation() }
+        parkedPopups[id] = (parkedPopups[id] ?? []) + stack
+    }
+
+    /// Closes a link's preview to show the page under it, and the popups that waited under it show again. A tab's popups stay over their tab, as a popup window stays over its opener.
+    private func closeLinkPreview() {
+        guard preview?.hostTabID == nil else { return }
+        closePreview()
+        followPopupHost()
+    }
+
+    /// Closes the panel the user dismissed, after which the popups of the tab under it show again.
+    private func closePreviewForUser() {
+        closePreview()
+        followPopupHost()
     }
 
     private func previewPresentationSource(in personaID: Persona.ID, opener: (any EngineWebContents)?, point: CGPoint?) -> PagePreview.PresentationSource? {
@@ -781,6 +912,7 @@ public enum BrowserWindowKind {
         guard canOpenPreviewHere, let preview, let tab = selectedTab, !isPreviewDismissing else { return }
         let url = preview.url
         closePreview()
+        followPopupHost()
         tab.forgetExternalAppDecline()
         tab.userDidNavigate()
         tab.pendingCause = nil
@@ -802,15 +934,19 @@ public enum BrowserWindowKind {
     private func takePreviewAsTab() -> Tab? {
         guard !isPrivate, let preview, session.personas.contains(where: { $0.id == preview.personaID }) else { return nil }
         removePreview(closingPage: false)
-        return session.adopt(preview.webContents, spaceID: currentSpaceID, personaID: preview.personaID,
-                             pinned: false, select: false, opener: preview.opener, preferredEngine: preview.requestedEngine)
+        adoptCoveredPreviews()
+        let tab = session.adopt(preview.webContents, spaceID: currentSpaceID, personaID: preview.personaID,
+                                pinned: false, select: false, opener: preview.opener, preferredEngine: preview.requestedEngine)
+        carryPrompts(of: preview)
+        return tab
     }
 
-    /// Dismisses a panel without retiring its page halfway through its presentation animation.
+    /// Dismisses a panel without retiring its page halfway through its presentation animation. A popup that covers another preview closes alone, and the preview under it shows again.
     func dismissPreview() {
         guard let preview, !isPreviewDismissing else { return }
-        guard preview.isPresentationReady else { return closePreview() }
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return closePreview() }
+        guard coveredPreviews.isEmpty else { return closeOwnPreview(preview) }
+        guard preview.isPresentationReady else { return closePreviewForUser() }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return closePreviewForUser() }
         isPreviewDismissing = true
         let pageView = preview.webContents.view
         if let window = nsWindow, let responder = window.firstResponder as? NSView,
@@ -820,7 +956,7 @@ public enum BrowserWindowKind {
         }
         let dismissal = DispatchWorkItem { [weak self, weak preview] in
             guard let self, let preview, self.preview === preview, self.isPreviewDismissing else { return }
-            self.closePreview()
+            self.closePreviewForUser()
         }
         previewDismissal = dismissal
         let duration = preview.presentationSourceRectInWindow == nil ? PagePreviewOverlay.fadeDuration : PagePreviewPanel.dismissalDuration
@@ -841,9 +977,68 @@ public enum BrowserWindowKind {
         return window.firstResponder === window
     }
 
-    /// Closes the panel and its page immediately for engine and window teardown.
+    /// Closes the panel and its page immediately for engine and window teardown, with the previews it covered. The popups that wait for another tab stay.
     func closePreview() {
         removePreview(closingPage: true)
+        let covered = coveredPreviews
+        coveredPreviews.removeAll()
+        covered.reversed().forEach { retirePage(of: $0) }
+    }
+
+    /// The page of `closing` closed itself, or the user closed its popup: its panel goes, and the preview it covered, if any, shows again. A covered or waiting preview whose page closed leaves its stack.
+    func closeOwnPreview(_ closing: PagePreview) {
+        guard preview === closing else {
+            coveredPreviews.removeAll { $0 === closing }
+            if let id = closing.hostTabID, var stack = parkedPopups[id] {
+                stack.removeAll { $0 === closing }
+                parkedPopups[id] = stack.isEmpty ? nil : stack
+            }
+            return retirePage(of: closing)
+        }
+        removePreview(closingPage: true)
+        guard let previous = coveredPreviews.popLast() else { return followPopupHost() }
+        preview = previous
+        focusPage()
+    }
+
+    /// The previews under the panel's, whose pages opened it, become tabs behind it, so its opener stays open when it becomes a tab.
+    private func adoptCoveredPreviews() {
+        let covered = coveredPreviews
+        coveredPreviews.removeAll()
+        covered.forEach(adoptAsTab)
+    }
+
+    /// The previews of the stack that holds `preview`, the panel's or a tab's waiting popups, become tabs, so that the page a preview opens as a tab keeps its openers: the panel's own page as a page the window opened, which it selects, and the others behind it. Returns the previews that became tabs; the panel's stays in the panel until the caller removes it.
+    private func adoptPreviews(around preview: PagePreview) -> [PagePreview] {
+        if let shown = self.preview, shown === preview || coveredPreviews.contains(where: { $0 === preview }) {
+            let covered = coveredPreviews
+            coveredPreviews.removeAll()
+            covered.forEach(adoptAsTab)
+            showOpenedPage(shown.webContents, personaID: shown.personaID, opener: shown.opener, preferredEngine: shown.requestedEngine)
+            carryPrompts(of: shown)
+            return covered + [shown]
+        }
+        guard let id = preview.hostTabID, let stack = parkedPopups[id], stack.contains(where: { $0 === preview }) else { return [] }
+        parkedPopups[id] = nil
+        stack.forEach(adoptAsTab)
+        return stack
+    }
+
+    /// A tab's popup becomes a tab in its tab's space, without switching the window's current space, and a link's preview in the current space.
+    private func adoptAsTab(_ preview: PagePreview) {
+        _ = session.adopt(preview.webContents, spaceID: preview.hostTab?.spaceID ?? currentSpaceID, personaID: preview.personaID, pinned: false, select: false,
+                          opener: preview.opener, preferredEngine: preview.requestedEngine)
+        carryPrompts(of: preview)
+    }
+
+    /// A popup's waiting prompts go with its page to the tab that took it (`BrowserSession.carryPrompts(of:)`).
+    private func carryPrompts(of preview: PagePreview) {
+        session.carryPrompts(of: preview)
+    }
+
+    /// Closes a preview's page unless a tab took it.
+    private func retirePage(of preview: PagePreview) {
+        session.retire(preview)
     }
 
     /// Removes the panel and, with `closingPage`, closes its page; without, a tab has taken the page. Keyboard focus returns to the selected tab's page when it was in the panel, unless the click that closed the panel gave it to a field.
@@ -858,11 +1053,7 @@ public enum BrowserWindowKind {
         let view = preview.webContents.view
         let hadFocus = (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true
         // A page that a tab took, as the preview's page does when it opens another, stays open with that tab, also when the panel closes before the next turn of the run loop removes it.
-        if closingPage, !session.allTabs.contains(where: { $0.webContents === preview.webContents }) {
-            // The page stops reporting to the panel before it closes.
-            preview.webContents.uiDelegate = nil
-            session.retire(preview.webContents, of: preview.personaID)
-        }
+        if closingPage { retirePage(of: preview) }
         if hadFocus || releasedFocus || pendingPresentationOwnedFocus { focusPage(leaving: view) }
     }
 
@@ -1059,13 +1250,16 @@ public enum BrowserWindowKind {
         }
         if let page = InternalPage(address: input) { return internalPage = page }
         guard let mode = commandPaletteMode, let url = BrowserSession.destination(forInput: input, siteSearch: session.siteSearch) else { return }
+        // The tab under the internal page shows its popups again only when it stays selected: a tab the palette opens is selected instead, which shows its own (`selectTab(_:)`).
         internalPage = nil
         if !isPrivate, !bypassSiteRules, let destination = session.destination(forOpening: currentSpace, url: url) {
             session.openRoutedTab(url: url, destination: destination, source: self, background: false)
-            return
+            return followPopupHost()
         }
         switch mode {
-        case .editCurrent where selectedTab != nil: navigate(to: input)
+        case .editCurrent where selectedTab != nil:
+            followPopupHost()
+            navigate(to: input)
         case .editCurrent, .newTab: openTab(url: url)
         }
     }
@@ -1079,8 +1273,14 @@ public enum BrowserWindowKind {
 
     /// Reveals the selected tab and returns keyboard focus to its page.
     public func closeInternalPage() {
-        internalPage = nil
+        leaveInternalPage()
         focusPage()
+    }
+
+    /// Leaves an internal page, after which the popups of the tab under it show again. Every path that leaves one for the tab under it comes here, and an address in the palette shows them as it does (`submitCommandPalette(_:bypassSiteRules:)`); selecting a tab shows its popups once it is selected (`selectTab(_:)`).
+    private func leaveInternalPage() {
+        internalPage = nil
+        followPopupHost()
     }
 
     /// Ends the fullscreen of the page that fills the window, as Escape does.
@@ -1138,7 +1338,7 @@ public enum BrowserWindowKind {
                 let view = pane.webContents.view
                 return pane.id != self.selectedTabID && (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true
             }
-            let isFocusOnOtherCard = self.focusedPromptTabID.map { $0 != self.selectedTabID } ?? false
+            let isFocusOnOtherCard = self.focusedPromptTabID.map { $0 != self.selectedTabID && $0 != self.preview?.promptID } ?? false
             if isFocusInOtherPane || isFocusOnOtherCard { self.focusPage() }
         }
     }
@@ -1409,7 +1609,7 @@ public enum BrowserWindowKind {
             guard !tab.isInSmallWindow else { return }
             destination = kind == .main ? self : session.sidebarTarget()
         }
-        destination.closePreview()
+        destination.closeLinkPreview()
         destination.commandPaletteMode = nil
         if destination.selectedTabID != id || destination.internalPage != nil { destination.selectTab(id) }
         if destination !== self { destination.nsWindow?.makeKeyAndOrderFront(nil) }
@@ -1592,7 +1792,8 @@ public enum BrowserWindowKind {
         hideFindBar()
         cancelRegionCapture()
         exitPageFullscreen()
-        closePreview()
+        // A tab's popups wait with their tab, which stays open.
+        setAsidePreview()
         closePageQuestion()
         shownTabIDs = []
         agentPanelTabID = nil
@@ -1730,7 +1931,7 @@ public enum BrowserWindowKind {
     /// Goes back in the preview or selected tab and leaves any internal page.
     public func goBack() {
         if let preview { return preview.webContents.navigationController.goBack() }
-        internalPage = nil
+        leaveInternalPage()
         guard let tab = selectedTab else { return }
         if tab.webContents.canGoBack { tab.userDidNavigate() }
         tab.pendingCause = nil
@@ -1739,7 +1940,7 @@ public enum BrowserWindowKind {
     /// Goes forward in the preview or selected tab and leaves any internal page.
     public func goForward() {
         if let preview { return preview.webContents.navigationController.goForward() }
-        internalPage = nil
+        leaveInternalPage()
         guard let tab = selectedTab else { return }
         if tab.webContents.canGoForward { tab.userDidNavigate() }
         tab.pendingCause = nil
@@ -1750,11 +1951,11 @@ public enum BrowserWindowKind {
         guard let list = selectedTab?.webContents.navigationController.backForwardList else { return [] }
         return Array(list.backList.reversed().prefix(limit))
     }
-    /// Pages keep running while the menu is open. Use an item only in its original tab, while that tab is selected. The item is one of the tab's pages, so the preview panel closes to show it.
+    /// Pages keep running while the menu is open. Use an item only in its original tab, while that tab is selected. The item is one of the tab's pages, so a link's preview closes to show it; the tab's own popups stay over it.
     public func go(to item: any EngineBackForwardListItem, inTab tabID: UUID) {
         guard let tab = selectedTab, tab.id == tabID else { return }
-        closePreview()
-        internalPage = nil
+        closeLinkPreview()
+        leaveInternalPage()
         tab.userDidNavigate()
         tab.pendingCause = nil
         tab.webContents.navigationController.go(to: item)
@@ -2270,6 +2471,7 @@ public enum BrowserWindowKind {
         if let selected = selectedTab, !showedSelected, ids.contains(selected.id) { devToolsDock.track(selected) }
         session.applyPendingSyncEngines()
         dropUnusedShownElsewhereImages()
+        followPopupHost()
     }
 
     /// The panes of `panes` that a window shows, and so loads, after a change: the panes it shows already (`shownTabIDs`) and each other pane that no other window shows, its selected tab among them. A selected tab that another window took stays out until the user takes it back or the other window lets it go (open decision 5).
@@ -2277,7 +2479,7 @@ public enum BrowserWindowKind {
         panes.filter { shownTabIDs.contains($0.id) || !isShownInAnotherWindow($0) }
     }
 
-    /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, its tab joining its space's list where it stands in the session's tabs, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt goes with it.
+    /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, its tab joining its space's list where it stands in the session's tabs, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt and its popups in Peek go with it.
     func giveUp(_ tab: Tab) {
         if showsInAgentPanel(tab) { giveUpFromAgentPanel(tab) }
         let showed = shows(tab)
@@ -2297,6 +2499,8 @@ public enum BrowserWindowKind {
             findResult = nil
         }
         closePageQuestion(ofTab: tab.id)
+        // The tab's popups go with it.
+        followPopupHost()
     }
 
     /// The placeholder's notice: where the page is in use now.
