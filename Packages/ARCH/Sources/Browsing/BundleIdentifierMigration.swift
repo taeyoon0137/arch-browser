@@ -1,4 +1,5 @@
 // Data that macOS keeps under the app's bundle identifier, moved once from the previous identifier at launch. `Application Support/Arch` and `Caches/Arch` are named by the app's name, so they stay where they are.
+import AI
 import Foundation
 import Security
 
@@ -19,6 +20,8 @@ public struct BundleIdentifierMigration {
     var library: URL
     /// The defaults whose persistent domain is `identifier`.
     var defaults: UserDefaults
+    /// The generic password items the keychain step moves: the login keychain in the app, memory in the tests.
+    var keychain: any BundleKeychainItems = LoginBundleKeychainItems()
 
     /// The app calls it before any engine starts and before anything reads a preference. A build without a bundle has no identifier and never had the previous one's data.
     public static func runAtLaunch() {
@@ -65,27 +68,27 @@ public struct BundleIdentifierMigration {
     func moveKeychainItems() {
         for suffix in Self.keychainServiceSuffixes {
             let previousService = previousIdentifier + suffix, service = identifier + suffix
-            for account in Self.accounts(of: previousService) {
-                Self.moveItem(from: Self.query(service: previousService, account: account), to: Self.query(service: service, account: account), copying: [kSecAttrLabel], setting: [kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked])
+            for account in keychain.accounts(ofService: previousService) {
+                moveItem(from: Self.query(service: previousService, account: account), to: Self.query(service: service, account: account), copying: [kSecAttrLabel], setting: [kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked])
             }
         }
         let prefix = Self.webCryptoMasterKeyAccountPrefix
-        Self.moveItem(from: Self.query(account: prefix + previousIdentifier), to: Self.query(account: prefix + identifier), copying: [kSecAttrService, kSecAttrLabel, kSecAttrComment])
+        moveItem(from: Self.query(account: prefix + previousIdentifier), to: Self.query(account: prefix + identifier), copying: [kSecAttrService, kSecAttrLabel, kSecAttrComment])
     }
 
     /// When `current` finds no item, adds one with the key and `attributes` of the item `previous` finds and with `values`; then deletes the previous item.
-    private static func moveItem(from previous: [String: Any], to current: [String: Any], copying attributes: [CFString], setting values: [String: Any] = [:]) {
-        if Self.item(current, withKey: false) == nil {
-            guard let previousItem = Self.item(previous, withKey: true), let key = previousItem[kSecValueData as String] else { return }
+    private func moveItem(from previous: [String: Any], to current: [String: Any], copying attributes: [CFString], setting values: [String: Any] = [:]) {
+        if keychain.item(matching: current, withKey: false) == nil {
+            guard let previousItem = keychain.item(matching: previous, withKey: true), let key = previousItem[kSecValueData as String] else { return }
             var item = current.merging(values) { $1 }
             item[kSecValueData as String] = key
             for attribute in attributes { item[attribute as String] = previousItem[attribute as String] }
-            guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { return }
+            guard keychain.add(item) else { return }
         }
-        SecItemDelete(previous as CFDictionary)
+        keychain.delete(matching: previous)
     }
 
-    private static func query(service: String? = nil, account: String? = nil) -> [String: Any] {
+    static func query(service: String? = nil, account: String? = nil) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrSynchronizable as String: false,
@@ -94,10 +97,24 @@ public struct BundleIdentifierMigration {
         if let account { query[kSecAttrAccount as String] = account }
         return query
     }
+}
 
-    /// Reading attributes alone never asks for the keychain password.
-    private static func accounts(of service: String) -> [String] {
-        var query = Self.query(service: service)
+/// The generic password items `BundleIdentifierMigration` reads and writes, as Security's dictionaries of attributes: the login keychain in the app, memory in the tests, so that the tests never touch the user's items.
+protocol BundleKeychainItems {
+    /// The accounts of the service's items. Reading attributes alone never asks for the keychain password.
+    func accounts(ofService service: String) -> [String]
+    /// The attributes of the item `query` finds, and its key under `kSecValueData` when asked for.
+    func item(matching query: [String: Any], withKey: Bool) -> [String: Any]?
+    /// Whether the item was added.
+    func add(_ item: [String: Any]) -> Bool
+    func delete(matching query: [String: Any])
+}
+
+/// The login keychain.
+struct LoginBundleKeychainItems: BundleKeychainItems {
+    func accounts(ofService service: String) -> [String] {
+        LoginKeychainGuard.check("BundleIdentifierMigration")
+        var query = BundleIdentifierMigration.query(service: service)
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: CFTypeRef?
@@ -105,8 +122,8 @@ public struct BundleIdentifierMigration {
         return (result as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
-    /// The attributes of the item `query` finds, and its key under `kSecValueData` when asked for.
-    private static func item(_ query: [String: Any], withKey: Bool) -> [String: Any]? {
+    func item(matching query: [String: Any], withKey: Bool) -> [String: Any]? {
+        LoginKeychainGuard.check("BundleIdentifierMigration")
         var query = query
         query[kSecReturnAttributes as String] = true
         query[kSecReturnData as String] = withKey
@@ -114,5 +131,15 @@ public struct BundleIdentifierMigration {
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
         return result as? [String: Any]
+    }
+
+    func add(_ item: [String: Any]) -> Bool {
+        LoginKeychainGuard.check("BundleIdentifierMigration")
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    func delete(matching query: [String: Any]) {
+        LoginKeychainGuard.check("BundleIdentifierMigration")
+        SecItemDelete(query as CFDictionary)
     }
 }

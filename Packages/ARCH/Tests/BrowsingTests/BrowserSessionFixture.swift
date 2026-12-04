@@ -12,9 +12,9 @@ extension SessionStateSeal {
 }
 
 extension BrowserSession {
-    /// `removeLiveFolderKeychainItems` stands in for deleting the removed live folders' Keychain items.
+    /// Plugin secrets live in memory, and `removeLiveFolderKeychainItems` stands in for deleting the removed live folders' Keychain items.
     convenience init(testRegistry: EngineRegistry, directory: URL, removeLiveFolderKeychainItems: @escaping @Sendable () -> Void = {}) throws {
         try self.init(registry: testRegistry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
-                      sessionSeal: .fixture, removeLiveFolderKeychainItems: removeLiveFolderKeychainItems)
+                      sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: removeLiveFolderKeychainItems)
     }
 }

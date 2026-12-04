@@ -1,4 +1,5 @@
 // Live folders were removed on November 23 by the user's decision (`docs/bookmarks.md`, Live sources). A saved live folder loads as an ordinary folder (`SessionSnapshot.dropLiveItemTabs()`), and what live folders kept outside `session.json` goes once the session has saved without them: `live-folders.json`, its set-aside copy, and the private feed addresses' Keychain items.
+import AI
 import Foundation
 import Security
 
@@ -21,6 +22,7 @@ enum RemovedLiveFolders {
 
     /// Deletes every private feed address from the login keychain. On macOS one call deletes every item that matches the service. A failure leaves the items, which nothing reads any more.
     static func removeKeychainItems() {
+        LoginKeychainGuard.check("RemovedLiveFolders")
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,

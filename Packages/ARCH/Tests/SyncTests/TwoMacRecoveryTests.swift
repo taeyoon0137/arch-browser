@@ -87,7 +87,7 @@ import Testing
             let registry = EngineRegistry(defaults: defaults)
             registry.register(NoPages())
             session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
-                                         sessionSeal: SessionStateSeal { nil }, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: SessionStateSeal { nil }, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
             let target = zone.database
             controller = SyncController(sidebar: session, directory: directory, defaults: defaults, check: { .available(target) },
                 // Weak, not unowned: under load the engine can still call in after the test that made the fixture has ended.

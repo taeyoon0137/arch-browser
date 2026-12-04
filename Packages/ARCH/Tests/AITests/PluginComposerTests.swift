@@ -19,7 +19,7 @@ import Testing
             ScriptedProvider(configuration: configuration, script: [model.name: queue.next()], log: log)
         }
         service.register(.pluginComposer)
-        let plugins = PluginManager(persona: persona, directory: folder, builtIns: [])
+        let plugins = PluginManager(persona: persona, directory: folder, builtIns: [], secrets: .memory())
         return (PluginComposer(plugins: plugins, service: service), plugins)
     }
 

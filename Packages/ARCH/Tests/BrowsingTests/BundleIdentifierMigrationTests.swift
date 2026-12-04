@@ -1,4 +1,4 @@
-// The bundle identifier migration on a temporary Library folder, defaults suites, and login keychain items named for each test, so the user's own data is never read or moved.
+// The bundle identifier migration on a temporary Library folder, defaults suites named for each test, and keychain items in memory, so the user's own data and login keychain are never read or moved.
 import Foundation
 import Security
 import Testing
@@ -57,67 +57,80 @@ import Testing
         #expect(fixture.exists("HTTPStorages/\(current).binarycookies"))
     }
 
-    /// It adds items to the login keychain, so it runs only when `ARCH_LOGIN_KEYCHAIN_TESTS` is set.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["ARCH_LOGIN_KEYCHAIN_TESTS"] != nil)) func keychainItemsMoveWithTheirAttributesOnce() throws {
-        let fixture = try Fixture()
+    @Test func keychainItemsMoveWithTheirAttributesOnce() throws {
+        let keychain = MemoryBundleKeychainItems()
+        var fixture = try Fixture()
+        fixture.migration.keychain = keychain
+        defer { fixture.remove() }
         let previous = fixture.migration.previousIdentifier, current = fixture.migration.identifier
         let keyService = { (identifier: String) in identifier + BundleIdentifierMigration.keychainServiceSuffixes[0] }
         let masterKeyAccount = { (identifier: String) in BundleIdentifierMigration.webCryptoMasterKeyAccountPrefix + identifier }
-        defer {
-            fixture.remove()
-            for identifier in [previous, current] {
-                TestKeychain.delete(service: keyService(identifier), account: "provider")
-                TestKeychain.delete(account: masterKeyAccount(identifier))
-            }
-        }
         // An AI provider key, and the master key that WebKit keeps under an account named by the identifier.
-        try TestKeychain.add("provider key", service: keyService(previous), account: "provider", label: "Provider")
-        try TestKeychain.add("master key", service: "WebKit WebCrypto", account: masterKeyAccount(previous), label: "WebCrypto Master Key")
+        keychain.items = [
+            Self.item("provider key", service: keyService(previous), account: "provider", label: "Provider"),
+            Self.item("master key", service: "WebKit WebCrypto", account: masterKeyAccount(previous), label: "WebCrypto Master Key"),
+        ]
         for _ in 0..<2 { fixture.migration.moveKeychainItems() }
-        let movedKey = try #require(TestKeychain.item(service: keyService(current), account: "provider"))
+        let movedKey = try #require(keychain.item(service: keyService(current), account: "provider"))
         #expect(movedKey.key == "provider key" && movedKey.label == "Provider")
-        let movedMasterKey = try #require(TestKeychain.item(account: masterKeyAccount(current)))
+        #expect(movedKey.accessible == (kSecAttrAccessibleWhenUnlocked as String))
+        let movedMasterKey = try #require(keychain.item(account: masterKeyAccount(current)))
         #expect(movedMasterKey.key == "master key" && movedMasterKey.service == "WebKit WebCrypto" && movedMasterKey.label == "WebCrypto Master Key")
-        #expect(TestKeychain.item(service: keyService(previous), account: "provider") == nil)
-        #expect(TestKeychain.item(account: masterKeyAccount(previous)) == nil)
+        #expect(keychain.item(service: keyService(previous), account: "provider") == nil)
+        #expect(keychain.item(account: masterKeyAccount(previous)) == nil)
+        #expect(keychain.items.count == 2)
+    }
+
+    private static func item(_ key: String, service: String, account: String, label: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
+         kSecAttrLabel as String: label, kSecValueData as String: Data(key.utf8)]
     }
 }
 
-/// Generic password items in the login keychain, where the migration finds them.
-private enum TestKeychain {
-    static func add(_ key: String, service: String, account: String, label: String) throws {
-        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
-                                   kSecAttrLabel as String: label, kSecValueData as String: Data(key.utf8)]
-        let status = SecItemAdd(item as CFDictionary, nil)
-        try #require(status == errSecSuccess, "SecItemAdd returned \(status)")
+/// Generic password items in memory, matched by the service and account of a query as the login keychain matches them.
+private final class MemoryBundleKeychainItems: BundleKeychainItems {
+    var items: [[String: Any]] = []
+
+    func accounts(ofService service: String) -> [String] {
+        items.filter { $0[kSecAttrService as String] as? String == service }.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
-    /// The key, service, and label of the item with `account`, and with `service` when it is given.
-    static func item(service: String? = nil, account: String) -> (key: String, service: String?, label: String?)? {
-        var query = query(service: service, account: account)
-        query[kSecReturnAttributes as String] = true
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let item = result as? [String: Any],
-              let key = item[kSecValueData as String] as? Data else { return nil }
-        return (String(decoding: key, as: UTF8.self), item[kSecAttrService as String] as? String, item[kSecAttrLabel as String] as? String)
+    func item(matching query: [String: Any], withKey: Bool) -> [String: Any]? {
+        guard var item = items.first(where: { Self.matches($0, query) }) else { return nil }
+        if !withKey { item[kSecValueData as String] = nil }
+        return item
     }
 
-    static func delete(service: String? = nil, account: String) {
-        SecItemDelete(query(service: service, account: account) as CFDictionary)
+    func add(_ item: [String: Any]) -> Bool {
+        guard !items.contains(where: { Self.matches($0, item) }) else { return false }
+        items.append(item)
+        return true
     }
 
-    private static func query(service: String?, account: String) -> [String: Any] {
-        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
+    func delete(matching query: [String: Any]) {
+        items.removeAll { Self.matches($0, query) }
+    }
+
+    /// The key, service, label, and accessibility of the item with `account`, and with `service` when it is given.
+    func item(service: String? = nil, account: String) -> (key: String, service: String?, label: String?, accessible: String?)? {
+        var query: [String: Any] = [kSecAttrAccount as String: account]
         if let service { query[kSecAttrService as String] = service }
-        return query
+        guard let item = item(matching: query, withKey: true), let key = item[kSecValueData as String] as? Data else { return nil }
+        return (String(decoding: key, as: UTF8.self), item[kSecAttrService as String] as? String, item[kSecAttrLabel as String] as? String,
+                item[kSecAttrAccessible as String] as? String)
+    }
+
+    private static func matches(_ item: [String: Any], _ query: [String: Any]) -> Bool {
+        [kSecAttrService as String, kSecAttrAccount as String].allSatisfy { attribute in
+            guard let wanted = query[attribute] as? String else { return true }
+            return item[attribute] as? String == wanted
+        }
     }
 }
 
 /// A migration between two identifiers named after `name`, with a temporary Library folder and a defaults suite named by the current identifier. `remove()` deletes the folder and both identifiers' preferences.
 private struct Fixture {
-    let migration: BundleIdentifierMigration
+    var migration: BundleIdentifierMigration
 
     init(name: String = "test.arch.migration.\(UUID().uuidString.lowercased())") throws {
         let identifier = "\(name).current"

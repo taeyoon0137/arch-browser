@@ -42,7 +42,7 @@ private final class TabAccessPlugin: BuiltInPlugin {
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [TabAccessPlugin.self], cefVersion: nil,
-                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
         defer { for window in session.windows { session.windowWillClose(window) } }
         let origin = session.plugins(in: Persona.defaultID)
         origin.setAllowsPrivateWindows(true, for: TabAccessPlugin.id)
@@ -68,7 +68,7 @@ private final class TabAccessPlugin: BuiltInPlugin {
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [TabAccessPlugin.self], cefVersion: nil,
-                                         sessionSeal: .fixture, removeLiveFolderKeychainItems: {})
+                                         sessionSeal: .fixture, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {})
         let space = try #require(session.spaces.first)
         let tab = session.openTab(url: URL(string: "https://example.org/x"), in: space.id, select: false)
         let page = try #require(tab.webContents as? PageDouble)

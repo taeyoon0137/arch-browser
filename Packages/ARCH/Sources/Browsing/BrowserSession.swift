@@ -180,13 +180,15 @@ final class EngineRuntime {
                             chromiumNativeMessagingHosts: URL? = nil, agentOnlyPersonaID: Persona.ID? = nil) throws {
         try self.init(registry: registry, userDataDirectory: userDataDirectory, builtInPlugins: builtInPlugins, cefVersion: cefVersion,
                       nativeMessagingHostFolders: nativeMessagingHostFolders, chromiumNativeMessagingHosts: chromiumNativeMessagingHosts, agentOnlyPersonaID: agentOnlyPersonaID,
-                      sessionSeal: .keychain, removeLiveFolderKeychainItems: { RemovedLiveFolders.removeKeychainItems() })
+                      sessionSeal: .keychain, pluginSecrets: .loginKeychain, removeLiveFolderKeychainItems: { RemovedLiveFolders.removeKeychainItems() })
     }
 
-    /// Restores browser state, starts an available engine, and attaches the session's feature hosts. `removeLiveFolderKeychainItems` deletes the removed live folders' Keychain items (`RemovedLiveFolders`); tests pass one that touches no Keychain.
+    /// Restores browser state, starts an available engine, and attaches the session's feature hosts. `pluginSecrets` is where the Personas' plugin secrets live. `removeLiveFolderKeychainItems` deletes the removed live folders' Keychain items (`RemovedLiveFolders`). Tests pass a seal, a place for plugin secrets, and a removal that touch no Keychain.
     init(registry: EngineRegistry, userDataDirectory: URL, builtInPlugins: [any BuiltInPlugin.Type], cefVersion: String?, nativeMessagingHostFolders: [URL] = [],
-         chromiumNativeMessagingHosts: URL? = nil, agentOnlyPersonaID: Persona.ID? = nil, sessionSeal: SessionStateSeal, removeLiveFolderKeychainItems: @escaping @Sendable () -> Void) throws {
+         chromiumNativeMessagingHosts: URL? = nil, agentOnlyPersonaID: Persona.ID? = nil, sessionSeal: SessionStateSeal, pluginSecrets: PluginSecretsLocation,
+         removeLiveFolderKeychainItems: @escaping @Sendable () -> Void) throws {
         self.registry = registry
+        self.pluginSecrets = pluginSecrets
         self.userDataDirectory = userDataDirectory
         self.builtInPlugins = builtInPlugins
         webStore = WebStoreInstaller(client: WebStoreClient(productVersion: cefVersion.flatMap(WebStoreClient.chromiumVersion(inCEFVersion:)) ?? ""))
@@ -229,7 +231,7 @@ final class EngineRuntime {
         let icons = siteIcons
         personaDataRemoval = PersonaDataRemoval(ids: snapshot.removedPersonaIDs ?? [], registry: registry,
                                                 configuration: Self.engineConfiguration(userDataDirectory: userDataDirectory)) {
-            let pluginDataRemoved = PluginManager.removeData(ofPersona: $0, in: userDataDirectory)
+            let pluginDataRemoved = PluginManager.removeData(ofPersona: $0, in: userDataDirectory, secrets: pluginSecrets)
             let cookieRecordRemoved = CookieSync.removeRecord(ofPersona: $0, in: userDataDirectory)
             let permissionsRemoved = permissions.removeAnswers(ofPersona: $0)
             icons.removeAll(ofPersona: $0)
@@ -2214,6 +2216,8 @@ final class EngineRuntime {
 
     /// The plugins the app ships, which every Persona's manager offers.
     let builtInPlugins: [any BuiltInPlugin.Type]
+    /// Where the Personas' plugin secrets live: the login keychain in the app, memory in the tests.
+    let pluginSecrets: PluginSecretsLocation
     /// Connects each tab to its Persona's plugins.
     private let pluginPages = PluginPages()
     /// The agents' request rules, whose page script `pluginPages` gives each tab they reach (docs/agents.md, Tools ▸ Network).
@@ -2242,7 +2246,7 @@ final class EngineRuntime {
         // The host knows the session before the manager asks the runtime which engines run extensions.
         webExtensionHost.follow(webExtensions, of: personaID, in: self)
         let plugins = PluginManager(persona: personaID, directory: userDataDirectory, builtIns: builtInPlugins, runtimes: [webExtensions], events: events, browserHost: pluginBrowserHost,
-                                    ai: AIService.shared)
+                                    ai: AIService.shared, secrets: pluginSecrets)
         plugins.nativeAppGate = nativeMessagingHosts
         plugins.onSyncChange = { [weak self] in
             guard let self else { return }

@@ -1,5 +1,6 @@
 // Seals the engines' page state that `session.json` keeps. WebKit's state holds each back-forward item's form data, including a password a page sent in a form that loaded without a redirect, so the file keeps the state encrypted with AES-GCM under a key in the login keychain, never in the clear.
 import CryptoKit
+import AI
 import Foundation
 import Security
 
@@ -59,6 +60,7 @@ enum SessionStateKeychain {
     }
 
     private static func readExistingKey() throws -> SymmetricKey? {
+        LoginKeychainGuard.check("SessionStateKeychain")
         var read: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -80,6 +82,7 @@ enum SessionStateKeychain {
 
     /// The saved key, or a new one saved now when there is none. Nil when the keychain gives neither.
     static func key() -> SymmetricKey? {
+        LoginKeychainGuard.check("SessionStateKeychain")
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

@@ -266,10 +266,10 @@ public final class PluginManager: ObservableObject {
     }
 
     /// `directory` is the app's Application Support folder. Built-in plugins get everything their manifests ask for. Of two built-in plugins with the same identifier, the first counts. The installed plugins follow, each read from its package, script plugins by the manager and other kinds by their `runtimes`; one whose package or `plugins.json` entry does not read, as one of a kind without a runtime, stays in the file but out of the list. A version whose identifier ends in an engine and that no record pairs, as a build before engine versions leaves it, is paired again with the other plugin of its package's identifier. The runtimes learn the enabled plugins of their kinds at once.
-    /// `events` is the session's bus, whose events of the Persona reach the enabled plugins that list their kinds, `browserHost` reaches its tabs, and `ai` is the AI interface of the plugins with `ai`.
+    /// `events` is the session's bus, whose events of the Persona reach the enabled plugins that list their kinds, `browserHost` reaches its tabs, and `ai` is the AI interface of the plugins with `ai`. `secrets` is where the plugin secrets live.
     public convenience init(persona: PersonaID, directory: URL, builtIns: [any BuiltInPlugin.Type], runtimes: [any PluginRuntime] = [],
-                            events: BrowserEventBus? = nil, browserHost: (any PluginBrowserHost)? = nil, ai: AIService? = nil) {
-        self.init(persona: persona, directory: directory, builtIns: builtIns, runtimes: runtimes, secretStore: PluginKeychain(), events: events, browserHost: browserHost, ai: ai)
+                            events: BrowserEventBus? = nil, browserHost: (any PluginBrowserHost)? = nil, ai: AIService? = nil, secrets: PluginSecretsLocation = .loginKeychain) {
+        self.init(persona: persona, directory: directory, builtIns: builtIns, runtimes: runtimes, secretStore: secrets.keychain, events: events, browserHost: browserHost, ai: ai)
     }
 
     /// Restores plugin state with the supplied secret store and script limits.
@@ -1579,8 +1579,8 @@ public final class PluginManager: ObservableObject {
     }
 
     /// Deletes what the plugins of a deleted Persona left, before any manager of the Persona exists: their secrets in the Keychain and the Persona's folder in `directory`, the app's Application Support folder. Reports whether all of it is gone; data that was never there counts as gone.
-    nonisolated public static func removeData(ofPersona persona: PersonaID, in directory: URL) -> Bool {
-        removeData(ofPersona: persona, in: directory, secretStore: PluginKeychain())
+    nonisolated public static func removeData(ofPersona persona: PersonaID, in directory: URL, secrets: PluginSecretsLocation = .loginKeychain) -> Bool {
+        removeData(ofPersona: persona, in: directory, secretStore: secrets.keychain)
     }
 
     nonisolated static func removeData(ofPersona persona: PersonaID, in directory: URL, secretStore: any PluginSecretStore) -> Bool {
