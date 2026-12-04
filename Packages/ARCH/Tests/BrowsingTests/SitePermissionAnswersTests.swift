@@ -1,4 +1,4 @@
-// The answers to websites' permission requests: remembered answers decide without a card, each Persona's only in its own tabs and profiles, a file from before Personas kept their own answers gives its answers to every Persona once, a deleted Persona's answers go, requests that wait for one card share its answer, Allow and Don't Allow are remembered and a card that ended without the user is not, engine profiles take the remembered answers and, when they start, the removals of answers, and a website's notifications ask macOS only after the card's Allow and offer System Settings while Arch's notifications are off, as the permission is when the card shows. Each test keeps its store in a temporary folder of its own.
+// The answers to websites' permission requests: remembered answers decide without a card, each Persona's only in its own tabs and profiles, a file from before Personas kept their own answers gives its answers to every Persona once, a deleted Persona's answers go, requests that wait for one card share its answer, Allow and Don't Allow are remembered and a card that ended without the user is not, engine profiles take the remembered answers and, when they start, the removals of answers, and a website's notifications ask macOS only after the card's Allow and offer System Settings while Arch's notifications are off, as the permission is when the card shows. The popover's pop-up choice is kept and reaches the profiles as such an answer. Each test keeps its store in a temporary folder of its own.
 import AppKit
 import ARCHEngine
 import Foundation
@@ -104,6 +104,32 @@ import Testing
         answers.restoreRememberedAnswers(for: EnginePermissionRequest(origin: Self.site, types: [.camera, .microphone]), personaID: Persona.defaultID, in: other)
         #expect(other.kept["camera \(Self.site.absoluteString)"] == .some(nil))
         #expect(other.kept["microphone \(Self.site.absoluteString)"] == .some(false))
+    }
+
+    /// The site settings popover's pop-up choice is kept as an answer of the Persona, which outlives the file being read again and reaches the Persona's profiles at once, and a removed answer gives the profile no answer, the engine's default, which blocks; the popover shows Block without an answer.
+    @Test func popUpAnswersAreRememberedAndReachTheProfiles() throws {
+        let folder = try TemporaryFolder()
+        let store = SitePermissionStore(directory: folder.url)
+        let answers = SitePermissionAnswers(store: store, notifications: NotificationAuthorization(system: nil))
+        let context = RecordingContext()
+        answers.follow(context, of: Persona.defaultID)
+        #expect(SitePermissionStore.remembers(.popups))
+        #expect(SitePopupsSection.shownDecision(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .deny)
+
+        store.set(.allow, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        #expect(context.kept["popups \(Self.origin)"] == .some(true))
+        #expect(SitePermissionStore(directory: folder.url).decision(for: .popups, origin: Self.origin, in: Persona.defaultID) == .allow)
+        #expect(SitePopupsSection.shownDecision(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .allow)
+
+        store.set(.deny, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        #expect(context.kept["popups \(Self.origin)"] == .some(false))
+        store.set(nil, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        #expect(context.kept["popups \(Self.origin)"] == .some(nil))
+        #expect(store.removed(in: Persona.defaultID)[Self.origin] == [.popups])
+        // A profile that starts later forgets the removed answer too.
+        let later = RecordingContext()
+        answers.follow(later, of: Persona.defaultID)
+        #expect(later.kept["popups \(Self.origin)"] == .some(nil))
     }
 
     @Test func eachPersonaKeepsItsOwnAnswersInItsTabsAndProfiles() throws {

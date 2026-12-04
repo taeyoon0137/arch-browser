@@ -189,7 +189,7 @@ public final class ChromiumBrowserContext: NSObject, EngineBrowserContext, ARCHC
     public var extensions: (any EngineExtensions)? { allowsExtensions ? chromiumExtensions : nil }
     private lazy var chromiumExtensions = ChromiumExtensions(context: self)
 
-    /// Chromium keeps every answer its own prompt gives, such as one for geolocation or notifications, and gives it without asking again, so the kept answers follow the app's.
+    /// Chromium keeps every answer its own prompt gives, such as one for geolocation or notifications, and gives it without asking again, so the kept answers follow the app's. Pop-ups follow the app's answer the same way: Allow turns Chromium's popup blocker off for the site, and Block or no answer leaves its default, which blocks windows opened without a gesture.
     public func setRememberedPermission(_ allowed: Bool?, for type: EnginePermissionType, origin: URL) {
         let permission: ARCHCEFPermission = switch type {
         case .camera: .camera
@@ -199,6 +199,7 @@ public final class ChromiumBrowserContext: NSObject, EngineBrowserContext, ARCHC
         case .notifications: .notifications
         case .clipboard: .clipboard
         case .midi: .midi
+        case .popups: .popups
         }
         let setting: ARCHCEFPermissionSetting = switch allowed {
         case true?: .allow

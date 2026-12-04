@@ -113,6 +113,32 @@ public final class WebKitBrowserContext: EngineBrowserContext {
     }
 
     public var downloads: any EngineDownloads { webKitDownloads }
+
+    /// The origins whose pages may open windows without the user's click or key, which the app allows through `setRememberedPermission(_:for:origin:)`.
+    private(set) var popupOrigins: Set<String> = []
+    /// The profile's web contents, which take a change of `popupOrigins` at once.
+    let webContentsTable = NSHashTable<WebKitWebContents>.weakObjects()
+
+    /// WebKit keeps no answers of its own, so only pop-ups take the app's answer here: Allow lets the site's pages open windows without a gesture, and Block or no answer keeps the profile's rule that they open none (`WebKitWebContents.applyPopupSetting(for:)`).
+    public func setRememberedPermission(_ allowed: Bool?, for type: EnginePermissionType, origin: URL) {
+        guard type == .popups, let key = Self.popupOrigin(of: origin) else { return }
+        if allowed == true { popupOrigins.insert(key) } else { popupOrigins.remove(key) }
+        for webContents in webContentsTable.allObjects { webContents.applyPopupSetting() }
+    }
+
+    /// Whether the page at `url` may open windows without a gesture.
+    func allowsPopups(at url: URL?) -> Bool {
+        guard let url, let key = Self.popupOrigin(of: url) else { return false }
+        return popupOrigins.contains(key)
+    }
+
+    /// The origin that pop-up answers are kept under: the scheme, the host, and a port other than the scheme's default, as the app keeps its answers. Only web addresses with a host have one.
+    static func popupOrigin(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        let port = url.port.map { $0 == (scheme == "https" ? 443 : 80) ? "" : ":\($0)" } ?? ""
+        return "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)\(port)"
+    }
+
     /// From macOS 15.4, the profile's web extensions, whose controller every web view of the profile uses.
     public var extensions: (any EngineExtensions)? {
         guard #available(macOS 15.4, *) else { return nil }
@@ -308,7 +334,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         // The Fullscreen API then works as in the system's browser: WebKit moves the element into its own full-screen window.
         webConfiguration.preferences.isElementFullscreenEnabled = true
         WebKitPictureInPictureAPI.enable(in: webConfiguration.preferences)
-        // A page opens a window only from the user's click or key, as Blink holds Chromium's pages to. WebKit on macOS lets a script open windows without one by default, so a page, or an extension's script in it, could open tab after tab, each with a first download of its own. Popups take this configuration, so the rule holds for them too.
+        // A page opens a window only from the user's click or key, as Chromium's popup blocker holds its pages to. WebKit on macOS lets a script open windows without one by default, so a page, or an extension's script in it, could open tab after tab, each with a first download of its own. Popups start with the rule too. A site the user allows pop-ups on is let through as each of its pages loads (`applyPopupSetting(for:)`).
         webConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = false
         if WebKitInspectorAPI.isAllowed { WebKitInspectorAPI.enableDeveloperExtras(in: webConfiguration.preferences) }
         if #available(macOS 15.4, *) { webConfiguration.webExtensionController = context.webExtensions?.controller }
@@ -319,6 +345,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         self.view = WebKitPageView(webView: webView)
         super.init()
         webView.contents = self
+        context.webContentsTable.add(self)
         installBridge()
         installContextMenu()
         installAudibleScript()
@@ -364,15 +391,42 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         self.context = context
         self.userContent = userContent
         self.extensionBaseURL = extensionBaseURL
+        // WebKit's copy of the opener's configuration shares the opener's preferences object, so a popup of a web page takes its own, which its page's pop-up rule (`applyPopupSetting(for:)`) then changes without the opener's. A popup of an extension's page keeps the extension's preferences; such a page never opens windows without a gesture.
+        if extensionBaseURL == nil { parentConfiguration.preferences = Self.ownPreferences(like: parentConfiguration.preferences) }
         let webView = WebKitWebView(frame: .zero, configuration: parentConfiguration)
         self.webView = webView
         self.view = WebKitPageView(webView: webView)
         super.init()
         webView.contents = self
+        context.webContentsTable.add(self)
         installBridge()
         installContextMenu()
         installAudibleScript()
         allowInspection()
+    }
+
+    /// Lets the page at `url`, the page that is about to load or by default the current one, open windows without a gesture when the user allowed pop-ups on its site, and otherwise keeps the rule that it opens none. The navigation delegate calls it with each main frame response, before the page's scripts run, and again at the commit; the context calls it when the user's answer changes. A popup has preferences of its own, so its page leaves its opener's rule alone.
+    func applyPopupSetting(for url: URL? = nil) {
+        let allows = context.allowsPopups(at: url ?? webView.url)
+        let preferences = webView.configuration.preferences
+        if preferences.javaScriptCanOpenWindowsAutomatically != allows { preferences.javaScriptCanOpenWindowsAutomatically = allows }
+    }
+
+    /// New preferences with the public settings of `shared` and the private ones the adapter turns on, where the flags allow them, which blocks windows opened without a gesture until a page loads.
+    private static func ownPreferences(like shared: WKPreferences) -> WKPreferences {
+        let preferences = WKPreferences()
+        preferences.minimumFontSize = shared.minimumFontSize
+        preferences.javaScriptCanOpenWindowsAutomatically = false
+        preferences.isFraudulentWebsiteWarningEnabled = shared.isFraudulentWebsiteWarningEnabled
+        preferences.shouldPrintBackgrounds = shared.shouldPrintBackgrounds
+        preferences.tabFocusesLinks = shared.tabFocusesLinks
+        preferences.isTextInteractionEnabled = shared.isTextInteractionEnabled
+        preferences.isSiteSpecificQuirksModeEnabled = shared.isSiteSpecificQuirksModeEnabled
+        preferences.isElementFullscreenEnabled = shared.isElementFullscreenEnabled
+        preferences.inactiveSchedulingPolicy = shared.inactiveSchedulingPolicy
+        WebKitPictureInPictureAPI.enable(in: preferences)
+        if WebKitInspectorAPI.isAllowed { WebKitInspectorAPI.enableDeveloperExtras(in: preferences) }
+        return preferences
     }
 
     /// The web view inside a view that also holds the Web Inspector once it attaches.

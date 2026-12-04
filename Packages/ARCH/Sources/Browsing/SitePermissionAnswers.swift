@@ -173,6 +173,7 @@ final class SitePermissionAnswers {
         case .notifications: return .symbol("bell.badge.fill", tint: .accent, label: localized("Notifications"))
         case .clipboard: return .symbol("doc.on.clipboard", tint: .accent, label: localized("Clipboard"))
         case .midi: return .symbol("pianokeys", tint: .accent, label: localized("MIDI Devices"))
+        case .popups: return .symbol("macwindow.on.rectangle", tint: .accent, label: localized("Pop-ups"))
         }
     }
 
@@ -188,6 +189,8 @@ final class SitePermissionAnswers {
             case .notifications: return localized("send notifications")
             case .clipboard: return localized("read the clipboard")
             case .midi: return localized("use MIDI devices")
+            // No site asks for pop-ups; only the user sets them in the site settings popover.
+            case .popups: return nil
             }
         }
         return ListFormatter.localizedString(byJoining: phrases)

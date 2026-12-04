@@ -1,6 +1,6 @@
 // Tests how a WebKit page reaches its web contents.
 // A tab's or popup's web view knows the web contents that made it.
-// A page opens a popup only from a user gesture.
+// A page opens a popup only from a user gesture, unless the app allows pop-ups on its site.
 // A popup shares its opener's page script list.
 // A page script's message reaches the page script delegate of that web contents.
 // The favicon lookup reads the page's declared icon from the app's own world.
@@ -85,6 +85,56 @@ import Testing
         let result = try await tab.webView.evaluateJavaScript("window.open('about:blank') ? 'opened' : 'blocked'") as? String
         #expect(result == "opened")
         #expect(recorder.popups.count == 1)
+    }
+
+    /// A site the app allows pop-ups on opens a window from its own script at load, from its first page on; another site's page still opens none, and once the answer goes, the allowed site's page opens none either. A server on the loopback address serves the allowed site.
+    @Test func aSiteAllowedPopUpsOpensWindowsWithoutAGesture() async throws {
+        let opening = "<!doctype html><script>document.title = window.open('about:blank') ? 'opened' : 'blocked'</script>"
+        let server = try await LoopbackServer.start(routes: ["/page": .page(opening)])
+        defer { server.stop() }
+        context.setRememberedPermission(true, for: .popups, origin: server.url(""))
+        let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        let recorder = PopupRecorder()
+        tab.uiDelegate = recorder
+        tab.navigationController.load(URLRequest(url: server.url("/page")))
+        #expect(await eventually { tab.webView.title == "opened" })
+        #expect(recorder.popups.count == 1)
+
+        let otherTab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        otherTab.uiDelegate = recorder
+        otherTab.webView.loadHTMLString(opening, baseURL: URL(string: "https://other.example/page"))
+        #expect(await eventually { otherTab.webView.title == "blocked" })
+        #expect(recorder.popups.count == 1)
+
+        context.setRememberedPermission(nil, for: .popups, origin: server.url(""))
+        #expect(!tab.webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        tab.navigationController.reload()
+        #expect(await eventually { tab.webView.title == "blocked" })
+        #expect(recorder.popups.count == 1)
+    }
+
+    /// The pop-up answers are kept by origin: the scheme, the host in lowercase, and a port other than the scheme's default. Pages without a web address have none, so they never open windows without a gesture.
+    @Test func popUpAnswersAreKeptByOrigin() throws {
+        #expect(WebKitBrowserContext.popupOrigin(of: try #require(URL(string: "HTTPS://Example.com:443/a?b"))) == "https://example.com")
+        #expect(WebKitBrowserContext.popupOrigin(of: try #require(URL(string: "http://example.com:8080/"))) == "http://example.com:8080")
+        #expect(WebKitBrowserContext.popupOrigin(of: try #require(URL(string: "about:blank"))) == nil)
+        context.setRememberedPermission(true, for: .popups, origin: try #require(URL(string: "https://example.com")))
+        context.setRememberedPermission(true, for: .camera, origin: try #require(URL(string: "https://camera.example")))
+        #expect(context.allowsPopups(at: URL(string: "https://example.com/other")))
+        #expect(!context.allowsPopups(at: URL(string: "http://example.com/")))
+        #expect(!context.allowsPopups(at: URL(string: "https://camera.example/")))
+        #expect(!context.allowsPopups(at: nil))
+    }
+
+    /// A popup sets the pop-up rule for its own page without changing its opener's.
+    @Test func aPopupsPageDoesNotChangeItsOpenersPopUpRule() throws {
+        context.setRememberedPermission(true, for: .popups, origin: try #require(URL(string: "https://allowed.example")))
+        let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        tab.applyPopupSetting(for: URL(string: "https://allowed.example/"))
+        let popup = WebKitWebContents(parentConfiguration: tab.webView.configuration, extensionBaseURL: nil, context: context)
+        popup.applyPopupSetting(for: URL(string: "https://other.example/"))
+        #expect(tab.webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        #expect(!popup.webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
     }
 
     @Test func aPageScriptMessageReachesItsWebContents() async throws {

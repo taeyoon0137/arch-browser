@@ -41,7 +41,7 @@ public enum EngineNavigationPolicy: Sendable {
     case openLinkInNewTab
 }
 
-/// A kind of access that a site can ask for, such as the camera or notifications.
+/// A kind of access that a site can ask for, such as the camera or notifications, or that only the user sets for a site, as pop-ups.
 public enum EnginePermissionType: String, Codable, Sendable {
     case camera
     case microphone
@@ -50,6 +50,8 @@ public enum EnginePermissionType: String, Codable, Sendable {
     case clipboard
     case midi
     case screenCapture
+    /// Windows that a page opens without the user's click or key, as `window.open` from a timer. No site asks for it: both engines block such windows unless the user allows them for the site.
+    case popups
 }
 
 /// A site's request for one or more kinds of access, which the engine hands its UI delegate to decide.

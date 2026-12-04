@@ -101,7 +101,12 @@ struct WebsitesSection: View {
                     }
                 )) {
                     Text("Allow", bundle: .module).tag(SitePermissionStore.Decision.allow)
-                    Text("Don\u{2019}t Allow", bundle: .module).tag(SitePermissionStore.Decision.deny)
+                    // Pop-ups take the site settings popover's words, since no site asks for them.
+                    if type == .popups {
+                        Text("Block", bundle: .module).tag(SitePermissionStore.Decision.deny)
+                    } else {
+                        Text("Don\u{2019}t Allow", bundle: .module).tag(SitePermissionStore.Decision.deny)
+                    }
                 }
                 .labelsHidden()
                 .accessibilityLabel(Self.permissionTitle(for: type))
@@ -164,6 +169,7 @@ struct WebsitesSection: View {
         case .notifications: return localized("Notifications")
         case .clipboard: return localized("Clipboard")
         case .midi: return localized("MIDI devices")
+        case .popups: return localized("Pop-ups")
         }
     }
 }

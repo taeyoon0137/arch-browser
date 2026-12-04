@@ -1721,6 +1721,16 @@
         }
       }
     },
+    "Block" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "차단"
+          }
+        }
+      }
+    },
     "Both" : {
       "localizations" : {
         "ko" : {
@@ -5027,6 +5037,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "플러그인 및 웹 확장 프로그램"
+          }
+        }
+      }
+    },
+    "Pop-ups" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업"
           }
         }
       }

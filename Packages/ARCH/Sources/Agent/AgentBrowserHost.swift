@@ -401,6 +401,7 @@ public extension EnginePermissionType {
         case .clipboard: return "clipboard"
         case .midi: return "MIDI devices"
         case .screenCapture: return "screen recording"
+        case .popups: return "pop-ups"
         }
     }
 }

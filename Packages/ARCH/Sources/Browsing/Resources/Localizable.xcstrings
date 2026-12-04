@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A blocked site can open windows only when you click or press a key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "차단된 사이트는 클릭하거나 키를 누를 때만 창을 열 수 있습니다."
+          }
+        }
+      }
+    },
     "All Tasks" : {
       "localizations" : {
         "ko" : {
@@ -27,6 +37,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "보관된 작업"
+          }
+        }
+      }
+    },
+    "Block" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "차단"
           }
         }
       }
@@ -151,6 +171,16 @@
         }
       }
     },
+    "Pop-ups" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업"
+          }
+        }
+      }
+    },
     "Previous Track" : {
       "localizations" : {
         "ko" : {
@@ -267,6 +297,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "플러그인이 원래 Persona에 더 이상 설치되어 있지 않습니다."
+          }
+        }
+      }
+    },
+    "This Site" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트"
           }
         }
       }

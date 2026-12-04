@@ -551,7 +551,7 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
         if (!self->_context) {
             return;
         }
-        // The content settings in which the profile keeps each answer that the prompt (see `PermissionsFromPrompt`) gives.
+        // The content settings in which the profile keeps each answer that the prompt (see `PermissionsFromPrompt`) gives, and the pop-up setting, which Chromium's popup blocker reads for windows opened without a gesture and whose default blocks them.
         struct Mapping {
             ARCHCEFPermission permission;
             cef_content_setting_types_t type;
@@ -563,6 +563,7 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
             {ARCHCEFPermissionNotifications, CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS},
             {ARCHCEFPermissionClipboard, CEF_CONTENT_SETTING_TYPE_CLIPBOARD_READ_WRITE},
             {ARCHCEFPermissionMidi, CEF_CONTENT_SETTING_TYPE_MIDI_SYSEX},
+            {ARCHCEFPermissionPopups, CEF_CONTENT_SETTING_TYPE_POPUPS},
         };
         cef_content_setting_values_t value = CEF_CONTENT_SETTING_VALUE_DEFAULT;
         if (setting == ARCHCEFPermissionSettingAllow) {
