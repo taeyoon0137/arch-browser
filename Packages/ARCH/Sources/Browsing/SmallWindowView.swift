@@ -41,6 +41,7 @@ struct SmallWindowView: View {
             CommandPaletteLayer(session: session)
         }
         .overlay(alignment: .bottom) { SiteRuleToastView(window: windowModel) }
+        .overlay { ArchFlightLayer(center: windowModel.downloadFlights) }
         .coordinateSpace(name: BrowserWindowView.coordinateSpace)
         .environmentObject(windowModel)
         .environmentObject(windowModel.selectedTabChanges)
@@ -124,7 +125,7 @@ private struct SmallWindowTopRow: View {
                     ReloadButton(windowModel: windowModel, shortcut: session.menuShortcut("reload")).disabled(!windowModel.canReload)
                 }
             }
-            LibraryButton(session: session, activityOnly: true)
+            LibraryButton(session: session, activityOnly: true, isFlightTarget: true)
             LowPowerModeIndicator()
             if compact {
                 pageMenu

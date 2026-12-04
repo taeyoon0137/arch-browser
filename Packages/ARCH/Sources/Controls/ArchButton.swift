@@ -330,6 +330,31 @@ public extension View {
     }
 }
 
+/// Arch's shadows, in one place for the views that cast one.
+public struct ArchShadow: Equatable, Sendable {
+    /// The shadow's black, as an opacity.
+    public var opacity: Double
+    public var radius: CGFloat
+    /// How far down the shadow falls, in points.
+    public var y: CGFloat
+
+    public init(opacity: Double, radius: CGFloat, y: CGFloat) {
+        self.opacity = opacity
+        self.radius = radius
+        self.y = y
+    }
+
+    /// A soft shadow that lifts a small thing off what lies under it, as a page corner button, the bar that names the agents acting in a pane, or a flying download icon: black at 15%, 3 points wide, 1 point down.
+    public static let soft = ArchShadow(opacity: 0.15, radius: 3, y: 1)
+}
+
+extension View {
+    /// Casts one of Arch's shadows.
+    public func archShadow(_ shadow: ArchShadow) -> some View {
+        self.shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)
+    }
+}
+
 /// A small round button over a page's corner, as a split view pane's Remove from Split View and the agent panel's handed page's Open in Small Window: a 20-point circle on the window's solid background with a separator edge and a soft shadow, since a material over the engine's view cannot sample it. The symbol turns primary under the pointer.
 public struct ArchPageCornerButton: View {
     /// The button's distance from the page's corner.
@@ -355,7 +380,7 @@ public struct ArchPageCornerButton: View {
                 .frame(width: Self.diameter, height: Self.diameter)
                 .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
                 .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor)))
-                .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                .archShadow(.soft)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

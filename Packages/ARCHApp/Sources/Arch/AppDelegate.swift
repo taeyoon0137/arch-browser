@@ -1266,6 +1266,8 @@ import Terminal
                 if tab === windowModel.selectedTab, event.type != .otherMouseDown { session.forgetUndoableCloses() }
                 tab.userDidActInPage()
             }
+            // A download that the click starts, or that the context menu of a right click starts, flies from it, also from a popup in Peek.
+            if event.type != .keyDown { windowModel.recordPageClick(event) }
             return event
         }
     }

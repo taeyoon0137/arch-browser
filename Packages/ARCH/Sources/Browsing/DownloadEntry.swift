@@ -1,4 +1,5 @@
 // Each download's state as the downloads list and the library button show it, and the renaming of a finished file that a hook asks for and the downloads list undoes. The session makes an entry for each engine download item and refreshes it and the summary with each engine update.
+import AppKit
 import ARCHEngine
 import Combine
 import Foundation
@@ -13,6 +14,15 @@ public final class DownloadEntry: ObservableObject, Identifiable {
     let sourceTabID: UUID?
     /// The destination accepted before the engine reports a path or creates its file.
     private(set) var chosenDestination: URL?
+    /// The tab whose window shows the download's start, chosen as the engine creates the download (`DownloadFlight.source(of:in:isDownloadOnly:)`), and the popup's page in Peek it came from, if any.
+    weak var flightTab: Tab?
+    weak var flightPageView: NSView?
+    /// The click that started the download, kept as the engine creates it (`DownloadFlight.recentClick(_:now:)`), and its place in the page view it was recorded over, so that a download that a card or a save panel holds still flies from it.
+    var flightClick: PageClick?
+    var flightClickInView: CGPoint?
+    weak var flightClickView: NSView?
+    /// Set once the window has shown the download's start (`BrowserSession.showDownloadStart(_:savingTo:)`), so that a restart does not show it again.
+    var didShowStart = false
     /// The Persona whose profile in the engine keeps the download.
     let personaID: Persona.ID
     @Published public private(set) var state: EngineDownloadState

@@ -4018,6 +4018,19 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
         guard let personaID = runtime(owning: downloads)?.personaID else { return }
         let sourceTabID = allTabs.first { $0.webContents === item.webContents }?.id
         let entry = DownloadEntry(item: item, personaID: personaID, session: self, sourceTabID: sourceTabID)
+        // The tab that a download's start flies from, and the click that started it, before a tab that only pointed at the file closes and before a card or a save panel holds the download past the click's time.
+        if let source = DownloadFlight.source(of: item.webContents, in: allTabs, isDownloadOnly: { [downloadOnlyTabIDs] in $0.isDownloadOnly || downloadOnlyTabIDs.contains($0.id) }) {
+            entry.flightTab = source.tab
+            entry.flightPageView = source.pageView
+            let clickView = source.pageView ?? source.tab.webContents.view
+            if let click = DownloadFlight.recentClick(source.tab.lastPageClick, now: ProcessInfo.processInfo.systemUptime) {
+                entry.flightClick = click
+                if clickView.window?.windowNumber == click.windowNumber {
+                    entry.flightClickInView = clickView.convert(click.location, from: nil)
+                    entry.flightClickView = clickView
+                }
+            }
+        }
         if privateRuntimes[personaID] != nil { privateDownloads.append(entry) } else { self.downloads.append(entry) }
         // A popup in Peek that only pointed at the file closes as such a tab does, once the engine has chosen the destination.
         if let popup = item.webContents?.uiDelegate as? PagePreview, popup.isDownloadOnly, let page = item.webContents {
@@ -4054,7 +4067,12 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
     }
 
     /// A download from a tab's page that `PageDownloadGate` holds waits for the answer to a card over the tab, and a refused one ends and leaves the downloads list, so that a page that keeps trying adds no rows. A tab that only pointed at the file downloads as a download of the page that opened it, through that page's gate and with the card over that page's tab, so that a page cannot open file after file in new tabs without asking, as with `window.open`; one that no tab's page opened, as one the user opened, or a page without a tab, has nothing to ask about, and an agent tab's download has had the user's answer on the agent's card (rule P6), so no card over a tab that the user may not be looking at holds it. The others go on as `chooseDestination` says.
-    public func downloads(_ downloads: any EngineDownloads, determineFilenameFor item: any EngineDownloadItem, defaultFilename: String, completion: @escaping (URL?) -> Void) {
+    public func downloads(_ downloads: any EngineDownloads, determineFilenameFor item: any EngineDownloadItem, defaultFilename: String, completion finish: @escaping (URL?) -> Void) {
+        // A download that gets a destination starts, and its window shows it.
+        let completion = { [weak self] (url: URL?) in
+            if let url, let self, let entry = self.entry(for: item) { self.showDownloadStart(entry, savingTo: url) }
+            finish(url)
+        }
         // A download the user asked for in the tab's own menus goes on outside the page's gate, also after the user refused the page's downloads.
         if let request = allTabs.first(where: { $0.webContents === item.webContents })?.takeUserDownloadRequest(for: item) {
             admittedDownloads.add(item)

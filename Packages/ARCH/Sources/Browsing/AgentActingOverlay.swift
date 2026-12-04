@@ -57,7 +57,7 @@ struct AgentActingOverlay: View {
         .padding(.vertical, 8)
         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+        .archShadow(.soft)
         .accessibilityElement(children: .contain)
     }
 

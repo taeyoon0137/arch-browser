@@ -3,6 +3,7 @@
 // Those parts live in `AddressPillView.swift`, `FavoritesGridView.swift`, `SpaceTabsView.swift`, `TabRowView.swift`, and `SidebarBottomBar.swift`.
 // The selected page or its `SplitView.swift` fills the remaining area with nothing above it. This file also holds window buttons, the page frame, and backgrounds.
 import AppKit
+import Controls
 import SwiftUI
 
 /// Arranges the sidebar, page, panels, and transient overlays of a browser window.
@@ -115,6 +116,8 @@ public struct BrowserWindowView: View {
             }
         }
         .overlay(alignment: .bottom) { SiteRuleToastView(window: windowModel) }
+        // Above everything else, so that a download's icon crosses the page and the sidebar.
+        .overlay { ArchFlightLayer(center: windowModel.downloadFlights) }
         .coordinateSpace(name: Self.coordinateSpace)
         .environmentObject(sidebarDrag)
         .environmentObject(windowModel)

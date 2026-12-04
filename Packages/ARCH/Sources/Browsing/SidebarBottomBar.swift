@@ -88,7 +88,7 @@ struct SidebarBottomBar: View {
         ZStack {
             HStack {
                 // The open library shows its own button in this place, so the one in the sidebar's visible edge fades out as the library comes in.
-                LibraryButton(session: session)
+                LibraryButton(session: session, isFlightTarget: libraryReveal < 0.5)
                     .opacity(1 - libraryReveal)
                 Spacer(minLength: 0)
                 AgentsIndicator(session: session)

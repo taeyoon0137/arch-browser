@@ -6,6 +6,7 @@ import AI
 import AppKit
 import ARCHEngine
 import Combine
+import Controls
 import Foundation
 import History
 import PDFKit
@@ -142,6 +143,8 @@ public enum BrowserWindowKind {
     @Published private(set) var pageQuestion: PageQuestion?
     /// Where the selected tab's developer tools show.
     public let devToolsDock = DevToolsDock()
+    /// The file icons that fly from a page to the library button as downloads start (`DownloadFlight`).
+    let downloadFlights = ArchFlightCenter(fallbackEnd: DownloadFlight.fallbackEnd(in:))
     /// Arch's questions about the whole window, which show as cards over it (`WindowCards`).
     let windowCards = WindowCardQueue()
 
@@ -2523,6 +2526,19 @@ public enum BrowserWindowKind {
             let view = tab.webContents.view
             return view.window === event.window && view.takesClick(at: event.locationInWindow)
         }
+    }
+
+    /// Records a left or right click that reaches the page of a tab on screen, or a popup in Peek over one, on that tab, as the place a download it starts flies from (`DownloadFlight`). A right click, or a left click with Control, opens the page's context menu.
+    public func recordPageClick(_ event: NSEvent) {
+        guard event.type == .leftMouseDown || event.type == .rightMouseDown else { return }
+        let tab: Tab?
+        if let preview, let host = preview.hostTab, preview.webContents.view.window === event.window, preview.webContents.view.takesClick(at: event.locationInWindow) {
+            tab = host
+        } else {
+            tab = tabOnScreen(at: event)
+        }
+        tab?.userDidClickInPage(at: event.locationInWindow, time: event.timestamp, windowNumber: event.windowNumber,
+                                opensMenu: event.type == .rightMouseDown || event.modifierFlags.contains(.control))
     }
 
     /// The tab of `tabsOnScreen` whose page has the window's keys when `event` is a key press that activates the page's focused link or button, as a click does (`NSView.takesActivation(by:)`).
