@@ -30,6 +30,8 @@ typedef NS_OPTIONS(NSUInteger, ARCHCEFPermission) {
     ARCHCEFPermissionNotifications = 1 << 4,
     ARCHCEFPermissionClipboard = 1 << 5,
     ARCHCEFPermissionMidi = 1 << 6,
+    /// Windows opened without a user gesture. No page requests it; only `setPermissionSetting:` sets it, where Allow turns Chromium's popup blocker off for the site.
+    ARCHCEFPermissionPopups = 1 << 7,
 };
 
 /// The answer Chromium's profile keeps for a site's permission.

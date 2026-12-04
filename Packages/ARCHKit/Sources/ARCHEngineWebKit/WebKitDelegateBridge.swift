@@ -152,6 +152,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard navigationResponse.canShowMIMEType, !disposition.lowercased().hasPrefix("attachment") else {
             return decisionHandler(mayDownload(navigationResponse.response.url, in: webView) ? .download : .cancel)
         }
+        if navigationResponse.isForMainFrame { owner.applyPopupSetting(for: navigationResponse.response.url) }
         decisionHandler(.allow)
     }
 
@@ -184,6 +185,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         isProvisional = false
         provisionalNavigation = nil
         committedURL = webView.url
+        owner.applyPopupSetting()
         owner.uiDelegate?.webContents(owner, didCommitDocumentAt: webView.url)
     }
 
