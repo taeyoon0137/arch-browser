@@ -206,8 +206,8 @@ public struct AgentSessionPanel: View {
                 }
                 accessMenus
             }
-            // The title row's 48 points leave about 10 points under the title; pulling the menus up keeps the 8-point gap the draft's greeting has.
-            .padding(.top, -8)
+            // The title row centers the 13-point title in 48 points, which leaves its baseline about 19 points above the row's bottom; pulling the menus up 16 points puts their text about 7 points under the title's descenders, near the 8-point gap the draft's greeting has.
+            .padding(.top, -16)
             .padding(.bottom, 10)
         }
         .font(.body)
@@ -386,9 +386,10 @@ public struct AgentSessionPanel: View {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.82)
     }
 
-    private func row(_ item: AgentTranscriptItem) -> some View {
+    private func row(_ item: AgentTranscriptItem, resend: (() -> Void)? = nil) -> some View {
         AgentTranscriptRow(item: item, actions: actions, settings: settings, readTab: { service.currentReadPage($0, in: session) },
                            retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil,
+                           resend: resend,
                            editAndResend: session.hasEnded ? nil : { putInField($0) })
             .id(item.id)
     }
@@ -398,8 +399,13 @@ public struct AgentSessionPanel: View {
         items.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
     }
 
-    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place. The last turn, once it ended, offers Retry, which sends the user's message again, unless an error under it already offers one.
+    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place. The last turn, once it ended, offers Retry, which sends the user's message again, unless an error under it already offers one: beside its answer's Copy Reply, or on its own line when the turn has no answer.
     @ViewBuilder private func turnView(_ turn: AgentTurn, isLast: Bool) -> some View {
+        let resend: (() -> Void)? = {
+            guard isLast, turn.isFinished, !session.isTurnRunning, !session.hasEnded, session.transcript.retryableErrorID == nil,
+                  case .user(let text)? = turn.user?.kind else { return nil }
+            return { resend(text) }
+        }()
         let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
         let kept = Set([turn.answer?.id].compactMap { $0 } + turn.errors.map(\.id))
         let shown = turn.isFinished ? turn.body.filter { kept.contains($0.id) } : turn.body
@@ -428,15 +434,15 @@ public struct AgentSessionPanel: View {
                         .modifier(AgentStepsMenu(steps: Self.steps(in: items)))
                         .transition(.opacity)
                 case .item(let item):
-                    row(item).transition(.opacity.combined(with: .offset(y: 6)))
+                    row(item, resend: item.id == turn.answer?.id ? resend : nil).transition(.opacity.combined(with: .offset(y: 6)))
                 }
             }
             if !turn.isFinished && session.isTurnRunning {
                 AgentWorkingLine(start: turn.user?.date ?? turn.body.first?.date ?? Date(), stepCount: steps.count)
                     .transition(.opacity)
             }
-            if isLast, turn.isFinished, !session.isTurnRunning, !session.hasEnded, session.transcript.retryableErrorID == nil, case .user(let text)? = turn.user?.kind {
-                Button { resend(text) } label: {
+            if let resend, turn.answer == nil {
+                Button(action: resend) {
                     Label(localized("Retry"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.arch(.quiet, size: .small))
@@ -608,9 +614,10 @@ private struct AgentTranscriptRow: View {
     let settings: AISettingsStore
     let readTab: (AgentReadPage) -> AgentTabInfo?
     let retry: (() -> Void)?
+    /// Retry beside Copy Reply, for the last turn's answer: it sends the user's message again.
+    var resend: (() -> Void)?
     /// Edit and Resend for the user's own message: it puts the text in the message field.
     var editAndResend: ((String) -> Void)?
-    @State private var hovering = false
     @State private var copied = false
 
     var body: some View {
@@ -647,18 +654,24 @@ private struct AgentTranscriptRow: View {
                     .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
                     .help(localized("Copy"))
                 }
-                .opacity(hovering || copied ? 1 : 0)
                 .accessibilityHidden(true)
             }
-            .onHover { hovering = $0 }
         case .reply(let text):
             VStack(alignment: .leading, spacing: 8) {
                 AgentMarkdownText(text: text, inline: actions.formatReply)
                     .font(.body)
                 sources
-                copyReplyButton(text)
+                // Copy Reply and Retry stay in view, side by side.
+                HStack(spacing: ArchButtonSize.iconSpacing) {
+                    copyReplyButton(text)
+                    if let resend {
+                        Button(action: resend) { Image(systemName: "arrow.clockwise") }
+                            .buttonStyle(.arch(.icon(), size: .small))
+                            .help(localized("Send your last message again"))
+                            .accessibilityLabel(localized("Retry"))
+                    }
+                }
             }
-            .onHover { hovering = $0 }
         case .thinking(let text):
             AgentTechnicalDetails(title: localized("Thinking")) {
                 Text(text)
@@ -721,7 +734,7 @@ private struct AgentTranscriptRow: View {
         Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
     }
 
-    /// Copy Reply at the reply's end, shown while the pointer is over the reply: it copies the reply's Markdown as the agent wrote it.
+    /// Copy Reply at the reply's end: it copies the reply's Markdown as the agent wrote it.
     private func copyReplyButton(_ text: String) -> some View {
         Button {
             NSPasteboard.general.clearContents()
@@ -733,7 +746,6 @@ private struct AgentTranscriptRow: View {
         }
         // Copied shows as quiet text in the button's place for a moment.
         .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
-        .opacity(hovering || copied ? 1 : 0)
         .help(localized("Copy Reply"))
         .accessibilityLabel(localized("Copy Reply"))
     }
