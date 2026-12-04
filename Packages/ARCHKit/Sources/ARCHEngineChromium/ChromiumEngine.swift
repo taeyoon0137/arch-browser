@@ -307,6 +307,8 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     public weak var uiDelegate: (any EngineWebContentsUIDelegate)?
     public weak var navigationDelegate: (any EngineWebContentsNavigationDelegate)?
     public weak var pageScriptDelegate: (any EnginePageScriptDelegate)?
+    /// The identity provider's popups that the page's federated sign-in request opened, until the request ends.
+    private let signInPopups = NSHashTable<ChromiumWebContents>.weakObjects()
     /// Chromium scales the page by 1.2 per zoom level; level 0 is the default size.
     public var zoomFactor: Double {
         get { browser.map { pow(1.2, $0.zoomLevel) } ?? 1 }
@@ -1077,10 +1079,12 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         uiDelegate?.webContentsDidEndPasskeyRequest(self)
     }
 
-    /// Shows a step of the page's federated sign-in request (FedCM) in Arch's card. Without a UI delegate, or when the delegate declines the step, the request ends with an error.
+    /// Shows a step of the page's federated sign-in request (FedCM) in Arch's card. Without a UI delegate, or when the delegate declines the step, the request ends with an error. When the card ends the request, the identity provider's popups that the request opened close with it, as they do when the request ends by itself; Chromium leaves them open after the card's answer.
     public func cefBrowserShowSignInStep(_ step: ARCHCEFSignInStep) -> Bool {
         guard let uiDelegate else { return false }
-        return uiDelegate.webContents(self, showSignInStep: Self.signInStep(step)) { answer in
+        let engineStep = Self.signInStep(step)
+        return uiDelegate.webContents(self, showSignInStep: engineStep) { [weak self] answer in
+            let popups = Self.cardEndsSignInRequest(answer, kind: engineStep.kind) ? self?.signInPopups.allObjects ?? [] : []
             switch answer {
             case let .selectAccount(index): step.selectAccount(at: index)
             case let .signIn(provider): step.signInToProvider(at: provider)
@@ -1088,10 +1092,22 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
             case .cancel: step.cancel()
             case .dismiss: step.dismiss()
             }
+            popups.forEach { $0.browser?.close() }
+        }
+    }
+
+    /// Whether the card's answer to a step ends the request and with it the popups it opened: closing the card does, except for the step that signs in by itself, which only hides. The page about an error that `showErrorDetails` opens stays.
+    static func cardEndsSignInRequest(_ answer: EngineSignInAnswer, kind: EngineSignInStep.Kind) -> Bool {
+        switch answer {
+        case .cancel: kind != .verifying
+        case .dismiss: true
+        case .selectAccount, .signIn, .showErrorDetails: false
         }
     }
 
     public func cefBrowserDidEndSignInRequest() {
+        // A popup that outlives its request, such as the page about an error, is no longer the request's.
+        signInPopups.removeAllObjects()
         uiDelegate?.webContentsDidEndSignInRequest(self)
     }
 
@@ -1099,6 +1115,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     public func cefBrowserOpenSignInPopup(atURL url: String, completion: @escaping (ARCHCEFBrowser?) -> Void) -> Bool {
         guard let uiDelegate else { return false }
         let popup = ChromiumWebContents(context: context, requestContext: requestContext, configuration: EngineWebContentsConfiguration(initialURL: nil, pageScripts: pageScripts))
+        signInPopups.add(popup)
         uiDelegate.webContents(self, didCreateNewWebContents: popup, targetURL: URL(engineString: url), disposition: .newPopup, isUserInitiatedLink: false)
         completion(popup.browser)
         return true

@@ -1,4 +1,4 @@
-// The Chromium adapter's rules that need no engine: how cookies cross into CEF's store and back, when a crashed page reloads, where Chromium keeps a profile's caches, where an extension's grant lets it run and which granted sites go with a click, and when a load keeps the copy Chromium runs. Cookie stores and extensions in a profile need the engine and the app.
+// The Chromium adapter's rules that need no engine: how cookies cross into CEF's store and back, when a crashed page reloads, where Chromium keeps a profile's caches, where an extension's grant lets it run and which granted sites go with a click, and when a load keeps the copy Chromium runs, and which answers of the federated sign-in card close the request's popups. Cookie stores and extensions in a profile need the engine and the app.
 import ARCHEngine
 import CEFBridge
 import Foundation
@@ -224,5 +224,20 @@ import Testing
         let error = try #require(URL(string: "chrome-error://chromewebdata/"))
         #expect(!ChromiumWebContents.readsContent(at: error, includingEnginePages: false))
         #expect(!ChromiumWebContents.readsContent(at: error, includingEnginePages: true))
+    }
+
+    // MARK: Federated sign-in
+
+    /// The card's answers that end the request close the identity provider's popups that the request opened; the others leave them open.
+    @Test func onlyAnswersThatEndTheRequestCloseItsPopups() {
+        for kind in [EngineSignInStep.Kind.accounts, .loading, .signedOut, .error] {
+            #expect(ChromiumWebContents.cardEndsSignInRequest(.cancel, kind: kind))
+        }
+        #expect(!ChromiumWebContents.cardEndsSignInRequest(.cancel, kind: .verifying))
+        #expect(ChromiumWebContents.cardEndsSignInRequest(.dismiss, kind: .verifying))
+        #expect(ChromiumWebContents.cardEndsSignInRequest(.dismiss, kind: .accounts))
+        #expect(!ChromiumWebContents.cardEndsSignInRequest(.selectAccount(0), kind: .accounts))
+        #expect(!ChromiumWebContents.cardEndsSignInRequest(.signIn(provider: 0), kind: .accounts))
+        #expect(!ChromiumWebContents.cardEndsSignInRequest(.showErrorDetails, kind: .error))
     }
 }
