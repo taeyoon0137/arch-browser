@@ -9,7 +9,7 @@ import Testing
     private func withDomain(_ body: (UserDefaults, String) throws -> Void) rethrows {
         let suite = TestDefaults()
         defer { suite.remove() }
-        try body(suite.defaults, suite.name)
+        try body(suite.defaults, suite.domain)
     }
 
     @Test func choosingALanguageWritesAppleLanguagesAndSystemRemovesIt() {

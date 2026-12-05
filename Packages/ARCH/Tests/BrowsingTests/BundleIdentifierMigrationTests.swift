@@ -166,7 +166,8 @@ private struct Fixture {
         current = TestDefaults(named: "\(name).current")
         let library = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-        migration = BundleIdentifierMigration(previousIdentifier: previous.name, identifier: current.name, library: library, defaults: current.defaults)
+        // The identifiers are the suites' domains, absolute paths in one folder, so that the defaults stay out of the user's Preferences folder. Folders the migration names by an identifier nest under its path, with both identifiers' folders side by side.
+        migration = BundleIdentifierMigration(previousIdentifier: previous.domain, identifier: current.domain, library: library, defaults: current.defaults)
     }
 
     /// Writes a file whose contents are its own path.

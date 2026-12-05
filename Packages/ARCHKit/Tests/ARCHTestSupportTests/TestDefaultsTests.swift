@@ -9,28 +9,36 @@ import Testing
         defer { suite.remove() }
         suite.defaults.set("value", forKey: "key")
         #expect(suite.defaults.string(forKey: "key") == "value")
-        // macOS may not have written the file yet, so the test puts an empty one where macOS keeps it, as macOS leaves after removing a domain.
-        let file = TestDefaults.file(suite.name)
-        if !FileManager.default.fileExists(atPath: file.path) {
-            try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0).write(to: file)
-        }
+        #expect(suite.defaults.persistentDomain(forName: suite.domain)?["key"] as? String == "value")
+        CFPreferencesAppSynchronize(suite.domain as CFString)
+        #expect(FileManager.default.fileExists(atPath: suite.file.path))
         suite.remove()
-        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(!FileManager.default.fileExists(atPath: suite.file.path))
         #expect(suite.defaults.object(forKey: "key") == nil)
     }
 
-    @Test func releasingTheSuiteDeletesItsFile() throws {
-        let name = "test.arch.\(UUID().uuidString)"
-        let file = TestDefaults.file(name)
+    @Test func releasingTheSuiteDeletesItsFile() {
+        var file: URL?
         do {
-            let suite = TestDefaults(named: name)
+            let suite = TestDefaults()
             suite.defaults.set(true, forKey: "key")
-            if !FileManager.default.fileExists(atPath: file.path) {
-                try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0).write(to: file)
-            }
+            CFPreferencesAppSynchronize(suite.domain as CFString)
+            file = suite.file
+            #expect(FileManager.default.fileExists(atPath: suite.file.path))
             withExtendedLifetime(suite) {}
         }
-        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(file.map { !FileManager.default.fileExists(atPath: $0.path) } == true)
+    }
+
+    /// The suite's file is in the temporary folder, so the preferences daemon, which writes an empty file again in `~/Library/Preferences` for a removed domain, never writes one there.
+    @Test func theSuitesFileIsOutsideThePreferencesFolder() {
+        let suite = TestDefaults()
+        defer { suite.remove() }
+        suite.defaults.set(1, forKey: "key")
+        CFPreferencesAppSynchronize(suite.domain as CFString)
+        let preferences = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences", isDirectory: true)
+        #expect(suite.file.deletingLastPathComponent().standardizedFileURL == TestDefaults.folder.standardizedFileURL)
+        #expect(!FileManager.default.fileExists(atPath: preferences.appendingPathComponent("\(suite.name).plist").path))
     }
 
     /// Every test source makes its defaults suites through `TestDefaults`, which removes them; a suite made or a domain written another way would leave a file behind on every run. The check reads the code without its `//` comments, finds `UserDefaults(suiteName:` and `.init(suiteName:` with any spacing or line breaks, `addSuite(named:`, `setPersistentDomain(`, and the function that sets a value in an app's preferences, and allows only the helper's own line that makes the suite.
@@ -39,7 +47,7 @@ import Testing
         let packages = thisFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let helper = packages.appendingPathComponent("ARCHKit/Tests/ARCHTestSupport/TestDefaults.swift").standardizedFileURL.path
         // Split, so that this file passes the check itself.
-        let allowedInHelper: Set<String> = ["guard let defaults = UserDefaults" + #"(suiteName: name) else { preconditionFailure("No defaults suite named \(name).") }"#]
+        let allowedInHelper: Set<String> = ["guard let defaults = UserDefaults" + #"(suiteName: domain) else { preconditionFailure("No defaults suite named \(name).") }"#]
         let pattern = try Self.pattern(), comment = try Self.comment()
         var scanned: [String] = [], offenders: [String] = []
         for folder in ["ARCH/Tests", "ARCHKit/Tests"] {
