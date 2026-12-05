@@ -1,4 +1,4 @@
-// One page context menu on both engines (docs/features.md row 49). In each situation, the Chromium adapter hands the tab the same items, in the same order, with the same titles and enabled state, as the WebKit adapter keeps from the menu WebKit builds and adds to it, so the tab builds the same menu on both, except for a difference row 49 lists. The handed items are the engine's own spelling and editing items, then macOS's text items (Look Up, Translate, the text submenus, and Share…), which `EngineTextMenuItems` builds alike for both engines in the place of WebKit's own; the records keep WebKit's own text items, which the WebKit adapter leaves out. Nine of WebKit's menus are those the context menu prototype recorded on macOS 27.2, by WebCore tag; the rest, marked `recorded: false`, are assumed from those records and WebCore's rules. The prototype recorded no CEF parameters, so each situation's Chromium input is what Blink's source reports there: the selection from `SelectionController::UpdateSelectionForContextMenuEvent`, and the edit commands from `ComputeEditFlags` in `context_menu_controller.cc`, which takes Cut, Copy, and Paste from the editor's `CanCut`, `CanCopy`, and `CanPaste` and Select All from `EnabledSelectAll` in `editor_command.cc`. WebKit's text items aim at a real web view; Chromium's page view cannot exist without CEF, so a text view, which takes every standard action Chromium's view takes, stands in for it. AppKit's own items (AutoFill, Services, Writing Tools) never enter a menu's items; the table names the view AppKit is asked about on Chromium, and the running app shows the items (the page context menu check in `docs/plan.md` Regression checks).
+// One page context menu on both engines (docs/features.md row 49). In each situation, the Chromium adapter hands the tab the same items, in the same order, with the same titles and enabled state, as the WebKit adapter keeps from the menu WebKit builds and adds to it, so the tab builds the same menu on both, except for a difference row 49 lists. The handed items are the engine's own spelling and editing items and Copy Image, then macOS's text items (Look Up, Translate, the text submenus, and Share…), which `EngineTextMenuItems` builds alike for both engines in the place of WebKit's own; the records keep WebKit's own text items, which the WebKit adapter leaves out. Nine of WebKit's menus are those the context menu prototype recorded on macOS 27.2, by WebCore tag; the rest, marked `recorded: false`, are assumed from those records and WebCore's rules. The prototype recorded no CEF parameters, so each situation's Chromium input is what Blink's source reports there: the selection from `SelectionController::UpdateSelectionForContextMenuEvent`, and the edit commands from `ComputeEditFlags` in `context_menu_controller.cc`, which takes Cut, Copy, and Paste from the editor's `CanCut`, `CanCopy`, and `CanPaste` and Select All from `EnabledSelectAll` in `editor_command.cc`. WebKit's text items aim at a real web view; Chromium's page view cannot exist without CEF, so a text view, which takes every standard action Chromium's view takes, stands in for it. AppKit's own items (AutoFill, Services, Writing Tools) never enter a menu's items; the table names the view AppKit is asked about on Chromium, and the running app shows the items (the page context menu check in `docs/plan.md` Regression checks).
 import AppKit
 import ARCHEngine
 import CEFBridge
@@ -123,14 +123,17 @@ private enum Parity {
                   element: EngineContextMenuElement(linkURL: link, selectedText: "Next page"), editCommands: [.copy, .selectAll], items: [], enabled: [],
                   textItems: [EngineContextMenuItem.share], asks: .link),
         Situation(name: "image", webKit: [.item(4), .item(5, enabled: false), .item(6), .item(97, enabled: false), .item(94, enabled: false), .separator, .share],
-                  element: EngineContextMenuElement(imageURL: image), editCommands: [.selectAll], items: [], enabled: [], textItems: [EngineContextMenuItem.share]),
+                  element: EngineContextMenuElement(imageURL: image), editCommands: [.selectAll], items: [EngineContextMenuItem.copyImage], enabled: [true],
+                  textItems: [EngineContextMenuItem.share]),
         Situation(name: "image with a selection elsewhere", webKit: [.item(4), .item(5, enabled: false), .item(6), .item(97, enabled: false), .item(94, enabled: false),
                                                                     .separator, .share],
                   recorded: false, element: EngineContextMenuElement(imageURL: image, selectedText: "quick brown fox"), editCommands: [.copy, .selectAll],
-                  chromiumElement: EngineContextMenuElement(imageURL: image), items: [], enabled: [], textItems: [EngineContextMenuItem.share]),
+                  chromiumElement: EngineContextMenuElement(imageURL: image), items: [EngineContextMenuItem.copyImage], enabled: [true],
+                  textItems: [EngineContextMenuItem.share]),
         // The link's and the image's records together. Neither engine selects anything above an image.
         Situation(name: "link around an image", webKit: [.item(33), .item(1), .item(2), .item(3), .separator, .item(4), .item(5), .item(6), .separator, .share],
-                  recorded: false, element: EngineContextMenuElement(linkURL: link, imageURL: image), editCommands: [.selectAll], items: [], enabled: [],
+                  recorded: false, element: EngineContextMenuElement(linkURL: link, imageURL: image), editCommands: [.selectAll],
+                  items: [EngineContextMenuItem.copyImage], enabled: [true],
                   textItems: [EngineContextMenuItem.share], asks: .link),
         Situation(name: "video", webKit: [.item(81), .item(82), .item(78), .item(79), .item(88), .item(90, enabled: false), .item(91), .separator,
                                           .item(77), .item(75), .item(76, enabled: false), .separator, .share],
@@ -244,7 +247,7 @@ private enum Parity {
         #expect(handed.allSatisfy { $0.target === target })
     }
 
-    /// Outside a field, Copy shows only for a selection that is not on a link, image, or media, as on WebKit.
+    /// Outside a field, Copy shows only for a selection that is not on a link, image, or media, as on WebKit; an image gets Copy Image instead.
     @Test func copyOutsideAFieldNeedsASelectionOffLinksAndMedia() {
         func items(_ element: EngineContextMenuElement) -> [NSUserInterfaceItemIdentifier?] {
             ChromiumWebContents.engineMenuItems(misspelledWord: "", suggestions: [], element: element, editCommands: [.copy, .selectAll]).map(\.identifier)
@@ -252,8 +255,26 @@ private enum Parity {
         #expect(items(EngineContextMenuElement(selectedText: "text")) == [EngineContextMenuItem.copy])
         #expect(items(EngineContextMenuElement()).isEmpty)
         #expect(items(EngineContextMenuElement(linkURL: Parity.link, selectedText: "text")).isEmpty)
-        #expect(items(EngineContextMenuElement(imageURL: Parity.image, selectedText: "text")).isEmpty)
+        #expect(items(EngineContextMenuElement(imageURL: Parity.image, selectedText: "text")) == [EngineContextMenuItem.copyImage])
         #expect(items(EngineContextMenuElement(mediaURL: Parity.video, selectedText: "text")).isEmpty)
+    }
+
+    /// Chromium offers Copy Image on an image whose bytes the adapter can read, and aims it at the adapter.
+    @Test func chromiumOffersCopyImageForImagesItCanRead() {
+        func items(_ image: String) -> [NSUserInterfaceItemIdentifier?] {
+            ChromiumWebContents.engineMenuItems(misspelledWord: "", suggestions: [], element: EngineContextMenuElement(imageURL: URL(string: image)), editCommands: [])
+                .map(\.identifier)
+        }
+        for image in ["https://example.com/a.png", "http://example.com/a.png", "data:image/png;base64,AAAA", "blob:https://example.com/0a1b"] {
+            #expect(items(image) == [EngineContextMenuItem.copyImage])
+        }
+        #expect(items("file:///tmp/a.png").isEmpty)
+        let target = NSObject()
+        let handed = ChromiumWebContents.contextMenuItems(misspelledWord: "", suggestions: [], element: EngineContextMenuElement(imageURL: Parity.image), editCommands: [],
+                                                          target: target, pageView: nil, anchor: NSView(), at: .zero, panels: EngineTextMenuItems.Panels())
+        let copyImage = handed.first { $0.identifier == EngineContextMenuItem.copyImage }
+        #expect(copyImage?.title == catalogText("Copy Image"))
+        #expect(copyImage?.target === target && copyImage?.isEnabled == true)
     }
 
     /// A field counts as a password field when its page view has no text input context, or when there is no page view.
@@ -280,7 +301,7 @@ private enum Parity {
                 self.isEditable = isEditable
                 self.selectedText = selectedText
                 let engineRoles = [EngineContextMenuItem.spellingSuggestion, EngineContextMenuItem.noSpellingSuggestions, EngineContextMenuItem.ignoreSpelling,
-                                   EngineContextMenuItem.learnSpelling] + Parity.fieldItems
+                                   EngineContextMenuItem.learnSpelling, EngineContextMenuItem.copyImage] + Parity.fieldItems
                 textTitles = items.filter { !engineRoles.contains($0.identifier ?? NSUserInterfaceItemIdentifier("")) }
                     .flatMap { [$0.title] + ($0.submenu?.items.map { $0.isSeparatorItem ? "—" : $0.title } ?? []) }
             }

@@ -25,6 +25,7 @@
 #include "include/cef_request_context.h"
 #include "include/cef_request_handler.h"
 #include "include/cef_resource_request_handler.h"
+#include "include/cef_urlrequest.h"
 #include "include/cef_values.h"
 #include "CEFBridgeAudioSpectrum.h"
 
@@ -213,7 +214,70 @@ private:
 
 #pragma mark - Context menu
 
-@interface ARCHCEFContextMenuParams ()
+namespace {
+
+// Reads the image for Copy Image as a request from the frame the menu opened in, so that it uses the frame's request context, the Persona's, with its cookies, and the HTTP cache, which usually holds the page's copy. Calls `completion` once on the thread that started it, CEF's UI thread, with the body and its MIME type, or with nil when the request fails or answers with an error.
+class ContextMenuImageClient : public CefURLRequestClient {
+public:
+    explicit ContextMenuImageClient(void (^completion)(NSData *_Nullable, NSString *_Nullable)) : completion_(completion), data_([NSMutableData data]) {}
+
+    void Start(CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request) {
+        CefRefPtr<CefURLRequest> started = frame->CreateURLRequest(request, this);
+        // A request that fails at once can complete before `CreateURLRequest` returns; holding it then would keep it and this client alive.
+        if (!finished_) {
+            request_ = started;
+        }
+        if (!started) {
+            Finish(nil, nil);
+        }
+    }
+
+    void OnRequestComplete(CefRefPtr<CefURLRequest> request) override {
+        CefRefPtr<CefResponse> response = request->GetResponse();
+        const int status = response ? response->GetStatus() : 0;
+        if (request->GetRequestStatus() == UR_SUCCESS && status >= 200 && status < 300 && data_.length > 0) {
+            Finish(data_, ToNSString(response->GetMimeType()));
+        } else {
+            Finish(nil, nil);
+        }
+    }
+    void OnUploadProgress(CefRefPtr<CefURLRequest> request, int64_t current, int64_t total) override {}
+    void OnDownloadProgress(CefRefPtr<CefURLRequest> request, int64_t current, int64_t total) override {}
+    void OnDownloadData(CefRefPtr<CefURLRequest> request, const void *data, size_t length) override {
+        [data_ appendBytes:data length:length];
+    }
+    // The frame's request handler answers a sign-in request, as for the page's own requests.
+    bool GetAuthCredentials(bool isProxy, const CefString &host, int port, const CefString &realm, const CefString &scheme,
+                            CefRefPtr<CefAuthCallback> callback) override {
+        return false;
+    }
+
+private:
+    void Finish(NSData *_Nullable data, NSString *_Nullable type) {
+        if (finished_) {
+            return;
+        }
+        finished_ = true;
+        request_ = nullptr;
+        void (^completion)(NSData *_Nullable, NSString *_Nullable) = completion_;
+        completion_ = nil;
+        completion(data, type);
+    }
+
+    void (^completion_)(NSData *_Nullable, NSString *_Nullable);
+    NSMutableData *data_;
+    CefRefPtr<CefURLRequest> request_;
+    bool finished_ = false;
+    IMPLEMENT_REFCOUNTING(ContextMenuImageClient);
+};
+
+}  // namespace
+
+@interface ARCHCEFContextMenuParams () {
+    /// The frame the menu opened in, where Copy Image reads the image.
+@public
+    CefRefPtr<CefFrame> _frame;
+}
 @property (nonatomic) NSNumber *mediaNodeID;
 @property (nonatomic) NSPoint mediaHitPoint;
 @property (nonatomic) BOOL active;
@@ -233,6 +297,7 @@ private:
     _location = location;
     _mediaHitPoint = NSMakePoint(params->GetXCoord(), params->GetYCoord());
     _active = YES;
+    _frame = frame;
     // CEF passes the frame the menu opened in.
     _isInMainFrame = frame && frame->IsMain();
     CefString link = params->GetUnfilteredLinkUrl();
@@ -2203,6 +2268,91 @@ private:
                 CefRefPtr<CefDictionaryValue> release = CefDictionaryValue::Create();
                 release->SetString("objectId", [objectID UTF8String]);
                 observer->Call(host, "Runtime.releaseObject", release, ^(NSDictionary *) {});
+            });
+        });
+    });
+}
+
+- (void)loadContextMenuImage:(ARCHCEFContextMenuParams *)values completion:(void (^)(NSData *_Nullable, NSString *_Nullable))completion {
+    NSString *address = values.imageURL;
+    NSString *scheme = [NSURL URLWithString:address ?: @""].scheme.lowercaseString;
+    if (!_browser || !scheme) {
+        completion(nil, nil);
+        return;
+    }
+    if ([scheme isEqualToString:@"blob"]) {
+        [self loadContextMenuBlobImage:values completion:completion];
+        return;
+    }
+    CefRefPtr<CefFrame> frame = values->_frame && values->_frame->IsValid() ? values->_frame : _browser->GetMainFrame();
+    if (!frame || !([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"])) {
+        completion(nil, nil);
+        return;
+    }
+    CefRefPtr<CefRequest> request = CefRequest::Create();
+    request->SetURL(address.UTF8String);
+    request->SetMethod("GET");
+    request->SetFlags(UR_FLAG_ALLOW_STORED_CREDENTIALS);
+    // The page's own image request sends its address as the referrer under Chromium's default policy, which keeps only the origin for another site; some sites refuse images without it.
+    NSString *pageScheme = [NSURL URLWithString:ToNSString(frame->GetURL())].scheme.lowercaseString;
+    if ([pageScheme isEqualToString:@"http"] || [pageScheme isEqualToString:@"https"]) {
+        request->SetReferrer(frame->GetURL(), REFERRER_POLICY_REDUCE_REFERRER_GRANULARITY_ON_TRANSITION_CROSS_ORIGIN);
+    }
+    CefRefPtr<ContextMenuImageClient> client = new ContextMenuImageClient(completion);
+    client->Start(frame, request);
+}
+
+// A blob's address works only in the page that made it, so the clicked frame's isolated world reads it, found at the click as `prepareContextMenuMedia:` finds media.
+- (void)loadContextMenuBlobImage:(ARCHCEFContextMenuParams *)values completion:(void (^)(NSData *_Nullable, NSString *_Nullable))completion {
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    if (!_devToolsObserver) {
+        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
+    }
+    CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
+    const double zoom = std::pow(1.2, host->GetZoomLevel());
+    NSData *arguments = [NSJSONSerialization dataWithJSONObject:@[values.imageURL] options:0 error:nil];
+    if (!std::isfinite(zoom) || zoom <= 0 || !arguments) {
+        completion(nil, nil);
+        return;
+    }
+    NSString *expression = [NSString stringWithFormat:@"(async (address) => {"
+                            "const blob = await (await fetch(address)).blob();"
+                            "const bytes = new Uint8Array(await blob.arrayBuffer());"
+                            "let text = '';"
+                            "for (let index = 0; index < bytes.length; index += 32768) text += String.fromCharCode(...bytes.subarray(index, index + 32768));"
+                            "return { type: blob.type, data: btoa(text) };"
+                            "})(...%@)", [[NSString alloc] initWithData:arguments encoding:NSUTF8StringEncoding]];
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetInt("x", static_cast<int>(values.mediaHitPoint.x / zoom));
+    params->SetInt("y", static_cast<int>(values.mediaHitPoint.y / zoom));
+    params->SetBool("includeUserAgentShadowDOM", false);
+    observer->Call(host, "DOM.getNodeForLocation", params, ^(NSDictionary *node) {
+        id frame = node[@"frameId"];
+        if (![frame isKindOfClass:NSString.class]) {
+            completion(nil, nil);
+            return;
+        }
+        CefRefPtr<CefDictionaryValue> world = CefDictionaryValue::Create();
+        world->SetString("frameId", [frame UTF8String]);
+        world->SetString("worldName", "ARCHContextMenu");
+        observer->Call(host, "Page.createIsolatedWorld", world, ^(NSDictionary *created) {
+            id context = created[@"executionContextId"];
+            if (![context isKindOfClass:NSNumber.class]) {
+                completion(nil, nil);
+                return;
+            }
+            CefRefPtr<CefDictionaryValue> evaluate = CefDictionaryValue::Create();
+            evaluate->SetString("expression", expression.UTF8String);
+            evaluate->SetInt("contextId", [context intValue]);
+            evaluate->SetBool("awaitPromise", true);
+            evaluate->SetBool("returnByValue", true);
+            observer->Call(host, "Runtime.evaluate", evaluate, ^(NSDictionary *evaluated) {
+                NSDictionary *value = evaluated[@"result"][@"value"];
+                id encoded = [value isKindOfClass:NSDictionary.class] ? value[@"data"] : nil;
+                id type = [value isKindOfClass:NSDictionary.class] ? value[@"type"] : nil;
+                NSData *data = [encoded isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:encoded options:0] : nil;
+                completion(data.length > 0 ? data : nil, [type isKindOfClass:NSString.class] ? type : nil);
             });
         });
     });

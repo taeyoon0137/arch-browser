@@ -1,4 +1,4 @@
-// Which of WebKit's context menu items the app's menu keeps: WebKit's own editing and spelling items, matched by tag, in WebKit's order, with their roles and Select All beside Paste, followed by macOS's text items, which the adapter aims at the web view. WebKit's menu stays as it is when it has none of WebKit's own items, holds items a page element provides, or shows a link or image that the script could not see. The selection reaches the menu only when the click is on it, and the script counts a field as a password field while it is one, masks its text, or has been one. The menu tests build WebKit's menus by hand; the script's test loads a page from a string in a private profile.
+// Which of WebKit's context menu items the app's menu keeps: WebKit's own editing and spelling items and Copy Image, matched by tag, in WebKit's order, with their roles and Select All beside Paste, followed by macOS's text items, which the adapter aims at the web view. WebKit's menu stays as it is when it has none of WebKit's own items, holds items a page element provides, or shows a link or image that the script could not see. The selection reaches the menu only when the click is on it, and the script counts a field as a password field while it is one, masks its text, or has been one. The menu tests build WebKit's menus by hand; the script's test loads a page from a string in a private profile.
 import AppKit
 import ARCHEngine
 @testable import ARCHEngineWebKit
@@ -49,7 +49,7 @@ import WebKit
     @Test func leavesAMenuWhoseLinkOrImageTheScriptCouldNotSee() {
         #expect(WebKitWebContents.keptContextMenuItems(of: menu([3, 8]), for: EngineContextMenuElement()) == nil)
         #expect(WebKitWebContents.keptContextMenuItems(of: menu([6, 8]), for: link) == nil)
-        #expect(WebKitWebContents.keptContextMenuItems(of: menu([6, 8]), for: EngineContextMenuElement(imageURL: URL(string: "https://example.com/a.png")))?.map(\.tag) == [8])
+        #expect(WebKitWebContents.keptContextMenuItems(of: menu([6, 8]), for: EngineContextMenuElement(imageURL: URL(string: "https://example.com/a.png")))?.map(\.tag) == [6, 8])
     }
 
     @Test func handsTheKeptItemsWithTheirRolesToTheDelegate() throws {

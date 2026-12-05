@@ -61,6 +61,16 @@
         }
       }
     },
+    "Copy Image" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지 복사"
+          }
+        }
+      }
+    },
     "Cut" : {
       "localizations" : {
         "ko" : {

@@ -1,4 +1,4 @@
-// The tab places the items an engine hands it in the page context menu in the order of WebKit's own menu, the same on both engines: spelling suggestions, Ignore and Learn Spelling, the link and image items, Look Up and Translate, Search with, editing or Copy, the field's text submenus, and Share… with Speech outside a field, separated by lines; Back, Forward, and Reload only when nothing else applies. The engine's own items take the tab's titles, and macOS's text items keep theirs. The preview panel places the same items in the same sections, without the tab's own. The tests hand the tab and the preview the items an adapter would and open no menu.
+// The tab places the items an engine hands it in the page context menu in the order of WebKit's own menu, the same on both engines: spelling suggestions, Ignore and Learn Spelling, the link and image items with the engine's Copy Image, Look Up and Translate, Search with, editing or Copy, the field's text submenus, and Share… with Speech outside a field, separated by lines; Back, Forward, and Reload only when nothing else applies. The engine's own items take the tab's titles, and macOS's text items keep theirs. The preview panel places the same items in the same sections, without the tab's own. The tests hand the tab and the preview the items an adapter would and open no menu.
 import AppKit
 import ARCHEngine
 import Foundation
@@ -129,6 +129,25 @@ import Testing
         let videoMenu = handedMenu([], for: video)
         tab.webContents(tab.webContents, willShowContextMenuFor: video, menu: videoMenu)
         #expect(titles(videoMenu) == [share])
+    }
+
+    /// The engine's Copy Image goes between Download Image and Copy Image Address, as in WebKit's own menu, and the preview keeps it.
+    @Test func anImagePlacesTheEnginesCopyImage() throws {
+        let tab = tab()
+        let image = EngineContextMenuElement(imageURL: URL(string: "https://example.com/a.png"))
+        let menu = handedMenu([EngineContextMenuItem.copyImage], for: image)
+        let share = try shareTitle(menu)
+        tab.webContents(tab.webContents, willShowContextMenuFor: image, menu: menu)
+        #expect(titles(menu) == ["Open Image in New Tab", "Download Image", "Copy Image", "Copy Image Address", "—", share])
+        // An engine that hands no Copy Image, as WebKit does for an image its own hit test missed, gets none.
+        let without = handedMenu([], for: image)
+        tab.webContents(tab.webContents, willShowContextMenuFor: image, menu: without)
+        #expect(titles(without) == ["Open Image in New Tab", "Download Image", "Copy Image Address", "—", share])
+        let contents = UnloadedWebContents(url: URL(string: "https://example.com/"), title: "", engine: .webKit, state: nil)
+        let preview = PagePreview(webContents: contents, personaID: UUID(), requestedEngine: contents.engineKind, openedURL: URL(string: "https://example.com/")!)
+        let previewMenu = handedMenu([EngineContextMenuItem.copyImage], for: image)
+        preview.webContents(contents, willShowContextMenuFor: image, menu: previewMenu)
+        #expect(titles(previewMenu) == ["Copy Image", "—", share])
     }
 
     @Test func thePageBackgroundAndAPasswordFieldKeepTheirMenus() {

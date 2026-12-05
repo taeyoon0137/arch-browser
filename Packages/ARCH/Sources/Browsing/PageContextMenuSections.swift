@@ -8,6 +8,8 @@ struct PageContextMenuSections {
     let suggestions: [NSMenuItem]
     /// Ignore Spelling and Learn Spelling.
     let spelling: [NSMenuItem]
+    /// Copy Image, which the engine runs itself and the tab places in the image's section.
+    let copyImage: NSMenuItem?
     /// Look Up “…” and Translate “…”.
     let lookUp: [NSMenuItem]
     /// Cut, Copy, Paste, and Select All in a field, or Copy for a selection outside one.
@@ -48,6 +50,7 @@ struct PageContextMenuSections {
         } else {
             suggestions = []
         }
+        copyImage = element.imageURL == nil ? nil : titled(EngineContextMenuItem.copyImage, localized("Copy Image"))
         spelling = [titled(EngineContextMenuItem.ignoreSpelling, localized("Ignore Spelling")), titled(EngineContextMenuItem.learnSpelling, localized("Learn Spelling"))].compactMap { $0 }
         lookUp = [item(EngineContextMenuItem.lookUp), item(EngineContextMenuItem.translate)].compactMap { $0 }
         if element.isEditable {
