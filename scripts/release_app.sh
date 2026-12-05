@@ -102,6 +102,18 @@ if [ -n "${ARCH_NOTARY_PROFILE:-}" ]; then
   xcrun stapler staple "$ARCHIVE"
 fi
 
+# The app as the DMG holds it, which Sparkle and a drag to Applications copy, must pass strict signature checks: an extended attribute such as Finder information on the bundle fails them ("detritus not allowed"), and a native app that checks the browser that way refuses it. With notarization, Gatekeeper must also accept it.
+MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/arch-dmg-check.XXXXXX")"
+hdiutil attach -nobrowse -readonly -noverify -mountpoint "$MOUNT" "$ARCHIVE" >/dev/null || fail "the DMG does not mount"
+DMG_CHECK=0
+codesign --verify --deep --strict "$MOUNT/Arch.app" || DMG_CHECK=1
+if [ -n "${ARCH_NOTARY_PROFILE:-}" ]; then
+  spctl -a -t exec "$MOUNT/Arch.app" || DMG_CHECK=1
+fi
+hdiutil detach "$MOUNT" >/dev/null || true
+rmdir "$MOUNT" 2>/dev/null || true
+[ "$DMG_CHECK" -eq 0 ] || fail "the app in the DMG does not pass codesign --verify --deep --strict or Gatekeeper"
+
 if [ -n "${ARCH_SPARKLE_KEY_FILE:-}" ] && [ -f "$ARCH_SPARKLE_KEY_FILE" ]; then
   SIGNATURE="$("$TOOLS/sign_update" --ed-key-file "$ARCH_SPARKLE_KEY_FILE" -p "$ARCHIVE")"
 elif [ -n "${ARCH_SPARKLE_KEY_ACCOUNT:-}" ]; then

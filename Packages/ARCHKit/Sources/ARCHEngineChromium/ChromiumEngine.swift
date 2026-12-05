@@ -68,12 +68,50 @@ public final class ChromiumEngine: Engine {
         }
     }
 
-    /// Chromium reads the host manifests of the native apps that extensions reach from `NativeMessagingHosts` in its user data directory, the root cache path. A link there to the app's folder of the same name, from which the app answers WebKit's extensions, gives both engines one set of hosts. Something already at that path stays. Whether Chromium follows the link needs verification.
+    /// Chromium reads the host manifests of the native apps that extensions reach from `NativeMessagingHosts` in its user data directory, the root cache path. A link there to the app's folder of the same name, from which the app answers WebKit's extensions, gives both engines one set of hosts; Chromium follows it.
     private static func linkNativeMessagingHosts(_ configuration: EngineApplicationConfiguration) {
-        let link = configuration.chromiumRootCache.appendingPathComponent("NativeMessagingHosts")
-        guard (try? FileManager.default.attributesOfItem(atPath: link.path)) == nil else { return }
         try? FileManager.default.createDirectory(at: configuration.chromiumRootCache, withIntermediateDirectories: true)
-        try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: configuration.userDataDirectory.appendingPathComponent("NativeMessagingHosts", isDirectory: true))
+        linkNativeMessagingHosts(at: configuration.chromiumRootCache.appendingPathComponent("NativeMessagingHosts"),
+                                 to: configuration.userDataDirectory.appendingPathComponent("NativeMessagingHosts", isDirectory: true))
+    }
+
+    /// Makes `link` a link to `folder`. A folder already at `link`, as an earlier build or Chromium left, would hide every host of the app's folder from Chromium's extensions, whose native apps then stay out of reach ("Specified native messaging host not found."), so its items move to `folder`, where an item of the same name that `folder` holds stays and the moved one is set aside beside `link`, and the link takes its place. A link to another place, as one to an earlier home, is replaced. Another kind of item stays.
+    static func linkNativeMessagingHosts(at link: URL, to folder: URL, fileManager: FileManager = .default) {
+        let destination = folder.standardizedFileURL.path
+        if let type = (try? fileManager.attributesOfItem(atPath: link.path))?[.type] as? FileAttributeType {
+            switch type {
+            case .typeSymbolicLink:
+                guard let target = try? fileManager.destinationOfSymbolicLink(atPath: link.path),
+                      URL(fileURLWithPath: target, relativeTo: link.deletingLastPathComponent()).standardizedFileURL.path != destination else { return }
+                guard (try? fileManager.removeItem(at: link)) != nil else { return }
+            case .typeDirectory:
+                guard moveNativeMessagingHosts(from: link, to: folder, fileManager: fileManager) else { return }
+            default:
+                return
+            }
+        }
+        try? fileManager.createSymbolicLink(at: link, withDestinationURL: folder)
+    }
+
+    /// Moves the items of the folder at `link` into `folder` and removes it. An item whose name `folder` already holds goes to a folder beside `link` instead, so nothing is lost. False when the folder stays.
+    private static func moveNativeMessagingHosts(from link: URL, to folder: URL, fileManager: FileManager) -> Bool {
+        guard let items = try? fileManager.contentsOfDirectory(atPath: link.path) else { return false }
+        try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        var setAside: URL?
+        for item in items {
+            let source = link.appendingPathComponent(item)
+            var target = folder.appendingPathComponent(item)
+            if (try? fileManager.attributesOfItem(atPath: target.path)) != nil {
+                if setAside == nil {
+                    let aside = link.deletingLastPathComponent().appendingPathComponent("NativeMessagingHosts-\(UUID().uuidString).moved")
+                    guard (try? fileManager.createDirectory(at: aside, withIntermediateDirectories: false)) != nil else { return false }
+                    setAside = aside
+                }
+                target = setAside!.appendingPathComponent(item)
+            }
+            guard (try? fileManager.moveItem(at: source, to: target)) != nil else { return false }
+        }
+        return (try? fileManager.removeItem(at: link)) != nil
     }
 
     /// The profile of a context with a storage identifier is named by this prefix and the identifier. A removed one also has the extension until its deletion finishes.

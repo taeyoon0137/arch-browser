@@ -7,7 +7,7 @@ app = defines["app"]  # noqa: F821 (dmgbuild provides `defines`)
 format = "UDZO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
-hide_extensions = [os.path.basename(app)]
+# No hidden extension: dmgbuild hides one by writing Finder information on the bundle, which fails the app's strict signature check (`codesign --verify --strict`) in every copy, Sparkle's included.
 
 background = defines["background"]  # noqa: F821
 # The window's content is 640×400 points, the background's size; the title bar adds its own height.
