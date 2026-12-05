@@ -977,8 +977,10 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
                                                selectedText: params.selectionText.isEmpty ? nil : params.selectionText, isEditable: params.isEditable,
                                                isInMainFrame: params.isInMainFrame, media: EngineContextMenuMedia(report: params.mediaState))
         element.isPasswordField = Self.isPasswordField(element, pageView: pageView)
-        Self.contextMenuItems(misspelledWord: params.misspelledWord, suggestions: suggestions, element: element, editCommands: params.editCommands, target: self,
-                              pageView: pageView, anchor: view, at: params.location).forEach(menu.addItem)
+        let items = Self.contextMenuItems(misspelledWord: params.misspelledWord, suggestions: suggestions, element: element, editCommands: params.editCommands, target: self,
+                                          pageView: pageView, anchor: view, at: params.location)
+        items.first { $0.identifier == EngineContextMenuItem.copyImage }?.representedObject = params
+        items.forEach(menu.addItem)
         if let media = element.media {
             media.items { [weak browser] action in
                 browser?.performContextMenuMediaFunction(action.function, params: params)
@@ -1008,8 +1010,9 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         element.isEditable && pageView?.inputContext == nil
     }
 
-    /// Builds the spelling and editing items CEF can run, as the WebKit adapter hands them to the tab.
+    /// Builds the spelling and editing items CEF can run, and Copy Image, as the WebKit adapter hands them to the tab.
     /// For a misspelled word, it offers suggestions or No Guesses Found, Ignore Spelling, and Learn Spelling.
+    /// On an image whose bytes the adapter can read (`ChromiumImageCopy`), it offers Copy Image, where WebKit's menu has its own.
     /// It adds Cut, Copy, Paste, and Select All in a field, or Copy for a selection outside a field that is not on a link, image, or media; WebKit has no Copy there.
     /// A right click on a text link selects its text on both engines. Select All works in every field, even an empty one where it selects nothing.
     /// Ignore Spelling sends AppKit's `ignoreSpelling:` to `pageView`, which runs Blink's IgnoreSpelling command on the selected word. It appears only when the view accepts it.
@@ -1036,6 +1039,9 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
             learn.representedObject = misspelledWord
             items.append(learn)
         }
+        if let image = element.imageURL, ChromiumImageCopy.canCopy(image) {
+            items.append(engineMenuItem(localized("Copy Image"), EngineContextMenuItem.copyImage, #selector(ChromiumWebContents.copyImageFromMenu(_:)), isEnabled: true))
+        }
         let commands: [(String, NSUserInterfaceItemIdentifier, ARCHCEFEditCommand)] = [
             (localized("Cut"), EngineContextMenuItem.cut, .cut), (localized("Copy"), EngineContextMenuItem.copy, .copy),
             (localized("Paste"), EngineContextMenuItem.paste, .paste), (localized("Select All"), EngineContextMenuItem.selectAll, .selectAll),
@@ -1059,6 +1065,19 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
 
     @objc private func runEditCommandFromMenu(_ sender: NSMenuItem) {
         browser?.performEditCommand(ARCHCEFEditCommand(rawValue: UInt(sender.tag)))
+    }
+
+    /// Copies the image the menu opened on: a `data` image from its address, and any other through the bridge, which reads it with the tab's Persona.
+    @objc private func copyImageFromMenu(_ sender: NSMenuItem) {
+        guard let params = sender.representedObject as? ARCHCEFContextMenuParams, let image = params.imageURL.flatMap(URL.init(engineString:)) else { return }
+        if let contents = ChromiumImageCopy.dataURLContents(image) {
+            ChromiumImageCopy.write(contents.data, mimeType: contents.mimeType)
+            return
+        }
+        browser?.loadContextMenuImage(params) { data, mimeType in
+            guard let data else { return }
+            ChromiumImageCopy.write(data, mimeType: mimeType)
+        }
     }
 
     @objc private func replaceMisspellingFromMenu(_ sender: NSMenuItem) {

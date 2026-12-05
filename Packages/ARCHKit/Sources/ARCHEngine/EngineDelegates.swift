@@ -64,7 +64,7 @@ public struct EnginePermissionRequest: Sendable {
     }
 }
 
-/// Identifiers of the items an engine hands its UI delegate in the page context menu: the spelling and editing items it runs itself, and macOS's text items, which `EngineTextMenuItems` builds alike for both engines.
+/// Identifiers of the items an engine hands its UI delegate in the page context menu: the spelling and editing items and Copy Image, which it runs itself, and macOS's text items, which `EngineTextMenuItems` builds alike for both engines.
 public enum EngineContextMenuItem {
     /// A replacement for the misspelled word. Its title is the replacement, so it keeps its title.
     public static let spellingSuggestion = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.spellingSuggestion")
@@ -77,6 +77,8 @@ public enum EngineContextMenuItem {
     public static let copy = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.copy")
     public static let paste = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.paste")
     public static let selectAll = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.selectAll")
+    /// Copy Image, which puts the clicked image itself on the pasteboard.
+    public static let copyImage = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.copyImage")
     /// Look Up “…”, which shows the selection's definition at the click. Its title quotes the selection, so it keeps its title, as do the other text items.
     public static let lookUp = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.lookUp")
     /// Translate “…”, which shows the system's translation of the selection at the click.
@@ -159,7 +161,7 @@ public protocol EngineWebContentsUIDelegate: AnyObject {
     func webContents(_ webContents: any EngineWebContents, runFileChooser request: EngineFileChooserRequest, completion: @escaping ([URL]?) -> Void)
     /// Asks whether a download that `url` starts may proceed. `hasPage` is false when the web contents never showed a page, as when a tab opens straight onto a file.
     func webContents(_ webContents: any EngineWebContents, shouldDownload url: URL, hasPage: Bool) -> Bool
-    /// Builds the page's context menu. On entry `menu` holds only the spelling and editing items the engine runs itself and macOS's text items that `EngineTextMenuItems` builds alike for both engines, marked with `EngineContextMenuItem` identifiers, and they carry their enabled state. The delegate may retitle, reorder, or remove them, except that a spelling suggestion and a text item keep their titles, and sets `isEnabled` on every item it adds. The engine shows the menu after this returns, unless it is empty, as a context menu for the page, so that AppKit adds its own items, such as AutoFill and Services, which never appear in `menu`.
+    /// Builds the page's context menu. On entry `menu` holds only the spelling and editing items and Copy Image, which the engine runs itself, and macOS's text items that `EngineTextMenuItems` builds alike for both engines, marked with `EngineContextMenuItem` identifiers, and they carry their enabled state. The delegate may retitle, reorder, or remove them, except that a spelling suggestion and a text item keep their titles, and sets `isEnabled` on every item it adds. The engine shows the menu after this returns, unless it is empty, as a context menu for the page, so that AppKit adds its own items, such as AutoFill and Services, which never appear in `menu`.
     func webContents(_ webContents: any EngineWebContents, willShowContextMenuFor element: EngineContextMenuElement, menu: NSMenu)
     /// Offers a link that belongs to another app. The engines call this instead of loading a scheme they do not handle. `isUserInitiated` is true when the user clicked the link.
     func webContents(_ webContents: any EngineWebContents, openExternally url: URL, isUserInitiated: Bool)

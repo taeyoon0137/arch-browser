@@ -1,4 +1,4 @@
-// Shows the app's context menu on the WebKit engine. WebKit builds its own menu for each click; the adapter keeps only the editing and spelling items WebKit runs itself, marks them for the UI delegate, adds macOS's text items that `EngineTextMenuItems` builds for both engines, and learns the clicked link, image, selection, and password field from a script in its own content world.
+// Shows the app's context menu on the WebKit engine. WebKit builds its own menu for each click; the adapter keeps only the editing and spelling items and Copy Image, which WebKit runs itself, marks them for the UI delegate, adds macOS's text items that `EngineTextMenuItems` builds for both engines, and learns the clicked link, image, selection, and password field from a script in its own content world.
 import AppKit
 import ARCHEngine
 import WebKit
@@ -92,7 +92,7 @@ extension WebKitWebContents {
         WebKitContextMenuScript.install(in: webView.configuration.userContentController)
     }
 
-    /// Keeps WebKit's editing and spelling items, which WebKit runs itself, adds macOS's text items aimed at `pageView` (the web view unless a test names another), opening at `location` in the tab's view, with `panels` (the system's unless a test names them), and lets the UI delegate build the rest, with the selection only when the click is on it. The text items take the place of WebKit's own Look Up, Translate, submenus, and Share…, and the tab adds Search with in the place of WebKit's, so that both engines show the same items. The menu is changed in place, because WebKit tracks the one it passed in. AppKit adds its own items, such as AutoFill and Services, because WebKit shows the menu as a context menu for the web view; they appear on Chromium's menu the same way.
+    /// Keeps WebKit's editing and spelling items and its Copy Image, which WebKit runs itself, adds macOS's text items aimed at `pageView` (the web view unless a test names another), opening at `location` in the tab's view, with `panels` (the system's unless a test names them), and lets the UI delegate build the rest, with the selection only when the click is on it. The text items take the place of WebKit's own Look Up, Translate, submenus, and Share…, and the tab adds Search with in the place of WebKit's, so that both engines show the same items. The menu is changed in place, because WebKit tracks the one it passed in. AppKit adds its own items, such as AutoFill and Services, because WebKit shows the menu as a context menu for the web view; they appear on Chromium's menu the same way.
     func prepareContextMenu(_ menu: NSMenu, for element: EngineContextMenuElement, at location: NSPoint = .zero, pageView: NSView? = nil,
                             panels: EngineTextMenuItems.Panels? = nil, mediaFrame: WKFrameInfo? = nil) {
         guard let uiDelegate, let kept = Self.keptContextMenuItems(of: menu, for: element) else { return }
@@ -131,8 +131,9 @@ extension WebKitWebContents {
         return element.selectedText
     }
 
-    /// The roles of the items WebKit runs itself, by tag. WebKit's tags are WebCore's menu actions; on macOS they equal the deprecated WebMenuItemTag values in the SDK's WebUIDelegate.h. Ignore Spelling (17) and Learn Spelling (18) are WebKit's own, which clear the word's marks; Ignore Spelling also keeps WebKit from marking the word again in the page.
+    /// The roles of the items WebKit runs itself, by tag. WebKit's tags are WebCore's menu actions; on macOS they equal the deprecated WebMenuItemTag values in the SDK's WebUIDelegate.h. Copy Image (6, `WebMenuItemTagCopyImageToClipboard`) is WebKit's own, which copies the image it loaded. Ignore Spelling (17) and Learn Spelling (18) are WebKit's own, which clear the word's marks; Ignore Spelling also keeps WebKit from marking the word again in the page.
     static let contextMenuRoles: [Int: NSUserInterfaceItemIdentifier] = [
+        6: EngineContextMenuItem.copyImage,
         8: EngineContextMenuItem.copy, 13: EngineContextMenuItem.cut, 14: EngineContextMenuItem.paste,
         15: EngineContextMenuItem.spellingSuggestion, 16: EngineContextMenuItem.noSpellingSuggestions,
         17: EngineContextMenuItem.ignoreSpelling, 18: EngineContextMenuItem.learnSpelling,

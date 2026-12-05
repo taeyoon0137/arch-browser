@@ -18,6 +18,7 @@ final class LocalizationTests: XCTestCase {
     func testARCHEngineChromiumHasKoreanForKeyStrings() throws {
         let strings = try koreanStrings()
         XCTAssertEqual(strings["Cut"], "오려두기")
+        XCTAssertEqual(strings["Copy Image"], "이미지 복사")
         XCTAssertEqual(strings["Ignore Spelling"], "철자 무시")
         XCTAssertEqual(strings["It names %@ as %@, which is not in the package."], "%2$@: %1$@ 파일이 패키지에 없습니다.")
     }

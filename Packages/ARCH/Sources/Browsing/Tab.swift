@@ -659,7 +659,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             sections.append([newTabItem(localized("Open Link in New Tab"), for: link), peekItem(for: link), downloadItem(localized("Download Linked File"), for: link), EngineActionMenuItem(localized("Copy Link")) { Self.copyToPasteboard(link) }].compactMap { $0 })
         }
         if let image = element.imageURL {
-            sections.append([newTabItem(localized("Open Image in New Tab"), for: image), downloadItem(localized("Download Image"), for: image), EngineActionMenuItem(localized("Copy Image Address")) { Self.copyToPasteboard(image) }].compactMap { $0 })
+            sections.append([newTabItem(localized("Open Image in New Tab"), for: image), downloadItem(localized("Download Image"), for: image), handed.copyImage, EngineActionMenuItem(localized("Copy Image Address")) { Self.copyToPasteboard(image) }].compactMap { $0 })
         }
         sections.append(handed.media)
         if let media = element.media, let address = element.mediaURL {
