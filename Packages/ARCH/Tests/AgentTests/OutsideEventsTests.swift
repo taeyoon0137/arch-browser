@@ -231,4 +231,33 @@ import Testing
         let refused = try await client.callTool("watch_events", ["timeout_ms": 0])
         #expect(refused.status == .refused)
     }
+
+    /// watch_events returns a page at a time, and its cursor reaches every event the grant's buffer keeps, however many came, oldest first and none twice.
+    @Test func watchEventsPagesThroughEveryBufferedEvent() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, bus, client) = try await watching(harness)
+        _ = try await client.callTool("list_spaces")
+        let count = AgentLimits.watchEventsPerCall * 25 + 7
+        for index in 0 ..< count {
+            bus.post(.pageLoaded(tab: tab(UUID(), "https://site\(index).example/"), isRestore: false, isFirstLoadAfterOpen: false))
+        }
+        let grant = try #require(service.grants.first)
+        let buffer = try #require(service.outsidePrograms.buffers[grant.id])
+        #expect(buffer.events.count == count)
+        var after = 0.0
+        var sequences: [Double] = []
+        var pages = 0
+        while true {
+            let outcome = await AgentToolHost.watchEvents(["after": .number(after), "timeout_ms": 0], buffer: buffer)
+            guard case .array(let events)? = outcome.result.structured?["events"], !events.isEmpty else { break }
+            #expect(events.count <= AgentLimits.watchEventsPerCall)
+            sequences += events.compactMap { event -> Double? in if case .number(let seq)? = event["seq"] { return seq } else { return nil } }
+            guard case .number(let last)? = outcome.result.structured?["last"] else { break }
+            after = last
+            pages += 1
+        }
+        #expect(sequences.count == count && sequences == sequences.sorted() && Set(sequences).count == count)
+        #expect(pages == 26)
+    }
 }

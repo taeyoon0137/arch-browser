@@ -237,7 +237,7 @@ import Testing
     }
 
     /// Watch Browser Events asks for Touch ID, as every extra scope does.
-    /// A grant's runs a day stay within 1 to 2,000.
+    /// A grant's runs a day are at least 1, with no ceiling of Arch's own.
     @Test func theEventsScopeAsksForTouchIDAndRunsADayStayInRange() async throws {
         #expect(AgentGrantChoice(scopes: AgentGrantScopes(watchEvents: true)).needsAuthentication)
         #expect(!AgentGrantChoice().needsAuthentication)
@@ -247,7 +247,7 @@ import Testing
         let service = try harness.makeService()
         try await harness.settled(service)
         service.setRunsPerDay(5_000, for: written.grantID)
-        #expect(service.settings.grants.first?.runsPerDay == 2_000)
+        #expect(service.settings.grants.first?.runsPerDay == 5_000)
         service.setRunsPerDay(0, for: written.grantID)
         #expect(service.settings.grants.first?.runsPerDay == 1)
     }

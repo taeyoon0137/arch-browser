@@ -345,4 +345,121 @@ import Testing
         #expect(session.ticket != nil)
         await service.deleteSession(session.id)
     }
+
+    // MARK: Queued messages across a switch
+
+    /// The user's text of each request's last user message.
+    private static func lastUserText(_ request: AIRequest) -> String {
+        guard let message = request.messages.last(where: { $0.role == .user }) else { return "" }
+        return message.parts.compactMap { part -> String? in
+            if case .text(let text) = part { return text }
+            return nil
+        }.joined()
+    }
+
+    @Test func aSameToolSwitchDuringATurnKeepsTheQueuedMessagesInOrder() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        harness.agentModels = [Self.sonnet, Self.codex, Self.haiku]
+        let service = try await harness.makeOpenService()
+        let session = try start(service, harness, model: Self.sonnet)
+        let runner = try #require(harness.runners.last)
+        runner.emit(.ready(Self.sonnet))
+        try await waitUntil { session.model != nil }
+        // Chosen while the first turn runs, then two messages queue behind it.
+        try service.changeModel(of: session, to: Self.haiku)
+        try session.send("One")
+        try session.send("Two")
+        #expect(runner.modelChanges == [Self.haiku] && session.queuedMessages == ["One", "Two"])
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { runner.sent.count == 2 }
+        #expect(runner.sent[1] == "One" && session.queuedMessages == ["Two"])
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { runner.sent.count == 3 }
+        #expect(runner.sent[2] == "Two" && session.queuedMessages.isEmpty)
+        // The runner kept its conversation: no new runner and no earlier conversation resent.
+        #expect(harness.runners.count == 1 && runner.endedKeepingThread == nil)
+        #expect(!runner.sent.contains { $0.contains("<earlier-conversation>") })
+        await service.deleteSession(session.id)
+    }
+
+    @Test func aCLISessionMovesToAnAPIModelDuringATurnWithItsQueuedMessagesInOrder() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        harness.agentModels = [Self.sonnet, Self.apiA]
+        harness.sessionRoute = { ref in ref?.provider.rawValue == "api" ? .http(pinnedModel: ref) : .commandLine }
+        let client = ScriptedClient { number in [.event(.started(Self.apiA)), .event(.text("API reply \(number).")), .event(.finished(.completed))] }
+        harness.apiClient = client
+        let service = try await harness.makeOpenService()
+        let session = try start(service, harness, model: Self.sonnet)
+        let old = try #require(harness.runners.last)
+        old.emit(.ready(Self.sonnet))
+        try await waitUntil { session.model != nil }
+        try service.changeModel(of: session, to: Self.apiA)
+        try session.send("One")
+        try session.send("Two")
+        #expect(session.queuedMessages == ["One", "Two"] && client.requests.isEmpty)
+        old.emit(.text("CLI reply."))
+        old.emit(.turnFinished(.completed))
+        try await waitUntil { client.requests.count == 2 && session.state == .done }
+        // The first queued message carries the conversation so far to the API model; the second follows it on the same conversation.
+        #expect(client.requests.map(\.pinnedModel) == [Self.apiA, Self.apiA])
+        let first = Self.lastUserText(client.requests[0])
+        #expect(first.contains("<earlier-conversation>") && first.contains("Agent: CLI reply.") && first.hasSuffix("One"))
+        #expect(Self.lastUserText(client.requests[1]) == "Two")
+        #expect(session.queuedMessages.isEmpty && old.sent.count == 1)
+        let replies = session.items.compactMap { item -> String? in if case .reply(let text) = item.kind { return text } else { return nil } }
+        #expect(replies == ["CLI reply.", "API reply 0.", "API reply 1."])
+        try await waitUntil { old.endedKeepingThread != nil }
+        await service.deleteSession(session.id)
+    }
+
+    @Test func anAPISessionMovesToACLIModelDuringATurnWithItsQueuedMessagesInOrder() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        harness.agentModels = [Self.apiA, Self.sonnet]
+        harness.sessionRoute = { ref in ref?.provider.rawValue == "api" ? .http(pinnedModel: ref) : .commandLine }
+        let gate = Gate()
+        let client = ScriptedClient { number in
+            [.event(.started(Self.apiA)), .perform { await gate.wait() }, .event(.text("API reply \(number).")), .event(.finished(.completed))]
+        }
+        harness.apiClient = client
+        let service = try await harness.makeOpenService()
+        let session = try start(service, harness, model: Self.apiA)
+        try await waitUntil { client.requests.count == 1 }
+        // While the API turn runs, the user chooses a CLI model and queues two messages.
+        try service.changeModel(of: session, to: Self.sonnet)
+        try session.send("One")
+        try session.send("Two")
+        #expect(session.queuedMessages == ["One", "Two"] && harness.runners.isEmpty)
+        await gate.open()
+        try await waitUntil { harness.runners.count == 1 }
+        let runner = try #require(harness.runners.last)
+        #expect(runner.request.model == Self.sonnet && client.requests.count == 1)
+        let first = try #require(runner.sent.first)
+        #expect(first.contains("<earlier-conversation>") && first.contains("Agent: API reply 0.") && first.hasSuffix("One"))
+        #expect(session.queuedMessages == ["Two"])
+        runner.emit(.ready(Self.sonnet))
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { runner.sent.count == 2 }
+        #expect(runner.sent[1] == "Two" && session.queuedMessages.isEmpty)
+        await service.deleteSession(session.id)
+    }
+}
+
+/// Holds a scripted request until the test opens it.
+private actor Gate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for continuation in waiting { continuation.resume() }
+        waiting = []
+    }
 }

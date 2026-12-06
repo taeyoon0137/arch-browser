@@ -259,9 +259,10 @@ import Foundation
             self.agentTab(tab, of: owner, choosesFiles: chooser)
         }
         approvals.authenticator = dependencies.authenticator
-        // Touch ID on an outside client's card follows its grant: a grant, or a session it started, in Always Allow asks for none.
+        // Touch ID on an outside client's card follows the user's setting and its grant: none while Ask for Touch ID When Allowing Programs is off, and none for a grant, or a session it started, in Always Allow.
         approvals.skipsAuthentication = { [weak self] ownerID in
             guard let self else { return false }
+            guard self.settings.grantsAskForTouchID else { return true }
             return (self.session(withID: ownerID)?.mode ?? self.grants.first { $0.id == ownerID }?.level) == .alwaysAllow
         }
         approvals.didAdd = { [weak self] approval in self?.cardDidOpen(approval) }
@@ -566,7 +567,7 @@ import Foundation
         for grant in grants { end(grant, as: .revoked, telling: "The user revoked this client's access in Arch.") }
     }
 
-    /// Settings' agent runs a day for a grant with Start Agent Tasks, kept within 1 to 2,000. The sealed file is written once the number has not changed for a second, so that stepping writes it once; quit writes what is still waiting.
+    /// Settings' agent runs a day for a grant with Start Agent Tasks, at least 1. The sealed file is written once the number has not changed for a second, so that stepping writes it once; quit writes what is still waiting.
     public func setRunsPerDay(_ runs: Int, for grantID: UUID) {
         let runs = min(max(runs, AgentGrant.runsPerDayRange.lowerBound), AgentGrant.runsPerDayRange.upperBound)
         if let index = settings.grants.firstIndex(where: { $0.id == grantID }) {
@@ -3051,26 +3052,27 @@ extension AgentService {
         }
         var request = AgentRunRequest(options: options, tabs: ids, allowedTabs: Set(reachable.map(\.id)), documents: documents, documentIDs: documentIDs, knownProviders: nil,
                                       origin: .outsideClient(grant: grant.id, run: run), promptSource: .program(name: identity.displayName), feature: .agentRun, grant: .forClient(grant))
-        request.isCurrent = { [weak self] in plugin?.isCurrent() ?? (self?.grants.contains(grant) == true) }
-        request.makeToolClient = { [weak self] in
-            guard plugin?.isCurrent() ?? (self?.grants.contains(grant) == true) else { return nil }
-            return plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+        // The run follows the grant as it is now, by its id: lowering its level and the user's edits to its places apply to the run's next call, while the tools the run offers are fixed when it starts, so a raised level adds tools from the next run; the program's other calls that mark it used leave the run going, and only its end ends the run.
+        let liveGrant: @MainActor @Sendable () -> AgentGrant? = { [weak self] in self?.grants.first { $0.id == grant.id } }
+        let liveClient: @MainActor @Sendable () -> AgentToolClient? = {
+            if let plugin { return plugin.isCurrent() ? AgentToolClient(plugin: plugin) : nil }
+            return liveGrant().map(AgentToolClient.init(grant:))
         }
+        request.isCurrent = { liveClient() != nil }
+        request.makeToolClient = { liveClient() }
         request.actingSharedTabs = state.handles.actingSharedTabIDs.intersection(ids)
         request.currentTabAccess = { [weak self] tab in
-            guard let self, plugin?.isCurrent() ?? self.grants.contains(grant) else { return .notTheClients }
-            let client = plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+            guard let self, let client = liveClient() else { return .notTheClients }
             return self.toolHost().access(to: tab, client, state: plugin?.state ?? self.state(for: grant))
         }
         if grant.level == .readOnly { request.grant.tools.remove(AgentToolCatalog.renameTab.name) }
         request.browserGrant = grant
         request.snapshotValues = { [weak self] arguments, tab, _ in
-            guard let self, plugin?.isCurrent() ?? self.grants.contains(grant) else { return (false, AgentToolHost.ended.result) }
-            let liveClient = plugin.map(AgentToolClient.init(plugin:)) ?? AgentToolClient(grant: grant)
+            guard let self, let client = liveClient() else { return (false, AgentToolHost.ended.result) }
             let liveState = plugin?.state ?? self.state(for: grant)
             let handle = liveState.handles.tabs.handle(for: tab.id)
-            let resolved = await self.toolHost().revealValues(arguments, tab: tab, handle: handle, client: liveClient, state: liveState, box: nil)
-            guard plugin?.isCurrent() ?? self.grants.contains(grant) else { return (false, AgentToolHost.ended.result) }
+            let resolved = await self.toolHost().revealValues(arguments, tab: tab, handle: handle, client: client, state: liveState, box: nil)
+            guard liveClient() != nil else { return (false, AgentToolHost.ended.result) }
             switch resolved {
             case .value(let reveal): return (reveal, nil)
             case .outcome(let failure): return (false, failure.result)

@@ -31,7 +31,10 @@ extension AgentToolHost {
             if case .bool(let isOn)? = arguments["start_tasks"] { scopes.startTasks = isOn }
             if case .bool(let isOn)? = arguments["watch_events"] { scopes.watchEvents = isOn }
             var runs: Int?
-            if case .number(let number)? = arguments["runs_per_day"] { runs = Int(number) }
+            if let value = arguments["runs_per_day"] {
+                guard let number = Self.integer(value) else { return Self.error("invalidArguments", "runs_per_day takes a whole number.") }
+                runs = number
+            }
             if let beyond = beyondOwnGrant(client, level: level, scopes: scopes, runs: runs, of: grant, service: service) {
                 return Outcome(result: Self.refusal(.p17, beyond))
             }

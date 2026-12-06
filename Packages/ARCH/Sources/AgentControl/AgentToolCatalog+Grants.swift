@@ -13,7 +13,7 @@ extension AgentToolCatalog {
             AgentToolParameter("search_history", .boolean, "Whether the program searches history."),
             AgentToolParameter("start_tasks", .boolean, "Whether the program starts agent tasks."),
             AgentToolParameter("watch_events", .boolean, "Whether the program watches browser events; turning it off ends its event subscriptions."),
-            AgentToolParameter("runs_per_day", .integer, "The agent runs the program may start a day under Start agent tasks.", minimum: 1, maximum: 2_000),
+            AgentToolParameter("runs_per_day", .integer, "The agent runs the program may start a day under Start agent tasks.", minimum: 1),
         ]),
         AgentTool("set_grant_scope", .interacts, [.waitsForUser], "Changes the Personas and spaces a grant reaches without revoking it, as the Personas and Spaces menus of its row in Settings ▸ AI ▸ Agents do. A selection that leaves no space changes nothing. Arguments left out keep their value.", [
             AgentToolParameter("grant", .string, required: true, "The grant's id from list_grants."),
