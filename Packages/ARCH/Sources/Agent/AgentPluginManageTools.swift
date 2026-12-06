@@ -14,7 +14,7 @@ public struct AgentPluginInfo: Equatable, Sendable {
     /// Built-in plugins switch off but are not removed.
     public var isRemovable: Bool
     public var allowsPrivateWindows: Bool
-    /// The engines, as `webKit` and `chromium`, whose private tabs run the plugin once Allow in Private Windows is on: both for Arch's own plugins, and for a web extension the engines it runs on whose in-memory profile runs extensions, which Chromium's does not (`BrowserSession.privateExtensionEngineKinds`). Nil while Arch is still checking which engines run a web extension.
+    /// The engines, as `webKit` and `chromium`, whose private tabs run the plugin once Allow in Private Windows is on: both for Arch's own plugins, and for a web extension the engines it runs on whose in-memory profile runs extensions (`BrowserSession.privateExtensionEngineKinds`). Nil while Arch is still checking which engines run a web extension.
     public var privateWindowEngines: [String]?
     /// The granted permissions and sites, and how the plugin reaches its sites (`listedSites` or `whenInvoked`).
     public var permissions: [String]
@@ -230,13 +230,12 @@ extension AgentToolHost {
         }
     }
 
-    /// Where a plugin allowed in private windows runs there: on both engines, on one engine only, or on none, since Chromium's private tabs run no extensions.
+    /// Where a plugin allowed in private windows runs there: on both engines, on one engine only, or on none, as when no engine on this Mac runs it or only Chromium does and its manifest keeps it out of private windows.
     static func privateWindowNote(_ engines: [String]?) -> String {
-        guard let engines else { return "Arch is still checking which engines run it, so where it runs in private tabs is not known yet; Chromium's private tabs run no extensions" }
+        guard let engines else { return "Arch is still checking which engines run it, so where it runs in private tabs is not known yet" }
         let names = engines.map { $0 == "chromium" ? "Chromium" : $0 == "webKit" ? "WebKit" : $0 }
         switch names.count {
-        case 0: return "runs in no private tab: it does not run on WebKit, and Chromium's private tabs run no extensions"
-        case 1 where names == ["WebKit"]: return "runs in WebKit private tabs only; Chromium's private tabs run no extensions"
+        case 0: return "runs in no private tab: no engine on this Mac runs it there"
         case 1: return "runs in \(names[0]) private tabs only"
         default: return "runs in private tabs on both engines"
         }

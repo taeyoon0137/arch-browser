@@ -425,6 +425,26 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
     return [[self alloc] initWithProfilePath:@""];
 }
 
++ (instancetype)createOffTheRecordContextOf:(ARCHCEFRequestContext *)parent {
+    CefRefPtr<CefRequestContext> parentContext = parent.cefContext;
+    if (!gInitialized || !parentContext) {
+        return nil;
+    }
+    ARCHCEFRequestContext *context = [[self alloc] initWithoutContext];
+    if (!context) {
+        return nil;
+    }
+    context->_waitingCalls = [NSMutableArray array];
+    // A new off-the-record profile of the parent's profile, kept in memory like a profile with an empty cache path. Never uses the parent's own storage.
+    CefRefPtr<ContextReadiness> readiness = new ContextReadiness(context);
+    context->_context = CefRequestContext::CreateOffTheRecordContext(parentContext, readiness);
+    if (!context->_context) {
+        return nil;
+    }
+    context->_cookieManager = context->_context->GetCookieManager(readiness);
+    return context;
+}
+
 - (instancetype)initWithProfilePath:(NSString *)profile {
     self = [self initWithoutContext];
     if (!self) {

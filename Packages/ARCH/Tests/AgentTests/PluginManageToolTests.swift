@@ -199,23 +199,23 @@ extension FakeHost: AgentPluginHost {
         #expect(await call("unwatch", ["watch": "w1"]).code == "watchNotFound")
     }
 
-    /// list_plugins says on which engines' private tabs a plugin allowed in private windows runs: a web extension on WebKit's only, since Chromium's private tabs run none, and an Arch plugin on both.
+    /// list_plugins says on which engines' private tabs a plugin allowed in private windows runs: a web extension on the engines that run it, and an Arch plugin on both.
     @Test func theListSaysWherePrivateWindowsRunEachPlugin() {
         var webKitOnly = Self.plugin("org.example.reader", "Reader")
         webKitOnly.allowsPrivateWindows = true
         webKitOnly.privateWindowEngines = ["webKit"]
-        var chromiumOnly = Self.plugin("org.example.chromium", "Chromium Only")
-        chromiumOnly.allowsPrivateWindows = true
-        chromiumOnly.privateWindowEngines = []
+        var nowhere = Self.plugin("org.example.nowhere", "Nowhere")
+        nowhere.allowsPrivateWindows = true
+        nowhere.privateWindowEngines = []
         var script = Self.plugin("org.example.script", "Script", kind: "script")
         script.allowsPrivateWindows = true
         let notAllowed = Self.plugin("org.example.off", "Off")
         var checking = Self.plugin("org.example.checking", "Checking")
         checking.allowsPrivateWindows = true
         checking.privateWindowEngines = nil
-        let result = AgentToolHost.pluginList([webKitOnly, chromiumOnly, script, notAllowed, checking], personaName: "Default")
+        let result = AgentToolHost.pluginList([webKitOnly, nowhere, script, notAllowed, checking], personaName: "Default")
         let lines = result.text.components(separatedBy: "\n")
-        #expect(lines[1].contains("allowed in private windows: runs in WebKit private tabs only; Chromium's private tabs run no extensions"))
+        #expect(lines[1].contains("allowed in private windows: runs in WebKit private tabs only"))
         #expect(lines[2].contains("runs in no private tab") && !lines[2].contains("runs in private tabs on both engines"))
         #expect(lines[3].contains("runs in private tabs on both engines"))
         #expect(!lines[4].contains("private"))

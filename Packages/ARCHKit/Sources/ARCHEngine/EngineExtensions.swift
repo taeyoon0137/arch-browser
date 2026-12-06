@@ -179,4 +179,11 @@ public protocol EngineExtensions: AnyObject {
     func grantSiteAccess(of id: String, for tab: any EngineWebContents)
     /// The app's windows and the focused one, if extensions may see it, each time they change. The engine answers extensions' questions about windows and tabs from the last call and tells them what opened, closed, moved, and became active since the call before. A window whose identity an earlier window in the list has is left out.
     func setWindows(_ windows: [EngineExtensionWindow], focusedWindowID: UUID?)
+    /// Sets whether the loaded extension also runs in private windows opened from the profile's Persona, following the user's Allow in Private Windows choice. Only engines that run extensions in private windows from the originating Persona's profile, as Chromium does, need this. The app calls it for each loaded extension after each pass of loads and when the choice changes.
+    func setAllowsPrivateWindows(_ isAllowed: Bool, for id: String)
+}
+
+public extension EngineExtensions {
+    /// An engine whose private windows run their own extensions, as WebKit's do, has nothing to change in the Persona's profile.
+    func setAllowsPrivateWindows(_ isAllowed: Bool, for id: String) {}
 }

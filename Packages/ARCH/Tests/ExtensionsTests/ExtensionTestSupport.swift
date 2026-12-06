@@ -238,6 +238,13 @@ final class RecordingEngine: EngineExtensions {
     }
 
     func setWindows(_ windows: [EngineExtensionWindow], focusedWindowID: UUID?) {}
+
+    /// The last Allow in Private Windows choice the runtime reported for each identifier.
+    private(set) var allowsPrivateWindows: [String: Bool] = [:]
+
+    func setAllowsPrivateWindows(_ isAllowed: Bool, for id: String) {
+        allowsPrivateWindows[id] = isAllowed
+    }
 }
 
 enum RecordingEngineError: LocalizedError {

@@ -409,8 +409,8 @@ final class EngineRuntime {
         return plugins
     }
 
-    /// The engines whose in-memory profile runs extensions: WebKit's (`WKWebExtensionController` over a non-persistent configuration). Chromium's runtime gives an in-memory profile no extensions (`ChromiumApplication.createEphemeralBrowserContext(completion:)`): CEF's extension runtime has no call that lets an extension run in an off-the-record profile (`docs/plugins.md`, Private windows), so Chromium's tabs in a private window run none.
-    public static let privateExtensionEngineKinds: Set<EngineKind> = [.webKit]
+    /// The engines whose in-memory profile runs extensions: WebKit's (`WKWebExtensionController` over a non-persistent configuration), and Chromium's, an off-the-record profile of the originating Persona's, where the Persona's extensions that the user allows in private windows run with the Persona's extension state (`ChromiumApplication.createEphemeralBrowserContext(runsExtensions:of:completion:)`, `docs/plugins.md`, Private windows).
+    public static let privateExtensionEngineKinds: Set<EngineKind> = [.webKit, .chromium]
 
     /// The private session's in-memory profiles in the engines whose extension runtime runs in one (`privateExtensionEngineKinds`), by engine, which start if they have not.
     private func privateExtensionEngines(of id: UUID) -> [EngineKind: any EngineExtensions] {
@@ -459,11 +459,16 @@ final class EngineRuntime {
         return nil
     }
 
-    /// Starts the private session's in-memory profile in the engine `kind` only. A private session asks for one with extensions, which the engine gives where its extension runtime runs in memory, and the window's runtime of web extensions, once it exists, attaches it (`WebExtensionRuntime.profileDidStart(with:of:)`).
+    /// Starts the private session's in-memory profile in the engine `kind` only. A private session asks for one with extensions, which the engine gives where its extension runtime runs in memory, and the window's runtime of web extensions, once it exists, attaches it (`WebExtensionRuntime.profileDidStart(with:of:)`). On Chromium, the request includes the originating Persona's profile, starting it if needed, since Chromium runs a private window's extensions from that profile; without it, as when the Persona has gone or its profile does not open, Chromium makes a private profile that runs no Persona's extensions. WebKit's private profile uses no Persona's profile, so none starts for it.
     private func privateRuntime(exactly kind: EngineKind, sessionID: UUID) -> EngineRuntime? {
         guard privateRuntimes[sessionID] != nil, let application = application(for: kind) else { return nil }
+        var origin: (any EngineBrowserContext)?
+        if kind == .chromium, let personaID = privateOrigin(of: sessionID), personas.contains(where: { $0.id == personaID }) {
+            let personaEngines = engines(of: personaID)
+            origin = (personaEngines.runtimes[kind] ?? startRuntime(kind, in: personaEngines))?.context
+        }
         var created: Result<any EngineBrowserContext, Error>?
-        application.createEphemeralBrowserContext(runsExtensions: hasPrivateSession(sessionID)) { created = $0 }
+        application.createEphemeralBrowserContext(runsExtensions: hasPrivateSession(sessionID), of: origin) { created = $0 }
         guard let context = try? created?.get() else { return nil }
         let runtime = EngineRuntime(kind: kind, personaID: sessionID, context: context, browser: application.createBrowser(context: context))
         privateRuntimes[sessionID]?[kind] = runtime

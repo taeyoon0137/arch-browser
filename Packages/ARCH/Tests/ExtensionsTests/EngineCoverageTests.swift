@@ -107,7 +107,7 @@ struct EngineCoverageTests {
         await secondRuntime.waitForEngines()
         #expect(webKit.checkCount == 1 && chromium.checkCount == 0)
         #expect(webKit.loaded[sampleID] != nil && chromium.loaded[sampleID] != nil)
-        #expect(second.plugins.first?.engineChecks == [.webKit: true, .chromium: true] && second.plugins.first?.enginesNote == catalogText("Runs on %@ tabs.", ListFormatter.localizedString(byJoining: ["WebKit", "Chromium"]), module: "Plugins"))
+        #expect(second.plugins.first?.engineChecks == [.webKit: true, .chromium: true] && second.plugins.first?.enginesNote == catalogText("Runs on %@ and %@ tabs.", "WebKit", "Chromium", module: "Plugins"))
         #expect(try fileChecks() == ["webKit": "true W2", "chromium": "true C1"])
         // Recording the answer does not load the running copy again.
         #expect(webKit.loadCounts[sampleID] == 1 && chromium.loadCounts[sampleID] == 1)
@@ -159,7 +159,7 @@ struct EngineCoverageTests {
         #expect(second.plugins.first { $0.id == switchedOff.id }?.engineChecks == [.chromium: true])
         await runtime.waitForEngines()
         let plugin = try #require(second.plugins.first { $0.id == switchedOff.id })
-        #expect(!plugin.isEnabled && plugin.engineChecks == [.webKit: true, .chromium: true] && plugin.enginesNote == catalogText("Runs on %@ tabs.", ListFormatter.localizedString(byJoining: ["WebKit", "Chromium"]), module: "Plugins"))
+        #expect(!plugin.isEnabled && plugin.engineChecks == [.webKit: true, .chromium: true] && plugin.enginesNote == catalogText("Runs on %@ and %@ tabs.", "WebKit", "Chromium", module: "Plugins"))
         #expect(try fileChecks() == ["webKit": "true W2", "chromium": "true C1"])
         #expect(webKit.checkCount == 2 && chromium.checkCount == 0)
         #expect(webKit.loaded[sampleID] == nil && chromium.loaded[sampleID] == nil)

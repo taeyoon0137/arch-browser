@@ -521,6 +521,16 @@
         }
       }
     },
+    "Runs on %@ and %@ tabs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 탭과 %2$@ 탭에서 실행됩니다."
+          }
+        }
+      }
+    },
     "Runs on %@ tabs." : {
       "localizations" : {
         "ko" : {

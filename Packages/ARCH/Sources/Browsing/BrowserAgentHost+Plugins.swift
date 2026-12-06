@@ -28,20 +28,22 @@ extension BrowserAgentHost: AgentPluginHost {
                                    allowsPrivateWindows: plugins.privateWindowPlugins.contains(plugin.id),
                                    privateWindowEngines: Self.privateWindowEngines(of: plugin.kind, runningOn: versions(of: plugin, in: plugins).reduce(into: Set<EngineKind>()) { $0.formUnion($1.engines) },
                                                                                    answeredBy: versions(of: plugin, in: plugins).reduce(into: Set<EngineKind>()) { $0.formUnion($1.engineChecks.keys) },
-                                                                                   runtimes: Set(session.extensionRuntimeVersions.keys)),
+                                                                                   runtimes: Set(session.extensionRuntimeVersions.keys),
+                                                                                   refusedOnChromium: versions(of: plugin, in: plugins).filter { $0.engines.contains(.chromium) }.allSatisfy(\.manifest.refusesPrivateWindows)),
                                    permissions: plugin.grant.permissions.map(\.rawValue).sorted(), sites: plugin.grant.sites.map(\.description),
                                    siteAccess: plugin.grant.siteAccess == .whenInvoked ? "whenInvoked" : "listedSites", webStoreID: webStoreID, settings: settings,
                                    problem: plugin.failure ?? plugin.unavailability)
         }
     }
 
-    /// The engines whose private tabs run the plugin once it is allowed there: both for Arch's own plugins, which run in Arch's runtime, and for a web extension the engines it runs on whose in-memory profile runs extensions. None for a web extension when no engine on this Mac whose in-memory profile runs extensions runs web extensions at all (`runtimes`, the engines with an extension runtime, without WebKit's before macOS 15.4 or when its application did not start), since none will ever answer. Nil for a web extension while such an engine runs but none has answered whether it runs the package (`answered`, the versions' `engineChecks` keys), since its engines are not known yet, as Settings shows no engine note then.
-    static func privateWindowEngines(of kind: PluginKind, runningOn engines: Set<EngineKind>, answeredBy answered: Set<EngineKind>, runtimes: Set<EngineKind>) -> [String]? {
+    /// The engines whose private tabs run the plugin once it is allowed there: both for Arch's own plugins, which run in Arch's runtime, and for a web extension the engines it runs on whose in-memory profile runs extensions. None for a web extension when no engine on this Mac whose in-memory profile runs extensions runs web extensions at all (`runtimes`, the engines with an extension runtime, without WebKit's before macOS 15.4 or when its application did not start), since none will ever answer. Nil for a web extension while such an engine runs but none has answered whether it runs the package (`answered`, the versions' `engineChecks` keys), since its engines are not known yet, as Settings shows no engine note then. Chromium is left out when `refusedOnChromium`, as for an extension whose manifest sets `incognito` to `not_allowed` (`PluginManifest.refusesPrivateWindows`), which Chromium does not run off the record.
+    static func privateWindowEngines(of kind: PluginKind, runningOn engines: Set<EngineKind>, answeredBy answered: Set<EngineKind>, runtimes: Set<EngineKind>, refusedOnChromium: Bool = false) -> [String]? {
         guard kind == .webExtension else { return EngineKind.allCases.map(\.rawValue) }
         let privateRuntimes = runtimes.intersection(BrowserSession.privateExtensionEngineKinds)
         guard !privateRuntimes.isEmpty else { return [] }
         guard !answered.isDisjoint(with: privateRuntimes) else { return nil }
-        let running = engines.intersection(privateRuntimes)
+        var running = engines.intersection(privateRuntimes)
+        if refusedOnChromium { running.remove(.chromium) }
         return EngineKind.allCases.filter(running.contains).map(\.rawValue)
     }
 

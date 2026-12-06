@@ -96,6 +96,8 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     private var startedProfiles: [EngineKind: any EngineExtensions] = [:]
     /// The load in Chromium under way, which the step before a link changes waits for.
     private var chromiumLoad: Task<Void, any Error>?
+    /// The extensions the user allows in private windows opened from the Persona, as last reported by the Persona's manager (`allowPrivateWindows(_:)`).
+    private var privateWindowPlugins: Set<PluginID> = []
 
     /// `hostLinks` holds Arch's folder of host manifests, which name the native apps extensions may reach, with its links to other browsers' manifests.
     public init(persona: PersonaID, host: any WebExtensionHost, hostLinks: NativeMessagingHostLinks) {
@@ -149,6 +151,30 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         }
     }
 
+    /// Tells engines that run extensions in private windows from the Persona's profile, as Chromium does, which extensions the user allows there. Applies the update after earlier queued changes reach the engines.
+    public func allowPrivateWindows(_ plugins: Set<PluginID>) {
+        guard plugins != privateWindowPlugins else { return }
+        privateWindowPlugins = plugins
+        changeEngines { $0.applyPrivateWindowChoices() }
+    }
+
+    /// Tells each attached engine whether each installed extension, on or off, also runs in the Persona's private windows (`EngineExtensions.setAllowsPrivateWindows(_:for:)`), so that one switched off keeps the choice made while it was off when it comes back. The user's choice alone decides.
+    private func applyPrivateWindowChoices() {
+        // A profile that started before the runtime attached any, as while only switched-off extensions are installed, gets the choice too.
+        for engine in startedProfiles.merging(attached ?? [:], uniquingKeysWith: { _, attached in attached }).values {
+            applyPrivateWindowChoices(to: engine)
+        }
+    }
+
+    /// Tells one engine the choice for every installed extension. Versions of a pair share the engine's identifier, which runs in private windows when either version is allowed there.
+    private func applyPrivateWindowChoices(to engine: any EngineExtensions) {
+        var choices: [String: Bool] = [:]
+        for installed in plugins {
+            choices[Self.extensionID(of: installed), default: false] = choices[Self.extensionID(of: installed), default: false] || privateWindowPlugins.contains(installed.id)
+        }
+        for (id, isAllowed) in choices { engine.setAllowsPrivateWindows(isAllowed, for: id) }
+    }
+
     /// Updates installed extensions and queues their loads in the Persona's engines.
     public func run(_ installed: [InstalledPlugin]) {
         if let installDates, installed.contains(where: { $0.grant.permissions.contains(.nativeMessaging) && installDates[$0.id] != $0.installedAt }) {
@@ -156,6 +182,8 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         }
         installDates = Dictionary(installed.compactMap { plugin in plugin.installedAt.map { (plugin.id, $0) } }) { first, _ in first }
         plugins = installed
+        // Before the pass of loads, the profiles that have started stop running off the record what the user does not allow there, as an extension that Chromium's profile kept allowed from an earlier launch.
+        for engine in startedProfiles.values { applyPrivateWindowChoices(to: engine) }
         changeEngines { await $0.loadEnabledExtensions() }
     }
 
@@ -163,6 +191,8 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     public func profileDidStart(with extensions: any EngineExtensions, of kind: EngineKind) {
         extensions.delegate = self
         startedProfiles[kind] = extensions
+        // The profile may keep an extension allowed off the record from an earlier launch, which would run in private windows before the first pass of loads.
+        applyPrivateWindowChoices(to: extensions)
         if kind == .chromium { takeGatedVersionsOut(of: extensions) }
         guard !plugins.contains(where: \.isEnabled) else { return }
         extensions.stopUnloadedExtensions()
@@ -354,6 +384,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
                 }
             }
         }
+        applyPrivateWindowChoices()
         for (_, engine) in engines { engine.stopUnloadedExtensions() }
         objectWillChange.send()
     }

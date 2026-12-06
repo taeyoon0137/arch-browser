@@ -40,4 +40,11 @@ public protocol PluginRuntime: AnyObject, Sendable {
     func remove(_ installed: InstalledPlugin)
     /// The types the open panel accepts for a package of the kind that `engine` runs, for Install Package for <Engine>….
     func packageTypes(for engine: EngineKind) -> [UTType]
+    /// Receives the plugins the user allows in private windows opened from the Persona (Settings ▸ Plugins ▸ Allow in Private Windows). The Persona's manager calls this before each `run(_:)` and whenever the choice changes; a private window's copy never calls it. A runtime whose engine runs plugins in private windows from the Persona's own profile, as Chromium runs web extensions, allows them there.
+    func allowPrivateWindows(_ plugins: Set<PluginID>)
+}
+
+public extension PluginRuntime {
+    /// A runtime that runs separate copies in private windows, started by the private window's manager, has nothing to change in the Persona.
+    func allowPrivateWindows(_ plugins: Set<PluginID>) {}
 }
