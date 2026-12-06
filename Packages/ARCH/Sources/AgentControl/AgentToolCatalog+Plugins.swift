@@ -16,7 +16,7 @@ extension AgentToolCatalog {
         AgentTool("remove_plugin", .interacts, [.waitsForUser, .destructive], "Removes a plugin or web extension, every version of it, from a Persona as Remove in Settings ▸ Plugins does: its files, storage, saved secrets, and any agent access it had go. Built-in plugins are not removed; turn them off. The session's mode decides whether it asks.", [
             plugin(), persona(),
         ]),
-        AgentTool("set_plugin_private_windows", .interacts, [.waitsForUser], "Sets Allow in Private Windows for a plugin or web extension: whether it also runs in the private windows opened from its Persona. A web extension runs only in WebKit's private tabs, since Chromium's private tabs run no extensions.", [
+        AgentTool("set_plugin_private_windows", .interacts, [.waitsForUser], "Sets Allow in Private Windows for a plugin or web extension: whether it also runs in the private windows opened from its Persona. A web extension runs there on the engines that run it: on WebKit tabs with storage that lasts until the private session closes, and on Chromium tabs with the Persona's extension storage, unless its manifest keeps it out of private windows.", [
             plugin(), AgentToolParameter("allowed", .boolean, required: true, "true to run it in private windows too."), persona(),
         ]),
         AgentTool("revoke_plugin_access", .interacts, [.waitsForUser], "Takes one granted site pattern or permission from a plugin or web extension, as Settings ▸ Plugins does. Give one of site (a pattern from list_plugins) or permission (a name from list_plugins).", [

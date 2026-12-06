@@ -887,8 +887,8 @@ extension PluginAITests {
         }
         let package = try await stage(#"["tabs", {"ai": ["page", "selection"]}]"#)
         #expect(package.manifest.permissions == [.tabs, .ai] && package.manifest.aiDataKinds == [.page, .selection])
-        // The list joins as the locale joins lists, "the text of pages and selected text" in English.
-        let sentence = "Send \(ListFormatter.localizedString(byJoining: ["the text of pages", "selected text"])) to the AI models you connected"
+        // The list joins in the language of the module's text, "the text of pages and selected text" in English, whatever the system's language.
+        let sentence = catalogText("Send %@ to the AI models you connected", AppLocale.list(["the text of pages", "selected text"]))
         #expect(package.manifest.aiDataSummary == sentence)
         let id = try manager.install(package, grant: PluginGrant(requestedBy: package.manifest), isEnabled: false)
         let installed = try #require(manager.plugins.first { $0.id == id })

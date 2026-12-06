@@ -26,6 +26,7 @@ using namespace cef_bridge;
         _version = ToNSString(dictionary->GetString("version"));
         _path = ToNSString(dictionary->GetString("path"));
         _isEnabled = dictionary->GetBool("enabled");
+        _isIncognitoEnabled = dictionary->GetBool("incognitoEnabled");
     }
     return self;
 }
@@ -480,6 +481,14 @@ void ExtensionsBrowserWillClose(ARCHCEFBrowser *browser) {
     [self whenExtensionsReady:^(CefRefPtr<CefExtensionRuntime> runtime) {
         if (runtime) {
             runtime->SetEnabled(CefString(identifier.UTF8String), enabled);
+        }
+    }];
+}
+
+- (void)setExtension:(NSString *)identifier incognitoEnabled:(BOOL)incognitoEnabled {
+    [self whenExtensionsReady:^(CefRefPtr<CefExtensionRuntime> runtime) {
+        if (runtime) {
+            runtime->SetIncognitoEnabled(CefString(identifier.UTF8String), incognitoEnabled);
         }
     }];
 }

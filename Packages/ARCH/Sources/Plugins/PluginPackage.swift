@@ -93,11 +93,14 @@ public struct PluginPackage: Identifiable, Sendable {
         return [Self.runsNote(on: Set(engineChecks.filter { $0.value == .runs }.keys))].compactMap { $0 } + refusals
     }
 
-    /// "Runs on WebKit tabs." or "Runs on WebKit and Chromium tabs.", in the order of `EngineKind`; nil for no engine.
+    /// "Runs on WebKit tabs." or "Runs on WebKit and Chromium tabs.", in the order of `EngineKind`; nil for no engine. Each form is one sentence in the catalog, so that the engines' names join in the sentence's own language.
     public static func runsNote(on engines: Set<EngineKind>) -> String? {
         let names = EngineKind.allCases.filter(engines.contains).map(\.displayName)
-        guard !names.isEmpty else { return nil }
-        return localized("Runs on \(ListFormatter.localizedString(byJoining: names)) tabs.")
+        switch names.count {
+        case 0: return nil
+        case 1: return localized("Runs on \(names[0]) tabs.")
+        default: return localized("Runs on \(names[0]) and \(names[1]) tabs.")
+        }
     }
 
     /// The manifest files that tell a package's kind: `plugin.json`, then the runtimes'.

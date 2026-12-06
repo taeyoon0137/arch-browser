@@ -4,11 +4,13 @@ import ARCHEngine
 import CEFBridge
 import Foundation
 
-/// One profile's extensions. Chromium keeps the extensions it loaded in the profile and starts them with it at later launches, so once the app says so (`stopUnloadedExtensions()`), after its first pass of loads, as the profile starts while it loads none, or before Arch's links let more extensions reach a native app, the adapter switches off, as soon as Chromium lists it, every extension that the app has not loaded in this run; the app loads its enabled ones again each run. Chromium switches an extension off only once the profile's extensions have loaded, after the call that asked for it returned, so `waitForUnloads()` reads Chromium's list until it shows what the app stopped as off. Everything runs on the main thread, CEF's UI thread: the asynchronous calls move there first.
+/// One profile's extensions. In an off-the-record profile of a Persona's profile, such as a private window's, Chromium runs the extensions that the Persona's profile allows there, from that profile. The adapter therefore loads, switches off, and removes nothing there: a load only marks the extension as the app's for its actions. Windows, actions, popups, and prompts work as in any profile. Chromium keeps the extensions it loaded in the profile and starts them with it at later launches, so once the app says so (`stopUnloadedExtensions()`), after its first pass of loads, as the profile starts while it loads none, or before Arch's links let more extensions reach a native app, the adapter switches off, as soon as Chromium lists it, every extension that the app has not loaded in this run; the app loads its enabled ones again each run. Chromium switches an extension off only once the profile's extensions have loaded, after the call that asked for it returned, so `waitForUnloads()` reads Chromium's list until it shows what the app stopped as off. Everything runs on the main thread, CEF's UI thread: the asynchronous calls move there first.
 final class ChromiumExtensions: NSObject, EngineExtensions, @unchecked Sendable {
     weak var delegate: (any EngineExtensionsDelegate)?
     private unowned let context: ChromiumBrowserContext
     private var requestContext: ARCHCEFRequestContext { context.requestContext }
+    /// Whether the profile is an off-the-record profile whose extensions come from a Persona's profile.
+    private var isOffTheRecord: Bool { context.isOffTheRecord }
     /// What the app loaded in this run, by identifier.
     private var loaded: [String: EngineExtension] = [:]
     /// The extensions whose load has not finished, which Chromium may list before the load ends.
@@ -37,6 +39,7 @@ final class ChromiumExtensions: NSObject, EngineExtensions, @unchecked Sendable 
     }
 
     func stopUnloadedExtensions() {
+        guard !isOffTheRecord else { return }
         stopsUnloaded = true
         switchOffUnloadedExtensions()
     }
@@ -49,6 +52,15 @@ final class ChromiumExtensions: NSObject, EngineExtensions, @unchecked Sendable 
 
     /// Loads the package unpacked from its folder, whose manifest's `key` gives the extension the app's identifier, then switches it on and sets where its host permissions apply (`siteGrant(for:)`): on every site its manifest asks for when the user granted them all, or else on the granted sites, while the others wait for a click, which leaves the user to allow the extension there. Chromium grants the API permissions the manifest asks for, which are those the app's install grants.
     func load(_ extension: EngineExtension) async throws {
+        if isOffTheRecord {
+            return await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async {
+                    self.loaded[`extension`.id] = `extension`
+                    self.actionCache.removeAll()
+                    continuation.resume()
+                }
+            }
+        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             DispatchQueue.main.async { self.startLoading(`extension`) { continuation.resume(with: $0) } }
         }
@@ -125,12 +137,14 @@ final class ChromiumExtensions: NSObject, EngineExtensions, @unchecked Sendable 
     func unload(_ id: String) {
         loaded[id] = nil
         actionCache.removeAll()
+        guard !isOffTheRecord else { return }
         stopping.insert(id)
         requestContext.setExtension(id, enabled: false)
     }
 
     /// Reads Chromium's list, which it gives once the profile's extensions have loaded, every 20 milliseconds until it shows as running none of the extensions that `unload(_:)` switched off and, from the first `stopUnloadedExtensions()` on, none that the app has not loaded or is not loading. Chromium applies a switch-off soon after its first answer, also one that waits for a reload without file access; one that it has not applied within five seconds of that answer, as for an extension that a policy keeps on, it does not apply, and the wait ends without it.
     func waitForUnloads() async {
+        guard !isOffTheRecord else { return }
         var firstAnswer: ContinuousClock.Instant?
         while await !unloadsApplied() {
             let now = ContinuousClock.now
@@ -158,6 +172,7 @@ final class ChromiumExtensions: NSObject, EngineExtensions, @unchecked Sendable 
 
     /// Uninstalls the extension from the profile, which deletes its storage.
     func removeData(of id: String) async {
+        guard !isOffTheRecord else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             DispatchQueue.main.async {
                 self.loadedInRun.remove(id)
@@ -165,6 +180,12 @@ final class ChromiumExtensions: NSObject, EngineExtensions, @unchecked Sendable 
                 continuation.resume()
             }
         }
+    }
+
+    /// Allows or stops the extension in this profile's off-the-record profiles, such as private windows opened from the Persona. Chromium keeps the choice in the profile and reloads the extension only when the choice changes. In an off-the-record profile, the call changes nothing.
+    func setAllowsPrivateWindows(_ isAllowed: Bool, for id: String) {
+        guard !isOffTheRecord else { return }
+        requestContext.setExtension(id, incognitoEnabled: isAllowed)
     }
 
     /// Notes the names of the extensions that Chromium lists and, once `stopUnloadedExtensions()` has been called, switches off each one that Chromium runs and the app has not loaded or is not loading.

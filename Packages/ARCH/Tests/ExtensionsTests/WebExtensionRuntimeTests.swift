@@ -58,6 +58,29 @@ struct WebExtensionRuntimeTests {
         #expect(engine.loaded[sampleID]?.sites == [] && engine.loaded[sampleID]?.permissions == ["storage"])
     }
 
+    /// After loading and whenever the user changes Allow in Private Windows, the Persona's runtime tells the engine whether each loaded extension also runs in the Persona's private windows. Chromium runs those extensions from the Persona's profile.
+    @Test func tellsTheEngineWhichExtensionsRunInPrivateWindows() async throws {
+        let installed = try await installLoaded(from: sampleExtensionFolder)
+        #expect(await eventually { engine.allowsPrivateWindows[sampleID] == false })
+        manager.setAllowsPrivateWindows(true, for: installed.id)
+        #expect(await eventually { engine.allowsPrivateWindows[sampleID] == true })
+        manager.setAllowsPrivateWindows(false, for: installed.id)
+        #expect(await eventually { engine.allowsPrivateWindows[sampleID] == false })
+    }
+
+    /// The choice reaches the engine for an extension that is switched off too, so that it holds when the extension comes back, and a profile that starts gets every installed extension's choice at once, before any pass of loads, so that a choice the profile kept from an earlier launch runs nothing in private windows meanwhile.
+    @Test func tellsTheEngineTheChoiceForSwitchedOffExtensionsAndAsAProfileStarts() async throws {
+        let installed = try await manager.installEverything(from: sampleExtensionFolder, isEnabled: false)
+        manager.setAllowsPrivateWindows(true, for: installed.id)
+        #expect(await eventually { engine.allowsPrivateWindows[sampleID] == true })
+        #expect(engine.loaded[sampleID] == nil)
+        manager.setAllowsPrivateWindows(false, for: installed.id)
+        #expect(await eventually { engine.allowsPrivateWindows[sampleID] == false })
+        let started = RecordingEngine()
+        runtime.profileDidStart(with: started, of: .chromium)
+        #expect(started.allowsPrivateWindows == [sampleID: false] && started.loaded.isEmpty)
+    }
+
     @Test func followsSwitchingOffUpdatesAndRemoval() async throws {
         let installed = try await manager.installEverything(from: sampleExtensionFolder)
         #expect(await eventually { engine.loaded[sampleID] != nil })

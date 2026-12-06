@@ -84,6 +84,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFCookieSameSite) {
 - (nullable instancetype)initWithCachePath:(NSString *)cachePath;
 /// A fresh independent request context with an empty cache path. All profile data stays in memory until its last browser and context are released. Nil before the runtime initializes.
 + (nullable instancetype)createEphemeralContext NS_SWIFT_NAME(makeEphemeral());
+/// A fresh request context with a new off-the-record profile of `parent`'s profile and an empty cache path. Its cookies, site storage, caches, and permission answers stay in memory and are shared with neither `parent` nor another context. Extensions installed in `parent`'s profile run in its browsers when `parent` allows them off the record (`setExtension(_:incognitoEnabled:)`), using the state they keep in `parent`'s profile. Nil before the runtime initializes or while `parent` has no CEF context.
++ (nullable instancetype)createOffTheRecordContextOf:(ARCHCEFRequestContext *)parent NS_SWIFT_NAME(makeOffTheRecord(of:));
 - (instancetype)init NS_UNAVAILABLE;
 /// Calls `completion` once on the main thread with every stored cookie, or with none when the store cannot be read.
 - (void)visitAllCookies:(void (^)(NSArray<ARCHCEFCookie *> *cookies))completion;
@@ -133,6 +135,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFExtensionPromptKind) {
 /// The folder it loads from.
 @property (nonatomic, readonly, copy) NSString *path;
 @property (nonatomic, readonly) BOOL isEnabled;
+/// Whether the extension runs in this profile's off-the-record profiles (`setExtension(_:incognitoEnabled:)`).
+@property (nonatomic, readonly) BOOL isIncognitoEnabled;
 @end
 
 /// An extension's action as it shows on one tab.
@@ -186,6 +190,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFExtensionPromptKind) {
 - (void)setExtension:(NSString *)identifier enabled:(BOOL)enabled NS_SWIFT_NAME(setExtension(_:enabled:));
 /// Sets where the extension's host permissions, the sites that its manifest's `host_permissions` and content scripts' `matches` ask for, apply. On all sites, Chromium grants them all and does not use `sites`. On a click, it grants those that `sites`, match patterns such as `https://*.example.com/*`, cover, as runtime host permissions that the profile keeps across reloads and launches, and withholds the rest. Each such call replaces the sites that the previous one granted; the sites allowed on a tab or through `permissions.request()` stay, unless they cover every site or the call follows all sites, which revokes them all. A call that repeats the previous one changes nothing and tells the extension of no change.
 - (void)setExtension:(NSString *)identifier siteAccess:(ARCHCEFExtensionSiteAccess)siteAccess sites:(NSArray<NSString *> *)sites NS_SWIFT_NAME(setExtension(_:siteAccess:sites:));
+/// Allows or stops the extension in the off-the-record profiles of this context's profile, such as those from `makeOffTheRecord(of:)`, using the state it keeps in this profile. The profile keeps the choice across launches until the extension is removed; changing the choice reloads an enabled extension. Calls from an off-the-record context change nothing.
+- (void)setExtension:(NSString *)identifier incognitoEnabled:(BOOL)incognitoEnabled NS_SWIFT_NAME(setExtension(_:incognitoEnabled:));
 /// Calls `completion` once on the main thread with the installed extensions, or none once the runtime cannot start.
 - (void)extensionsWithCompletion:(void (^)(NSArray<ARCHCEFExtension *> *extensions))completion NS_SWIFT_NAME(extensions(completion:));
 /// The actions that show on the browser's page, with icons at the window's backing scale.

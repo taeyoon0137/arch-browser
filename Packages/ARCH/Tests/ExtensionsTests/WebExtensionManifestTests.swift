@@ -24,6 +24,14 @@ import Testing
         #expect(manifest.extensionPermissionsSummary == "Use the extension APIs storage")
     }
 
+    /// A manifest whose `incognito` is `not_allowed` keeps Chromium from running the extension in private windows, which Settings and list_plugins then say; `spanning`, `split`, and no field do not.
+    @Test func readsWhetherTheManifestKeepsTheExtensionOutOfPrivateWindows() throws {
+        #expect(try read(["manifest.json": manifest + #", "incognito": "not_allowed"}"#], named: "refuses").refusesPrivateWindows)
+        #expect(try !read(["manifest.json": manifest + #", "incognito": "spanning"}"#], named: "spanning").refusesPrivateWindows)
+        #expect(try !read(["manifest.json": manifest + #", "incognito": "split"}"#], named: "split").refusesPrivateWindows)
+        #expect(try !read(["manifest.json": manifest + "}"], named: "none").refusesPrivateWindows)
+    }
+
     @Test func namesExtensionsAsChromiumDoes() throws {
         // Chromium's identifier of the bytes of "test", whose SHA-256 digest starts with 9f86d081884c7d65.
         #expect(WebExtensionManifest.extensionID(ofBytes: Data("test".utf8)) == "jpignaibiiemhngfjkcpokkamffknabf")

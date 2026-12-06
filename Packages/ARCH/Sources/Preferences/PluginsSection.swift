@@ -514,11 +514,9 @@ private struct PluginSection: View {
                 AccessRow(plugins: plugins, plugin: plugin)
                 UpdateRow(webStore: session.webStore, plugins: plugins, plugin: plugin) { reviewUpdate(plugin.id) }
             }
-            // Off by default. A private window runs the plugin in its own session, with storage that lasts only until the window closes; a web extension runs there on WebKit tabs only.
+            // Off by default. A private window runs the plugin in its own session, with storage that lasts only until the window closes; a web extension runs there on WebKit tabs with its own storage and on Chromium tabs with the Persona's extension storage, unless its manifest keeps it out of private windows, which Chromium follows.
             Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { plugins.privateWindowPlugins.contains(plugin.id) }, set: { plugins.setAllowsPrivateWindows($0, for: plugin.id) }))
-                .help(plugin.kind == .webExtension
-                    ? localized("The extension also runs on WebKit tabs in private sessions opened from this Persona. Its storage lasts until that session closes. Chromium does not provide an isolated private extension runtime.")
-                    : localized("The plugin also runs in private sessions opened from this Persona. It sees only that session's tabs, and its storage lasts until the session closes."))
+                .help(PluginPrivateWindowsHelp.text(kind: plugin.kind, refusedOnChromium: (versions.first { $0.pairEngine == .chromium } ?? plugin).manifest.refusesPrivateWindows))
             if plugin.grant.permissions.contains(.agentBrowse), let agents = session.agents {
                 PluginAgentGrantSettings(agents: agents, session: session, plugin: plugin, personaID: personaID)
             }
@@ -1003,7 +1001,7 @@ private struct JoinSheet: View {
 
 /// Where the plugin came from, as its footer or row says it.
 private func origin(of plugin: InstalledPlugin) -> String {
-    let date = plugin.installedAt?.formatted(date: .abbreviated, time: .omitted)
+    let date = plugin.installedAt.map { AppLocale.string(from: $0, date: .abbreviated, time: .omitted) }
     switch plugin.origin {
     case .bundled:
         return localized("built into Arch")
@@ -1154,5 +1152,19 @@ private struct SkipQueuedRow: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
         }
+    }
+}
+
+/// The help of Allow in Private Windows in a plugin's section.
+enum PluginPrivateWindowsHelp {
+    /// Where the plugin runs in private sessions and where its storage lives. A web extension whose manifest sets `incognito` to `not_allowed` (`refusedOnChromium`) does not run on Chromium's private tabs, as Chromium follows that field.
+    static func text(kind: PluginKind, refusedOnChromium: Bool) -> String {
+        guard kind == .webExtension else {
+            return localized("The plugin also runs in private sessions opened from this Persona. It sees only that session's tabs, and its storage lasts until the session closes.")
+        }
+        guard !refusedOnChromium else {
+            return localized("The extension also runs on WebKit tabs in private sessions opened from this Persona, where its storage lasts until that session closes. Its manifest keeps it out of Chromium's private tabs.")
+        }
+        return localized("The extension also runs in private sessions opened from this Persona. On WebKit tabs, its storage lasts until that session closes. On Chromium tabs, it shares this Persona's extension storage.")
     }
 }

@@ -38,7 +38,7 @@ struct WebExtensionManifest {
             id: Self.pluginID(of: extensionID), name: name, version: version, summary: summary.isEmpty ? localized("A web extension.") : summary,
             permissions: Set(requested.compactMap { Self.mappedPermissions[$0] }), sites: Self.sites(in: fields),
             extensionPermissions: requested.filter { Self.mappedPermissions[$0] == nil }, contributions: PluginContributions(commands: commands),
-            author: Self.author(in: fields), homepage: Self.homepage(in: fields)
+            author: Self.author(in: fields), homepage: Self.homepage(in: fields), refusesPrivateWindows: fields["incognito"] as? String == "not_allowed"
         )
     }
 

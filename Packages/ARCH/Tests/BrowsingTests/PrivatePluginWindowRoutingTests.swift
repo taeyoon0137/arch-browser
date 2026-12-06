@@ -88,17 +88,22 @@ import Testing
         }
     }
 
-    /// A web extension runs in the private tabs of the engines it runs on whose in-memory profile runs extensions, WebKit's alone, and Arch's own plugins in both engines' private tabs.
+    /// A web extension runs in the private tabs of the engines it runs on whose in-memory profile runs extensions, WebKit's and Chromium's, and Arch's own plugins in both engines' private tabs.
     @Test func privateWindowEnginesFollowEachEnginesPrivateExtensionRuntime() {
-        #expect(BrowserSession.privateExtensionEngineKinds == [.webKit])
-        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.webKit, .chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == ["webKit"])
-        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == [])
-        // Before WebKit answered whether it runs the package, the engines are not known, not none.
+        #expect(BrowserSession.privateExtensionEngineKinds == [.webKit, .chromium])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.webKit, .chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == ["webKit", "chromium"])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == ["chromium"])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.webKit], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium]) == ["webKit"])
+        // Before any engine answered whether it runs the package, the engines are not known, not none.
         #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [], answeredBy: [], runtimes: [.webKit, .chromium]) == nil)
-        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.webKit, .chromium]) == nil)
-        // Without WebKit's extension runtime, as before macOS 15.4 or when WebKit did not start, WebKit never answers: no private tab runs it, not still checking.
-        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.chromium]) == [])
+        // One engine's answer names the engines that run it so far.
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.webKit, .chromium]) == ["chromium"])
+        // Without WebKit's extension runtime, as before macOS 15.4 or when WebKit did not start, Chromium's private tabs still run it.
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.chromium]) == ["chromium"])
         #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [], answeredBy: [], runtimes: []) == [])
+        // A manifest that sets incognito to not_allowed keeps it out of Chromium's private tabs, which Chromium follows.
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.webKit, .chromium], answeredBy: [.webKit, .chromium], runtimes: [.webKit, .chromium], refusedOnChromium: true) == ["webKit"])
+        #expect(BrowserAgentHost.privateWindowEngines(of: .webExtension, runningOn: [.chromium], answeredBy: [.chromium], runtimes: [.chromium], refusedOnChromium: true) == [])
         #expect(BrowserAgentHost.privateWindowEngines(of: .script, runningOn: [], answeredBy: [], runtimes: []) == ["webKit", "chromium"])
         #expect(BrowserAgentHost.privateWindowEngines(of: .builtIn, runningOn: [], answeredBy: [], runtimes: []) == ["webKit", "chromium"])
     }

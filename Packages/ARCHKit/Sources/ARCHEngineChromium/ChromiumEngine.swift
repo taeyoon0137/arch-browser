@@ -187,12 +187,31 @@ public final class ChromiumApplication: EngineApplication {
         _ = context.extensions
         completion(.success(context))
     }
-    /// Never with extensions, also for `createEphemeralBrowserContext(runsExtensions:completion:)`, whose default lands here: CEF makes a request context with an empty cache path as an off-the-record profile of the primary user profile, not of a Persona's (`ChromeBrowserContext::ProfileCreated`), Chromium's extension registry of such a profile is the original profile's (`ExtensionRegistryFactory`, redirected in incognito), an extension runs there only with the original profile's incognito pref (`extensions::util::IsIncognitoEnabled`), and `CefExtensionRuntime` (`cef_extension_runtime.h`) has no call that sets that pref, while its `LoadUnpacked` keeps the extension loading in the original profile at later launches (`docs/plugins.md`, Private windows).
+    /// The profile whose off-the-record profiles private windows get when no Persona's profile is their parent (`createEphemeralBrowserContext(completion:)`): `Private` under the root cache path, made at first use, into which Arch loads no extension. Chromium runs a parent's extensions that it allows off the record in its off-the-record profiles, so no Persona's profile can be that parent, and a request context with an empty cache path is an off-the-record profile of the primary user profile, the default Persona's (`ChromeBrowserContext::ProfileCreated`). Its tabs browse only in their off-the-record profiles, so it keeps no browsing data.
+    private var extensionFreeParent: ARCHCEFRequestContext?
+
+    /// Never with extensions, and never with a Persona's: an off-the-record profile of the extension-free parent (`extensionFreeParent`), kept in memory like a profile with an empty cache path. Fails when that profile does not open.
     public func createEphemeralBrowserContext(completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
-        guard let requestContext = ARCHCEFRequestContext.makeEphemeral() else {
+        if extensionFreeParent == nil {
+            extensionFreeParent = ARCHCEFRequestContext(cachePath: configuration.chromiumRootCache.appendingPathComponent(Self.extensionFreeProfileName).path)
+        }
+        guard let parent = extensionFreeParent, let requestContext = ARCHCEFRequestContext.makeOffTheRecord(of: parent) else {
             return completion(.failure(EngineBrowserContextError.ephemeralStorageUnavailable))
         }
         let context = ChromiumBrowserContext(requestContext: requestContext, allowsExtensions: false)
+        context.application = self
+        completion(.success(context))
+    }
+    /// The folder of `extensionFreeParent` under the root cache path.
+    static let extensionFreeProfileName = "Private"
+
+    /// With `runsExtensions` and the originating Persona's profile, creates a new off-the-record profile of that profile (`ARCHCEFRequestContext.makeOffTheRecord(of:)`, Arch's engine change VI.12), kept in memory like a profile with an empty cache path. Chromium keeps every extension service of an off-the-record profile in the original profile. The Persona's allowed extensions (`ChromiumExtensions.setAllowsPrivateWindows(_:for:)`) therefore run on private tabs with the Persona's extension state (`docs/plugins.md`, Private windows); the private profile's extensions object loads nothing of its own. Otherwise behaves as `createEphemeralBrowserContext(completion:)`, whose profile runs no Persona's extensions.
+    public func createEphemeralBrowserContext(runsExtensions: Bool, of origin: (any EngineBrowserContext)?, completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
+        guard runsExtensions, let origin = origin as? ChromiumBrowserContext else { return createEphemeralBrowserContext(completion: completion) }
+        guard let requestContext = ARCHCEFRequestContext.makeOffTheRecord(of: origin.requestContext) else {
+            return completion(.failure(EngineBrowserContextError.ephemeralStorageUnavailable))
+        }
+        let context = ChromiumBrowserContext(requestContext: requestContext, isOffTheRecord: true)
         context.application = self
         completion(.success(context))
     }
@@ -218,11 +237,14 @@ public final class ChromiumBrowserContext: NSObject, EngineBrowserContext, ARCHC
     let chromiumDownloads = ChromiumDownloads()
     let requestContext: ARCHCEFRequestContext
     private let allowsExtensions: Bool
+    /// Whether this is an off-the-record profile of a Persona's profile, running extensions from that profile (`ChromiumApplication.createEphemeralBrowserContext(runsExtensions:of:completion:)`).
+    let isOffTheRecord: Bool
 
     /// The context hears the requests of the profile's service workers. A request context that two contexts share, as the global one would be, reaches the one made last.
-    init(requestContext: ARCHCEFRequestContext, allowsExtensions: Bool = true) {
+    init(requestContext: ARCHCEFRequestContext, allowsExtensions: Bool = true, isOffTheRecord: Bool = false) {
         self.requestContext = requestContext
         self.allowsExtensions = allowsExtensions
+        self.isOffTheRecord = isOffTheRecord
         super.init()
         requestContext.delegate = self
     }

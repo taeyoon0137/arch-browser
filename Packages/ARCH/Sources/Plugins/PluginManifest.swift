@@ -60,10 +60,12 @@ public struct PluginManifest: Hashable, Sendable {
     public var author: String?
     /// A web extension's `homepage_url` without its scheme, a leading `www.`, and a trailing `/`, lowercased, so that two projects on one hosting site differ. Nil for other kinds and without the field.
     public var homepage: String?
+    /// Whether a web extension's manifest sets `incognito` to `not_allowed`, which keeps Chromium from running it off the record, as in Chromium's private tabs, whatever Allow in Private Windows says. WebKit does not read the key and runs such an extension in its private tabs once it is allowed there. False for other kinds and without the field.
+    public var refusesPrivateWindows: Bool
 
     public init(id: PluginID, name: String, version: String, summary: String, permissions: Set<PluginPermission> = [], aiDataKinds: Set<AIDataKind> = [], network: [PluginNetworkHost] = [], settingsPage: String? = nil,
                 sites: [MatchPattern] = [], siteAccess: SiteAccess = .listedSites, extensionPermissions: [String] = [], contributions: PluginContributions,
-                events: Set<BrowserEventKind> = [], receivesSettingChanges: Bool = false, author: String? = nil, homepage: String? = nil, source: URL? = nil) {
+                events: Set<BrowserEventKind> = [], receivesSettingChanges: Bool = false, author: String? = nil, homepage: String? = nil, refusesPrivateWindows: Bool = false, source: URL? = nil) {
         self.id = id
         self.name = name
         self.version = version
@@ -81,19 +83,20 @@ public struct PluginManifest: Hashable, Sendable {
         self.receivesSettingChanges = receivesSettingChanges
         self.author = author
         self.homepage = homepage
+        self.refusesPrivateWindows = refusesPrivateWindows
     }
 
     /// The data kinds that AI requests carry as the sentence that the install sheet and Settings show after the `ai` permission's, such as "Send the text of pages and selected text to the AI models you connected", or nil without any.
     public var aiDataSummary: String? {
         let listed = AIDataKind.allCases.filter(aiDataKinds.contains).map(\.sentenceName)
         guard !listed.isEmpty else { return nil }
-        return localized("Send \(ListFormatter.localizedString(byJoining: listed)) to the AI models you connected")
+        return localized("Send \(AppLocale.list(listed)) to the AI models you connected")
     }
 
     /// The extension permissions as the sentence that the install sheet and Settings show, or nil without any.
     public var extensionPermissionsSummary: String? {
         guard !extensionPermissions.isEmpty else { return nil }
-        return localized("Use the extension APIs \(ListFormatter.localizedString(byJoining: extensionPermissions))")
+        return localized("Use the extension APIs \(AppLocale.list(extensionPermissions))")
     }
 }
 

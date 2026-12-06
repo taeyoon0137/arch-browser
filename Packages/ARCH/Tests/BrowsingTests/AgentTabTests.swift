@@ -1005,8 +1005,8 @@ final class SessionTestEngine: Engine, EngineApplication {
     var ephemeralStorageUnavailable = false
     init(kind: EngineKind = .webKit) { self.kind = kind }
     var engineKind: EngineKind { kind }
-    let capabilities: Set<EngineCapability> = []
-    let extensionRuntimeVersion: String? = nil
+    var capabilities: Set<EngineCapability> = []
+    var extensionRuntimeVersion: String?
     weak var delegate: (any EngineApplicationDelegate)?
     func makeApplication(configuration: EngineApplicationConfiguration) throws -> any EngineApplication { self }
     func removeStoredData(forStorage identifier: UUID, configuration: EngineApplicationConfiguration, completion: @escaping (Bool) -> Void) { completion(true) }
@@ -1015,7 +1015,9 @@ final class SessionTestEngine: Engine, EngineApplication {
         if let unavailableStorageID, unavailableStorageID == storageIdentifier {
             completion(.failure(CocoaError(.fileReadUnknown)))
         } else {
-            completion(.success(Context()))
+            let context = Context()
+            personaContexts.append(context)
+            completion(.success(context))
         }
     }
     var ephemeralContextCount = 0
@@ -1026,6 +1028,14 @@ final class SessionTestEngine: Engine, EngineApplication {
         } else {
             completion(.success(Context()))
         }
+    }
+    /// For each private profile asked for with `runsExtensions`, the identity of the originating Persona's profile it was asked to be made of, or nil for none.
+    private(set) var privateProfileOrigins: [ObjectIdentifier?] = []
+    /// The profiles that `createBrowserContext` made, in order.
+    private(set) var personaContexts: [any EngineBrowserContext] = []
+    func createEphemeralBrowserContext(runsExtensions: Bool, of origin: (any EngineBrowserContext)?, completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
+        privateProfileOrigins.append(origin.map { ObjectIdentifier($0) })
+        createEphemeralBrowserContext(completion: completion)
     }
     var readCookies: (@escaping ([EngineCookie]) -> Void) -> Void = { $0([]) }
     /// Counts the times a browser of this engine emptied its HTTP cache.

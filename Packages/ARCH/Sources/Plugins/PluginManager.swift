@@ -514,6 +514,7 @@ public final class PluginManager: ObservableObject {
 
     /// Tells each runtime the installed plugins of its kind, on or off, so that it runs the enabled ones; none while it cannot run them on this Mac.
     private func runEnabledPlugins() {
+        tellRuntimesPrivateWindowPlugins()
         for (kind, runtime) in runtimes {
             runtime.run(plugins.filter { $0.kind == kind && $0.unavailability == nil })
         }
@@ -603,10 +604,17 @@ public final class PluginManager: ObservableObject {
         }
         guard next != privateWindowPlugins else { return }
         privateWindowPlugins = next
+        tellRuntimesPrivateWindowPlugins()
         for member in members {
             recordChoice(plugins.first { $0.id == member }?.isEnabled ?? false, for: member)
         }
         saveList()
+    }
+
+    /// Tells the Persona's runtimes which plugins are allowed in private windows (`PluginRuntime.allowPrivateWindows(_:)`). A private window's copy sends no update: its runtimes run the session's own copies.
+    private func tellRuntimesPrivateWindowPlugins() {
+        guard !isPrivateWindowCopy else { return }
+        for runtime in runtimes.values { runtime.allowPrivateWindows(privateWindowPlugins) }
     }
 
     /// Choices, pairs, dismissals, removals, and the engines' answers are few and rare, so each writes the file at once. A write that fails, as on a full disk, keeps the change for the run and says why in `listWriteFailure`, since Settings and the runtimes make these changes without waiting for an answer.
