@@ -347,10 +347,10 @@ extension AIFeature {
 }
 
 extension AgentRunGrant {
-    /// A run uses the client's available tools, selected mode, page access, record range, and daily run allowance.
+    /// A run may offer every tool a grant can hold at any level and scope, with page access, any record level, and the grant's daily run allowance. The grant as it is at each call, found by its id, decides that call, so the user's change to its level or scopes applies to the run's next call, raising as well as lowering.
     @MainActor
     public static func forClient(_ grant: AgentGrant) -> AgentRunGrant {
-        AgentRunGrant(tools: Set(AgentToolHost.tools(for: grant.level, scopes: grant.scopes).map(\.name) + (grant.level == .readOnly ? [] : [AgentToolCatalog.renameTab.name])), tabAccess: .page, minimumRecord: .none, maximumRecord: .session,
+        AgentRunGrant(tools: Set(AgentToolHost.tools(for: .alwaysAllow, scopes: AgentGrantScopes(searchHistory: true)).map(\.name) + [AgentToolCatalog.renameTab.name]), tabAccess: .page, minimumRecord: .none, maximumRecord: .session,
                       runsPerDay: grant.runsPerDay, limits: nil, returnsReply: true)
     }
 }
