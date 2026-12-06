@@ -171,8 +171,8 @@ struct AgentEvent: Equatable {
         case fileChooserAsked(EngineFileChooserRequest.Mode)
         /// The session's mode leaves a page's file chooser to the agent, which answers it with choose_files.
         case fileChooserForAgent(EngineFileChooserRequest.Mode, accepts: [String])
-        /// The user picked in Arch's panel for a page's file chooser: how many items the page received, 0 when the user cancelled, or nil when the chooser ended first. Never a name or a path.
-        case fileChooserEnded(EngineFileChooserRequest.Mode, chosen: Int?)
+        /// A page's file chooser ended: how many items the page received, 0 when the user cancelled, or nil when the chooser ended first. Never a name or a path. `byAgent` when the agent chose with choose_files rather than the user in Arch's panel.
+        case fileChooserEnded(EngineFileChooserRequest.Mode, chosen: Int?, byAgent: Bool = false)
         /// One of the session's watches on the tab fired (`watch_tab`): its id, what happened, and the agent's note.
         case watchFired(id: String, what: String, note: String?)
     }
@@ -192,6 +192,8 @@ struct AgentTabActivity: Equatable {
     /// The address the last page counted, without its fragment.
     var address: URL?
     var stops = 0
+    /// The HTTP sign-ins the tab asked for, which hold its load until the agent or the user answers (P9).
+    var signIns = 0
     var isGone = false
 }
 
@@ -250,6 +252,7 @@ struct AgentTabActivity: Equatable {
             tab.pages += 1
             tab.address = url.map(Self.withoutFragment)
         case .report(.stoppedLoading): tab.stops += 1
+        case .report(.dialogWaiting(.signIn, _, _)), .report(.dialogWaiting(.signInForAgent, _, _)): tab.signIns += 1
         case .report(.closed), .report(.takenOver): tab.isGone = true
         case .report, .decided, .hopStopped, .fileChooserAsked, .fileChooserForAgent, .fileChooserEnded, .watchFired: break
         }

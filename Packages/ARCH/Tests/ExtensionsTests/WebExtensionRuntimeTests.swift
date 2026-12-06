@@ -81,6 +81,36 @@ struct WebExtensionRuntimeTests {
         #expect(started.allowsPrivateWindows == [sampleID: false] && started.loaded.isEmpty)
     }
 
+    /// An engine whose browser context ends while the runtime runs, as a private window's Chromium profile when the window closes, leaves the runtime with what it loaded there: no later pass, change, or window report calls it, the runtime no longer holds it or lists its engine, and the engine that still runs keeps following the extensions.
+    @Test func dropsAnEngineWhoseContextEndedAndCallsItNoMore() async throws {
+        weak var weakEnding: RecordingEngine?
+        do {
+            let ending = RecordingEngine()
+            weakEnding = ending
+            host.engines[.chromium] = ending
+            let installed = try await installLoaded(from: sampleExtensionFolder)
+            #expect(await eventually { ending.loaded[sampleID] != nil })
+            // The context ends during the next pass, while the engine checks the second package.
+            ending.onCheck = { [weak ending] in ending?.hasEnded = true }
+            _ = try await manager.installEverything(from: folder.package("second", [
+                "manifest.json": #"{"manifest_version": 3, "name": "Second", "version": "1"}"#,
+            ]))
+            await runtime.waitForEngines()
+            #expect(ending.hasEnded)
+            let callsDuringThatPass = ending.callsAfterEnd
+            manager.setEnabled(false, for: installed.id)
+            await runtime.waitForEngines()
+            #expect(await eventually { engine.loaded[sampleID] == nil })
+            manager.setAllowsPrivateWindows(true, for: installed.id)
+            await runtime.waitForEngines()
+            runtime.setWindows([], focusedWindowID: nil)
+            #expect(ending.callsAfterEnd == callsDuringThatPass)
+            #expect(Set(runtime.engines.keys) == [.webKit])
+            host.engines[.chromium] = nil
+        }
+        #expect(weakEnding == nil)
+    }
+
     @Test func followsSwitchingOffUpdatesAndRemoval() async throws {
         let installed = try await manager.installEverything(from: sampleExtensionFolder)
         #expect(await eventually { engine.loaded[sampleID] != nil })

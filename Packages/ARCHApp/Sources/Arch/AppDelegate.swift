@@ -126,6 +126,8 @@ import Terminal
     }
 
     private static let launchLog = Logger(subsystem: "xyz.taeyoon.arch", category: "Launch")
+    /// Remote notification registration and receipt, which the release notice and sync share (`docs/updates.md`, Release notice).
+    private static let pushLog = Logger(subsystem: "xyz.taeyoon.arch", category: "Updates")
 
     /// Says why Arch quits in its card, in its own panel since no window can open, and quits once the user closes it.
     private static func quit(afterSessionFailure error: Error) {
@@ -460,9 +462,19 @@ import Terminal
         }
     }
 
-    /// Sync's engine handles its own pushes; a release notice starts an update check.
+    /// Sync's engine handles its own pushes; a release notice starts an update check. The log names only the push's CloudKit subscription.
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        Self.pushLog.notice("Received a remote notification from the subscription \(AppUpdatePush.subscriptionID(userInfo) ?? "(none)", privacy: .public)")
         updates?.handleRemoteNotification(userInfo)
+    }
+
+    /// CloudKit registers the push token with its servers itself; the log records only that a token came, never the token.
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Self.pushLog.notice("Registered for remote notifications: received a device token")
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Self.pushLog.error("Could not register for remote notifications: \(String(describing: error), privacy: .public)")
     }
 
     /// Pages an import has not written yet, visits still on the history store's queue, and the Personas' cookie records go in before the app quits. The agents' socket goes with the app.

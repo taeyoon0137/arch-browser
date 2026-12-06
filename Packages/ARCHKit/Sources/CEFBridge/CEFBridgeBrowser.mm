@@ -327,7 +327,8 @@ private:
                         @"canLoop": @((flags & CM_MEDIAFLAG_CAN_LOOP) != 0),
                         @"canControls": @((flags & CM_MEDIAFLAG_CAN_TOGGLE_CONTROLS) != 0),
                         @"canPip": @((flags & CM_MEDIAFLAG_CAN_PICTURE_IN_PICTURE) != 0),
-                        @"canSave": @((flags & CM_MEDIAFLAG_CAN_SAVE) != 0), @"error": @((flags & CM_MEDIAFLAG_IN_ERROR) != 0)};
+                        @"canSave": @((flags & CM_MEDIAFLAG_CAN_SAVE) != 0), @"error": @((flags & CM_MEDIAFLAG_IN_ERROR) != 0),
+                        @"muted": @((flags & CM_MEDIAFLAG_MUTED) != 0), @"canMute": @((flags & CM_MEDIAFLAG_HAS_AUDIO) != 0)};
     }
     _selectionText = ToNSString(params->GetSelectionText());
     _isEditable = params->IsEditable();
@@ -2358,6 +2359,54 @@ private:
     });
 }
 
+- (void)readContextMenuSelection:(ARCHCEFContextMenuParams *)values completion:(void (^)(NSString *_Nullable))completion {
+    __block BOOL finished = NO;
+    void (^finish)(NSString *) = ^(NSString *text) {
+        if (finished) { return; }
+        finished = YES;
+        // DevTools replies run inside CEF work. Menu tracking must begin after that work returns.
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
+            if (!values.active) { return; }
+            CefScopedSendingEvent sendingEvent;
+            completion(text.length > 0 ? text : nil);
+        });
+        CFRunLoopWakeUp(CFRunLoopGetMain());
+    };
+    if (!_browser || !values.active) { finish(nil); return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    if (!_devToolsObserver) {
+        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
+    }
+    CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
+    const double zoom = std::pow(1.2, host->GetZoomLevel());
+    if (!std::isfinite(zoom) || zoom <= 0) { finish(nil); return; }
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetInt("x", static_cast<int>(values.mediaHitPoint.x / zoom));
+    params->SetInt("y", static_cast<int>(values.mediaHitPoint.y / zoom));
+    params->SetBool("includeUserAgentShadowDOM", false);
+    observer->Call(host, "DOM.getNodeForLocation", params, ^(NSDictionary *node) {
+        id frame = node[@"frameId"];
+        if (![frame isKindOfClass:NSString.class]) { finish(nil); return; }
+        CefRefPtr<CefDictionaryValue> world = CefDictionaryValue::Create();
+        world->SetString("frameId", [frame UTF8String]);
+        world->SetString("worldName", "ARCHContextMenu");
+        observer->Call(host, "Page.createIsolatedWorld", world, ^(NSDictionary *created) {
+            id context = created[@"executionContextId"];
+            if (![context isKindOfClass:NSNumber.class]) { finish(nil); return; }
+            CefRefPtr<CefDictionaryValue> evaluate = CefDictionaryValue::Create();
+            evaluate->SetString("expression", "String(document.getSelection() ?? '')");
+            evaluate->SetInt("contextId", [context intValue]);
+            evaluate->SetBool("returnByValue", true);
+            observer->Call(host, "Runtime.evaluate", evaluate, ^(NSDictionary *evaluated) {
+                id value = evaluated[@"result"][@"value"];
+                finish([value isKindOfClass:NSString.class] ? value : nil);
+            });
+        });
+    });
+}
+
 - (void)finishContextMenu {
     void (^finish)(void) = _pendingContextMenu;
     _pendingContextMenu = nil;
@@ -2826,6 +2875,29 @@ static CefMouseEvent InputMouseEvent(NSPoint point, uint32_t flags) {
     params->SetString("format", "png");
     params->SetBool("captureBeyondViewport", beyondViewport);
     _devToolsObserver->Capture(host, params, completion);
+}
+
+- (void)setPageScale:(double)scale width:(double)width height:(double)height {
+    if (!_browser || !(scale > 0) || !(width > 0) || !(height > 0)) return;
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    if (!_devToolsObserver) {
+        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
+    }
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetInt("width", static_cast<int>(std::lround(width)));
+    params->SetInt("height", static_cast<int>(std::lround(height)));
+    params->SetDouble("deviceScaleFactor", 0);
+    params->SetBool("mobile", false);
+    params->SetDouble("scale", scale);
+    _devToolsObserver->Call(host, "Emulation.setDeviceMetricsOverride", params, ^(NSDictionary *) {});
+}
+
+- (void)clearPageScaleWithCompletion:(void (^)(void))completion {
+    if (!_browser || !_devToolsObserver) { completion(); return; }
+    _devToolsObserver->Call(_browser->GetHost(), "Emulation.clearDeviceMetricsOverride", CefDictionaryValue::Create(), ^(NSDictionary *) {
+        dispatch_async(dispatch_get_main_queue(), completion);
+    });
 }
 
 // The main frame's ID comes from the frame tree, then `Page.createIsolatedWorld` gives the world's context, which DevTools reuses for the same name, and `Runtime.evaluate` runs there.

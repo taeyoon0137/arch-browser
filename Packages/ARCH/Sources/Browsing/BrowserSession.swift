@@ -43,6 +43,8 @@ final class EngineRuntime {
     }
     public var onShowRemoteTabsChange: ((Bool) -> Void)?
     @Published var collapsedRemoteTabGroupIDs = Set<String>()
+    /// The window over whose page area an outside call's card shows when no window shows the tab it names, or when it names none: the front main window as the card opened (`BrowserAgentHost.showOutsideCard(_:)`, `AgentOutsideCardLayer`).
+    @Published var outsideCardWindowID: UUID?
     public private(set) var needsFullSidebarSync: Bool
     /// The folder that holds every file the session keeps: `session.json`, Chromium's profiles in `Cache/Chromium`, the plugins, the browser import's record, and the files of `history`, `sitePermissions`, and `siteSearch`. WebKit keeps its website data where the system puts it for the app.
     public let userDataDirectory: URL
@@ -167,6 +169,8 @@ final class EngineRuntime {
     }
     /// The prompts that tabs asked for, which a window shows as cards over their tabs' panes.
     let prompts = TabPromptQueue()
+    /// The HTTP sign-ins agents answered, which last for each agent's session at most.
+    let agentSignIns = AgentSignIns()
     /// Set while the app quits. Every prompt ends at once without the user, so that a page's next dialog cannot hold the quit and every engine callback has its answer before the engines shut down. A quit that does not happen, as when a window's own sheet holds it, opens the prompt queue again.
     public var isQuitting = false {
         didSet {
@@ -297,6 +301,7 @@ final class EngineRuntime {
         eventSource.attach(to: self)
         privateEventSource.documentDidChange = eventSource.documentDidChange
         privateEventSource.attach(to: self)
+        agentSignIns.browser = { [weak self] tab in self?.runtime(of: tab)?.browser }
         if removesLiveFolderData || repairsFavoriteRows { scheduleSave() }
     }
 
@@ -554,20 +559,28 @@ final class EngineRuntime {
 
     func showWaitingAgent(_ ownerID: UUID) {
         guard let agents, agents.pendingAttention(for: ownerID) else { return }
-        let session = agents.session(withID: ownerID)
-        if let privateID = session?.privateSessionID {
+        // An outside call's card waits on the tab or window it concerns, never in the agent panel: that window comes forward.
+        guard let session = agents.session(withID: ownerID) else {
+            guard let card = agents.outsideCards.first(where: { $0.ownerID == ownerID }) else { return }
+            let tab = card.tabID.flatMap { id in allTabs.first { $0.id == id } }
+            let target = tab.flatMap { self.window(showing: $0) } ?? outsideCardWindow
+            if let nsWindow = target?.nsWindow {
+                if nsWindow.isMiniaturized { nsWindow.deminiaturize(nil) }
+                nsWindow.makeKeyAndOrderFront(nil)
+            }
+            return
+        }
+        if let privateID = session.privateSessionID {
             guard let window = windows.first(where: { $0.privateSessionID == privateID && $0.privateOwnerID == nil }) else { return }
             window.showAgentSession(ownerID)
             window.nsWindow?.makeKeyAndOrderFront(nil)
             return
         }
-        let panel: AgentPanelContent = session != nil ? .session(ownerID) : .client(ownerID)
-        let personaID = session?.personaID ?? agents.grants.first { $0.id == ownerID }?.personaID
-        let ownMain = windows.filter { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID }
+        let panel = AgentPanelContent.session(ownerID)
+        let ownMain = windows.filter { $0.kind == .main && !$0.isPrivate && $0.personaID == session.personaID }
         let window = windows.first { !$0.isPrivate && $0.agentPanel == panel } ?? ownMain.first { $0.agentPanel == nil } ?? ownMain.first
             ?? windows.first { !$0.isPrivate && $0.agentPanel == nil } ?? windows.first { !$0.isPrivate } ?? sidebarTarget()
-        let isSession = session != nil
-        if isSession { window.showAgentSession(ownerID) } else { window.showClientPanel(ownerID) }
+        window.showAgentSession(ownerID)
         window.nsWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -663,6 +676,11 @@ final class EngineRuntime {
     /// The window that shows the tab, as its selected tab or a pane of its split view, or nil while no window shows it.
     func window(showing tab: Tab) -> BrowserWindowModel? {
         windows.first { $0.shows(tab) || $0.showsInAgentPanel(tab) }
+    }
+
+    /// The window whose page area shows outside calls' cards that no tab's page shows: the one the last such card opened in, or, once it closed, the first main window that is not private.
+    var outsideCardWindow: BrowserWindowModel? {
+        windows.first { $0.id == outsideCardWindowID } ?? windows.first { $0.kind == .main && !$0.isPrivate }
     }
 
     /// The browser window whose AppKit window is `nsWindow`, or nil for any other window, such as Settings or the developer tools.
@@ -1654,6 +1672,10 @@ final class EngineRuntime {
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id, matching: \.isPageDialog)
         }
+        tab.dismissPromptKinds = { [weak self, weak tab] matching in
+            guard let self, let tab else { return }
+            self.prompts.dismiss(tabID: tab.id, matching: matching)
+        }
         tab.endPasskeyPrompts = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id) { $0 == .passkey }
@@ -1819,6 +1841,7 @@ final class EngineRuntime {
             guard let self, let tab, tab.agentOwnerID == nil else { return nil }
             return self.agents?.actingSession(onUserTab: tab.id)
         }
+        tab.agentSignIns = agentSignIns
         // A tab is an agent's while an agent folder holds it.
         tab.agentOwnerOfFolder = { [weak self] id in self?.folders.first { $0.id == id }?.agentSessionID }
         tab.agentMonitor = agentMonitor

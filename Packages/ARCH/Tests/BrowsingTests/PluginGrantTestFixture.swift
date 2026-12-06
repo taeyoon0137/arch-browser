@@ -77,7 +77,6 @@ import Testing
     func agentDownloads(of ownerID: UUID) -> [AgentDownloadInfo] { [] }
     func appName(forOpening url: URL) -> String? { nil }
     func openExternally(_ url: URL) {}
-    func showAgentPanel(for ownerID: UUID) {}
     func searchHistory(_ query: String, limit: Int, in persona: UUID) async -> [AgentHistoryPage] {
         historySearchPersonas.append(persona)
         return Array((history[persona] ?? []).prefix(limit))

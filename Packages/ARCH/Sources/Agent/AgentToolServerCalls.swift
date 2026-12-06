@@ -23,13 +23,15 @@ extension AgentService {
                                  action: "Use \(name) on \(permission.server)", exactText: permission.input,
                                  createdAt: now, deadline: now.addingTimeInterval(sessionQuestionWindow))
         card.displayAction = AgentCardText.toolServerCall(name: name, server: permission.server)
+        // Read Only refuses the call, Ask Before Acting asks, and the other modes run it.
+        card.modeDecides = AgentModeVerdict.standard
         let answer = await approvals.request(card)
         guard !session.hasEnded, !session.isTakenOver else { return .deny("The session ended before the user answered.") }
         switch answer {
         case .allowForSession:
             session.allowedToolServerTools.insert(permission.tool)
             fallthrough
-        case .allowOnce, .alwaysAllow:
+        case .allowOnce, .alwaysAllow, .notAsked:
             recordToolServerCall(permission, name: name, allowed: true, in: session)
             return .allow
         case .denyAndStop:
@@ -39,6 +41,9 @@ extension AgentService {
         case .timedOut:
             recordToolServerCall(permission, name: name, allowed: false, in: session)
             return .deny("The user did not answer in time, so Arch did not run this tool.")
+        case .refused(let sentence):
+            recordToolServerCall(permission, name: name, allowed: false, in: session)
+            return .deny(sentence)
         default:
             recordToolServerCall(permission, name: name, allowed: false, in: session)
             return .deny("The user denied this tool call in Arch.")

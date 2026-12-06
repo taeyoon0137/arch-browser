@@ -180,6 +180,7 @@ extension AgentToolHost {
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: step.sentence,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = step.shown
+            card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
@@ -373,6 +374,8 @@ extension AgentToolHost {
                                  offers: [.allowForSession, .deny, .denyAndStop, .reply("")], action: action, connectionID: connectionID,
                                  createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = AgentCardText.sidebar(readOnly: client.level == .readOnly, spaces: names)
+        // Act in Agent Tabs and Always Allow use the sidebar without this card. Read Only refuses the waiting call, whose change the card would otherwise let through; a later call that only lists runs.
+        card.modeDecides = AgentModeVerdict.standard
         box.approvalID = card.id
         let answer = await request(card, for: client)
         if answer.allows {

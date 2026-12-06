@@ -500,7 +500,19 @@ extension AgentToolHost {
             guard let command = AgentPageCommand(rawValue: arguments["command"]?.stringValue ?? "") else { return .outcome(Self.error("invalidArguments", "Unknown page command.")) }
             let percent = arguments["zoom_percent"].flatMap(Self.integer)
             if command == .setZoom, percent == nil { return .outcome(Self.error("invalidArguments", "set_zoom needs zoom_percent.")) }
-            return change(.page(tab.id, command, zoomPercent: percent), "Run \(command.rawValue) on \u{201C}\(page)\u{201D}", localized("Run \(command.rawValue) on \u{201C}\(page)\u{201D}"), "Ran \(command.rawValue) on the tab.")
+            let shown = switch command {
+            case .stop: localized("Stop loading \u{201C}\(page)\u{201D}")
+            case .reload: localized("Reload \u{201C}\(page)\u{201D}")
+            case .print: localized("Print \u{201C}\(page)\u{201D}")
+            case .hardReload: localized("Hard reload \u{201C}\(page)\u{201D}")
+            case .emptyCacheAndReload: localized("Empty the cache and reload \u{201C}\(page)\u{201D}")
+            case .zoomIn: localized("Zoom in on \u{201C}\(page)\u{201D}")
+            case .zoomOut: localized("Zoom out on \u{201C}\(page)\u{201D}")
+            case .zoomReset: localized("Reset the zoom of \u{201C}\(page)\u{201D}")
+            case .setZoom: localized("Zoom \u{201C}\(page)\u{201D} to \(percent ?? 100) percent")
+            case .toggleDeveloperTools: localized("Show or hide the developer tools of \u{201C}\(page)\u{201D}")
+            }
+            return change(.page(tab.id, command, zoomPercent: percent), "Run \(command.rawValue) on \u{201C}\(page)\u{201D}", shown, "Ran \(command.rawValue) on the tab.")
         case "save_page":
             let path = (arguments["path"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let expanded = (path as NSString).expandingTildeInPath

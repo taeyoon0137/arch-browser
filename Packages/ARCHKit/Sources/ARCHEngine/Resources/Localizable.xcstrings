@@ -200,6 +200,16 @@
           }
         }
       }
+    },
+    "Copy Subject" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "피사체 복사"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

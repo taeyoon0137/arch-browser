@@ -586,6 +586,16 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
     } completion:completion];
 }
 
+- (void)clearHTTPAuthCredentialsWithCompletion:(void (^)(void))completion {
+    [self whenReady:^{
+        // The callback reports once CEF releases it, after the cache is empty, or at once when the context has no network context to clear.
+        CefRefPtr<CookieFlushCallback> callback = new CookieFlushCallback(completion);
+        if (self->_context) {
+            self->_context->ClearHttpAuthCredentials(callback);
+        }
+    }];
+}
+
 // Runs the commands in a hidden browser of this context once it is ready.
 - (void)runDevToolsCommands:(std::vector<DevToolsCommand> (^)(void))makeCommands completion:(void (^)(void))completion {
     [self whenReady:^{

@@ -121,6 +121,16 @@
         }
       }
     },
+    "Medium" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보통"
+          }
+        }
+      }
+    },
     "Merge Into" : {
       "localizations" : {
         "ko" : {
@@ -267,6 +277,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이전 작업 보기"
+          }
+        }
+      }
+    },
+    "Strong" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "강하게"
+          }
+        }
+      }
+    },
+    "Subtle" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "은은하게"
           }
         }
       }
@@ -2461,6 +2491,16 @@
         }
       }
     },
+    "Expand Page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 확대"
+          }
+        }
+      }
+    },
     "Expanded" : {
       "localizations" : {
         "ko" : {
@@ -4591,6 +4631,16 @@
         }
       }
     },
+    "Return to Agent Panel" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 패널로 돌아가기"
+          }
+        }
+      }
+    },
     "Restore Original Name" : {
       "localizations" : {
         "ko" : {
@@ -6311,26 +6361,6 @@
         }
       }
     },
-    "Save Audio As…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "오디오를 다른 이름으로 저장…"
-          }
-        }
-      }
-    },
-    "Save Video As…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "동영상을 다른 이름으로 저장…"
-          }
-        }
-      }
-    },
     "Enter Full Screen" : {
       "localizations" : {
         "ko" : {
@@ -7697,6 +7727,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "페이지에서 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "Open Link" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "링크 열기"
+          }
+        }
+      }
+    },
+    "Mute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거"
+          }
+        }
+      }
+    },
+    "Hide Controls" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제어기 가리기"
+          }
+        }
+      }
+    },
+    "Enter Picture in Picture" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면 속 화면 시작"
+          }
+        }
+      }
+    },
+    "Open Video in New Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭에서 동영상 열기"
+          }
+        }
+      }
+    },
+    "Open Audio in New Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭에서 오디오 열기"
+          }
+        }
+      }
+    },
+    "Download Video" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동영상 다운로드"
+          }
+        }
+      }
+    },
+    "Download Audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 다운로드"
+          }
+        }
+      }
+    },
+    "Copy Link with Highlight" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하이라이트와 함께 링크 복사"
+          }
+        }
+      }
+    },
+    "Copy Subject" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "피사체 복사"
           }
         }
       }

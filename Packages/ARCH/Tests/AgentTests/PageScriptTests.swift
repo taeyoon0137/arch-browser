@@ -203,6 +203,31 @@ import Testing
         #expect(result.status != .ok && !result.text.contains("hunter2"))
     }
 
+    /// A watch, and with it hand_to_user's done_when check, reads the text of the same-origin frames a snapshot reads, never a field's value, and counts another site's visible frame as unread, so that a text it does not find there is not gone.
+    @Test func aWatchReadsSameOriginFramesAndCountsOtherSitesFramesAsUnread() async throws {
+        let fixture = try await PageFixture()
+        let client = AgentToolClient(grant: fixture.grant)
+        func read() async throws -> AgentWatchPage {
+            guard case .value(let page) = await fixture.toolHost.watchPage(fixture.tabID, handle: "t1", client: client, state: fixture.state) else {
+                throw CocoaError(.featureUnsupported)
+            }
+            return page
+        }
+        let page = try await read()
+        #expect(page.contains("Coupon PIN") && page.contains("Apply"))
+        #expect(!page.text.contains("SAVE10") && !page.text.contains("9999") && !page.text.contains("4111"))
+        #expect(page.hasUnreadFrames)
+        #expect(AgentWatchCondition.textGone("Not on this page").fired(page, previous: nil) == nil)
+        // Without the other site's frame, a text still in a frame is there, and one in no frame is gone.
+        _ = try await fixture.page.evaluate("document.querySelector('iframe[title=Payments]').remove(); 0")
+        let framed = try await read()
+        #expect(!framed.hasUnreadFrames)
+        #expect(AgentWatchCondition.textGone("Apply").fired(framed, previous: nil) == nil)
+        #expect(AgentWatchCondition.textGone("Not on this page").fired(framed, previous: nil) != nil)
+        _ = try await fixture.page.evaluate("document.querySelector('iframe[title=Coupon]').contentDocument.querySelector('button').remove(); 0")
+        #expect(AgentWatchCondition.textGone("Apply").fired(try await read(), previous: nil) != nil)
+    }
+
     @Test func hiddenElementsShadowRootsAndFrames() async throws {
         let fixture = try await PageFixture()
         let lines = await fixture.outline(["reveal": false])

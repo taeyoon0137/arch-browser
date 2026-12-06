@@ -31,34 +31,27 @@ struct PageAreaView: View {
 
     var body: some View {
         let isPageFullscreen = windowModel.isPageFullscreen
-        let isCoveredByPreview = windowModel.preview?.isPresentationReady == true && !windowModel.isPreviewDismissing
-        let shouldReduceMotion = reduceMotion
+        // Peek and the agent panel's expanded page cover the page area alike.
+        let isCoveredByPreview = (windowModel.preview?.isPresentationReady == true && !windowModel.isPreviewDismissing) || windowModel.isAgentPageExpanded
+        let model = windowModel
         panes(isPageFullscreen: isPageFullscreen)
-            // Recede the existing page without changing its native viewport or ownership.
-            .visualEffect { content, geometry in
-                content
-                    .scaleEffect(x: isCoveredByPreview && !shouldReduceMotion ? max(0, geometry.size.width - 18) / max(1, geometry.size.width) : 1,
-                                 y: isCoveredByPreview && !shouldReduceMotion ? max(0, geometry.size.height - 18) / max(1, geometry.size.height) : 1)
-                    .opacity(isCoveredByPreview ? 0.3 : 1)
-            }
-            .animation(reduceMotion ? nil : .spring(response: isCoveredByPreview ? 0.225 : 0.245,
-                                                   dampingFraction: isCoveredByPreview ? 0.895 : 0.865,
-                                                   blendDuration: 0), value: isCoveredByPreview)
-            // A page that changed its view while it receded can keep the receded size, which the engine corrects once the page is back at its own size. The pages are those the page area shows when the animation ends, including a tab selected or opened meanwhile and the page waiting behind it for a swipe.
-            .transaction(value: isCoveredByPreview) { transaction in
-                guard !isCoveredByPreview else { return }
-                let model = windowModel
-                transaction.addAnimationCompletion(criteria: .removed) { [weak model] in
-                    guard let model else { return }
-                    Self.pagesShown(in: model).forEach { $0.webContents.viewDidEndScale() }
-                }
-            }
-            .accessibilityHidden(windowModel.preview != nil)
+            // Recede the existing page without changing its native viewport or ownership. A page that changed its view while it receded can keep the receded size, which the engine corrects once the page is back at its own size. The pages are those the page area shows when the animation ends, including a tab selected or opened meanwhile and the page waiting behind it for a swipe.
+            .modifier(PeekRecede(isCovered: isCoveredByPreview, pagesToRescale: { [weak model] in
+                model.map { Self.pagesShown(in: $0).map(\.webContents) } ?? []
+            }))
+            .accessibilityHidden(windowModel.preview != nil || windowModel.agentPageExpansion != nil)
             // A preview floats over the whole page area, whatever its panes.
             .overlay {
                 if let preview = windowModel.preview {
                     PagePreviewOverlay(preview: preview, prompts: session.prompts)
                         .id(ObjectIdentifier(preview))
+                }
+            }
+            // The agent panel's page, expanded with Peek's interaction, over the same area.
+            .overlay {
+                if let expansion = windowModel.agentPageExpansion, let tab = session.allTabs.first(where: { $0.id == expansion.tabID }) {
+                    AgentPageExpansionOverlay(tab: tab, prompts: session.prompts, session: session)
+                        .id(expansion.tabID)
                 }
             }
             // Agent controls remain above page content, previews, and prompt cards, including in fullscreen.
@@ -71,6 +64,12 @@ struct PageAreaView: View {
                                                isSplit: !isPageFullscreen && windowModel.paneTabs.count > 1)
                         }
                     }
+                }
+            }
+            // An outside call's card shows on the page or window it concerns, over the page area's top trailing corner.
+            .overlay {
+                if let agents = session.agents {
+                    AgentOutsideCardLayer(agents: agents, session: session, paneTabIDs: paneTabs(isPageFullscreen: isPageFullscreen).map(\.id))
                 }
             }
             .padding(isPageFullscreen ? EdgeInsets() : margins)

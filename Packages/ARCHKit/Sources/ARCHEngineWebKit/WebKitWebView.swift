@@ -10,6 +10,8 @@ final class WebKitWebView: WKWebView {
     /// What the script reported for the click that opens the next menu.
     var pendingElement: EngineContextMenuElement?
     var pendingMediaFrame: WKFrameInfo?
+    /// The clicked image's box that the script reported for the next menu.
+    var pendingImageRect: CGRect?
 
     /// Sends a key event that `WebKitInput` made to WebKit. When WebKit hands the key down back to the application, the application drops it (`WebKitEngine.isTrustedInputKey(_:)`), so it reaches neither the app's monitors and menus nor any view.
     func sendKeyEvent(_ event: NSEvent) {
@@ -28,11 +30,12 @@ final class WebKitWebView: WKWebView {
     override func rightMouseDown(with event: NSEvent) {
         pendingElement = nil
         pendingMediaFrame = nil
+        pendingImageRect = nil
         super.rightMouseDown(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { pendingElement = nil; pendingMediaFrame = nil }
+        if event.modifierFlags.contains(.control) { pendingElement = nil; pendingMediaFrame = nil; pendingImageRect = nil }
         super.mouseDown(with: event)
     }
 
@@ -41,11 +44,12 @@ final class WebKitWebView: WKWebView {
         // A modifier click may bypass our DOM event. Keep WebKit's own menu when it did,
         // rather than replacing native media controls with a background menu.
         guard let element = pendingElement else { return }
-        let mediaFrame = pendingMediaFrame
+        let mediaFrame = pendingMediaFrame, imageRect = pendingImageRect
         pendingElement = nil
         pendingMediaFrame = nil
+        pendingImageRect = nil
         guard let contents else { return }
-        contents.prepareContextMenu(menu, for: element, at: contents.view.convert(event.locationInWindow, from: nil), mediaFrame: mediaFrame)
+        contents.prepareContextMenu(menu, for: element, at: contents.view.convert(event.locationInWindow, from: nil), mediaFrame: mediaFrame, imageRect: imageRect)
     }
 
     /// Select All gets its own action, because WebKit's editable menu has none on macOS.

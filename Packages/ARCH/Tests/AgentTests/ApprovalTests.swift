@@ -850,6 +850,38 @@ import Testing
 
     // MARK: Through the service
 
+    /// An outside client's hand_to_user never uses the agent panel: the tab shows in a small window, Agent Panel counting as Small Window, or in the main window, as Settings says, comes forward with the focus, and the card shows on it.
+    @Test func anOutsideHandOffShowsOnTheFocusedTabAndNeverInThePanel() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        harness.host.handsAgentTabs = true
+        harness.prompt.answers = [AgentGrantChoice(persona: .existing(FakeHost.defaultPersona.id), level: .actInAgentTabs, duration: .day)]
+        let client = try TestClient(harness.location)
+        _ = try await client.hello()
+        let opened = try await client.callTool("open_tab", ["url": "https://appleid.example/sign-in"])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        #expect(service.settings.handOffPlace == .smallWindow)
+        var expectedPlaces: [AgentHandOffPlace] = []
+        for (setting, place) in [(AgentHandOffPlace.smallWindow, AgentHandOffPlace.smallWindow), (.agentPanel, .smallWindow), (.mainWindow, .mainWindow)] {
+            service.setHandOffPlace(setting)
+            let shownBefore = harness.host.shownTabIDs.count
+            let call = Task { try await client.callTool("hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in with your account."]) }
+            try await waitUntil { !service.approvals.pending.isEmpty }
+            let card = try #require(service.approvals.pending.first)
+            let tabID = try #require(card.tabID)
+            if place != .mainWindow { expectedPlaces.append(place) }
+            #expect(harness.host.handedTabs.map(\.place) == expectedPlaces, "\(setting)")
+            #expect((harness.host.shownTabIDs.count > shownBefore) == (place == .mainWindow), "\(setting)")
+            #expect(harness.host.focusedTabIDs.last == tabID && harness.host.shownOutsideCards.last == card.id, "\(setting)")
+            #expect(service.isOutsideCall(card) && service.outsideCards.map(\.id) == [card.id], "\(setting)")
+            #expect(await service.approvals.answer(card.id, with: .done("")))
+            #expect(try await call.value.status == .ok)
+        }
+        #expect(harness.host.focusedTabIDs.count == 3 && harness.host.returnedTabIDs.count == 2)
+        #expect(AgentToolHost.handOffPlace(.agentPanel, isOutsideCall: false) == .agentPanel && AgentToolHost.handOffPlace(.agentPanel, isOutsideCall: true) == .smallWindow)
+    }
+
     @Test func stopAllAgentsRevocationTheClientLeavingAndQuitDenyWaitingCards() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
@@ -866,7 +898,8 @@ import Testing
         let waiting = Task { try? await client.callTool("request_approval", ["summary": "Post the comment", "kind": "send"]) }
         try await waitUntil { !service.approvals.pending.isEmpty }
         let first = try #require(service.approvals.pending.first)
-        #expect(harness.host.shownPanels == [grant.id])
+        // The card shows on its tab or window, never in the agent panel, whose client panel only records the client.
+        #expect(harness.host.shownOutsideCards == [first.id] && service.outsideCards.map(\.id) == [first.id])
         #expect(service.panel.owners[grant.id] == AgentPanelOwner(name: "agent in Agent", access: "Ask Before Acting", place: "Default / Home"))
         service.stopAllAgents()
         #expect(service.approvals.outcomes[first.id] == .ended("The user stopped all agents in Arch."))

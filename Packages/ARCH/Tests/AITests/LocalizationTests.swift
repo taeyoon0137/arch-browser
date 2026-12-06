@@ -15,6 +15,8 @@ final class AILocalizationTests: XCTestCase {
         XCTAssertEqual(strings["Fast"], "빠름")
         XCTAssertEqual(strings["The request was cancelled."], "요청이 취소되었습니다.")
         XCTAssertEqual(strings["%@ is limiting requests. Try again after %@."], "%1$@에서 요청을 제한하고 있습니다. %2$@ 이후에 다시 시도하세요.")
+        // The data kind takes its sentence name, not its raw value.
+        XCTAssertEqual(strings["This feature does not declare that it sends %@."], "이 기능은 %@ 전송을 선언하지 않았습니다.")
     }
 }
 

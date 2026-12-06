@@ -98,6 +98,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFCookieSameSite) {
 - (void)clearStorageForOrigins:(NSArray<NSString *> *)origins completion:(void (^)(void))completion NS_SWIFT_NAME(clearStorage(forOrigins:completion:));
 /// Empties this context's HTTP cache, in memory and on disk, for every site, with the DevTools protocol's `Network.clearBrowserCache` in a hidden browser as above. Calls `completion` once on the main thread.
 - (void)clearHTTPCacheWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(clearHTTPCache(completion:));
+/// Forgets every user name and password this context's network context keeps from answered HTTP sign-ins, for every site and proxy, with CEF's `ClearHttpAuthCredentials`. Calls `completion` once on the main thread, also when the context has none.
+- (void)clearHTTPAuthCredentialsWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(clearHTTPAuthCredentials(completion:));
 /// Sets the answer the profile keeps from Chromium's own permission prompt, which it gives without asking again, for `origin` and each of `permissions` that the prompt can ask for. Screen capture never reaches the prompt, so nothing is kept for it.
 - (void)setPermissionSetting:(ARCHCEFPermissionSetting)setting forPermissions:(ARCHCEFPermission)permissions origin:(NSString *)origin;
 /// Forgets the sign-out that the profile recorded for an identity provider of federated sign-in (FedCM) whose origin a cookie of one of `cookieDomains` reaches: a domain with a leading dot reaches the domain and its subdomains, as `.example.com` reaches `https://idp.example.com`, and one without reaches its host alone, as a host-only cookie does, so that the next request asks the provider for its accounts again instead of opening its sign-in page at once. Only the providers that the profile keeps a record for are read; a recorded sign-in, and a provider no domain reaches, stay as they are.
@@ -771,6 +773,10 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)stopFinding;
 /// Renders the current page as PDF data on the system's default paper size. Passes `nil` if printing fails or no browser exists.
 - (void)printToPDFWithCompletion:(void (^)(NSData *_Nullable data))completion;
+/// Draws the page at `scale` of its size for this browser alone, through the DevTools protocol's `Emulation.setDeviceMetricsOverride`: the page lays out in a viewport of `width` by `height` CSS pixels, which the view shows at `scale`, apart from the zoom level that Chromium keeps for the page's host and shares with that host's other pages. The first call attaches a DevTools client, as a capture does. Pass the view's size divided by `scale`, and call again after each change in the view's size.
+- (void)setPageScale:(double)scale width:(double)width height:(double)height NS_SWIFT_NAME(setPageScale(_:width:height:));
+/// Ends `setPageScale:width:height:` through `Emulation.clearDeviceMetricsOverride`, then calls `completion` on the main thread. A capture still running when it ends puts the emulated viewport it found back as it finishes, so end it only once no capture runs.
+- (void)clearPageScaleWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(clearPageScale(completion:));
 /// Captures the page as PNG through the DevTools protocol. `beyondViewport` captures the whole scrollable page. Calls `completion` once on the main thread, with nil when the capture fails, the page's process quits, or the browser closes first. The first capture attaches a DevTools client that stays until the browser closes, so Chromium no longer times out the page's `beforeunload` handlers: once the page hangs, `tryCloseWithCompletion:` may never complete, and `close` still closes it.
 - (void)captureScreenshotBeyondViewport:(BOOL)beyondViewport
                              completion:(void (^)(NSData *_Nullable pngData))completion NS_SWIFT_NAME(captureScreenshot(beyondViewport:completion:));
@@ -791,6 +797,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)performEditCommand:(ARCHCEFEditCommand)command NS_SWIFT_NAME(performEditCommand(_:));
 /// Resolves the clicked media, including an overlay inside its player in the main frame, before showing the menu.
 - (void)prepareContextMenuMedia:(ARCHCEFContextMenuParams *)params hitTestFunction:(NSString *)function completion:(void (^)(void))completion NS_SWIFT_NAME(prepareContextMenuMedia(_:hitTestFunction:completion:));
+/// Reads the selected text of the frame under the click, in its isolated world, for the Services that AppKit adds to the menu, as WebKit's view offers its selection wherever the click is; CEF hands the selection only for a click on it. Calls `completion` once, outside CEF's work, as the menu needs, with the text, or with nil when there is none or after 300 milliseconds.
+- (void)readContextMenuSelection:(ARCHCEFContextMenuParams *)params completion:(void (^)(NSString *_Nullable text))completion NS_SWIFT_NAME(readContextMenuSelection(_:completion:));
 /// Calls a function with the menu's original media node as `this`, in its frame's isolated world with user activation.
 - (void)performContextMenuMediaFunction:(NSString *)function params:(ARCHCEFContextMenuParams *)params NS_SWIFT_NAME(performContextMenuMediaFunction(_:params:));
 /// Reads the bytes of the image the menu opened on, for Copy Image. An `http` or `https` image is requested from the menu's frame (`CefFrame::CreateURLRequest`), with the frame's request context and its cookies, which usually takes the page's copy from the HTTP cache; a `blob` image is read in the clicked frame's isolated world. Calls `completion` once on the main thread with the bytes and their MIME type, or with nil for any other address or a failed read.

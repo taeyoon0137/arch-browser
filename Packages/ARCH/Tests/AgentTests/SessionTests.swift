@@ -462,7 +462,7 @@ import UserNotifications
         #expect(service.approvals.pending.allSatisfy { $0.ownerID == session.id })
         #expect(survivor.deadline.timeIntervalSince(survivor.createdAt) == 600)
         #expect(session.state == .waitingForUser && service.spacesWaitingForUser == [session.spaceID])
-        #expect(harness.host.shownPanels.isEmpty)
+        #expect(harness.host.shownOutsideCards.isEmpty)
 
         try client.connection.send(.notification(method: AgentControlMethod.toolsCancelNotification, params: AgentToolCancel(call: 41).params))
         #expect(try await result(41).code == "cancelled")

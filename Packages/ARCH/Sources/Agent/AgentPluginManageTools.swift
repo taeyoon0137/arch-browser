@@ -285,6 +285,7 @@ extension AgentToolHost {
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = shown
+            card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return .refused(ended) }

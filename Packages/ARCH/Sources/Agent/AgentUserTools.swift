@@ -1,5 +1,5 @@
 // These tools wait for the user (docs/agents.md, Tools; Approval interface).
-// `request_tab`, `ask_user`, `request_approval` (P15), and `hand_to_user` show cards in the agent panel.
+// `request_tab`, `ask_user`, `request_approval` (P15), and `hand_to_user` show cards: an in-app session's in the agent panel, an outside call's on the tab or window it concerns (`AgentOutsideCard`).
 // An outside client's first `rename_tab` of a shared tab asks on a P19 card. Agent-page downloads (P6), file choosers (P7), and external links (P11) also ask on cards.
 // Cards mark the agent's words as its own and warn first when those words name a secret. The user's answers reach the agent unchanged.
 import AgentControl
@@ -21,11 +21,14 @@ extension AgentToolHost {
         // An in-app session picks from the tabs its tab range reaches, of its Persona or of every Persona.
         let candidates = client.session != nil ? sessionUserTabs(client) : userTabs(for: client)
         let choices = candidates.filter { $0.canShareWithAgent }
-        let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requestTab(choices, acting: acting),
+        var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requestTab(choices, acting: acting),
                                  isSensitive: false, offers: [.deny], action: acting ? "Share one of your tabs for the agent to read and act in" : "Share one of your tabs for the agent to read",
                                  agentSays: reason, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+        // As above: Always Allow asks no tab request, so one that waits when the mode is raised there answers as Always Allow does.
+        if client.pluginLevel == nil { card.modeDecides = { $0 == .alwaysAllow ? .skips : .asks } }
         box.approvalID = card.id
         let answer = await request(card, for: client)
+        if answer == .notAsked { return Outcome(result: Self.alwaysAllowTabRequest) }
         guard case .tab(let tabID) = answer else {
             return userEnded(answer, ask: "share a tab", decision: answer == .timedOut ? .timedOut : .denied)
         }
@@ -95,12 +98,19 @@ extension AgentToolHost {
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
                 card.displayAction = AgentCardText.requested(kind, host: tab?.url?.host)
             }
+            let kind = client.kind
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.approvalRequest, client: kind, mode: $0)) }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             let decision = approvalDecision(card)
             switch answer {
             case .allowOnce:
                 let automatic = approvals.wasAutomaticallyApproved(card.id)
+                // A session's or grant's own mode answered the card, as after the user raised it while the card waited, or in Always Allow.
+                if automatic, client.pluginLevel == nil {
+                    return Outcome(result: AgentToolResult(status: .ok, text: "The selected mode approved: \(summary)", structured: ["decision": "approved"]),
+                                   step: "The selected mode approved: \(summary)", shownStep: localized("The selected mode approved: \(summary)"), decision: decision)
+                }
                 let text = automatic ? "The plugin grant approved: \(summary)" : "The user approved: \(summary)"
                 return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["decision": "approved"]),
                                step: automatic ? NSLocalizedString("Approved by the plugin grant", bundle: host.grantLocalizationBundle, comment: "") : "You approved: \(summary)",
@@ -154,8 +164,11 @@ extension AgentToolHost {
         }
         releaseInputCheck(in: tab.id)
         // An agent tab shows where Settings says, a small window of its own or the agent panel, and goes back to its folder however the step ends, a stopped turn among them. A tab of the user's, or an agent tab when Settings says Main Window, shows in the main window, which goes back to the tab and space it showed once the step ends with Done, Cancel, or a done_when condition, unless the user moved elsewhere meanwhile.
-        let putBack = host.handAgentTab(tab.id, to: handOffPlace)
+        // An outside call, which no conversation in the panel holds, never uses the agent panel: Agent Panel counts as Small Window, the default. The window that shows the tab comes forward as the key window with the keyboard focus in the page, and the card shows on that page (`AgentOutsideCard`).
+        let place = Self.handOffPlace(handOffPlace, isOutsideCall: client.inAppSession == nil)
+        let putBack = host.handAgentTab(tab.id, to: place)
         let restore = putBack == nil ? host.showTabRestorably(tab.id) : nil
+        if client.inAppSession == nil { host.focusHandedTab(tab.id) }
         defer { putBack?() }
         // The card also ends as Done once the page meets one of the agent's done_when conditions, read as watch_tab reads it.
         let reached = AgentHandOffReach()
@@ -183,6 +196,11 @@ extension AgentToolHost {
             outcome.site = site
             return outcome
         }
+    }
+
+    /// Where `hand_to_user` shows an agent tab: where Settings says, except that an outside call never uses the agent panel and takes a small window instead.
+    static func handOffPlace(_ setting: AgentHandOffPlace, isOutsideCall: Bool) -> AgentHandOffPlace {
+        isOutsideCall && setting == .agentPanel ? .smallWindow : setting
     }
 
     /// An outside client's or in-app session's `rename_tab` (`docs/hooks.md`, Tools; P19) renames its own agent tab freely. A shared tab needs one P19 card, which is not sensitive, so Allow for This Tab needs no Touch ID. That allowance lasts while the tab stays shared.
@@ -234,6 +252,8 @@ extension AgentToolHost {
             card.displayAction = AgentCardText.rename(named, clears: name.isEmpty, site: site)
             // The page count groups the card with the tab's other cards of its page, as theirs do (`stepCard`). The user's tab reports no pages, so the card is about its document, whose end withdraws it.
             card.documentID = tab.documentID
+            let kind = client.kind
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(client: kind, tab: tabAccess, allowedOnce: false, mode: $0)) }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if answer == .withdrawn {
@@ -265,7 +285,9 @@ extension AgentToolHost {
         acting?.finish(activity)
         let text = name.isEmpty ? "Cleared the suggested name of \(handle)." : "Suggested the name \u{201C}\(name)\u{201D} for \(handle)."
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "name": .string(name), "applied": true]),
-                       site: site, step: name.isEmpty ? "Cleared the name of \(handle)" : "Named \(handle) \u{201C}\(name)\u{201D}", decision: decided)
+                       site: site, step: name.isEmpty ? "Cleared the name of \(handle)" : "Named \(handle) \u{201C}\(name)\u{201D}",
+                       shownStep: name.isEmpty ? localized("Cleared the name of \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}")
+                           : localized("Renamed \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D} to \u{201C}\(name)\u{201D}"), decision: decided)
     }
 
     /// What `request_approval`'s kinds ask for, in the card's sentence.
@@ -277,6 +299,7 @@ extension AgentToolHost {
         case .timedOut: return Outcome(result: AgentToolResult(status: .timeout, code: "notAnswered", text: "The user did not \(ask) in Arch in time."), decision: decision)
         case .withdrawn: return Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The tab closed or left the client before the user answered."), decision: decision)
         case .ended(let reason): return Outcome(result: AgentToolResult(status: .denied, code: "ended", text: "\(reason) The user did not \(ask)."), decision: decision)
+        case .refused(let sentence): return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: sentence), decision: .refused)
         default: return Outcome(result: AgentToolResult(status: .denied, text: "The user chose not to \(ask)."), decision: decision)
         }
     }
@@ -300,6 +323,8 @@ extension AgentToolHost {
                                  offers: [.allowOnce, .allowDownloadsFromSite, .deny], action: "Download \u{201C}\(Self.quoted(name))\u{201D}\(site.map { " from \($0)" } ?? "") in \(handle)",
                                  tabID: tabID, tabHandle: handle, site: site, exactText: url.absoluteString, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = AgentCardText.download(name, site: site, handle: handle)
+        let kind = client?.kind ?? .outside
+        card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.download, client: kind, mode: $0)) }
         let host = host
         approvals.open(card) { answer in
             switch answer {
@@ -342,6 +367,8 @@ extension AgentToolHost {
                                  offers: [.allowOnce, .deny, .denyAndStop, .takeOver], action: "Open a link in \(app) from \(handle)\(site.map { " on \($0)" } ?? "")",
                                  tabID: tabID, tabHandle: handle, site: site, exactText: url.absoluteString, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = AgentCardText.externalApp(app, handle: handle, site: site)
+        let kind = client?.kind ?? .outside
+        card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.externalApp, client: kind, mode: $0)) }
         let host = host
         let stopClient = stopClient
         approvals.open(card) { answer in
@@ -374,11 +401,12 @@ extension AgentToolHost {
             urls.append(URL(fileURLWithPath: expanded))
         }
         let mode = chooser.request.mode
+        let tab = host.tabs(withIDs: [tabID]).first
         let count = chooser.supply(urls)
         state.fileChoosers[tabID] = nil
-        state.record(.fileChooserEnded(mode, chosen: count), tab: tabID)
+        state.record(.fileChooserEnded(mode, chosen: count, byAgent: true), tab: tabID)
         return Outcome(result: AgentToolResult(status: .ok, text: "The page in \(handle) received \(count == 1 ? "1 item" : "\(count) items").", structured: ["tab": .string(handle), "received": .number(Double(count))]),
-                       step: "Choose files in \(handle)")
+                       step: "Choose files in \(handle)", shownStep: localized("Chose files for \u{201C}\(Self.shownPageName(tab?.title ?? "", url: tab?.url))\u{201D}"))
     }
 
     /// answer_sign_in: answers the HTTP sign-in that waits in the agent tab, or in a user's tab an in-app session may act in, where the session's mode accepts dialogs.
@@ -392,7 +420,8 @@ extension AgentToolHost {
         }
         guard let user = arguments["user"]?.stringValue, let password = arguments["password"]?.stringValue else { return Self.error("invalidArguments", "answer_sign_in needs user and password.") }
         guard host.answerSignIn(in: tabID, user: user, password: password) else { return Self.error("noSignIn", "No sign-in waits in \(handle).") }
-        return Outcome(result: AgentToolResult(status: .ok, text: "Answered the sign-in in \(handle).", structured: ["tab": .string(handle)]), step: "Sign in in \(handle)")
+        return Outcome(result: AgentToolResult(status: .ok, text: "Answered the sign-in in \(handle).", structured: ["tab": .string(handle)]), step: "Sign in in \(handle)",
+                       shownStep: localized("Answered the sign-in in \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"))
     }
 
     /// Whether the page's dialogs, HTTP sign-ins, and file choosers in the tab follow the client's mode as in its own agent tabs: its own agent tab, or a user's tab an in-app session may act in, one the user shared with it for acting or in Always Allow one its tab range reaches.
@@ -433,6 +462,14 @@ extension AgentToolHost {
         card.displayAction = AgentCardText.chooser(request.mode, asker: chooser.asker, handle: handle)
         card.exactTextNote = Self.chooserNote(request)
         card.displayExactTextNote = AgentCardText.chooserNote(request, listing: Self.listedChooserTypes, suggestedName: Self.chooserSuggestedName(request))
+        // The chooser follows the mode as when it opens: Read Only refuses it, Ask Before Acting asks, and Act in Agent Tabs and Always Allow leave it to the agent.
+        card.modeDecides = { mode in
+            switch mode {
+            case .readOnly: return .refuses
+            case .askBeforeActing: return .asks
+            case .actInAgentTabs, .alwaysAllow: return .skips
+            }
+        }
         let cardID = card.id
         let host = host
         let stopClient = stopClient
@@ -441,6 +478,11 @@ extension AgentToolHost {
         chooser.didEnd = { [weak approvals] in approvals?.withdraw(cardID) }
         approvals.open(card, onAnswerInWindow: { answer, window in
             let ended = chooser.hasEnded
+            // The mode was raised while the card waited: the chooser waits for the agent's choose_files, as it does when it opens in that mode.
+            if answer == .notAsked, !ended {
+                chooser.didEnd = release
+                return state.record(.fileChooserForAgent(request.mode, accepts: request.acceptedTypes), tab: tabID)
+            }
             guard answer.allows, !ended, let window = window ?? host.windowForSheet() else {
                 if answer == .denyAndStop { stopClient?(ownerID) }
                 chooser.deny()

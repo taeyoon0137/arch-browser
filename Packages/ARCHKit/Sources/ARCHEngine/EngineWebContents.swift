@@ -78,6 +78,10 @@ public protocol EngineWebContents: AnyObject {
     /// Whether a video of the page plays in the system's picture-in-picture window, whose window closes with the page, also while the video is paused or muted. Read when needed; no delegate call reports changes.
     var isInPictureInPicture: Bool { get }
     var zoomFactor: Double { get set }
+    /// A zoom for this page alone while the app shows it in a place smaller than a pane, such as the agent panel, or nil for none. While set, the page lays out and draws at this factor whatever its site's zoom (`zoomFactor`), which keeps its value and applies to no other page through this one; nil gives the page its site's zoom again. An engine without one keeps the site's zoom (the default implementation).
+    var placementZoom: Double? { get set }
+    /// The app no longer shows the page where a placement's zoom may apply again, as when a hand-off that showed it in the agent panel ends: the engine lets go of what it kept to apply `placementZoom`, which it leaves nil. An engine that keeps nothing does nothing (the default implementation).
+    func endPlacementZoom()
 
     var navigationController: any EngineNavigationController { get }
     var mediaSession: any EngineMediaSession { get }
@@ -146,6 +150,11 @@ public extension EngineWebContents {
         readableContent(limit: limit, completion: completion)
     }
     func viewDidEndScale() {}
+    var placementZoom: Double? {
+        get { nil }
+        set {}
+    }
+    func endPlacementZoom() {}
     var canSetAudioMuted: Bool { false }
     var isAudioMuted: Bool { false }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool { false }

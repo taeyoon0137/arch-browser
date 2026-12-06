@@ -79,6 +79,8 @@ public enum EngineContextMenuItem {
     public static let selectAll = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.selectAll")
     /// Copy Image, which puts the clicked image itself on the pasteboard.
     public static let copyImage = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.copyImage")
+    /// Copy Subject (`EngineSubjectMenuItem`), which puts the clicked image's subject on the pasteboard and is on only once VisionKit has found one.
+    public static let copySubject = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.copySubject")
     /// Look Up “…”, which shows the selection's definition at the click. Its title quotes the selection, so it keeps its title, as do the other text items.
     public static let lookUp = NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.lookUp")
     /// Translate “…”, which shows the system's translation of the selection at the click.

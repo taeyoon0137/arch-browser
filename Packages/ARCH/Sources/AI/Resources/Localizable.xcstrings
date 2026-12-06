@@ -41,6 +41,16 @@
         }
       }
     },
+    "%@ could not list its models: %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@에서 모델 목록을 가져오지 못했습니다: %2$@."
+          }
+        }
+      }
+    },
     "%@ could not start (%@)." : {
       "localizations" : {
         "ko" : {
@@ -291,6 +301,16 @@
         }
       }
     },
+    "Claude Code did not return its model catalog." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code가 모델 목록을 돌려주지 않았습니다."
+          }
+        }
+      }
+    },
     "Claude Code ended the turn with %@." : {
       "localizations" : {
         "ko" : {
@@ -357,6 +377,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Codex에서 일회성 실행 지원 여부를 확인할 수 없습니다. 터미널에서 Codex를 업데이트하세요."
+          }
+        }
+      }
+    },
+    "Codex did not return its model catalog." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex가 모델 목록을 돌려주지 않았습니다."
           }
         }
       }
@@ -447,6 +477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "기본 URL은 https를 사용해야 합니다. 이 Mac의 서버는 http도 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "The command-line tool could not be found." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령줄 도구를 찾을 수 없습니다."
           }
         }
       }
@@ -771,12 +811,12 @@
         }
       }
     },
-    "This feature does not declare that it sends %@ data." : {
+    "This feature does not declare that it sends %@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 기능은 %@ 데이터를 보낸다고 선언하지 않았습니다."
+            "value" : "이 기능은 %@ 전송을 선언하지 않았습니다."
           }
         }
       }
@@ -887,6 +927,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "선택한 텍스트"
+          }
+        }
+      }
+    },
+    "the command failed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 실행 실패"
           }
         }
       }

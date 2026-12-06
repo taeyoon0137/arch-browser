@@ -65,9 +65,12 @@ public struct AgentSessionPanel: View {
                         pendingDecision(card)
                     }
                     .layoutPriority(1)
+                    // A card rises above the message field as it comes, and an answered one, as after Done or Cancel on a hand-off, sinks back as it goes; Reduce Motion only fades.
+                    .transition(AgentCardMotion.transition(reduceMotion))
                 }
                 if !session.queuedMessages.isEmpty { queued }
             }
+            .animation(Self.arrival(reduceMotion), value: pendingCards.first?.id)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
             composer
         }
@@ -373,12 +376,12 @@ public struct AgentSessionPanel: View {
         return actions.handedPage?(tabID)
     }
 
-    /// The room a waiting card may take: its share of the panel, or, for a hand-off card that shows its page, all but a readable line of transcript, which the page gives back by shrinking toward its least height.
+    /// The room a waiting card may take: its share of the panel, a larger one for a hand-off card that shows its page, whose page gives room back by shrinking toward its least height. The transcript always keeps the rest, so it is never a sliver whose scroller sits on the card's.
     private func pendingCardHeight(for card: AgentApproval) -> CGFloat {
         let full = max(0, conversationHeight - Self.minimumTranscriptHeight)
-        if handedPage(for: card) != nil { return conversationHeight > 0 ? full : .infinity }
-        guard conversationHeight > 0 else { return AgentPanelMetrics.pendingMinHeight }
-        return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * AgentPanelMetrics.pendingShare), full)
+        let share = handedPage(for: card) != nil ? AgentPanelMetrics.handedPageCardShare : AgentPanelMetrics.pendingShare
+        guard conversationHeight > 0 else { return handedPage(for: card) != nil ? .infinity : AgentPanelMetrics.pendingMinHeight }
+        return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * share), full)
     }
 
     /// How new items arrive: a short spring that settles without a visible bounce, or a plain fade with Reduce Motion.

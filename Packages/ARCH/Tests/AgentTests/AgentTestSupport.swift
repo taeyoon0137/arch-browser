@@ -39,7 +39,9 @@ import Testing
     var userTabIDs: Set<UUID> = []
     var downloads: [UUID: [AgentDownloadInfo]] = [:]
     private(set) var shownTabIDs: [UUID] = []
-    private(set) var shownPanels: [UUID] = []
+    /// The outside calls' cards the host showed on a tab or window, and the tabs `hand_to_user` brought forward with the focus, in order.
+    private(set) var shownOutsideCards: [UUID] = []
+    private(set) var focusedTabIDs: [UUID] = []
     private(set) var openedExternally: [URL] = []
 
     /// The pages the fake engine serves, by address, with their titles and text; any other address loads with an empty title and no text.
@@ -143,6 +145,9 @@ import Testing
         tabs[index].isLoaded = true
     }
 
+    /// The text of each same-origin frame of a page at an address, and its visible frames of other sites, which a watch's frame read finds.
+    var pageFrames: [URL: (texts: [String], unread: Int)] = [:]
+
     func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void) {
         if silentTabIDs.contains(tabID) { pendingReads[tabID] = completion; return }
         guard let tab = tabs.first(where: { $0.id == tabID }), let url = tab.url else { return completion(.failure(EngineReadableContentError.unreadable)) }
@@ -155,6 +160,12 @@ import Testing
         onPageScript?()
         guard !silentTabIDs.contains(tabID) else { return }
         if !pageScriptReplies.isEmpty { return completion(.success(pageScriptReplies.removeFirst())) }
+        // A page without a web view has no frames, unless `pageFrames` names some, as a watch's frame read finds them.
+        if webContents[tabID] == nil, source.contains(#""op":"frameText""#), let url = tabs.first(where: { $0.id == tabID })?.url {
+            let frames = pageFrames[url] ?? (texts: [], unread: 0)
+            let reply: [String: Any] = ["url": url.absoluteString, "frames": frames.texts, "unread": frames.unread]
+            return completion(.success(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self)))
+        }
         guard let contents = webContents[tabID] else { return completion(.failure(EngineReadableContentError.unreadable)) }
         contents.executeJavaScript(source, inWorld: world, completion: completion)
     }
@@ -204,7 +215,9 @@ import Testing
 
     func openExternally(_ url: URL) { openedExternally.append(url) }
 
-    func showAgentPanel(for ownerID: UUID) { shownPanels.append(ownerID) }
+    func showOutsideCard(_ approval: AgentApproval) { shownOutsideCards.append(approval.id) }
+
+    func focusHandedTab(_ tabID: UUID) { focusedTabIDs.append(tabID) }
 
     /// The Personas whose history `searchHistory(_:limit:in:)` was asked for, in order.
     var historySearchPersonas: [UUID] = []

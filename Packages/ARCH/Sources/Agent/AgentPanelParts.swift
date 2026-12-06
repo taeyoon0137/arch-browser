@@ -13,8 +13,15 @@ public enum AgentPanelTitleBar {
     public static let titleFont: Font = .system(size: 13, weight: titleWeight)
 }
 
+/// How a waiting card comes and goes in a session's conversation and an outside client's panel: it rises a little as it fades in and sinks as it fades out, without a scale, since a card can hold a live page whose engine sizes it from its scaled frame. Reduce Motion only fades.
+enum AgentCardMotion {
+    static func transition(_ reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity.combined(with: .offset(y: 8)))
+    }
+}
+
 /// The panel's sizes, as docs/agent-panel-design.md names them.
-enum AgentPanelMetrics {
+public enum AgentPanelMetrics {
     /// The column's horizontal content inset.
     static let inset: CGFloat = 14
     static let titleSize: CGFloat = 13
@@ -34,9 +41,13 @@ enum AgentPanelMetrics {
     /// The share of the panel's height that waiting cards may take; the transcript keeps the rest.
     static let pendingShare: CGFloat = 0.6
     static let pendingMinHeight: CGFloat = 180
+    /// The share a hand-off card that shows its page may take, in the conversation and in an outside client's panel.
+    static let handedPageCardShare: CGFloat = 0.75
     /// The height of the page `hand_to_user` hands to the user in the conversation, a site that scrolls in its own frame, and the least it shrinks to in a short transcript.
     static let handedPageHeight: CGFloat = 400
     static let handedPageMinHeight: CGFloat = 220
+    /// The page zoom of the page `hand_to_user` hands to the user while the panel shows it, the same for every page and site; the expanded page shows at the site's own zoom (`EngineWebContents.placementZoom`). At the default column width the page's block is about 292 by 400 points, which at 100% gives pages a viewport narrower than a phone's. At 0.67 the viewport is about 436 CSS pixels wide: the sign-in forms of large sites fit whole, and 16-pixel body text draws at about 10.7 points. At 0.6 that text is about 9.6 points; at 0.75 and 0.8 the forms are cut off at the block's bottom.
+    public static let handedPageZoom: Double = 0.67
 }
 
 extension AgentResultStatus {

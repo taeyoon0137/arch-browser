@@ -172,8 +172,14 @@ import Foundation
     weak var agentMonitor: (any AgentTabMonitor)?
     /// The session sets this to name the in-app session acting now in this user's tab that may act there, whose mode decides the page's dialogs and sign-ins as in its own agent tabs; nil when none does.
     var actingSessionOwner: (() -> UUID?)?
-    /// The HTTP sign-in that waits for the agent's answer, where the session's mode accepts dialogs.
-    private var agentSignIn: ((URLCredential?) -> Void)?
+    /// The HTTP sign-in that waits for the agent's answer, where the session's mode accepts dialogs: its protection space, the agent whose mode decided it, and the answer.
+    private var agentSignIn: (space: URLProtectionSpace, owner: UUID, answer: (URLCredential?) -> Void)?
+    /// The sign-ins agents answered, which the same agent's later challenges of a space get again. The session sets it.
+    weak var agentSignIns: AgentSignIns?
+    /// The page questions an agent's mode left to the user, which a later mode decides again (`agentModeDidChange(owner:)`), until each ends.
+    private var modeQuestions: [UUID: ModeQuestion] = [:]
+    /// The session sets this callback to end the tab's own prompts of the kinds that match.
+    var dismissPromptKinds: ((@escaping (PromptKind) -> Bool) -> Void)?
     /// Called after the page reports a new icon, which the session stores for its site (`SiteIconStore`).
     var didChangeFavicon: (() -> Void)?
 
@@ -421,7 +427,11 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             commit(url)
             didFinishLoad?()
         }
-        if wasLoading, !isLoading { reportToAgent(.stoppedLoading) }
+        if wasLoading, !isLoading {
+            reportToAgent(.stoppedLoading)
+            // The load that used an agent's sign-in is over, so the profile's engine sends the answer with no other tab's requests.
+            agentSignIns?.loadDidStop(in: self)
+        }
         // Record a page when it finishes loading, when its title is usually known, in the tab's Persona. An agent's tab records none (`docs/agents.md`, agent decision 10), so an agent's pages enter no Persona's suggestions.
         if !isPrivate, !isLoading, !isDownloadOnly, agentOwnerID == nil, let url = webContents.url?.withoutCredentials, url != recordedURL, url.scheme == "http" || url.scheme == "https" {
             recordedURL = url
@@ -469,7 +479,23 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
                 reportToAgent(.permissionGranted(request.types))
                 return completion(true)
             case .ask?:
-                if let requestPermission { return requestPermission(request, completion) }
+                if let requestPermission {
+                    // A later mode decides the waiting request again, as it would on its arrival (`agentModeDidChange(owner:)`).
+                    let (token, answer) = answeredOnce(completion)
+                    awaitMode(token, owner: owner, step: .permissionRequest, kind: .sitePermission, in: webContents) { [weak self] decision in
+                        switch decision {
+                        case .ask: return false
+                        case .allow:
+                            self?.reportToAgent(.permissionGranted(request.types))
+                            answer(true)
+                        default:
+                            self?.reportToAgent(.permissionDenied(request.types))
+                            answer(false)
+                        }
+                        return true
+                    }
+                    return requestPermission(request, answer)
+                }
             default: break
             }
             reportToAgent(.permissionDenied(request.types))
@@ -590,7 +616,19 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             return completion(true)
         }
         reportDialog(.dialogWaiting(.confirm, message: message, frame: frameOrigin), to: owner)
-        showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) { completion(TabPromptContent.confirmResult($0)) }
+        let (token, answer) = answeredOnce(completion)
+        awaitMode(token, owner: owner, kind: .pageConfirm, in: webContents) { [weak self] decision in
+            if Self.refuses(decision) {
+                self?.reportDialog(.dialogDismissed(.confirm, message: message, frame: frameOrigin), to: owner)
+                answer(false)
+                return true
+            }
+            guard decision == .allow else { return false }
+            self?.reportDialog(.dialogAccepted(.confirm, message: message, frame: frameOrigin), to: owner)
+            answer(true)
+            return true
+        }
+        showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) { answer(TabPromptContent.confirmResult($0)) }
     }
 
     /// Shows a page's text prompt under its committed site's identity and reports an agent wait.
@@ -606,8 +644,20 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             return completion(defaultText ?? "")
         }
         reportDialog(.dialogWaiting(.prompt, message: message, frame: frameOrigin), to: owner)
+        let (token, answer) = answeredOnce(completion)
+        awaitMode(token, owner: owner, kind: .pageTextInput, in: webContents) { [weak self] decision in
+            if Self.refuses(decision) {
+                self?.reportDialog(.dialogDismissed(.prompt, message: message, frame: frameOrigin), to: owner)
+                answer(nil)
+                return true
+            }
+            guard decision == .allow else { return false }
+            self?.reportDialog(.dialogAccepted(.prompt, message: message, frame: frameOrigin), to: owner)
+            answer(defaultText ?? "")
+            return true
+        }
         showPrompt(TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) {
-            completion(TabPromptContent.textInputResult($0))
+            answer(TabPromptContent.textInputResult($0))
         }
     }
 
@@ -627,7 +677,20 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         }
         reportDialog(.dialogWaiting(.leavePage, message: ""), to: owner)
         if agentOwnerID == nil, popup == nil { requestSelection?() }
-        showPrompt(TabPromptContent.leavePage(identity: pageIdentity(of: webContents)), in: webContents) { completion(TabPromptContent.leavePageResult($0)) }
+        let (token, answer) = answeredOnce(completion)
+        awaitMode(token, owner: owner, kind: .leavePage, in: webContents) { [weak self] decision in
+            // Read Only and the modes that accept dialogs both leave the page, as on the check's arrival.
+            if Self.refuses(decision) {
+                self?.reportDialog(.dialogDismissed(.leavePage, message: ""), to: owner)
+            } else if decision == .allow {
+                self?.reportDialog(.dialogAccepted(.leavePage, message: ""), to: owner)
+            } else {
+                return false
+            }
+            answer(true)
+            return true
+        }
+        showPrompt(TabPromptContent.leavePage(identity: pageIdentity(of: webContents)), in: webContents) { answer(TabPromptContent.leavePageResult($0)) }
     }
 
     public func webContentsDidCancelDialogs(_ webContents: any EngineWebContents) {
@@ -650,83 +713,134 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: Context menus
 
-    /// Builds the same menu on both engines, in the order of WebKit's own menu: the sections of the items the engine hands (`PageContextMenuSections`) with the tab's own between them: spelling suggestions, Ignore and Learn Spelling, the link, the image, Look Up and Translate, Search with, then editing or Copy, Ask About Selection, the field's text submenus, and Share… (with Speech outside a field), separated by lines. Back, Forward, and Reload show only when none of those apply. The plugins' items follow.
+    /// Builds the same menu on both engines, in the composition, order, titles, and symbols of WebKit's own menu: the sections of the items the engine hands (`PageContextMenuSections`) with the tab's own between them, separated by lines: spelling suggestions; Ignore and Learn Spelling; Open Link, Open Link in New Tab, Open in Peek, Download Linked File, and Copy Link; Open Image in New Tab, Download Image, Copy Image, Copy Subject, and Copy Image Address; the media controls; Copy, Open in New Tab, and Download for the media's address; Look Up and Translate; Search with and Ask About Selection; editing, or Copy and Copy Link with Highlight; the field's text submenus; Share…; and Speech outside a field. Back (when the page can go back), Forward (when it can go forward), and Reload show only when none of those apply. The plugins' items follow.
     public func webContents(_ webContents: any EngineWebContents, willShowContextMenuFor element: EngineContextMenuElement, menu: NSMenu) {
         let handed = PageContextMenuSections(takingItemsOf: menu, for: element)
         var sections = [handed.suggestions, handed.spelling]
         // WebKit puts a link's items before the selection's in a field; outside one, a click on a link or image gets no selection items.
         if let link = element.linkURL {
-            sections.append([newTabItem(localized("Open Link in New Tab"), for: link), peekItem(for: link), downloadItem(localized("Download Linked File"), for: link), EngineActionMenuItem(localized("Copy Link")) { Self.copyToPasteboard(link) }].compactMap { $0 })
+            sections.append([openLinkItem(link), newTabItem(localized("Open Link in New Tab"), PageContextMenuItem.openLinkInNewTab, for: link), peekItem(for: link),
+                             downloadItem(localized("Download Linked File"), PageContextMenuItem.downloadLinkedFile, for: link),
+                             copyItem(localized("Copy Link"), PageContextMenuItem.copyLink, link)].compactMap { $0 })
         }
         if let image = element.imageURL {
-            sections.append([newTabItem(localized("Open Image in New Tab"), for: image), downloadItem(localized("Download Image"), for: image), handed.copyImage, EngineActionMenuItem(localized("Copy Image Address")) { Self.copyToPasteboard(image) }].compactMap { $0 })
+            sections.append([newTabItem(localized("Open Image in New Tab"), PageContextMenuItem.openImageInNewTab, for: image),
+                             downloadItem(localized("Download Image"), PageContextMenuItem.downloadImage, for: image), handed.copyImage, handed.copySubject,
+                             copyItem(localized("Copy Image Address"), PageContextMenuItem.copyImageAddress, image)].compactMap { $0 })
         }
         sections.append(handed.media)
         if let media = element.media, let address = element.mediaURL {
             let video = media.kind == .video
-            var addresses: [NSMenuItem] = []
-            if media.canSave, ["http", "https"].contains(address.scheme?.lowercased() ?? "") {
-                addresses.append(EngineActionMenuItem(video ? localized("Save Video As…") : localized("Save Audio As…")) { [weak self] in
-                    self?.download(address, savingPage: true)
-                })
-            }
-            addresses.append(EngineActionMenuItem(video ? localized("Copy Video Address") : localized("Copy Audio Address")) { Self.copyToPasteboard(address) })
-            sections.append(addresses)
+            sections.append([copyItem(video ? localized("Copy Video Address") : localized("Copy Audio Address"), PageContextMenuItem.copyMediaAddress, address),
+                             newTabItem(video ? localized("Open Video in New Tab") : localized("Open Audio in New Tab"), PageContextMenuItem.openMediaInNewTab, for: address),
+                             media.canSave ? downloadItem(video ? localized("Download Video") : localized("Download Audio"), PageContextMenuItem.downloadMedia, for: address) : nil,
+                            ].compactMap { $0 })
         }
         sections.append(handed.lookUp)
-        if let selection = EngineTextMenuItems.selection(of: element), let searchInNewTab {
-            sections.append([EngineActionMenuItem(localized("Search with \(SearchEngine.current.title)")) { searchInNewTab(selection) }])
+        // The selection's items need a selection for which WebKit's menu offers them: not in a password field, and outside a field not on a link, image, or media.
+        let selection = EngineTextMenuItems.selection(of: element)
+        var search: [NSMenuItem] = []
+        if let selection, let searchInNewTab {
+            search.append(Self.menuItem(localized("Search with \(SearchEngine.current.title)"), PageContextMenuItem.searchWeb) { searchInNewTab(selection) })
         }
-        sections.append(handed.editing)
         // Text in a field is never sent, so the question needs a selection outside one. The question goes out under the page's site, so a selection in a frame inside the page, which can come from another site, gets none.
-        if let selection = element.selectedText, !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !element.isEditable, element.isInMainFrame,
-           let sourceURL = url, let askAboutSelection, PageAssistant.isQuestionAvailable {
+        if let selection, !element.isEditable, element.isInMainFrame, let sourceURL = url, let askAboutSelection, PageAssistant.isQuestionAvailable {
             let sourceDocument = documentID
-            sections.append([EngineActionMenuItem(localized("Ask About Selection\u{2026}")) { [weak self] in
+            search.append(Self.menuItem(localized("Ask About Selection\u{2026}"), PageContextMenuItem.askAboutSelection) { [weak self] in
                 guard self?.documentID == sourceDocument else { return }
                 askAboutSelection(selection, sourceURL)
-            }])
+            })
         }
-        sections += [handed.fieldSubmenus, handed.share]
+        sections.append(search)
+        var editing = handed.editing
+        // A link to the page that scrolls to the selection and marks it (a text fragment), for a selection in the page itself.
+        if let selection, !element.isEditable, element.isInMainFrame, let highlight = Self.linkWithHighlight(to: url, quoting: selection) {
+            editing.append(copyItem(localized("Copy Link with Highlight"), PageContextMenuItem.copyLinkWithHighlight, highlight))
+        }
+        sections += [editing, handed.fieldSubmenus, handed.share, handed.speech]
         if sections.allSatisfy(\.isEmpty) {
-            sections = [[
-                EngineActionMenuItem(localized("Back"), isEnabled: webContents.canGoBack) { [weak self, weak webContents] in
+            // WebKit shows Back and Forward only when the page can go that way.
+            var navigation: [NSMenuItem] = []
+            if webContents.canGoBack {
+                navigation.append(Self.menuItem(localized("Back"), PageContextMenuItem.back) { [weak self, weak webContents] in
                     self?.pendingCause = nil
                     webContents?.navigationController.goBack()
-                },
-                EngineActionMenuItem(localized("Forward"), isEnabled: webContents.canGoForward) { [weak self, weak webContents] in
+                })
+            }
+            if webContents.canGoForward {
+                navigation.append(Self.menuItem(localized("Forward"), PageContextMenuItem.forward) { [weak self, weak webContents] in
                     self?.pendingCause = nil
                     webContents?.navigationController.goForward()
-                },
-                EngineActionMenuItem(localized("Reload")) { [weak self, weak webContents] in
-                    self?.pendingCause = nil
-                    webContents?.navigationController.reload()
-                },
-            ]]
+                })
+            }
+            navigation.append(Self.menuItem(localized("Reload"), PageContextMenuItem.reload) { [weak self, weak webContents] in
+                self?.pendingCause = nil
+                webContents?.navigationController.reload()
+            })
+            sections = [navigation]
         }
         PageContextMenuSections.show(sections, in: menu)
         addPluginMenuItems?(element, menu)
     }
 
-    /// Only web addresses open in a tab; a link for another app offers just Copy Link.
-    private func newTabItem(_ title: String, for url: URL) -> NSMenuItem? {
+    /// The page's address with a text fragment (`#:~:text=`), which both engines scroll to and mark: the whole selection up to ten words, or its first and last five words. Nil for a page that is not on the web.
+    static func linkWithHighlight(to page: URL?, quoting text: String) -> URL? {
+        guard let page, ["http", "https"].contains(page.scheme?.lowercased() ?? ""),
+              var components = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return nil }
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return nil }
+        // The directive's own separators, `-`, `,`, and `&`, are escaped in the text.
+        var allowed = CharacterSet.urlFragmentAllowed
+        allowed.remove(charactersIn: "-,&")
+        func encoded(_ words: [String]) -> String {
+            let text = words.joined(separator: " ")
+            return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
+        }
+        let directive = words.count <= 10 ? encoded(words) : encoded(Array(words.prefix(5))) + "," + encoded(Array(words.suffix(5)))
+        components.fragment = nil
+        guard let address = components.url?.absoluteString else { return nil }
+        return URL(string: address + "#:~:text=" + directive)
+    }
+
+    private static func menuItem(_ title: String, _ identifier: NSUserInterfaceItemIdentifier, handler: @escaping () -> Void) -> NSMenuItem {
+        let item = EngineActionMenuItem(title, handler: handler)
+        item.identifier = identifier
+        return item
+    }
+
+    /// Opens a web link in this tab, as a click on it would.
+    private func openLinkItem(_ url: URL) -> NSMenuItem? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        return EngineActionMenuItem(title) { [weak self] in self?.openURLInNewTab?(url) }
+        return Self.menuItem(localized("Open Link"), PageContextMenuItem.openLink) { [weak self] in
+            guard let self else { return }
+            self.pendingCause = nil
+            self.webContents.navigationController.load(URLRequest(url: url))
+        }
+    }
+
+    /// Only web addresses open in a tab; a link for another app offers just Copy Link.
+    private func newTabItem(_ title: String, _ identifier: NSUserInterfaceItemIdentifier, for url: URL) -> NSMenuItem? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        return Self.menuItem(title, identifier) { [weak self] in self?.openURLInNewTab?(url) }
     }
 
     private func peekItem(for url: URL) -> NSMenuItem? {
         guard !isPrivate, agentOwnerID == nil, previewLink != nil,
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        return EngineActionMenuItem(localized("Open in Peek")) { [weak self] in self?.previewLink?(url) }
+        return Self.menuItem(localized("Open in Peek"), PageContextMenuItem.openInPeek) { [weak self] in self?.previewLink?(url) }
     }
 
-    /// Offers an explicit download for an HTTP link or image in the context menu.
-    private func downloadItem(_ title: String, for url: URL) -> NSMenuItem? {
+    /// Offers an explicit download for an HTTP link, image, or media in the context menu.
+    private func downloadItem(_ title: String, _ identifier: NSUserInterfaceItemIdentifier, for url: URL) -> NSMenuItem? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        return EngineActionMenuItem(title) { [weak self] in
+        return Self.menuItem(title, identifier) { [weak self] in
             self?.renewPageClickForMenuDownload()
             self?.download(url, savingPage: false)
         }
+    }
+
+    private func copyItem(_ title: String, _ identifier: NSUserInterfaceItemIdentifier, _ url: URL) -> NSMenuItem {
+        Self.menuItem(title, identifier) { Self.copyToPasteboard(url) }
     }
 
     /// Downloads the address for the user through the tab's engine. Saving the page asks where to save it, unless `destination` names the file, as an agent's `save_page` does.
@@ -806,22 +920,39 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: HTTP authentication
 
-    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The credential lasts for this session only and is never saved. In an agent's tab, and in a user's tab while an in-app session that may act there acts in it, the agent hears that the question waits (rule P9); where the session's mode accepts dialogs, the agent may answer it with `answer_sign_in` before the user does (`answerAgentSignIn`), and the first answer counts.
+    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The user's answer lasts for this app session only and is never saved. In an agent's tab, and in a user's tab while an in-app session that may act there acts in it, the agent hears that the question waits (rule P9); where the session's mode accepts dialogs, the agent may answer it with `answer_sign_in` before the user does (`answerAgentSignIn`), and the first answer counts. The agent's answer lasts for its session at most (`AgentSignIns`): a later challenge of the same space where the same agent's mode accepts dialogs gets it again without a card, unless the challenge says that an earlier answer failed.
     public func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void) {
         let space = challenge.protectionSpace
-        var isAnswered = false
-        let answerOnce: (URLCredential?) -> Void = { [weak self] credential in
-            guard !isAnswered else { return }
-            isAnswered = true
+        let owner = dialogOwnerID
+        let decision = dialogDecision(of: owner)
+        // A remembered answer counts only while the owner's mode accepts dialogs now.
+        if let owner, decision == .allow, let agentSignIns {
+            if challenge.previousFailureCount > 0 {
+                agentSignIns.forget(space, owner: owner)
+            } else if let credential = agentSignIns.credential(for: space, owner: owner) {
+                agentSignIns.didAnswer(for: owner, in: self)
+                return completion(credential)
+            }
+        }
+        let (token, answerOnce) = answeredOnce { [weak self] (credential: URLCredential?) in
             self?.agentSignIn = nil
             completion(credential)
         }
-        let owner = dialogOwnerID
-        if dialogDecision(of: owner) == .allow {
-            agentSignIn = answerOnce
+        if let owner, decision == .allow {
+            agentSignIn = (space, owner, answerOnce)
             reportDialog(.dialogWaiting(.signInForAgent, message: space.host), to: owner)
         } else {
             reportDialog(.dialogWaiting(.signIn, message: space.host), to: owner)
+        }
+        // The card waits for the user in every mode; a later mode decides only whether the agent may answer it too, as on its arrival.
+        awaitMode(token, owner: owner, kind: .signIn, in: webContents) { [weak self] decision in
+            guard let self, let owner else { return false }
+            let forAgent = decision == .allow
+            if forAgent != (self.agentSignIn != nil) {
+                self.agentSignIn = forAgent ? (space, owner, answerOnce) : nil
+                self.reportDialog(.dialogWaiting(forAgent ? .signInForAgent : .signIn, message: space.host), to: owner)
+            }
+            return false
         }
         let isOwnPage = popup(of: webContents) == nil
         let identity = PromptSiteIdentity.signIn(space, tabURL: pageURL(of: webContents), favicon: isOwnPage ? favicon : nil)
@@ -847,6 +978,12 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             requests.isPasskeyRequestShown = true
             reportDialog(.dialogWaiting(.passkey, message: step.relyingPartyID), to: owner)
         }
+        // Lowered to Read Only, the request is cancelled as on its arrival: the step's card ends, which cancels it. The other modes leave it to the user.
+        awaitMode(UUID(), owner: owner, kind: .passkey, in: webContents) { [weak self] decision in
+            guard Self.refuses(decision) else { return false }
+            self?.reportDialog(.dialogDismissed(.passkey, message: step.relyingPartyID), to: owner)
+            return true
+        }
         showPasskeyStep(step, problem: nil, count: requests.passkeyStepCount, in: webContents, answer: answer)
         return true
     }
@@ -860,6 +997,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     /// Ends the passkey cards of the page that asks: the tab's own, or a popup's on its card.
     private func endPasskeyPrompts(of webContents: any EngineWebContents) {
+        modeQuestions = modeQuestions.filter { $0.value.kind != .passkey }
         if let popup = popup(of: webContents) { return popup.dismissPrompts?({ $0 == .passkey }) ?? () }
         endPasskeyPrompts?()
     }
@@ -917,10 +1055,60 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         }
     }
 
-    /// Answers the waiting HTTP sign-in with the agent's user name and password, for this session only; false when none waits for the agent.
+    // MARK: Mode changes
+
+    /// A page question that an agent's mode left to the user (P8, P9): whose mode decides it, about what, and how it ends under a new decision.
+    private struct ModeQuestion {
+        let owner: UUID
+        let step: AgentPolicyStep
+        let kind: PromptKind
+        /// Ends the question as the decision says, and says whether it ended.
+        let decide: (AgentDecision) -> Bool
+        /// Ends the question's card, once every question has been decided.
+        let dismissCard: () -> Void
+    }
+
+    /// The owner's mode changed (docs/agents.md, Modes): each page question its mode left to the user is decided again as on its arrival. A question the new mode accepts, grants, or refuses ends with that answer and its card goes; one the new mode still leaves to the user waits.
+    func agentModeDidChange(owner: UUID) {
+        var ended: [() -> Void] = []
+        for (id, question) in modeQuestions where question.owner == owner {
+            guard let decision = agentMonitor?.agentTab(self, owner: owner, decides: question.step), question.decide(decision) else { continue }
+            modeQuestions[id] = nil
+            ended.append(question.dismissCard)
+        }
+        // A card's completion that runs as it goes finds its question already answered.
+        ended.forEach { $0() }
+    }
+
+    /// A completion that runs once, the first answer counting, with the token under which a later mode may answer it (`awaitMode`).
+    private func answeredOnce<Value>(_ completion: @escaping (Value) -> Void) -> (UUID, (Value) -> Void) {
+        let token = UUID()
+        var isAnswered = false
+        return (token, { [weak self] value in
+            guard !isAnswered else { return }
+            isAnswered = true
+            self?.modeQuestions[token] = nil
+            completion(value)
+        })
+    }
+
+    /// Keeps the question that `owner`'s mode left to the user, for a later mode to decide; nothing without an owner.
+    private func awaitMode(_ token: UUID, owner: UUID?, step: AgentPolicyStep = .dialog, kind: PromptKind, in webContents: any EngineWebContents, decide: @escaping (AgentDecision) -> Bool) {
+        guard let owner else { return }
+        let page = popup(of: webContents)
+        modeQuestions[token] = ModeQuestion(owner: owner, step: step, kind: kind, decide: decide) { [weak self, weak page] in
+            if let page { return page.dismissPrompts?({ $0 == kind }) ?? () }
+            self?.dismissPromptKinds?({ $0 == kind })
+        }
+    }
+
+    /// Answers the waiting HTTP sign-in with the agent's user name and password, for the agent's session at most (`AgentSignIns`); false when none waits for the agent.
     func answerAgentSignIn(user: String, password: String) -> Bool {
         guard let agentSignIn else { return false }
-        agentSignIn(URLCredential(user: user, password: password, persistence: .forSession))
+        let credential = AgentSignIns.credential(user: user, password: password)
+        agentSignIns?.remember(credential, for: agentSignIn.space, owner: agentSignIn.owner)
+        agentSignIns?.didAnswer(for: agentSignIn.owner, in: self)
+        agentSignIn.answer(credential)
         return true
     }
 

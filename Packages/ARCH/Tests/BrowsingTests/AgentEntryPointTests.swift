@@ -1,4 +1,4 @@
-// The entry points that start an in-app agent session (docs/agents.md, In the browser ▸ Starting a session): the window's place, named "Persona / Space", with its selected tab unless a covered page hides it; the palette's Ask Agent row, offered for two or more words while a model can run a session and starting one with its tab attached on any site, a local file included, and with none when the tab shows no page; the question that Continue as Agent Task takes from the page reader and the question popover; and the column, where an outside client's card does not replace the composer or a session.
+// The entry points that start an in-app agent session (docs/agents.md, In the browser ▸ Starting a session): the window's place, named "Persona / Space", with its selected tab unless a covered page hides it; the palette's Ask Agent row, offered for two or more words while a model can run a session and starting one with its tab attached on any site, a local file included, and with none when the tab shows no page; the question that Continue as Agent Task takes from the page reader and the question popover; and where an outside call's card shows: on its tab's page or over the window it opened in, never in the agent panel.
 import Agent
 import AI
 import ARCHEngine
@@ -43,7 +43,7 @@ import Testing
         window.showCommandPalette(.editCurrent)
         window.showTabSwitcher(backward: false)
         let outsideClient = UUID()
-        window.showAgentPanel(for: outsideClient)
+        window.showClientPanel(outsideClient)
         #expect(window.agentPanel == .client(outsideClient) && window.isLibraryVisible)
         #expect(window.commandPaletteMode == .editCurrent && window.isTabSwitcherVisible)
         window.showAgentComposer(text: "Compare the reviewed sources")
@@ -138,16 +138,22 @@ import Testing
         #expect(ContinueAsAgentTaskButton.task(draft: "", exchanges: []).isEmpty)
     }
 
-    @Test func aClientsCardLeavesTheComposerAndASessionInTheColumn() {
-        let client = UUID(), other = UUID()
-        // A card shows its client's panel where the column is closed or shows another client's.
-        #expect(BrowserWindowModel.agentPanel(showingClient: client, over: nil) == .client(client))
-        #expect(BrowserWindowModel.agentPanel(showingClient: client, over: .client(other)) == .client(client))
-        // The composer and a session stay, so that a draft and a conversation are not lost; the indicator's menu names the waiting client.
-        let composer = AgentPanelContent.composer(Self.context(tab: nil))
-        #expect(BrowserWindowModel.agentPanel(showingClient: client, over: composer) == composer)
-        let session = UUID()
-        #expect(BrowserWindowModel.agentPanel(showingClient: client, over: .session(session)) == .session(session))
+    @Test func anOutsideCardShowsOnItsTabsPageOrOverTheCardWindow() {
+        let shownTab = UUID(), hiddenTab = UUID(), owner = UUID()
+        func card(_ tabID: UUID?) -> AgentApproval {
+            AgentApproval(ownerID: owner, clientName: "codex", isOutsideClient: true, kind: .question([]), isSensitive: false, offers: [.cancel("")],
+                          action: "The agent asks you a question", tabID: tabID, createdAt: Date(), deadline: Date().addingTimeInterval(60))
+        }
+        let windowCard = card(nil), elsewhere = card(hiddenTab), onPage = card(shownTab)
+        let shownElsewhere: (UUID) -> Bool = { $0 == shownTab }
+        // A card about a tab of this window's panes stands on that page, before older cards that stand over the window.
+        #expect(AgentOutsideCardLayer.shownCard(in: [windowCard, onPage], paneTabIDs: [shownTab], isShownElsewhere: shownElsewhere, isCardWindow: true)?.id == onPage.id)
+        // A card about no tab, or a tab no window shows, stands over the card window only.
+        #expect(AgentOutsideCardLayer.shownCard(in: [windowCard], paneTabIDs: [], isShownElsewhere: shownElsewhere, isCardWindow: true)?.id == windowCard.id)
+        #expect(AgentOutsideCardLayer.shownCard(in: [elsewhere], paneTabIDs: [], isShownElsewhere: shownElsewhere, isCardWindow: true)?.id == elsewhere.id)
+        #expect(AgentOutsideCardLayer.shownCard(in: [windowCard, elsewhere], paneTabIDs: [], isShownElsewhere: shownElsewhere, isCardWindow: false) == nil)
+        // Another window that shows the tab holds its card.
+        #expect(AgentOutsideCardLayer.shownCard(in: [onPage], paneTabIDs: [], isShownElsewhere: shownElsewhere, isCardWindow: true) == nil)
     }
 
     @Test func theExcerptOffersOnlyWhatTheReaderShowsForTheSamePage() throws {

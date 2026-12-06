@@ -344,6 +344,9 @@ public final class ChromiumBrowser: EngineBrowser {
     public func removeHTTPCache(completion: @escaping () -> Void) {
         requestContext.clearHTTPCache(completion: completion)
     }
+    public func removeHTTPSignIns(completion: @escaping () -> Void) {
+        requestContext.clearHTTPAuthCredentials(completion: completion)
+    }
     /// A cookie of CEF's store as the engines pass it.
     static func engineCookie(_ cookie: ARCHCEFCookie) -> EngineCookie {
         let sameSite: EngineCookieSameSite = switch cookie.sameSite {
@@ -387,10 +390,76 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     public weak var pageScriptDelegate: (any EnginePageScriptDelegate)?
     /// The identity provider's popups that the page's federated sign-in request opened, until the request ends.
     private let signInPopups = NSHashTable<ChromiumWebContents>.weakObjects()
+    /// Chromium keeps a zoom level per host, which every page of the host in the profile shares, so the placement's zoom is an emulated viewport of this browser alone (`ARCHCEFBrowser.setPageScale(_:width:height:)`), drawn at the scale that, with the host's level, makes `placementZoom`, at the view's size, which it follows. While the app may apply it again, as while the expanded agent page shows, the emulated viewport stays at scale 1 and the view's size after `placementZoom` is cleared, which lays out and draws as the host's level alone does; `endPlacementZoom()` ends it, once no capture runs.
+    public var placementZoom: Double? {
+        didSet {
+            guard placementZoom != oldValue else { return }
+            if placementZoom != nil { endsPlacement = false }
+            if placementZoom != nil, placementFrameObserver == nil {
+                view.postsFrameChangedNotifications = true
+                placementFrameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.applyPlacementZoom() }
+                }
+            }
+            applyPlacementZoom()
+        }
+    }
+    private var placementFrameObserver: NSObjectProtocol?
+    /// Set by `endPlacementZoom()` until the emulated viewport has ended, which waits for the captures that run (`runningCaptures`).
+    private var endsPlacement = false
+    /// The captures on their way, each of which puts back, as it finishes, the emulated viewport it found as it started.
+    private var runningCaptures = 0
+
+    /// Ends the emulated viewport, the page then taking its view's size and its host's level alone, once no capture runs, so that none puts it back.
+    public func endPlacementZoom() {
+        placementZoom = nil
+        guard placementFrameObserver != nil else { return }
+        endsPlacement = true
+        if runningCaptures == 0 { finishEndingPlacement() }
+    }
+
+    private func finishEndingPlacement() {
+        guard endsPlacement, placementZoom == nil, let observer = placementFrameObserver else { return }
+        endsPlacement = false
+        NotificationCenter.default.removeObserver(observer)
+        placementFrameObserver = nil
+        sentPageScale = nil
+        // Chromium gives the page back a viewport from before the emulated one, so the view is sized again once it is at its own size in the window.
+        browser?.clearPageScale { [weak self] in
+            guard let self, self.placementFrameObserver == nil, self.isAtOwnSizeInWindow else { return }
+            self.resizeHostViews()
+        }
+    }
+
+    /// The emulated viewport last sent, in whole CSS pixels, so that an animation's frames that round to it send nothing.
+    private var sentPageScale: (scale: Double, width: Int, height: Int)?
+
+    /// Sends the emulated viewport for the view's size now, once a placement's zoom was ever set.
+    private func applyPlacementZoom() {
+        guard placementFrameObserver != nil, !view.bounds.isEmpty else { return }
+        let scale = placementZoom.map { $0 / max(0.01, zoomFactor) } ?? 1
+        let width = Int((view.bounds.width / scale).rounded()), height = Int((view.bounds.height / scale).rounded())
+        if let sent = sentPageScale, abs(sent.scale - scale) < 0.0001, sent.width == width, sent.height == height { return }
+        sentPageScale = (scale, width, height)
+        browser?.setPageScale(scale, width: Double(width), height: Double(height))
+    }
+
+    /// CEF's view changes size and returns, as when the window resizes, so that Chromium reads the view's rectangle in the window again.
+    private func resizeHostViews() {
+        let bounds = view.bounds
+        for host in view.subviews {
+            host.setFrameSize(NSSize(width: bounds.width, height: max(0, bounds.height - 1)))
+            host.frame = bounds
+        }
+    }
+
     /// Chromium scales the page by 1.2 per zoom level; level 0 is the default size.
     public var zoomFactor: Double {
         get { browser.map { pow(1.2, $0.zoomLevel) } ?? 1 }
-        set { browser?.zoomLevel = log(newValue) / log(1.2) }
+        set {
+            browser?.zoomLevel = log(newValue) / log(1.2)
+            applyPlacementZoom()
+        }
     }
     public private(set) var url: URL?
     public private(set) var title = ""
@@ -436,7 +505,7 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     init(context: ChromiumBrowserContext?, requestContext: ARCHCEFRequestContext, configuration: EngineWebContentsConfiguration, referrer: ARCHCEFReferrer? = nil) {
         self.context = context
         self.requestContext = requestContext
-        self.view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        self.view = ChromiumPageContainerView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         self.view.wantsLayer = true
         self.url = configuration.initialURL
         self.pageScripts = configuration.pageScripts
@@ -618,15 +687,13 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     /// Chromium sizes a page from its view's rectangle in the window, which an ancestor's scale shrinks, as when the view changes size or a page commits in a view of its own meanwhile, and does not size it again when the scale ends: the page keeps a smaller viewport, with a band on the right and the bottom, while every view keeps its frame. Once the view is at its own size in the window, a page whose viewport, read in a world of the adapter's own, does not match its view, or that cannot be read, is sized again: CEF's view changes size and returns, as when the window resizes. A page whose viewport reads at its size sees no change; one that cannot be read, such as a crashed renderer, an internal page, or a page with no document yet, is sized once more, with one `resize` event.
     public func viewDidEndScale() {
         guard isAtOwnSizeInWindow else { return }
+        // An emulated viewport (`placementZoom`) keeps the page's layout at the view's own size, but the surface Chromium draws into still follows the scaled rectangle, so the view is sized again whatever the page reads.
+        if placementFrameObserver != nil { return resizeHostViews() }
         executeJavaScript(Self.viewportScript, inWorld: Self.viewportWorld) { [weak self] result in
             guard let self, self.isAtOwnSizeInWindow else { return }
-            let bounds = view.bounds
             if case .success(let text?) = result, let size = Self.viewportSize(text),
-               Self.viewport(size, fits: bounds.size, zoom: zoomFactor) { return }
-            for host in view.subviews {
-                host.setFrameSize(NSSize(width: bounds.width, height: max(0, bounds.height - 1)))
-                host.frame = bounds
-            }
+               Self.viewport(size, fits: view.bounds.size, zoom: zoomFactor) { return }
+            resizeHostViews()
         }
     }
 
@@ -667,7 +734,18 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     private func captureScreenshot(beyondViewport: Bool, completion: @escaping (NSImage?) -> Void) {
         guard let browser else { return completion(nil) }
         let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
-        browser.captureScreenshot(beyondViewport: beyondViewport) { data in
+        runningCaptures += 1
+        browser.captureScreenshot(beyondViewport: beyondViewport) { [weak self] data in
+            // A capture puts back the emulated viewport it found as it started, which a placement's zoom may have changed or ended meanwhile, so the current one goes again, or ends once the last capture has finished.
+            if let self {
+                self.runningCaptures = max(0, self.runningCaptures - 1)
+                if self.endsPlacement, self.runningCaptures == 0 {
+                    self.finishEndingPlacement()
+                } else if self.placementFrameObserver != nil {
+                    self.sentPageScale = nil
+                    self.applyPlacementZoom()
+                }
+            }
             guard let data, let image = NSImage(data: data), let pixels = image.representations.first else { return completion(nil) }
             image.size = NSSize(width: CGFloat(pixels.pixelsWide) / scale, height: CGFloat(pixels.pixelsHigh) / scale)
             completion(image)
@@ -981,13 +1059,20 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     /// Puts the spelling and editing items CEF can run and macOS's text items into the menu, lets the UI delegate add the rest, and shows the menu at the click as a context menu, so that AppKit adds its own items where it adds them on WebKit.
     public func cefBrowserRunContextMenu(_ params: ARCHCEFContextMenuParams, completion: @escaping () -> Void) {
         guard let browser else { return completion() }
-        browser.prepareContextMenuMedia(params, hitTestFunction: EngineContextMenuMedia.hitTestFunction) { [weak self] in
+        browser.prepareContextMenuMedia(params, hitTestFunction: EngineContextMenuMedia.hitTestFunction) { [weak self, weak browser] in
             guard let self else { return completion() }
-            self.showContextMenu(params, completion: completion)
+            // Outside a field and a link, CEF hands the selection only for a click on it; the page's selection elsewhere goes to Services, as WebKit's view offers it.
+            guard params.selectionText.isEmpty, !params.isEditable, params.linkURL == nil, let browser else {
+                return self.showContextMenu(params, servicesText: nil, completion: completion)
+            }
+            browser.readContextMenuSelection(params) { [weak self] text in
+                guard let self else { return completion() }
+                self.showContextMenu(params, servicesText: text, completion: completion)
+            }
         }
     }
 
-    private func showContextMenu(_ params: ARCHCEFContextMenuParams, completion: @escaping () -> Void) {
+    private func showContextMenu(_ params: ARCHCEFContextMenuParams, servicesText: String?, completion: @escaping () -> Void) {
         guard let uiDelegate, view.window != nil else { return completion() }
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -1003,6 +1088,17 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
                                           pageView: pageView, anchor: view, at: params.location)
         items.first { $0.identifier == EngineContextMenuItem.copyImage }?.representedObject = params
         items.forEach(menu.addItem)
+        // Copy Subject reads the image as Copy Image does, once the menu is built, and turns on when VisionKit finds a subject.
+        if let image = element.imageURL, ChromiumImageCopy.canCopy(image) {
+            menu.addItem(EngineSubjectMenuItem { [weak browser] completion in
+                if let contents = ChromiumImageCopy.dataURLContents(image) { return completion(NSImage(data: contents.data)) }
+                guard let browser else { return completion(nil) }
+                browser.loadContextMenuImage(params) { data, _ in
+                    let image = data.flatMap(NSImage.init(data:))
+                    DispatchQueue.main.async { completion(image) }
+                }
+            })
+        }
         if let media = element.media {
             media.items { [weak browser] action in
                 browser?.performContextMenuMediaFunction(action.function, params: params)
@@ -1011,8 +1107,12 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         uiDelegate.webContents(self, willShowContextMenuFor: element, menu: menu)
         guard !menu.items.isEmpty else { return completion() }
         contextMenu = menu
+        // In a field, AppKit asks Chromium's page view, which offers the selection only as the renderer reports it to the focused view, and then its superviews; the container offers the selection CEF handed with the click meanwhile, so that Services shows as on WebKit. Never a password field's.
+        let container = view as? ChromiumPageContainerView
+        container?.servicesText = element.isEditable && !element.isPasswordField ? element.selectedText : nil
+        defer { container?.servicesText = nil }
         // Chromium's page view gives a password field a text input context only while the bridge's call is on, so that AppKit adds AutoFill there (VI.9).
-        contextMenuPresenter.show(menu, at: params.location, in: view, for: element) { [weak browser] enabled in
+        contextMenuPresenter.show(menu, at: params.location, in: view, for: element, servicesText: servicesText) { [weak browser] enabled in
             browser?.setContextMenuPasswordAutoFill(enabled) ?? false
         }
         contextMenu = nil
@@ -1537,4 +1637,23 @@ private final class ChromiumAuthenticationSender: NSObject, URLAuthenticationCha
     func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
     func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
     func cancel(_ challenge: URLAuthenticationChallenge) {}
+}
+
+/// The view that holds a Chromium tab's browser view. While a field's context menu shows, it offers the field's selection to Services when the page view, which AppKit asks first and which passes the question up its superviews, offers none.
+final class ChromiumPageContainerView: NSView, NSServicesMenuRequestor {
+    var servicesText: String?
+    private static let textTypes: [NSPasteboard.PasteboardType] = [.string, NSPasteboard.PasteboardType("NSStringPboardType")]
+
+    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        if returnType == nil, let servicesText, !servicesText.isEmpty, let sendType, Self.textTypes.contains(sendType) {
+            return self
+        }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+
+    func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let servicesText, !servicesText.isEmpty, types.contains(where: Self.textTypes.contains) else { return false }
+        pboard.declareTypes([.string], owner: nil)
+        return pboard.setString(servicesText, forType: .string)
+    }
 }

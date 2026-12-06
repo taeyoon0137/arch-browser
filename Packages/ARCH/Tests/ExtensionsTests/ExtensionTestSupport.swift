@@ -123,9 +123,16 @@ final class RecordingHost: WebExtensionHost {
     }
 }
 
-/// An engine that records what the runtime checks, loads, unloads, deletes, and runs the actions of, and when it is told to stop what it has not loaded, refuses in its check the packages whose manifests give a name in `refusedNames`, and refuses to load the identifiers in `refused`. Every extension it loaded has an action for every tab. It can start with copies kept from an earlier launch (`keep(_:)`), which it stops when told to stop what it has not loaded, and can hold its unloads and those stops until `applyUnloads()`, as Chromium applies them only once the profile's extensions have loaded. Its asynchronous calls change its records on the main actor, as the adapters change their state on the main thread, so the tests read them there without a race.
+/// An engine that records what the runtime checks, loads, unloads, deletes, and runs the actions of, and when it is told to stop what it has not loaded, refuses in its check the packages whose manifests give a name in `refusedNames`, and refuses to load the identifiers in `refused`. Every extension it loaded has an action for every tab. It can start with copies kept from an earlier launch (`keep(_:)`), which it stops when told to stop what it has not loaded, and can hold its unloads and those stops until `applyUnloads()`, as Chromium applies them only once the profile's extensions have loaded. Its asynchronous calls change its records on the main actor, as the adapters change their state on the main thread, so the tests read them there without a race. Its browser context can end (`hasEnded`), after which it counts every call it still gets.
 final class RecordingEngine: EngineExtensions {
     weak var delegate: (any EngineExtensionsDelegate)?
+    var hasEnded = false
+    /// The calls that arrived after the browser context ended, by name.
+    private(set) var callsAfterEnd: [String] = []
+
+    private func note(_ call: String) {
+        if hasEnded { callsAfterEnd.append(call) }
+    }
     private(set) var loaded: [String: EngineExtension] = [:]
     /// How often each identifier loaded.
     private(set) var loadCounts: [String: Int] = [:]
@@ -178,6 +185,7 @@ final class RecordingEngine: EngineExtensions {
 
     @MainActor
     func check(_ packageURL: URL) async throws {
+        note("check")
         checkCount += 1
         onCheck?()
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: packageURL.appendingPathComponent("manifest.json"))) as? [String: Any]
@@ -186,6 +194,7 @@ final class RecordingEngine: EngineExtensions {
 
     @MainActor
     func load(_ extension: EngineExtension) async throws {
+        note("load")
         guard !refused.contains(`extension`.id) else { throw RecordingEngineError.refused }
         loaded[`extension`.id] = `extension`
         keptCopies.remove(`extension`.id)
@@ -194,6 +203,7 @@ final class RecordingEngine: EngineExtensions {
     }
 
     func unload(_ id: String) {
+        note("unload")
         unloads.append(id)
         let unload = { [weak self] in
             self?.loaded[id] = nil
@@ -205,11 +215,13 @@ final class RecordingEngine: EngineExtensions {
 
     @MainActor
     func removeData(of id: String) async {
+        note("removeData")
         removedData.append(id)
         loadsAndRemovals.append("removeData \(id)")
     }
 
     func stopUnloadedExtensions() {
+        note("stopUnloadedExtensions")
         stopsWhileLoaded.append(Set(loaded.keys))
         let stop = { [weak self] in
             guard let self else { return }
@@ -221,28 +233,35 @@ final class RecordingEngine: EngineExtensions {
 
     @MainActor
     func waitForUnloads() async {
+        note("waitForUnloads")
         guard !heldUnloads.isEmpty else { return }
         await withCheckedContinuation { unloadWaits.append($0) }
     }
 
     func action(of id: String, for tab: any EngineWebContents) -> EngineExtensionAction? {
-        loaded[id] == nil ? nil : EngineExtensionAction(label: "Action", icon: nil, badgeText: "", isEnabled: true, wantsSiteAccess: actionsWantSiteAccess)
+        note("action")
+        return loaded[id] == nil ? nil : EngineExtensionAction(label: "Action", icon: nil, badgeText: "", isEnabled: true, wantsSiteAccess: actionsWantSiteAccess)
     }
 
     func performAction(of id: String, for tab: any EngineWebContents) {
+        note("performAction")
         performed.append(id)
     }
 
     func grantSiteAccess(of id: String, for tab: any EngineWebContents) {
+        note("grantSiteAccess")
         grantedSiteAccess.append(id)
     }
 
-    func setWindows(_ windows: [EngineExtensionWindow], focusedWindowID: UUID?) {}
+    func setWindows(_ windows: [EngineExtensionWindow], focusedWindowID: UUID?) {
+        note("setWindows")
+    }
 
     /// The last Allow in Private Windows choice the runtime reported for each identifier.
     private(set) var allowsPrivateWindows: [String: Bool] = [:]
 
     func setAllowsPrivateWindows(_ isAllowed: Bool, for id: String) {
+        note("setAllowsPrivateWindows")
         allowsPrivateWindows[id] = isAllowed
     }
 }

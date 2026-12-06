@@ -298,6 +298,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void)
     /// Answers the HTTP sign-in waiting in the agent tab with a user name and password, and ends its card; false when none waits for the agent.
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool
+    /// The owner's session ended: the HTTP sign-ins its agent answered go, and no engine keeps them for later requests.
+    func endSignIns(of ownerID: UUID)
+    /// The owner's mode or grant level changed: the page questions it left to the user in its tabs, a dialog, a leave-page check, a permission request, an HTTP sign-in, or a passkey step (P8, P9), are decided again through `agentTabDecides`, as when they open.
+    func agentModeDidChange(ownerID: UUID)
     /// Clicks the element at a point of the agent tab's viewport, in CSS pixels, with the user's gesture, so that its file input opens the page's chooser where trusted input cannot reach the tab; false when the click did not run.
     func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool
     /// Gives a tab without its page, as after relaunch or unloading, its page in the background, and returns once the page stops loading or after `pageLoadWait` seconds; returns at once for a tab that has its page.
@@ -337,8 +341,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func openExternally(_ url: URL)
     /// Set by the service: the model of the agent panel, which the host places in the windows' trailing column.
     var agentPanel: AgentPanelModel? { get set }
-    /// Shows the agent panel for the owner in the front main window, as when one of its cards waits.
-    func showAgentPanel(for ownerID: UUID)
+    /// An outside call's card opened: the browser shows it on the page of the tab it names while a window shows that tab, else over the front main window, which it picks now; never in the agent panel.
+    func showOutsideCard(_ approval: AgentApproval)
+    /// `hand_to_user` from an outside call: Arch comes forward with the window that shows the handed tab, a small window or a main window, as the key window, with the tab selected and the keyboard focus in its page.
+    func focusHandedTab(_ tabID: UUID)
     /// The pages of the Persona's browsing history whose address or title contains `query`, most visited first.
     func searchHistory(_ query: String, limit: Int, in persona: UUID) async -> [AgentHistoryPage]
     /// Adds the Agents Persona, empty and with no sign-ins, and returns its ID.
@@ -380,6 +386,8 @@ public extension AgentBrowserHost {
     func trustedInput(of tabID: UUID) -> AgentTabInput? { nil }
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool { false }
+    func endSignIns(of ownerID: UUID) {}
+    func agentModeDidChange(ownerID: UUID) {}
     func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool { false }
     func loadPage(of tabID: UUID) async {}
     func hasPrivateSession(_ id: UUID) -> Bool { false }
@@ -392,6 +400,8 @@ public extension AgentBrowserHost {
         return nil
     }
     func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? { nil }
+    func showOutsideCard(_ approval: AgentApproval) {}
+    func focusHandedTab(_ tabID: UUID) {}
     func internalPageAddress(_ text: String) -> String? { nil }
     func showInternalPage(_ text: String) -> String? { nil }
     func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) { completion() }

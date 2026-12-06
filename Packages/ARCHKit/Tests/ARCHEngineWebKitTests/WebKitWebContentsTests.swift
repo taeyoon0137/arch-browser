@@ -26,6 +26,18 @@ import Testing
         browser = application.createBrowser(context: context)
     }
 
+    /// A placement's zoom shows in the web view's own `pageZoom` in place of the site's zoom, which keeps its value meanwhile, a change to it included, and shows again once the placement's zoom is cleared.
+    @Test func placementZoomShowsApartFromTheSiteZoom() throws {
+        let page = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        page.zoomFactor = 1.25
+        page.placementZoom = 0.67
+        #expect(page.webView.pageZoom == 0.67 && page.zoomFactor == 1.25)
+        page.zoomFactor = 1.5
+        #expect(page.webView.pageZoom == 0.67 && page.zoomFactor == 1.5)
+        page.placementZoom = nil
+        #expect(page.webView.pageZoom == 1.5 && page.zoomFactor == 1.5)
+    }
+
     @Test(arguments: [false, true]) func reloadingARestoredLocalFileThatHasReturned(_ withoutCache: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

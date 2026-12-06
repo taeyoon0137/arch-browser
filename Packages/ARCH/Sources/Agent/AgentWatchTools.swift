@@ -1,5 +1,5 @@
 // An in-app session's watches on tabs (docs/agents.md, Watches): watch_tab names a tab and a condition, and the service checks the tab's page every interval and tells the agent when the condition holds.
-// A watch reads the page as read_text does, so it sees only tabs the session may read and pages agents read. It ends quietly, with a notice in the transcript and no turn, when the user closes its tab, takes the tab out of the session, or stops the session; a check that fails for a moment, as on a page that does not answer or changes during the read, is tried again at the next interval.
+// A watch reads the page as read_text does, with the text of the same-origin frames a snapshot reads, so it sees only tabs the session may read and pages agents read. It ends quietly, with a notice in the transcript and no turn, when the user closes its tab, takes the tab out of the session, or stops the session; a check that fails for a moment, as on a page that does not answer or changes during the read, is tried again at the next interval.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -31,7 +31,8 @@ enum AgentWatchCondition: Equatable {
         case .text(let text):
             return page.contains(text) ? "the text \u{201C}\(text)\u{201D} appeared" : nil
         case .textGone(let text):
-            return page.contains(text) ? nil : "the text \u{201C}\(text)\u{201D} is gone"
+            // Text may still be in a frame the check could not read, so it counts as gone only when every visible frame was read.
+            return page.contains(text) || page.hasUnreadFrames ? nil : "the text \u{201C}\(text)\u{201D} is gone"
         case .url(let text):
             guard let url = page.url, AgentAddress.reduced(url).absoluteString.contains(text) else { return nil }
             return "its address contains \u{201C}\(text)\u{201D}"
@@ -42,10 +43,12 @@ enum AgentWatchCondition: Equatable {
     }
 }
 
-/// A tab's page as a watch sees it: its address and its readable text.
+/// A tab's page as a watch sees it: its address and its readable text, the main frame's and then its same-origin frames', as a snapshot reads them.
 struct AgentWatchPage: Equatable {
     var url: URL?
     var text: String
+    /// Whether a visible frame's text could not be read: a frame of another site, or frames the page script could not reach. A text that is not found may then still be in the page.
+    var hasUnreadFrames = false
 
     func contains(_ text: String) -> Bool {
         self.text.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
@@ -171,9 +174,33 @@ extension AgentToolHost {
             guard let loaded = host.tabs(withIDs: [tabID]).first else { return .outcome(Self.error("tabNotFound", "\(handle) closed.")) }
             current = loaded
         }
+        let content: EngineReadableContent
         switch await read(current, handle: handle, mayReadTab: { mayStillRead($0, client, state: state) }) {
-        case .value(let content): return .value(AgentWatchPage(url: current.url, text: content.text))
+        case .value(let read): content = read
         case .outcome(let failure): return .outcome(failure)
         }
+        // The main frame's read leaves frames out, so the frames' text comes from the page script, which reads the same-origin frames a snapshot reads.
+        var page = AgentWatchPage(url: current.url, text: content.text)
+        switch await pageScript(.frameText(limit: max(0, AgentLimits.readTextMaximumCharacters - content.text.count)), in: current, as: AgentFrameText.self, handle: handle) {
+        case .value(let frames):
+            guard URL(string: frames.url) == content.url, let now = host.tabs(withIDs: [tabID]).first, now.documentID == current.documentID, now.url == current.url else {
+                return .outcome(Self.error("pageChanged", "\(handle) changed pages during the read."))
+            }
+            guard mayStillRead(now, client, state: state) else { return .outcome(Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle))) }
+            page.text = ([content.text] + frames.frames).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            page.hasUnreadFrames = frames.unread > 0
+        case .outcome(let failure):
+            // A page that does not answer is tried again; a page the script cannot run in, as an engine's own page, gives its main frame's text with its frames unread.
+            guard failure.result.code == "unreadable" else { return .outcome(failure) }
+            page.hasUnreadFrames = true
+        }
+        return .value(page)
     }
+}
+
+/// The page script's `frameText`: the text of each same-origin frame that has some, and the number of visible frames of other sites.
+struct AgentFrameText: Decodable {
+    var url: String
+    var frames: [String]
+    var unread: Int
 }

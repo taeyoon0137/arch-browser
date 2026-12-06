@@ -147,6 +147,8 @@ public enum BrowserWindowKind {
     let downloadFlights = ArchFlightCenter(fallbackEnd: DownloadFlight.fallbackEnd(in:))
     /// Arch's questions about the whole window, which show as cards over it (`WindowCards`).
     let windowCards = WindowCardQueue()
+    /// The room the tab-in-use banner keeps at the top of each pane, below which the pane's prompt card hangs (`PaneTopClearances`).
+    let paneTopClearances = PaneTopClearances()
 
     /// Whether the window shows a sheet, such as the print panel, or one of Arch's window cards, which another sheet or card would wait behind.
     public var showsSheetOrCard: Bool {
@@ -1764,23 +1766,9 @@ public enum BrowserWindowKind {
 
     // MARK: Closing
 
-    /// Shows an outside client's agent panel when its card opens, with its steps and the cards that wait for the user, in place of the page reader, which hides. A composer or a session the column shows stays (`agentPanel(showingClient:over:)`).
-    public func showAgentPanel(for ownerID: UUID) {
-        guard let content = Self.agentPanel(showingClient: ownerID, over: agentPanel), content != agentPanel else { return }
-        showAgentPanel(content)
-    }
-
     /// The agents indicator's row for a connected client: its panel, in place of whatever the column shows.
     func showClientPanel(_ ownerID: UUID) {
         showAgentPanel(.client(ownerID))
-    }
-
-    /// What the column shows once an outside client's card opens: the client's panel, unless the composer or a session shows, whose draft and conversation would go with it. The client's cards then wait in the agents indicator's menu, whose row for the client shows its panel.
-    static func agentPanel(showingClient ownerID: UUID, over current: AgentPanelContent?) -> AgentPanelContent? {
-        switch current {
-        case .composer, .session: return current
-        case .client, nil: return .client(ownerID)
-        }
     }
 
     /// The window as `session.json` keeps it. The session also keeps it once the window closes.
@@ -1799,8 +1787,13 @@ public enum BrowserWindowKind {
         setAsidePreview()
         closePageQuestion()
         shownTabIDs = []
+        // The panel's page takes its site's zoom with it.
+        let panelTab = agentPanelTabID.flatMap { id in session.allTabs.first { $0.id == id } }
+        agentPageCollapse?.cancel()
+        agentPageExpansion = nil
         agentPanelTabID = nil
         agentPanelShowsTab = false
+        panelTab?.webContents.endPlacementZoom()
         shownElsewhereImages = [:]
         devToolsDock.track(nil)
     }
@@ -2414,6 +2407,7 @@ public enum BrowserWindowKind {
         agentPanelShowsTab = true
         shownElsewhereImages[tab.id] = nil
         session.loadPage(of: tab)
+        updatePlacementZoom(of: tab)
         session.windows.forEach { $0.updateShownTabs() }
         DispatchQueue.main.async { [weak self, weak tab] in
             guard let self, let tab, self.showsInAgentPanel(tab), let window = self.nsWindow, tab.webContents.view.window === window else { return }
@@ -2421,19 +2415,128 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Ends the agent panel's hold on the tab, as when `hand_to_user`'s step ends: the tab stays in its folder, and a window that keeps it selected behind the placeholder shows it again.
+    /// Ends the agent panel's hold on the tab, as when `hand_to_user`'s step ends: the tab stays in its folder, and a window that keeps it selected behind the placeholder shows it again. The page can no longer go back to the panel, so the engine lets go of the panel's zoom (`EngineWebContents.endPlacementZoom()`).
     func releaseAgentPanelTab(_ id: UUID) {
         guard agentPanelTabID == id else { return }
+        endAgentPageExpansion(of: id)
         agentPanelTabID = nil
         agentPanelShowsTab = false
+        if let tab = session.allTabs.first(where: { $0.id == id }) { tab.webContents.endPlacementZoom() }
         session.windows.forEach { $0.updateShownTabs() }
         dropUnusedShownElsewhereImages()
     }
 
     /// The panel lets its tab go to an explicit selection elsewhere (window rule 2), keeping its last look for the placeholder.
     private func giveUpFromAgentPanel(_ tab: Tab) {
+        endAgentPageExpansion(of: tab.id)
         agentPanelShowsTab = false
+        updatePlacementZoom(of: tab)
         keepLastLook(of: tab)
+    }
+
+    // MARK: Expanded agent page
+
+    /// The agent panel's page expanded over the page area (`AgentPageExpansionOverlay`), or nil.
+    @Published private(set) var agentPageExpansion: AgentPageExpansion?
+    private var agentPageCollapse: DispatchWorkItem?
+
+    /// Whether the expanded agent page covers the page area now, which recedes and dims under it as under Peek.
+    var isAgentPageExpanded: Bool { agentPageExpansion?.isExpanded == true }
+
+    /// The page takes the panel's zoom while the panel shows it in its block, and its site's zoom anywhere else, the expanded card included.
+    private func updatePlacementZoom(of tab: Tab) {
+        let zoom = AgentPageExpansion.placementZoom(of: tab.id, panelShowsTab: showsInAgentPanel(tab), expansion: agentPageExpansion)
+        if tab.webContents.placementZoom != zoom { tab.webContents.placementZoom = zoom }
+    }
+
+    /// Expands the page the panel shows over the page area, growing from `sourceRectInWindow`, the panel block's frame in the window's coordinates. Nothing happens while Peek shows.
+    func expandAgentPage(_ tab: Tab, from sourceRectInWindow: CGRect?) {
+        guard preview == nil else { return }
+        let next = AgentPageExpansion.expanding(agentPageExpansion, tabID: tab.id, from: sourceRectInWindow, panelShowsTab: showsInAgentPanel(tab))
+        guard next != agentPageExpansion else { return }
+        agentPageCollapse?.cancel()
+        agentPageCollapse = nil
+        agentPageReturnImage = nil
+        agentPageExpansion = next
+        updatePlacementZoom(of: tab)
+    }
+
+    /// Takes the expanded page back into the panel's block with the reverse motion; it shows there once the card has settled, at once with Reduce Motion. The page's last look, taken first (0.15 seconds at most), covers it on the way back, so that it takes the panel's zoom unseen, and fades from the block once the page shows there; without a look in time, the page changes its zoom once it is back.
+    func collapseAgentPage() {
+        guard let current = agentPageExpansion, current.isExpanded, !isCapturingAgentPageReturn else { return }
+        let id = current.tabID
+        guard let tab = session.allTabs.first(where: { $0.id == id }) else { return endAgentPageExpansion(of: id) }
+        isCapturingAgentPageReturn = true
+        var hasStarted = false
+        let start = { [weak self] (image: NSImage?) in
+            guard let self, !hasStarted else { return }
+            hasStarted = true
+            self.isCapturingAgentPageReturn = false
+            guard let current = self.agentPageExpansion, current.tabID == id, current.isExpanded else { return }
+            self.agentPageReturnImage = image
+            self.beginAgentPageCollapse(current, of: tab, hidesPage: image != nil)
+        }
+        tab.webContents.captureViewport { image in
+            if Thread.isMainThread { start(image) } else { DispatchQueue.main.async { start(image) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { start(nil) }
+    }
+
+    /// Whether Close's capture of the page's last look is on its way.
+    private var isCapturingAgentPageReturn = false
+
+    /// The expanded page's last look while it goes back into the panel's block and until it fades there.
+    @Published private(set) var agentPageReturnImage: NSImage?
+
+    private func beginAgentPageCollapse(_ current: AgentPageExpansion, of tab: Tab, hidesPage: Bool) {
+        agentPageExpansion = AgentPageExpansion.collapsing(current, hidesPage: hidesPage)
+        updatePlacementZoom(of: tab)
+        let id = current.tabID
+        if let window = nsWindow, let responder = window.firstResponder as? NSView, responder.isDescendant(of: tab.webContents.view) {
+            window.makeFirstResponder(nil)
+        }
+        let finish = DispatchWorkItem { [weak self] in self?.finishAgentPageCollapse(of: id) }
+        agentPageCollapse = finish
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : PeekMotion.dismissalDuration), execute: finish)
+    }
+
+    private func finishAgentPageCollapse(of id: UUID) {
+        agentPageCollapse = nil
+        agentPageExpansion = AgentPageExpansion.finishing(agentPageExpansion, tabID: id)
+        guard agentPageExpansion == nil, let tab = session.allTabs.first(where: { $0.id == id }) else { return }
+        updatePlacementZoom(of: tab)
+        // The look fades once the page in the block has drawn at the panel's zoom behind it.
+        if agentPageReturnImage != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, self.agentPageExpansion == nil else { return }
+                withAnimation(.easeOut(duration: 0.2)) { self.agentPageReturnImage = nil }
+            }
+        }
+        // The page in the panel's block takes the keys again.
+        DispatchQueue.main.async { [weak self, weak tab] in
+            guard let self, let tab, self.showsInAgentPanel(tab), let window = self.nsWindow, tab.webContents.view.window === window else { return }
+            window.makeFirstResponder(Self.viewTakingFocus(in: tab.webContents.view))
+        }
+    }
+
+    /// Ends the expansion of `id` at once, without motion, as when the panel lets go of the tab.
+    func endAgentPageExpansion(of id: UUID) {
+        let next = AgentPageExpansion.ending(agentPageExpansion, tabID: id)
+        guard next != agentPageExpansion else { return }
+        agentPageCollapse?.cancel()
+        agentPageCollapse = nil
+        agentPageReturnImage = nil
+        agentPageExpansion = next
+        if let tab = session.allTabs.first(where: { $0.id == id }) { updatePlacementZoom(of: tab) }
+    }
+
+    /// The expanded page takes the keys once it shows.
+    func focusAgentPage(_ tab: Tab) {
+        DispatchQueue.main.async { [weak self, weak tab] in
+            guard let self, let tab, self.agentPageExpansion?.tabID == tab.id, let window = self.nsWindow, tab.webContents.view.window === window else { return }
+            window.makeFirstResponder(Self.viewTakingFocus(in: tab.webContents.view))
+        }
     }
 
     /// Captures the page's last look for the placeholder, which shows first and fades the image in once the capture arrives; the selection never waits for it.
@@ -2453,6 +2556,7 @@ public enum BrowserWindowKind {
 
     /// A closed tab leaves the agent panel and the placeholder images.
     func tabDidClose(_ id: UUID) {
+        endAgentPageExpansion(of: id)
         if agentPanelTabID == id {
             agentPanelTabID = nil
             agentPanelShowsTab = false

@@ -62,13 +62,33 @@ extension AgentService {
         let grant = session == nil ? grants.first(where: { $0.id == card.ownerID }) : nil
         guard (session?.mode ?? grant?.level) == .alwaysAllow else { return nil }
         guard card.onlyAsksPermission, let answer = card.narrowestAllowance else { return nil }
-        // A private window's session keeps its entry in memory only, without its window's place or the page's site, as its steps' entries.
+        recordAutomaticAnswer(card, session: session, grant: grant, tool: "always_allow", outcome: "approvedByAlwaysAllow")
+        return answer
+    }
+
+    /// Records a card that answered itself without the user, as Always Allow's are recorded. A private window's session keeps its entry in memory only, without its window's place or the page's site, as its steps' entries.
+    private func recordAutomaticAnswer(_ card: AgentApproval, session: AgentSession?, grant: AgentGrant?, tool: String, outcome: String) {
         let isPrivate = session?.isPrivate == true || card.tabID.map { host.tabs(withIDs: [$0]).first?.isPrivate == true } == true
         activity.record(AgentActivityEntry(date: dependencies.now(), event: .toolCall, grantID: grant?.id, sessionID: session?.id, clientName: card.clientName,
-                                           personaID: isPrivate ? nil : session?.personaID ?? grant?.personaID, tool: "always_allow", toolClass: "S", site: isPrivate ? nil : card.site,
-                                           decision: .auto, rule: card.rules.map(\.rawValue).joined(separator: ","), outcome: "approvedByAlwaysAllow"),
+                                           personaID: isPrivate ? nil : session?.personaID ?? grant?.personaID, tool: tool, toolClass: "S", site: isPrivate ? nil : card.site,
+                                           decision: .auto, rule: card.rules.map(\.rawValue).joined(separator: ","), outcome: outcome),
                         persisted: !isPrivate)
-        return answer
+    }
+
+    /// The mode alone decides (docs/agents.md, Modes): once a session's mode or an outside client's grant level changes, each of its waiting cards is decided again under the new one. In Always Allow, the cards that only ask for permission answer themselves as when they open there (`alwaysAllowAnswer(_:)`); in Act in Agent Tabs, a card whose step that mode runs without asking answers itself as allowed, as narrowly as it offers, and is recorded the same way; a card the new mode refuses, as in Read Only, answers as refused; a card the new mode does not show, as a tab request in Always Allow or a page's file chooser in Act in Agent Tabs, answers `notAsked` and its call goes on as without one; and the others, as questions, handoffs, and steps the new mode still asks about, keep waiting. The page questions the old mode left to the user in its tabs are decided again too (`AgentBrowserHost.agentModeDidChange(ownerID:)`).
+    func cardsFollowMode(of ownerID: UUID) {
+        guard pluginAccesses[ownerID] == nil else { return }
+        let session = session(withID: ownerID)
+        let grant = session == nil ? grants.first(where: { $0.id == ownerID }) : nil
+        guard let level = session?.mode ?? grant?.level else { return }
+        approvals.redecide(owner: ownerID, under: level) { card in
+            if level == .alwaysAllow { return alwaysAllowAnswer(card) }
+            guard card.modeDecides?(level) == .runs, card.onlyAsksPermission, let answer = card.narrowestAllowance else { return nil }
+            recordAutomaticAnswer(card, session: session, grant: grant, tool: "mode_allow", outcome: "approvedBy\(level.rawValue.prefix(1).uppercased() + level.rawValue.dropFirst())")
+            return answer
+        }
+        // The page questions the old mode left to the user in its tabs follow too (P8, P9).
+        host.agentModeDidChange(ownerID: ownerID)
     }
 
     /// Always Allow on a card: offered on the permission cards of a session the user started in Arch, below Always Allow; choosing it switches the session's mode.

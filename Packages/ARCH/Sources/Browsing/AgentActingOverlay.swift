@@ -6,6 +6,7 @@ import SwiftUI
 struct AgentActingOverlay: View {
     let agents: AgentService
     @ObservedObject private var acting: AgentActingState
+    @EnvironmentObject private var windowModel: BrowserWindowModel
     let tabID: UUID
     let cornerRadius: CGFloat
     let isSplit: Bool
@@ -33,10 +34,19 @@ struct AgentActingOverlay: View {
                     .padding(.top, isSplit && isNarrow ? 34 : 12)
                     .padding(.leading, isNarrow ? 6 : (isSplit ? 32 : 12))
                     .padding(.trailing, isNarrow ? 6 : 12)
+                    // The banner's bottom edge in the pane, below which the tab's prompt card hangs, so that the card never covers the banner nor the banner the card (`PromptLayout.cardTop(belowClearance:)`).
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reportBottom($0) }
                 }
         }
         // The controls appear at once even inside a parent's animated transition.
         .transaction { $0.animation = nil }
+        .onChange(of: acting.actors(on: tabID).isEmpty) { _, isEmpty in if isEmpty { reportBottom(0) } }
+        .onDisappear { windowModel.paneTopClearances.setBottom(0, for: tabID) }
+    }
+
+    /// Reports the banner's bottom edge, the height of the padded stack from the pane's top, or none while no agent uses the tab and the stack holds only its padding.
+    private func reportBottom(_ bottom: CGFloat) {
+        windowModel.paneTopClearances.setBottom(acting.actors(on: tabID).isEmpty ? 0 : bottom, for: tabID)
     }
 
     private func controls(for actor: AgentActingState.Actor, isNarrow: Bool) -> some View {

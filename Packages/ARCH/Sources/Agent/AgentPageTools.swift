@@ -73,8 +73,10 @@ extension AgentToolHost {
         }
         let sentence = "Read field values, including passwords and payment details, in \(handle)"
         let shown = localized("Read field values, including passwords and payment details, in “\(Self.shownPageName(tab.title, url: tab.url))”")
-        let card = await stepCard(sentence, ask: AgentAsk(rules: [.p15], isSensitive: true), tab: tab, handle: handle, client: client, state: state,
+        var card = await stepCard(sentence, ask: AgentAsk(rules: [.p15], isSensitive: true), tab: tab, handle: handle, client: client, state: state,
                                   element: nil, exactText: nil, typing: false, shown: shown)
+        // Act in Agent Tabs and Always Allow reveal values without asking (`reveals(_:)`).
+        card.modeDecides = AgentModeVerdict.standard
         box?.approvalID = card.id
         let answer = await request(card, for: client)
         if let outcome = answerOutcome(answer, card: card, handle: handle, client: client) { return .outcome(outcome) }
@@ -506,8 +508,10 @@ extension AgentToolHost {
         case .deny(let rule), .leaveToUser(let rule), .dismiss(let rule):
             return Outcome(result: Self.refusal(rule, AgentPolicy.entry(rule).sentence, handle: handle), site: site)
         case .ask(let ask):
-            let card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: facts?.box,
+            var card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: facts?.box,
                                       exactText: tool == "type" ? text : nil, typing: tool == "type", shown: shownSentence)
+            let kind = client.kind
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.interaction(step), client: kind, mode: $0)) }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: handle, client: client) {
@@ -714,7 +718,8 @@ extension AgentToolHost {
     func answerOutcome(_ answer: AgentApprovalAnswer, card: AgentApproval, handle: String, client: AgentToolClient) -> Outcome? {
         let structured: AgentJSON = ["tab": .string(handle), "approval": .string(answer.title(site: card.site))]
         switch answer {
-        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow: return nil
+        // The mode no longer asks about the step, so it goes on as without a card.
+        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow, .notAsked: return nil
         case .deny: return Outcome(result: AgentToolResult(status: .denied, text: "The user denied this step in Arch.", structured: structured), decision: .denied)
         case .denyAndStop:
             stopClient?(client.id)
@@ -729,6 +734,9 @@ extension AgentToolHost {
         case .timedOut: return Outcome(result: AgentToolResult(status: .timeout, code: "notAnswered", text: "The user did not answer in Arch in time, so the step did not run.", structured: structured), decision: .timedOut)
         case .withdrawn: return Self.stale(handle)
         case .ended(let reason): return Outcome(result: AgentToolResult(status: .denied, code: "ended", text: "\(reason) The step did not run.", structured: structured), decision: .denied)
+        case .refused(let sentence):
+            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: sentence, structured: ["tab": .string(handle), "rule": .string(AgentPolicy.readOnlyCode)]),
+                           decision: .refused)
         case .done, .cancel, .tab: return Outcome(result: AgentToolResult(status: .denied, text: "The user did not allow this step.", structured: structured), decision: .denied)
         }
     }

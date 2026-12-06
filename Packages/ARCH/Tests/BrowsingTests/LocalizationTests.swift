@@ -33,6 +33,14 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(strings["Merge Into"], "합칠 곳")
     }
 
+    /// Settings ▸ Appearance ▸ Space tint names each strength through the catalog.
+    func testTintStrengthsHaveKorean() throws {
+        let strings = try koreanStrings(of: "Browsing")
+        XCTAssertEqual(strings["Subtle"], "은은하게")
+        XCTAssertEqual(strings["Medium"], "보통")
+        XCTAssertEqual(strings["Strong"], "강하게")
+    }
+
     func testLibraryHistoryHasKoreanForTabsSearchAndDeletion() throws {
         let strings = try koreanStrings(of: "Browsing")
         XCTAssertEqual(strings["Downloads"], "다운로드")

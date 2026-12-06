@@ -93,6 +93,7 @@ extension AgentToolHost {
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: String(text.prefix(2_000)),
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = appends ? localized("Add to the file \(url.path)") : localized("Write the file \(url.path)")
+            card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }

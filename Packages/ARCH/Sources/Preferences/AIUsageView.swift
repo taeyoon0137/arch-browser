@@ -143,11 +143,28 @@ struct AIActivityPage: View {
 
     private func details(of entry: AIActivityEntry) -> String {
         var parts = [entry.model.map(settings.title(of:)) ?? localized("No model")]
-        parts += entry.parts.map { $0.characters == 1 ? localized("\($0.kind) 1 character") : localized("\($0.kind) \($0.characters.formatted()) characters") }
+        parts += entry.parts.map { part in
+            let kind = Self.partName(part.kind)
+            return part.characters == 1 ? localized("\(kind) 1 character") : localized("\(kind) \(part.characters.formatted()) characters")
+        }
         if let usage = entry.usage {
             parts.append(localized("\((usage.inputTokens + usage.cachedInputTokens).formatted()) input and \(usage.outputTokens.formatted()) output tokens"))
         }
         return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// The name the row shows for a part's kind as `AIService` records it. An unknown kind shows as recorded.
+    static func partName(_ kind: String) -> String {
+        switch kind {
+        case "text": return localized("text")
+        case "page": return localized("page")
+        case "selection": return localized("selection")
+        case "file": return localized("file")
+        case "download": return localized("download")
+        case "tool call": return localized("tool call")
+        case "tool result": return localized("tool result")
+        default: return kind
+        }
     }
 
     private static func result(of entry: AIActivityEntry) -> String {
