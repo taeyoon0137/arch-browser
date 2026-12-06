@@ -251,6 +251,36 @@
         }
       }
     },
+    "Answered the sign-in in “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 로그인 요청에 응답함"
+          }
+        }
+      }
+    },
+    "Allow %@ for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 권한 허용"
+          }
+        }
+      }
+    },
+    "Camera" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카메라"
+          }
+        }
+      }
+    },
     "Choose with ↑↓ and Return, or 1" : {
       "localizations" : {
         "ko" : {
@@ -267,6 +297,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "↑↓와 Return 또는 1–%lld로 선택"
+          }
+        }
+      }
+    },
+    "Chose files for “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”에 보낼 파일을 고름"
+          }
+        }
+      }
+    },
+    "Cleared the name of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 이름을 지움"
+          }
+        }
+      }
+    },
+    "Clipboard" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클립보드"
+          }
+        }
+      }
+    },
+    "Deny %@ for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@의 %1$@ 권한 거부"
+          }
+        }
+      }
+    },
+    "Empty the cache and reload “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "캐시를 비우고 “%@” 새로고침"
           }
         }
       }
@@ -331,6 +411,26 @@
         }
       }
     },
+    "Hard reload “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 강력 새로고침"
+          }
+        }
+      }
+    },
+    "Install the plugin in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 플러그인 설치"
+          }
+        }
+      }
+    },
     "Late night" : {
       "localizations" : {
         "ko" : {
@@ -351,12 +451,42 @@
         }
       }
     },
+    "Location" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위치"
+          }
+        }
+      }
+    },
     "Main Window" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "기본 창"
+          }
+        }
+      }
+    },
+    "Microphone" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크"
+          }
+        }
+      }
+    },
+    "MIDI devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MIDI 기기"
           }
         }
       }
@@ -391,12 +521,42 @@
         }
       }
     },
+    "Notifications" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림"
+          }
+        }
+      }
+    },
     "Offered answers" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "제시된 답"
+          }
+        }
+      }
+    },
+    "Pop-ups" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업"
+          }
+        }
+      }
+    },
+    "Print “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 프린트"
           }
         }
       }
@@ -417,6 +577,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”에서 비밀번호와 결제 정보를 포함한 필드 값 읽기"
+          }
+        }
+      }
+    },
+    "Reload “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 새로고침"
           }
         }
       }
@@ -471,12 +641,42 @@
         }
       }
     },
+    "Renamed “%@” to “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”의 이름을 “%2$@”(으)로 바꿈"
+          }
+        }
+      }
+    },
+    "Reset the zoom of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 확대/축소 초기화"
+          }
+        }
+      }
+    },
     "Return to send · Shift-Return for a new line" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Return 보내기 · Shift-Return 줄 바꿈"
+          }
+        }
+      }
+    },
+    "Screen recording" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면 기록"
           }
         }
       }
@@ -507,6 +707,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 사이드바의 탭, 폴더, 핀 보기"
+          }
+        }
+      }
+    },
+    "Show or hide the developer tools of “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 개발자 도구 보기/가리기"
           }
         }
       }
@@ -547,6 +757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작은 윈도우"
+          }
+        }
+      }
+    },
+    "Stop loading “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 로드 중단"
           }
         }
       }
@@ -2167,6 +2387,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "종료됨"
+          }
+        }
+      }
+    },
+    "Refused" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거부됨"
+          }
+        }
+      }
+    },
+    "Not Needed in This Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 모드에서는 필요 없음"
           }
         }
       }
@@ -4511,12 +4751,12 @@
         }
       }
     },
-    "The steps of this client show here, with what Arch asks you." : {
+    "The steps of this client show here." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 클라이언트의 단계와 Arch의 질문이 여기에 표시됩니다."
+            "value" : "이 클라이언트의 단계가 여기에 표시됩니다."
           }
         }
       }
@@ -5566,7 +5806,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Default"
+            "value" : "기본"
           }
         }
       }
@@ -5586,7 +5826,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Extra High"
+            "value" : "매우 높음"
           }
         }
       }
@@ -5626,7 +5866,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "High"
+            "value" : "높음"
           }
         }
       }
@@ -5636,7 +5876,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Low"
+            "value" : "낮음"
           }
         }
       }
@@ -5646,7 +5886,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max"
+            "value" : "최대"
           }
         }
       }
@@ -5656,7 +5896,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Medium"
+            "value" : "중간"
           }
         }
       }
@@ -5666,7 +5906,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Minimal"
+            "value" : "최소"
           }
         }
       }
@@ -5686,7 +5926,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "None"
+            "value" : "없음"
           }
         }
       }
@@ -6431,16 +6671,6 @@
         }
       }
     },
-    "Run %@ on “%@”" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%2$@”에서 %1$@ 실행"
-          }
-        }
-      }
-    },
     "Save “%@” to %@" : {
       "localizations" : {
         "ko" : {
@@ -6987,6 +7217,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”의 접근 권한 철회"
+          }
+        }
+      }
+    },
+    "Zoom in on “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 확대"
+          }
+        }
+      }
+    },
+    "Zoom out on “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 축소"
+          }
+        }
+      }
+    },
+    "Zoom “%@” to %lld percent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” 배율을 %2$lld%%로 설정"
           }
         }
       }

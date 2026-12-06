@@ -1691,6 +1691,16 @@
         }
       }
     },
+    "Automatically open links from favorite tabs and pinned tabs in Peek" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 탭과 핀의 링크를 자동으로 피크에서 열기"
+          }
+        }
+      }
+    },
     "Available" : {
       "localizations" : {
         "ko" : {
@@ -2551,6 +2561,16 @@
         }
       }
     },
+    "download" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드"
+          }
+        }
+      }
+    },
     "Download %@" : {
       "localizations" : {
         "ko" : {
@@ -2801,6 +2821,16 @@
         }
       }
     },
+    "file" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일"
+          }
+        }
+      }
+    },
     "Install Package for %@…" : {
       "localizations" : {
         "ko" : {
@@ -2911,6 +2941,16 @@
         }
       }
     },
+    "Open in a Regular Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반 창에서 열기"
+          }
+        }
+      }
+    },
     "Other Personas" : {
       "localizations" : {
         "ko" : {
@@ -2927,6 +2967,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@용 패키지"
+          }
+        }
+      }
+    },
+    "page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지"
           }
         }
       }
@@ -5861,6 +5911,16 @@
         }
       }
     },
+    "selection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택 영역"
+          }
+        }
+      }
+    },
     "Selection from " : {
       "localizations" : {
         "ko" : {
@@ -6441,6 +6501,16 @@
         }
       }
     },
+    "text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트"
+          }
+        }
+      }
+    },
     "Text delta" : {
       "localizations" : {
         "ko" : {
@@ -6821,12 +6891,32 @@
         }
       }
     },
+    "tool call" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 호출"
+          }
+        }
+      }
+    },
     "Tool calls" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "도구 호출"
+          }
+        }
+      }
+    },
+    "tool result" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 결과"
           }
         }
       }
@@ -7097,6 +7187,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "https 주소를 사용하세요. 이 Mac의 서버는 http를 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Use private APIs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비공개 API 사용"
           }
         }
       }

@@ -15,12 +15,13 @@ import Testing
         let host: BrowserAgentHost
         var tools: AgentToolHost
         let agent: AgentSession
+        let engine = SessionTestEngine()
 
         init(mode: AgentAccessLevel) throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let registry = EngineRegistry()
-            registry.register(SessionTestEngine())
+            registry.register(engine)
             session = try BrowserSession(testRegistry: registry, directory: directory)
             space = try #require(session.spaces.first)
             host = BrowserAgentHost(session: session)
@@ -76,9 +77,13 @@ import Testing
             tab.webContents(tab.webContents, runFileChooser: EngineFileChooserRequest(mode: .openFile, acceptedTypes: [".pdf"], pageOrigin: URL(string: "https://upload.example/"))) { received = .some($0) }
             #expect(fixture.tools.approvals.pending.isEmpty, "\(mode)")
             #expect(received == nil, "\(mode)")
-            let chosen = await fixture.run("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]])
-            #expect(chosen.status == .ok, "\(mode) \(chosen.text)")
+            let chosen = await fixture.tools.runSession(AgentToolCall(name: "choose_files", arguments: ["tab": .string(handle), "paths": [.string(file.path)]]), in: fixture.agent, searchesHistory: false)
+            #expect(chosen.result.status == .ok, "\(mode) \(chosen.result.text)")
             #expect(received == .some([file]), "\(mode)")
+            // The agent chose, so no line says the user did, and the panel's step is in Arch's language.
+            #expect(chosen.result.text.contains("You chose 1 file for the page in \(handle) with choose_files"), "\(chosen.result.text)")
+            #expect(!chosen.result.text.contains("The user chose"), "\(chosen.result.text)")
+            #expect(chosen.shownStep?.hasPrefix("Chose files for \u{201C}") == true, "\(String(describing: chosen.shownStep))")
         }
     }
 
@@ -96,6 +101,101 @@ import Testing
         #expect(answered.status == .ok, "\(answered.text)")
         #expect(credentials.count == 1 && credentials.first??.user == "ada" && credentials.first??.password == "secret")
         #expect(!fixture.session.prompts.hasPrompt(for: tab.id))
+    }
+
+    /// answer_sign_in's credential reaches the engine without persistence, answers the same space's later challenges of the same session without a card, and goes when it fails or the session ends; the profile forgets it once the load stops and again at the session's end.
+    @Test func anAgentsSignInLastsForItsSessionOnly() async throws {
+        let fixture = try Fixture(mode: .actInAgentTabs)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let (handle, tab) = try await fixture.openAgentTab()
+        let page = try #require(tab.webContents as? PageDouble)
+        let space = URLProtectionSpace(host: "upload.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        func challenge(failures: Int = 0) -> [URLCredential?] {
+            // Each challenge carries a protection space of its own, as the engines make them.
+            let copy = URLProtectionSpace(host: "UPLOAD.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+            var credentials: [URLCredential?] = []
+            tab.webContents(page, didReceiveAuthenticationChallenge: URLAuthenticationChallenge(protectionSpace: failures == 0 ? copy : space, proposedCredential: nil, previousFailureCount: failures,
+                                                                                               failureResponse: nil, error: nil, sender: IntegrationChallengeSender())) { credentials.append($0) }
+            return credentials
+        }
+        page.startLoading(in: tab)
+        #expect(challenge().isEmpty && fixture.session.prompts.hasPrompt(for: tab.id))
+        #expect(await fixture.run("answer_sign_in", ["tab": .string(handle), "user": "ada", "password": "secret"]).status == .ok)
+        #expect(fixture.session.agentSignIns.hasCredentials(of: fixture.agent.id))
+        #expect(fixture.engine.httpSignInRemovals == 0)
+        page.stopLoading(in: tab)
+        #expect(fixture.engine.httpSignInRemovals == 1)
+
+        // The next load's challenge of the same space gets the answer again, without a card, and with no persistence for the engine to keep.
+        page.startLoading(in: tab)
+        let again = challenge()
+        #expect(again.count == 1 && again.first??.user == "ada" && again.first??.persistence == URLCredential.Persistence.none)
+        #expect(!fixture.session.prompts.hasPrompt(for: tab.id))
+        page.stopLoading(in: tab)
+        #expect(fixture.engine.httpSignInRemovals == 2)
+
+        // A challenge that says the answer failed asks again.
+        #expect(challenge(failures: 1).isEmpty && fixture.session.prompts.hasPrompt(for: tab.id))
+        #expect(!fixture.session.agentSignIns.hasCredentials(of: fixture.agent.id))
+        #expect(await fixture.run("answer_sign_in", ["tab": .string(handle), "user": "ada", "password": "fixed"]).status == .ok)
+
+        // Another agent gets none of it.
+        #expect(fixture.session.agentSignIns.credential(for: space, owner: UUID()) == nil)
+
+        // The session's end forgets the answer, and the profile that got it forgets its sign-ins.
+        fixture.host.endSignIns(of: fixture.agent.id)
+        #expect(!fixture.session.agentSignIns.hasCredentials(of: fixture.agent.id))
+        #expect(fixture.engine.httpSignInRemovals == 3)
+        page.stopLoading(in: tab)
+        #expect(fixture.engine.httpSignInRemovals == 3)
+        #expect(challenge().isEmpty && fixture.session.prompts.hasPrompt(for: tab.id))
+    }
+
+    /// navigate and open_tab answer as soon as an HTTP sign-in holds the load, with the address that waits, rather than after the whole load wait with the previous address.
+    @Test func aWaitingSignInEndsTheLoadWait() async throws {
+        var fixture = try Fixture(mode: .alwaysAllow)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let (handle, tab) = try await fixture.openAgentTab()
+        let page = try #require(tab.webContents as? PageDouble)
+        fixture.tools.loadWait = 30
+        let space = URLProtectionSpace(host: "upload.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil, error: nil, sender: IntegrationChallengeSender())
+        let started = Date()
+        let tools = fixture.tools, agent = fixture.agent
+        // open_tab's written load stays, since the test engine's pages commit no document; navigate starts its own.
+        let openLoad = agent.toolState.writtenLoads[tab.id]?.id
+        let navigated = Task { await tools.run(AgentToolCall(name: "navigate", arguments: ["tab": .string(handle), "url": "https://upload.example/private"]), in: agent, searchesHistory: false) }
+        for _ in 0 ..< 500 where agent.toolState.writtenLoads[tab.id]?.id == openLoad { try await Task.sleep(for: .milliseconds(10)) }
+        // The engine still shows the previous address, as Chromium does until the sign-in is answered.
+        page.startLoading(in: tab)
+        tab.webContents(page, didReceiveAuthenticationChallenge: challenge) { _ in }
+        let result = await navigated.value
+        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(result.status == .ok)
+        #expect(result.text.contains("A sign-in waits in \(handle) before https://upload.example/private loads"), "\(result.text)")
+        #expect(result.text.contains("answer_sign_in"), "\(result.text)")
+        #expect(result.structured?["signInWaits"] == true && result.structured?["pendingUrl"] == "https://upload.example/private")
+        #expect(await fixture.run("answer_sign_in", ["tab": .string(handle), "user": "ada", "password": "secret"]).status == .ok)
+        page.stopLoading(in: tab)
+
+        // open_tab answers the same way for its new tab.
+        let opening = Task { await tools.run(AgentToolCall(name: "open_tab", arguments: ["url": "https://upload.example/other"]), in: agent, searchesHistory: false) }
+        var opened: Tab?
+        for _ in 0 ..< 500 {
+            opened = fixture.session.allTabs.first { $0.agentOwnerID == agent.id && $0.id != tab.id }
+            if opened != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let newTab = try #require(opened)
+        let newPage = try #require(newTab.webContents as? PageDouble)
+        newPage.startLoading(in: newTab)
+        // Another realm, so that the answer kept for the first one does not answer it.
+        let other = URLProtectionSpace(host: "upload.example", port: 443, protocol: "https", realm: "Other", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        newTab.webContents(newPage, didReceiveAuthenticationChallenge: URLAuthenticationChallenge(protectionSpace: other, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil,
+                                                                                                   error: nil, sender: IntegrationChallengeSender())) { _ in }
+        let openResult = await opening.value
+        #expect(openResult.text.contains("Opened") && openResult.text.contains("before https://upload.example/other loads"), "\(openResult.text)")
+        #expect(Date().timeIntervalSince(started) < 20)
     }
 
     /// Ask Before Acting leaves both to the user: the chooser asks on a card, and the sign-in waits for the user's answer.

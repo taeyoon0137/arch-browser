@@ -13,10 +13,13 @@ public struct EngineContextMenuMedia: Sendable {
     public var canPictureInPicture: Bool
     public var canSave: Bool
     public var hasError: Bool
+    public var isMuted: Bool
+    /// Whether the media has sound to mute, as WebKit's Mute item, which is off for a video without an audio track.
+    public var canMute: Bool
 
     public init(kind: Kind, isPaused: Bool = false, isLooping: Bool = false, showsControls: Bool = false,
                 isInPictureInPicture: Bool = false, canLoop: Bool = true, canToggleControls: Bool = true,
-                canPictureInPicture: Bool = false, canSave: Bool = false, hasError: Bool = false) {
+                canPictureInPicture: Bool = false, canSave: Bool = false, hasError: Bool = false, isMuted: Bool = false, canMute: Bool = true) {
         self.kind = kind
         self.isPaused = isPaused
         self.isLooping = isLooping
@@ -27,6 +30,8 @@ public struct EngineContextMenuMedia: Sendable {
         self.canPictureInPicture = canPictureInPicture
         self.canSave = canSave
         self.hasError = hasError
+        self.isMuted = isMuted
+        self.canMute = canMute
     }
 
     /// Both adapters describe native hit-test state with these keys; the type does not depend on a URL.
@@ -38,7 +43,7 @@ public struct EngineContextMenuMedia: Sendable {
                   showsControls: report["controls"] as? Bool == true, isInPictureInPicture: report["pip"] as? Bool == true,
                   canLoop: report["canLoop"] as? Bool ?? true, canToggleControls: report["canControls"] as? Bool ?? true,
                   canPictureInPicture: report["canPip"] as? Bool == true, canSave: report["canSave"] as? Bool == true,
-                  hasError: report["error"] as? Bool == true)
+                  hasError: report["error"] as? Bool == true, isMuted: report["muted"] as? Bool == true, canMute: report["canMute"] as? Bool ?? true)
     }
 
     /// Finds the media beneath a player overlay without treating an unrelated link, field, or
@@ -69,7 +74,8 @@ public struct EngineContextMenuMedia: Sendable {
       const source = media.currentSrc || media.src || null;
       return {
         kind: video ? 'video' : 'audio', paused: media.paused, loop: media.loop,
-        controls: media.controls, error: !!media.error,
+        controls: media.controls, error: !!media.error, muted: media.muted,
+        canMute: !(video && media.audioTracks && media.audioTracks.length === 0),
         pip: doc.pictureInPictureElement === media || media.webkitPresentationMode === 'picture-in-picture',
         canPip: video && !media.disablePictureInPicture && media.readyState > 0 &&
           ((!!doc.pictureInPictureEnabled && typeof media.requestPictureInPicture === 'function') ||
@@ -79,7 +85,7 @@ public struct EngineContextMenuMedia: Sendable {
     }
     """
 
-    /// Engines supply the actions; Browsing supplies their localized titles and position.
+    /// Engines supply the actions; Browsing supplies their localized titles, symbols, and position. The items follow WebKit's own media items in order and state, for video and audio alike: Play or Pause, Mute (checked while muted), Show or Hide Controls (retitled, not checked), Loop (checked while looping), Enter Full Screen, and Picture in Picture, which audio cannot enter. WebKit's Enter Viewer has no counterpart in Chromium and stays out.
     public func items(perform: @escaping (EngineContextMenuMediaAction) -> Void) -> [NSMenuItem] {
         func item(_ action: EngineContextMenuMediaAction, enabled: Bool = true, checked: Bool = false) -> NSMenuItem {
             let item = EngineActionMenuItem("", isEnabled: enabled) { perform(action) }
@@ -87,18 +93,14 @@ public struct EngineContextMenuMedia: Sendable {
             item.state = checked ? .on : .off
             return item
         }
-        var items = [item(.playPause, enabled: !hasError), item(.loop, enabled: canLoop, checked: isLooping)]
-        if kind == .video {
-            items += [item(.controls, enabled: canToggleControls, checked: showsControls),
-                      item(.pictureInPicture, enabled: canPictureInPicture || isInPictureInPicture),
-                      item(.fullscreen, enabled: !hasError)]
-        }
-        return items
+        return [item(.playPause, enabled: !hasError), item(.mute, enabled: canMute, checked: isMuted), item(.controls, enabled: canToggleControls),
+                item(.loop, enabled: canLoop, checked: isLooping), item(.fullscreen, enabled: !hasError),
+                item(.pictureInPicture, enabled: kind == .video && (canPictureInPicture || isInPictureInPicture))]
     }
 }
 
 public enum EngineContextMenuMediaAction: String, CaseIterable, Sendable {
-    case playPause, loop, controls, pictureInPicture, fullscreen
+    case playPause, mute, controls, loop, fullscreen, pictureInPicture
 
     public var identifier: NSUserInterfaceItemIdentifier {
         NSUserInterfaceItemIdentifier("ARCHEngine.contextMenu.media." + rawValue)
@@ -110,6 +112,7 @@ public enum EngineContextMenuMediaAction: String, CaseIterable, Sendable {
         let action: String
         switch self {
         case .playPause: action = "if (media.paused) await media.play(); else media.pause();"
+        case .mute: action = "media.muted = !media.muted;"
         case .loop: action = "media.loop = !media.loop;"
         case .controls: action = "media.controls = !media.controls;"
         case .pictureInPicture:

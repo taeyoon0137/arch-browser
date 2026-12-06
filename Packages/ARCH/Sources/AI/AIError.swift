@@ -99,7 +99,7 @@ extension AIError: LocalizedError {
         case .blockedByPolicy(.siteExcluded(let site)):
             return localized("AI is off for \(site).")
         case .blockedByPolicy(.dataNotDeclared(let kind)):
-            return localized("This feature does not declare that it sends \(kind.rawValue) data.")
+            return localized("This feature does not declare that it sends \(kind.sentenceName).")
         case .blockedByPolicy(.commandLineToolWithPageData):
             return localized("This command-line tool may run its own tools, so it gets no page data.")
         case .blockedByPolicy(.agentUsedOwnTools(let detail)):

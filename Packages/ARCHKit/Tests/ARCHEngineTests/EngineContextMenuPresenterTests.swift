@@ -81,8 +81,8 @@ import Testing
         #expect(EngineContextMenuPresenter.subject(for: EngineContextMenuElement(linkURL: link), textInputView: nil) == .link(link))
     }
 
-    /// WebKit's view gets none of AppKit's items there.
-    @Test func everythingElseGoesToTheContainer() {
+    /// Everything else goes to AppKit as the page's view, which offers the page's selection, as WebKit's view does; without a page view, as the container.
+    @Test func everythingElseGoesToThePageView() {
         let page = TextInputView()
         for element in [
             EngineContextMenuElement(),
@@ -90,7 +90,8 @@ import Testing
             EngineContextMenuElement(imageURL: link),
             EngineContextMenuElement(mediaURL: link),
         ] {
-            #expect(EngineContextMenuPresenter.subject(for: element, textInputView: page) == .container)
+            #expect(EngineContextMenuPresenter.subject(for: element, textInputView: page) == .page(page))
+            #expect(EngineContextMenuPresenter.subject(for: element, textInputView: nil) == .container)
         }
     }
 
@@ -168,5 +169,34 @@ import Testing
         let board = pasteboard()
         defer { board.releaseGlobally() }
         #expect(!requestor.writeSelection(to: board, types: [.rtf]))
+    }
+
+    /// Outside a field and a link, Services gets the selection the engine handed with the click, or else whatever the page's view offers, as a selection elsewhere in the page, so that AppKit adds Services where it adds it to WebKit's menu.
+    @Test func theSelectionRequestorOffersTheHandedSelectionOrThePageViews() {
+        let requestor = EngineSelectionServicesRequestor()
+        #expect(requestor.validRequestor(forSendType: .string, returnType: nil) == nil)
+        requestor.text = "quick brown fox"
+        #expect(requestor.validRequestor(forSendType: .string, returnType: nil) as? NSView === requestor)
+        #expect(requestor.validRequestor(forSendType: NSPasteboard.PasteboardType("NSStringPboardType"), returnType: nil) as? NSView === requestor)
+        #expect(requestor.validRequestor(forSendType: .string, returnType: .string) == nil)
+        let board = NSPasteboard(name: NSPasteboard.Name("ARCHEngineTests.selectionServices.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        #expect(requestor.writeSelection(to: board, types: [.string]))
+        #expect(board.string(forType: .string) == "quick brown fox")
+        // Without a handed selection, the page's view answers, as Chromium's does for a selection elsewhere in the page.
+        requestor.text = nil
+        let page = SelectionPageView()
+        requestor.pageView = page
+        #expect(requestor.validRequestor(forSendType: .string, returnType: nil) as? NSView === page)
+        page.hasSelection = false
+        #expect(requestor.validRequestor(forSendType: .string, returnType: nil) == nil)
+    }
+}
+
+/// A page view that offers its selection to Services while it has one.
+private final class SelectionPageView: NSView {
+    var hasSelection = true
+    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        hasSelection && sendType == .string && returnType == nil ? self : nil
     }
 }

@@ -1,4 +1,4 @@
-// Shows a tab's oldest prompt as a card over the tab's pane, in either kind of window and in each pane of a split view. The card hangs from 3 points above the page frame, in the window's margin, which a page cannot draw in, and comes down from behind that line; the dimming takes the page's events while the rest of the window works on. The tab's next prompt follows once the card has left, under the same dimming. A card that shows again, as after the user comes back to its tab, shows at once with its page. A page's file chooser shows its open or save panel as a sheet on the window instead, without the dimming. A prompt that the page does not wait for (`PromptContent.blocksPage`) shows at the pane's top trailing corner without the dimming, and leaves the page its events and keys.
+// Shows a tab's oldest prompt as a card over the tab's pane, in either kind of window and in each pane of a split view. The card hangs from 3 points above the page frame, in the window's margin, which a page cannot draw in, and comes down from behind that line, or, while an agent uses the tab, hangs below the tab-in-use banner, so that neither covers the other; the dimming takes the page's events while the rest of the window works on. The tab's next prompt follows once the card has left, under the same dimming. A card that shows again, as after the user comes back to its tab, shows at once with its page. A page's file chooser shows its open or save panel as a sheet on the window instead, without the dimming. A prompt that the page does not wait for (`PromptContent.blocksPage`) shows at the pane's top trailing corner without the dimming, and leaves the page its events and keys.
 import AppKit
 import Combine
 import SwiftUI
@@ -37,6 +37,8 @@ struct PanePromptLayer: View {
     @State private var pendingShow: DispatchWorkItem?
     /// The file chooser whose panel shows as a sheet on the window.
     @State private var shownPanel: PromptState?
+    /// The bottom edge of the tab-in-use banner over the pane, or 0 without one (`PaneTopClearances`).
+    @State private var topClearance: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The prompt the pane should show now.
@@ -73,13 +75,17 @@ struct PanePromptLayer: View {
                 .animation(PromptMotion.scrim(reduceMotion: reduceMotion), value: isDimmed)
                 if let displayed {
                     let cardWidth = PromptLayout.cardWidth(inPaneWidth: proxy.size.width - leadingClearance)
+                    // Below the tab-in-use banner while an agent uses the tab, so that neither covers the other.
+                    let top = PromptLayout.cardTop(belowClearance: topClearance)
                     PromptCard(state: displayed, width: cardWidth,
-                               maxHeight: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height), isFocusedPane: isFocusedPane,
+                               maxHeight: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height, top: top), isFocusedPane: isFocusedPane,
                                isArriving: isArriving, takesFocusOnAppear: takesFocusOnShow, focusRequests: focusRequests,
                                onFocusChange: focusDidChange, onAnswer: { prompts.answer(displayed.id, with: $0) })
                         // Centered in the pane, as the page frame and the dimming are, or at its trailing edge for a card that leaves the page working, and moved toward the trailing edge as far as the leading room needs.
                         .offset(x: PromptLayout.cardOffset(inPaneWidth: proxy.size.width, cardWidth: cardWidth, leadingClearance: leadingClearance,
                                                            atTrailingEdge: !displayed.content.blocksPage))
+                        // The layer starts `edgeOverlap` above the pane, so a card below a banner moves down by that too.
+                        .padding(.top, top > 0 ? top + Self.edgeOverlap : 0)
                         .simultaneousGesture(TapGesture().onEnded { if !isFocusedPane { activate() } })
                         .id(displayed.id)
                         .transition(PromptMotion.transition(reduceMotion: reduceMotion))
@@ -101,6 +107,8 @@ struct PanePromptLayer: View {
             sync()
             syncPanel()
         }
+        // The tab-in-use banner's bottom edge in this pane, which the card hangs below.
+        .onReceive(windowModel.paneTopClearances.$bottoms.map { [promptID] in $0[promptID] ?? 0 }.removeDuplicates()) { topClearance = $0 }
         // A file chooser's panel waits while the window shows another sheet, as another pane's panel or the print panel, or one of Arch's window cards.
         .onReceive(windowModel.windowCards.$entries.map(\.isEmpty).removeDuplicates().receive(on: DispatchQueue.main)) { _ in syncPanel() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { notification in

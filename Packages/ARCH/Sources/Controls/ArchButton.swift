@@ -355,7 +355,7 @@ extension View {
     }
 }
 
-/// A small round button over a page's corner, as a split view pane's Remove from Split View and the agent panel's handed page's Open in Small Window: a 20-point circle on the window's solid background with a separator edge and a soft shadow, since a material over the engine's view cannot sample it. The symbol turns primary under the pointer.
+/// A small round button over a page's corner, as a split view pane's Remove from Split View and the agent panel's handed page's Expand Page: a 20-point circle on the window's solid background with a separator edge and a soft shadow, since a material over the engine's view cannot sample it. The symbol turns primary under the pointer, and a press lays Arch's pressed fill over the circle (`ArchControlColors.pressedFill(in:)`), as on Arch's other buttons.
 public struct ArchPageCornerButton: View {
     /// The button's distance from the page's corner.
     public static let inset: CGFloat = 6
@@ -383,7 +383,7 @@ public struct ArchPageCornerButton: View {
                 .archShadow(.soft)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PageCornerPressStyle())
         // The button draws its own ring, as Arch's buttons do.
         .focusEffectDisabled()
         .focused($isFocused)
@@ -396,5 +396,25 @@ public struct ArchPageCornerButton: View {
         .onHover { isHovering = $0 }
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+/// `ArchPageCornerButton`'s press: Arch's pressed fill over the circle, the fill other Arch buttons take while pressed.
+private struct PageCornerPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PageCornerPressBody(isPressed: configuration.isPressed) { configuration.label }
+    }
+}
+
+private struct PageCornerPressBody<Label: View>: View {
+    let isPressed: Bool
+    @ViewBuilder let label: Label
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        label.overlay {
+            Circle().fill(colors.pressedFill(in: colorScheme)).opacity(isPressed ? 1 : 0).allowsHitTesting(false)
+        }
     }
 }

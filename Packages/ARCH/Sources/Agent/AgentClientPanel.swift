@@ -1,6 +1,6 @@
 // The first panel for outside clients replaces the page reader in a window's trailing column (docs/agents.md, In the browser).
-// It shows each step as the host describes it, with a button for its tab. Cards are grouped by page and answered in the panel, never over the page.
-// A step marks page text addressed to AI agents. The service opens the panel in the front main window when a card waits.
+// It records each step as the host describes it, with a button for its tab. It shows no card: an outside call's cards show on the tab or window they concern (`AgentOutsideCard`), and the service never opens the panel for them.
+// A step marks page text addressed to AI agents.
 // While Arch is in the background, it posts a notification without content. In-app sessions use `AgentSessionPanel` in `AgentPanel.swift` instead.
 import AgentControl
 import AppKit
@@ -208,8 +208,8 @@ public struct AgentPanel: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        if steps.isEmpty, approvals.groups(of: ownerID).isEmpty {
-                            Text("The steps of this client show here, with what Arch asks you.", bundle: .module)
+                        if steps.isEmpty {
+                            Text("The steps of this client show here.", bundle: .module)
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -228,20 +228,6 @@ public struct AgentPanel: View {
                             .font(.callout)
                             .transition(.opacity.combined(with: .offset(y: 4)))
                         }
-                        let groups = approvals.groups(of: ownerID)
-                        let pageCards = Self.firstHandOffs(in: groups.flatMap { $0 })
-                        // Each group by its first card, so that a card answered above leaves the others' views, and their focus, as they were.
-                        ForEach(groups, id: \.first?.id) { group in
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(group) { approval in
-                                    // A hand-off card shows the page it hands to the user, as in a session's conversation; of several on one tab, only the first, since the page shows in one place (window rule 1).
-                                    let page: AnyView? = pageCards.contains(approval.id) ? approval.tabID.flatMap { handedPage?($0) } : nil
-                                    // Only the panel's first card may take the keyboard focus, so that cards never take it from one another.
-                                    AgentApprovalCard(approval: approval, approvals: approvals, tab: { model.tab($0) }, handedPage: page,
-                                                      tabIcon: approval.tabID.flatMap { tabIcon?($0) }, mayTakeFocus: approval.id == groups.first?.first?.id) { if let tabID = approval.tabID { model.showTab(tabID) } }
-                                }
-                            }
-                        }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(.horizontal, 16)
@@ -249,11 +235,6 @@ public struct AgentPanel: View {
                     .animation(.easeOut(duration: 0.2), value: steps.count)
                 }
                 .clipped()
-                .onChange(of: approvals.pending.count) {
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
-                    // With no card left and no message field here, a hand-off of the focus ends unused.
-                    if approvals.groups(of: ownerID).isEmpty { _ = approvals.takeFocusHandoff(for: ownerID) }
-                }
                 .onChange(of: steps.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             }
         }

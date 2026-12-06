@@ -182,6 +182,15 @@ import Foundation
         return true
     }
 
+    public func endSignIns(of ownerID: UUID) {
+        session.agentSignIns.end(owner: ownerID)
+    }
+
+    /// Every tab's page questions that the owner's mode left to the user follow its new mode (`Tab.agentModeDidChange(owner:)`): its own agent tabs, and a user's tab its in-app session acts in.
+    public func agentModeDidChange(ownerID: UUID) {
+        for tab in agentVisibleTabs { tab.agentModeDidChange(owner: ownerID) }
+    }
+
     public func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion() }
         runtime.browser.setCookies(cookies, completion: completion)
@@ -388,8 +397,21 @@ import Foundation
         NSWorkspace.shared.open(url)
     }
 
-    public func showAgentPanel(for ownerID: UUID) {
-        session.sidebarTarget().showAgentPanel(for: ownerID)
+    public func showOutsideCard(_ approval: AgentApproval) {
+        // The page of the tab it names shows it while a window shows that tab (`AgentOutsideCardLayer`).
+        if let tabID = approval.tabID, let tab = session.allTabs.first(where: { $0.id == tabID }), session.window(showing: tab) != nil { return }
+        session.outsideCardWindowID = session.sidebarTarget().id
+    }
+
+    public func focusHandedTab(_ tabID: UUID) {
+        guard let tab = session.allTabs.first(where: { $0.id == tabID }), let window = session.window(showing: tab) else { return }
+        if window.selectedTabID != tabID { window.selectTab(tabID) }
+        if let nsWindow = window.nsWindow {
+            if nsWindow.isMiniaturized { nsWindow.deminiaturize(nil) }
+            nsWindow.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate()
+        window.focusPage()
     }
 
     public func searchHistory(_ query: String, limit: Int, in persona: UUID) async -> [AgentHistoryPage] {

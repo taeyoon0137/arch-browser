@@ -160,6 +160,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
 
     /// Tells each attached engine whether each installed extension, on or off, also runs in the Persona's private windows (`EngineExtensions.setAllowsPrivateWindows(_:for:)`), so that one switched off keeps the choice made while it was off when it comes back. The user's choice alone decides.
     private func applyPrivateWindowChoices() {
+        dropEndedEngines()
         // A profile that started before the runtime attached any, as while only switched-off extensions are installed, gets the choice too.
         for engine in startedProfiles.merging(attached ?? [:], uniquingKeysWith: { _, attached in attached }).values {
             applyPrivateWindowChoices(to: engine)
@@ -183,6 +184,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         installDates = Dictionary(installed.compactMap { plugin in plugin.installedAt.map { (plugin.id, $0) } }) { first, _ in first }
         plugins = installed
         // Before the pass of loads, the profiles that have started stop running off the record what the user does not allow there, as an extension that Chromium's profile kept allowed from an earlier launch.
+        dropEndedEngines()
         for engine in startedProfiles.values { applyPrivateWindowChoices(to: engine) }
         changeEngines { await $0.loadEnabledExtensions() }
     }
@@ -435,6 +437,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
 
     /// The step when the gate of `NativeMessagingHostLinks` comes to refuse more callers (`gateWidens`), before a pass creates or changes a link and after one reads more origins behind a link it keeps, which the session asks of every Persona's runtime: takes out of Chromium the versions that the gate refuses, the links the pass will make included, and stops what Chromium runs that the runtime has not loaded: a copy that the profile kept of an extension that the list lacks, whose identifier the gate cannot check, and, before the run's first pass of loads ends, the kept copies that the pass then loads again. It then waits for a load in Chromium under way and takes it out too if the gate refuses it, and waits until Chromium has switched all of it off (`EngineExtensions.waitForUnloads()`), which Chromium does only once the profile's extensions have loaded, after it has started the copies it kept, so that no such version runs there once the link exists. It does not wait for the runtime's changes to the engines, since its own pass of loads may be the one that asked for the links.
     public func takeGatedVersionsOutOfChromium() async {
+        dropEndedEngines()
         guard let chromium = attached?[.chromium] ?? startedProfiles[.chromium] else { return }
         takeGatedVersionsOut(of: chromium)
         chromium.stopUnloadedExtensions()
@@ -473,6 +476,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
 
     /// The Persona's engines that run extensions, in the order of `EngineKind`, attached at first use with the runtime as their delegate and the windows the host reported.
     private func orderedEngines() -> [(EngineKind, any EngineExtensions)] {
+        dropEndedEngines()
         let engines = attached ?? attach()
         return EngineKind.allCases.compactMap { kind in engines[kind].map { (kind, $0) } }
     }
@@ -490,10 +494,22 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         return engines
     }
 
+    /// Lets go of each engine whose browser context has ended (`EngineExtensions.hasEnded`), as a private window's profile once its window closes, with what it loaded there, so that no later change or pass calls it. Each step that reaches the engines does this first. Tells the manager when an attached engine goes, as `attach()` does, so that it no longer counts the engine's answers.
+    private func dropEndedEngines() {
+        for (kind, engine) in startedProfiles where engine.hasEnded { startedProfiles[kind] = nil }
+        guard let attached, attached.values.contains(where: \.hasEnded) else { return }
+        let listed = Set(engines.keys)
+        for (kind, engine) in attached where engine.hasEnded {
+            self.attached?[kind] = nil
+            loaded[kind] = nil
+        }
+        if Set(engines.keys) != listed { onEnginesChange?() }
+    }
+
     /// The enabled version of the plugin or its pair that the tab's engine runs, with that engine, while the engine has an action of it for the tab.
     private func versionRunningAction(of id: PluginID, for tab: any EngineWebContents) -> (installed: InstalledPlugin, engine: any EngineExtensions)? {
         let counterpart = plugins.first { $0.id == id }?.counterpart
-        guard let engine = attached?[tab.engineKind] else { return nil }
+        guard let engine = attached?[tab.engineKind], !engine.hasEnded else { return nil }
         for installed in enabled where installed.id == id || installed.id == counterpart {
             if loaded[tab.engineKind]?[installed.id] != nil, engine.action(of: Self.extensionID(of: installed), for: tab) != nil { return (installed, engine) }
         }
@@ -506,6 +522,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     public func setWindows(_ windows: [EngineExtensionWindow], focusedWindowID: UUID?) {
         self.windows = windows
         self.focusedWindowID = focusedWindowID
+        dropEndedEngines()
         attached?.values.forEach { $0.setWindows(windows, focusedWindowID: focusedWindowID) }
     }
 

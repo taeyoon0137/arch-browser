@@ -67,6 +67,10 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     case withdrawn
     /// The client's work ended first, for this reason: Stop All Agents, a revocation, the client leaving, or quit.
     case ended(String)
+    /// The session's mode, or the grant's level, changed to one that refuses the step while its card waited, with the refusal's sentence (`AgentApprovals.redecide(owner:under:allowance:)`).
+    case refused(String)
+    /// The session's mode, or the grant's level, changed to one that shows no such card while it waited, as Always Allow for a tab request or Act in Agent Tabs for a page's file chooser: the call goes on as it does when the mode shows none (`AgentModeVerdict.skips`).
+    case notAsked
 
     /// Whether the answer lets the step go ahead.
     public var allows: Bool {
@@ -97,6 +101,38 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
         case .timedOut: return localized("Not answered")
         case .withdrawn: return localized("The page moved on")
         case .ended: return localized("Ended")
+        case .refused: return localized("Refused")
+        case .notAsked: return localized("Not Needed in This Mode")
+        }
+    }
+}
+
+/// What a mode decides for a waiting card's step, when the session's mode or the grant's level changes while the card waits.
+public enum AgentModeVerdict: Equatable, Sendable {
+    /// The mode runs the step without asking: the card answers itself as allowed.
+    case runs
+    /// The mode refuses the step: the card answers as refused.
+    case refuses
+    /// The mode still asks: the card keeps waiting.
+    case asks
+    /// The mode shows no such card and leaves the step to the agent, as Always Allow does with a tab request and Act in Agent Tabs with a page's file chooser: the card answers `notAsked`, and the call goes on as it does without a card.
+    case skips
+
+    /// The common rule of a step that only Ask Before Acting asks about: Read Only refuses it, Ask Before Acting asks, and Act in Agent Tabs and Always Allow run it.
+    public static func standard(_ mode: AgentAccessLevel) -> AgentModeVerdict {
+        switch mode {
+        case .readOnly: return .refuses
+        case .askBeforeActing: return .asks
+        case .actInAgentTabs, .alwaysAllow: return .runs
+        }
+    }
+
+    /// The policy's decision for the step under a mode.
+    public init(_ decision: AgentDecision) {
+        switch decision {
+        case .allow: self = .runs
+        case .ask, .leaveToUser: self = .asks
+        case .refuse, .deny, .dismiss: self = .refuses
         }
     }
 }
@@ -146,6 +182,8 @@ public struct AgentApproval: Identifiable {
     public var document: Int?
     public var createdAt: Date
     public var deadline: Date
+    /// How a mode decides the card's step, set where the card is made from the same rule that made it ask; nil for a card no mode answers, as a question, a handoff, or a tab to pick, which keeps waiting.
+    public var modeDecides: ((AgentAccessLevel) -> AgentModeVerdict)?
 
     public init(id: UUID = UUID(), ownerID: UUID, clientName: String, isOutsideClient: Bool, kind: AgentApprovalKind, rules: [AgentRule] = [], isSensitive: Bool,
                 offers: [AgentApprovalAnswer], action: String, tabID: UUID? = nil, tabHandle: String? = nil, site: String? = nil, exactText: String? = nil, agentSays: String? = nil,
@@ -375,10 +413,10 @@ public struct AgentApproval: Identifiable {
             return false
         }
         if answer == .alwaysAllow {
-            // The session goes ahead without cards from now on; this card and its other waiting permission cards get their own narrowest allowance.
-            didChooseAlwaysAllow?(approval.ownerID)
+            // The session goes ahead without cards from now on; this card, which the user answered, and its other waiting permission cards, which the new mode answers (`redecide(owner:under:allowance:)`), get their own narrowest allowance.
             guard let allowance = approval.narrowestAllowance else { return false }
             finish(id, allowance, window: window)
+            didChooseAlwaysAllow?(approval.ownerID)
             for other in pending where other.ownerID == approval.ownerID && other.offers.contains(.alwaysAllow) {
                 if let allowance = other.narrowestAllowance { finish(other.id, allowance) }
             }
@@ -430,6 +468,29 @@ public struct AgentApproval: Identifiable {
         for approval in pending where approval.connectionID == connectionID {
             finish(approval.id, .ended(reason))
         }
+    }
+
+    /// The owner's mode or grant level changed to `level` (docs/agents.md, Modes): the mode alone decides, so each of the owner's waiting cards is decided again. `allowance` gives the answer of a card the new level runs without asking, and records it, as Always Allow's automatic answers are recorded; the card then answers itself with it. A card the new level refuses answers as refused, one the new level does not show answers `notAsked`, and the others keep waiting.
+    func redecide(owner ownerID: UUID, under level: AgentAccessLevel, allowance: (AgentApproval) -> AgentApprovalAnswer?) {
+        for card in pending where card.ownerID == ownerID && isPending(card.id) {
+            if let answer = allowance(card) {
+                automaticApprovals.append(card.id)
+                if automaticApprovals.count > Self.keptOutcomes { automaticApprovals.removeFirst() }
+                finish(card.id, answer)
+                continue
+            }
+            switch card.modeDecides?(level) {
+            case .refuses?: finish(card.id, .refused(Self.refusal(under: level)))
+            case .skips?: finish(card.id, .notAsked)
+            case .runs?, .asks?, nil: break
+            }
+        }
+    }
+
+    /// What a refused card tells the agent.
+    static func refusal(under level: AgentAccessLevel) -> String {
+        level == .readOnly ? "The user changed the mode to Read Only while the card waited, so Arch refused the step."
+            : "The user changed the mode while the card waited, and the new mode refuses the step."
     }
 
     /// Removes a waiting card, keeps its outcome, and notifies its completion and owner.

@@ -1,4 +1,4 @@
-// Who an outside client is (docs/agents.md, Outside clients: identity, grants, revocation): the nearest ancestor of the connecting `arch-cli` that is not a shell, `env`, `login`, `sudo`, or one of Arch's tools, found by walking the parent chain through `sysctl`, with its path and signature from Security and its name from the path it was started with. A team signature identifies the client by signing identifier and team; any other, ad hoc ones included, by path and code directory hash. The walk never takes launchd or Arch, which every process below them would share: the client is then the process just below them, bound to its process ID and start time. A client reached through a shell is marked, since every program that runs in that shell can take `arch-cli`'s place on the chain with `exec`.
+// Who an outside client is (docs/agents.md, Outside clients: identity, grants, revocation): the nearest ancestor of the connecting `arch-cli` that is not a shell, `env`, `login`, `sudo`, a command wrapper such as `timeout`, or one of Arch's tools, found by walking the parent chain through `sysctl`, with its path and signature from Security and its name from the path it was started with. A team signature identifies the client by signing identifier and team; any other, ad hoc ones included, by path and code directory hash. The walk never takes launchd or Arch, which every process below them would share: the client is then the process just below them, bound to its process ID and start time. A client reached through a shell is marked, since every program that runs in that shell can take `arch-cli`'s place on the chain with `exec`.
 import Darwin
 import Foundation
 import Security
@@ -100,6 +100,9 @@ struct AgentClientIdentifier: Sendable {
         return Set(shells + ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/bin/csh", "/bin/tcsh", "/bin/ksh", "/usr/bin/env", "/usr/bin/login", "/usr/bin/sudo"])
     }
 
+    /// The system's command wrappers, by path, which run the command they are given in their own process or a child, so that `timeout 60 arch-cli …` is the same client as `arch-cli …` and reaches the grant and tab handles that client has. Passing over one marks no shell: its command is the one its parent chose.
+    static let commandWrapperPaths: Set<String> = ["/usr/bin/timeout", "/usr/bin/nice", "/usr/bin/nohup", "/usr/bin/time", "/usr/bin/caffeinate"]
+
     /// Executable names that run scripts, each one identity for every script it runs.
     static let interpreters: Set<String> = ["node", "python", "python3", "ruby", "perl", "php", "deno", "bun", "osascript", "java", "lua", "pwsh", "tclsh", "Rscript"]
 
@@ -125,7 +128,7 @@ struct AgentClientIdentifier: Sendable {
 
     private func isPassedOver(_ code: AgentProcessCode) -> Bool {
         if let toolHash, code.codeHash == toolHash { return true }
-        return passedOverPaths.contains(code.path)
+        return passedOverPaths.contains(code.path) || Self.commandWrapperPaths.contains(code.path)
     }
 
     private func identity(of record: AgentProcessRecord, _ code: AgentProcessCode, boundToProcess: Bool, reachedThroughShell: Bool) throws -> AgentClientIdentity {

@@ -73,6 +73,14 @@ import Testing
         #expect(PromptLayout.maximumHeight(inPaneHeight: 500) == 484)
     }
 
+    /// A card, and the surface around it, take the card's own height and stop at the pane's limit, past which the card scrolls; it never fills the pane below its last row.
+    @Test func aCardTakesItsOwnHeightUpToTheLimit() {
+        let limit = PromptLayout.maximumHeight(inPaneHeight: 800)
+        #expect(PromptLayout.cardHeight(ideal: 180, maximum: limit) == 180)
+        #expect(PromptLayout.cardHeight(ideal: 1_200, maximum: limit) == limit)
+        #expect(PromptLayout.cardHeight(ideal: 180, maximum: -4) == 0)
+    }
+
     /// A card that holds its page sits in the pane's center and moves only for the leading room; one that leaves the page working sits 12 points from the trailing edge where the pane has room.
     @Test func aCardThatLeavesThePageWorkingSitsAtTheTrailingEdge() {
         #expect(PromptLayout.cardOffset(inPaneWidth: 1_220, cardWidth: 420, leadingClearance: 0, atTrailingEdge: false) == 0)
@@ -89,6 +97,25 @@ import Testing
         #expect(PromptLayout.layout(forCardWidth: 319) == .compact)
         #expect(PromptLayout.compact.spacing(12) == 9)
         #expect(PromptLayout.regular.spacing(12) == 12)
+    }
+
+    /// While an agent uses the tab, the card hangs 8 points below the tab-in-use banner's bottom edge and is shorter by as much, so that the banner and the card never overlap; without a banner it hangs from the pane's top.
+    @Test func aCardHangsBelowTheTabInUseBanner() {
+        #expect(PromptLayout.cardTop(belowClearance: 0) == 0)
+        #expect(PromptLayout.cardTop(belowClearance: 54) == 62)
+        #expect(PromptLayout.maximumHeight(inPaneHeight: 500, top: 0) == 484)
+        #expect(PromptLayout.maximumHeight(inPaneHeight: 500, top: 62) == 422)
+        #expect(PromptLayout.maximumHeight(inPaneHeight: 40, top: 62) == 0)
+    }
+
+    @MainActor @Test func theBannersBottomIsKeptPerTabUntilItGoes() {
+        let clearances = PaneTopClearances()
+        let tab = UUID(), other = UUID()
+        clearances.setBottom(53.4, for: tab)
+        #expect(clearances.bottom(for: tab) == 54)
+        #expect(clearances.bottom(for: other) == 0)
+        clearances.setBottom(0, for: tab)
+        #expect(clearances.bottom(for: tab) == 0 && clearances.bottoms.isEmpty)
     }
 }
 

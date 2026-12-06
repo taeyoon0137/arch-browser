@@ -251,6 +251,10 @@ public final class WebKitBrowser: EngineBrowser {
     public func removeHTTPCache(completion: @escaping () -> Void) {
         webKitContext.dataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast, completionHandler: completion)
     }
+    /// WebKit keeps no answer given without persistence, which is how Arch's agents answer, and no public API removes one given for the session, as the user's are.
+    public func removeHTTPSignIns(completion: @escaping () -> Void) {
+        DispatchQueue.main.async(execute: completion)
+    }
 }
 
 /// Forwards the cookie store's change reports. The store keeps its observers weakly, so the browser holds this one.
@@ -497,9 +501,22 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
             completion(result as? Bool == true)
         }
     }
+    /// The site's zoom, which `pageZoom` shows unless `placementZoom` is set.
+    private var siteZoom: Double = 1
     public var zoomFactor: Double {
-        get { webView.pageZoom }
-        set { webView.pageZoom = newValue }
+        get { placementZoom == nil ? webView.pageZoom : siteZoom }
+        set {
+            siteZoom = newValue
+            if placementZoom == nil { webView.pageZoom = newValue }
+        }
+    }
+    /// The web view's own `pageZoom`, which belongs to this page alone, shows the placement's zoom in place of the site's.
+    public var placementZoom: Double? {
+        didSet {
+            guard placementZoom != oldValue else { return }
+            if oldValue == nil { siteZoom = webView.pageZoom }
+            webView.pageZoom = placementZoom ?? siteZoom
+        }
     }
     public var mediaSession: any EngineMediaSession { webKitMediaSession }
 

@@ -20,6 +20,27 @@ final class AgentLocalizationTests: XCTestCase {
         XCTAssertEqual(strings["Agent Task"], "에이전트 작업")
     }
 
+    /// The composer's reasoning levels and the cards' page command and site permission steps.
+    func testReasoningLevelsAndStepsHaveKorean() throws {
+        let strings = try koreanStrings(of: "Agent")
+        let levels = ["Default": "기본", "None": "없음", "Minimal": "최소", "Low": "낮음", "Medium": "중간", "High": "높음", "Extra High": "매우 높음", "Max": "최대"]
+        for (key, value) in levels { XCTAssertEqual(strings[key], value, key) }
+        XCTAssertEqual(strings["Reload “%@”"], "“%@” 새로고침")
+        XCTAssertEqual(strings["Zoom “%@” to %lld percent"], "“%1$@” 배율을 %2$lld%%로 설정")
+        XCTAssertEqual(strings["Allow %@ for %@"], "%2$@의 %1$@ 권한 허용")
+        XCTAssertEqual(strings["Camera"], "카메라")
+        XCTAssertNil(strings["Run %@ on “%@”"])
+    }
+
+    /// The panel's steps of the user tools that act on a page show in Arch's language, naming the tab by its page.
+    func testUserToolStepsHaveKorean() throws {
+        let strings = try koreanStrings(of: "Agent")
+        XCTAssertEqual(strings["Chose files for \u{201C}%@\u{201D}"], "\u{201C}%@\u{201D}에 보낼 파일을 고름")
+        XCTAssertEqual(strings["Answered the sign-in in \u{201C}%@\u{201D}"], "\u{201C}%@\u{201D}의 로그인 요청에 응답함")
+        XCTAssertEqual(strings["Cleared the name of \u{201C}%@\u{201D}"], "\u{201C}%@\u{201D}의 이름을 지움")
+        XCTAssertEqual(strings["Renamed \u{201C}%@\u{201D} to \u{201C}%@\u{201D}"], "\u{201C}%1$@\u{201D}의 이름을 \u{201C}%2$@\u{201D}(으)로 바꿈")
+    }
+
     /// The English text that task events carry to outside clients stays English whatever language Arch runs in.
     func testSourceTextStaysEnglish() {
         let count = 3

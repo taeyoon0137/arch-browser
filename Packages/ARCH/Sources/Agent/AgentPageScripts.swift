@@ -115,9 +115,11 @@ enum AgentPageOperation: Encodable {
     case inputState(token: Int?, need: AgentInputNeed?, cancelRest: Bool, disarm: Bool)
     /// Ends whatever the target check holds, so that it cancels none of the user's own input once the user acts in the tab.
     case releaseInput
+    /// The visible text of the page's frames that a snapshot reads, the same-origin frames in walk order, at most `limit` characters in all, and how many visible frames of other sites it could not read (`AgentFrameText`).
+    case frameText(limit: Int)
 
     /// The keys of the operation's JSON for the page script.
-    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point }
+    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point, limit }
 
     /// Encodes the operation and the policy word lists for the page script.
     func encode(to encoder: Encoder) throws {
@@ -155,6 +157,9 @@ enum AgentPageOperation: Encodable {
             try container.encode(disarm, forKey: .disarm)
         case .releaseInput:
             try container.encode("releaseInput", forKey: .op)
+        case .frameText(let limit):
+            try container.encode("frameText", forKey: .op)
+            try container.encode(limit, forKey: .limit)
         }
     }
 }
@@ -1263,7 +1268,44 @@ public enum AgentPageScripts {
       return { url: location.href };
     }
 
-    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput };
+    /// The visible text of each same-origin frame the walk enters, as a snapshot reads them, without the frames inside it, which the walk reaches on their own; fields, editable areas, and hidden, `aria-hidden`, and `inert` subtrees give none. Other sites' visible frames are only counted, since no script of the page can read them.
+    function frameText() {
+      const documents = [];
+      let unread = 0;
+      walk({
+        frame(el) { documents.push(el.contentDocument); },
+        otherFrame() { unread += 1; },
+      });
+      const NO_TEXT = new Set(["input", "select", "textarea", "option", "datalist", "iframe", "frame", "object", "embed", "canvas", "svg"]);
+      const frames = [];
+      let room = Math.max(0, op.limit || 0);
+      for (const doc of documents) {
+        let text = "";
+        const visit = (node) => {
+          if (node.nodeType === 3) {
+            const parent = node.parentElement;
+            if (parent && styleOf(parent).visibility === "visible") text += node.data;
+            return;
+          }
+          if (node.nodeType !== 1) return;
+          const tag = tagOf(node);
+          if (SKIPPED.has(tag) || NO_TEXT.has(tag) || node.isContentEditable || node.getAttribute("aria-hidden") === "true" || node.hasAttribute("inert")) return;
+          const style = styleOf(node);
+          if (style.display === "none") return;
+          for (const child of childrenOf(node)) visit(child);
+          if (style.display !== "inline") text += "\n";
+        };
+        const root = doc && (doc.body || doc.documentElement);
+        if (root) visit(root);
+        text = text.replace(/[^\S\n]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+        if (text.length > room) text = text.slice(0, room).replace(/[\uD800-\uDBFF]$/, "");
+        room -= text.length;
+        if (text) frames.push(text);
+      }
+      return { url: location.href, frames, unread };
+    }
+
+    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput, frameText };
     return JSON.stringify(operations[op.op]());
     """#
 }

@@ -356,6 +356,7 @@ private final class CookieStore: EngineBrowser {
     }
     func removeSiteData(for origins: [URL], completion: @escaping () -> Void) { completion() }
     func removeHTTPCache(completion: @escaping () -> Void) { completion() }
+    func removeHTTPSignIns(completion: @escaping () -> Void) { completion() }
 }
 
 private final class NoContext: EngineBrowserContext {

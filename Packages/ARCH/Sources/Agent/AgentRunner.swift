@@ -328,7 +328,11 @@ public final class AgentRunner: ObservableObject {
         defer {
             run.active = false
             run.toolContext?.state.cancelCalls()
-            if case .outsideClient = run.request.origin {} else { host.releaseAgentTabs(of: run.ownerID) }
+            // An outside client's run acts for its grant, whose sign-ins last until the grant ends.
+            if case .outsideClient = run.request.origin {} else {
+                host.releaseAgentTabs(of: run.ownerID)
+                host.endSignIns(of: run.ownerID)
+            }
         }
         if cli {
             result = await performCLI(run, tools: grantedTools, models: models)
@@ -520,10 +524,12 @@ public final class AgentRunner: ObservableObject {
         case .refuse(let rule, let sentence):
             return AgentToolResult(status: .refused, code: rule?.rawValue ?? AgentPolicy.readOnlyCode, text: sentence)
         case .ask(let ask) where !run.request.options.dryRun:
-            let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .renameSharedTab,
+            var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .renameSharedTab,
                                      rules: ask.rules, isSensitive: ask.isSensitive, offers: [.allowOnTab, .deny, .denyAndStop],
                                      action: "Rename the run's tab \(handle)", tabID: id, tabHandle: handle,
                                      createdAt: tools.now(), deadline: tools.now().addingTimeInterval(tools.approvalWindow))
+            let kind = client.kind
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(client: kind, tab: access, allowedOnce: false, mode: $0)) }
             let answer = await tools.request(card, for: client)
             if let ended = tools.answerOutcome(answer, card: card, handle: handle, client: client) { return ended.result }
             guard run.isLive, let current = host.tabs(withIDs: [id]).first, context.scope.contains(current, host: host), current.documentID == tab.documentID else { return response("stale", error: true) }

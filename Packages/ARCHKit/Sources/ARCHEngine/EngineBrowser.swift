@@ -72,6 +72,8 @@ public protocol EngineBrowser: AnyObject {
     func removeSiteData(for origins: [URL], completion: @escaping () -> Void)
     /// Empties the profile's HTTP cache, in memory and on disk, for every site, and calls `completion` on the main thread once it is empty.
     func removeHTTPCache(completion: @escaping () -> Void)
+    /// Forgets the user names and passwords that the profile keeps in memory from answered HTTP sign-ins and sends again unasked with later requests of any of its tabs, and calls `completion` on the main thread once they are gone. Chromium keeps every answer in its profile's HTTP authentication cache, so this empties that cache, the answers the user gave included. WebKit keeps no answer given without persistence (`URLCredential.Persistence.none`), and no public API removes one given for the session, so nothing changes there.
+    func removeHTTPSignIns(completion: @escaping () -> Void)
     /// Called after the cookie store changes, when the engine can tell. The Chromium engine cannot.
     var cookiesDidChange: (() -> Void)? { get set }
 }

@@ -646,6 +646,31 @@ import Testing
         #expect(step?.sentence == "The step in \u{201C}Account\u{201D} finished when the page reached the expected state")
     }
 
+    /// A done_when text in a frame of the page, as a sign-in form's heading often is, keeps the handoff open while the frame shows it, and a frame of another site, which no check can read, keeps a text from counting as gone.
+    @Test func aHandOffReadsTheTextOfThePagesFrames() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let page = URL(string: "https://signin.example/auth")!
+        harness.host.pages[page] = ("Sign In", "Privacy Policy")
+        harness.host.pageFrames[page] = (["Sign in to your account"], 0)
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(page.absoluteString)]).structured?["tab"]?.stringValue)
+        async let handed = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in.", "done_when_text_gone": "Sign in to your account"])
+        let card = try await waitingCard(service, of: session)
+        // A fixed wait on purpose: it checks that the card stays open while the frame shows the text.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        // Once the frame no longer shows it, but another site's frame shows, the text may be there, and the card stays.
+        harness.host.pageFrames[page] = ([], 1)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        harness.host.pageFrames[page] = ([], 0)
+        let result = await handed
+        #expect(result.status == .ok && result.structured?["reached"] == "the text \u{201C}Sign in to your account\u{201D} is gone")
+    }
+
     /// A handoff the user ends, here with Cancel, stops its done_when check, so a later page change ends nothing; Done still answers a handoff that names a condition.
     @Test func aHandOffEndedOtherwiseStopsItsCheck() async throws {
         let harness = try Harness()
@@ -698,6 +723,8 @@ import Testing
         async let stopped = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in, please."])
         _ = try await waitingCard(service, of: session)
         #expect(harness.host.handedTabs.map(\.place) == [.smallWindow, .agentPanel])
+        // An in-app session's cards stay in its conversation in the panel: none shows on the page, and the tab takes no focus from Arch.
+        #expect(harness.host.shownOutsideCards.isEmpty && harness.host.focusedTabIDs.isEmpty && service.outsideCards.isEmpty)
         session.stop()
         _ = await stopped
         #expect(harness.host.returnedTabIDs == [tabID, tabID])

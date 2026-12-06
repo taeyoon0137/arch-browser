@@ -18,9 +18,31 @@ public enum ReleaseNotice {
         services?.contains("CloudKit") == true && containers?.contains(containerIdentifier) == true && pushEnvironment?.isEmpty == false
     }
 
+    /// What a release notice does, with the reason when it starts no check. The app logs it under the category Updates.
+    public enum Decision: Equatable, Sendable {
+        case check
+        case skipAutomaticChecksOff
+        case skipSessionInProgress
+
+        /// The log's wording.
+        public var summary: String {
+            switch self {
+            case .check: "started a background check"
+            case .skipAutomaticChecksOff: "skipped the check: automatic checks are off"
+            case .skipSessionInProgress: "skipped the check: a check or a prepared update holds the updater"
+            }
+        }
+    }
+
     /// Whether a release notice starts a check now: only while automatic checks are on and no check or prepared update holds the updater. It skips `UpdateCheckThrottle`, since the notice means a new release exists.
+    public static func decision(automaticallyChecks: Bool, sessionInProgress: Bool) -> Decision {
+        guard automaticallyChecks else { return .skipAutomaticChecksOff }
+        return sessionInProgress ? .skipSessionInProgress : .check
+    }
+
+    /// Whether `decision` starts a check.
     public static func allowsCheck(automaticallyChecks: Bool, sessionInProgress: Bool) -> Bool {
-        automaticallyChecks && !sessionInProgress
+        decision(automaticallyChecks: automaticallyChecks, sessionInProgress: sessionInProgress) == .check
     }
 }
 

@@ -26,9 +26,14 @@ import Security
         if active { subscribeIfNeeded() }
     }
 
+    /// The CloudKit subscription that sent a remote notification, or nil for a push that is not CloudKit's.
+    static func subscriptionID(_ userInfo: [String: Any]) -> String? {
+        CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID
+    }
+
     /// Whether a remote notification is the release notice.
     static func isReleaseNotice(_ userInfo: [String: Any]) -> Bool {
-        ReleaseNotice.isNotice(subscriptionID: CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID)
+        ReleaseNotice.isNotice(subscriptionID: subscriptionID(userInfo))
     }
 
     /// Saves the subscription once, unless the public database already has it. Failures, such as no iCloud account or a record type that does not exist yet, stay quiet in the log; the next launch or turning automatic checks on tries again.

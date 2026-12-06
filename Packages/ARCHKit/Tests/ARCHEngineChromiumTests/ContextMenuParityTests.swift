@@ -216,7 +216,7 @@ private enum Parity {
         switch situation.asks {
         case .page: #expect(subject == .textInput(page))
         case .link: #expect(subject == .link(Parity.link))
-        case .container: #expect(subject == .container)
+        case .container: #expect(subject == (element.isEditable ? .container : .page(page)))
         }
     }
 

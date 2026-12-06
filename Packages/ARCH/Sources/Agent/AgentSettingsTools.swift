@@ -2,6 +2,7 @@
 // The app shell gives the service an `AgentSettingsHost` that lists the settings as an explicit registry: each entry reads its value and writes it through the same call its control makes. The mode alone decides each change: Read Only lists only, Ask Before Acting asks once on the change's card, and Act in Agent Tabs and Always Allow change at once. The tab range limits the Personas whose favorites layout and site permissions an agent reaches, and the Personas of the spaces its site rules name.
 // The running session's own mode and tab range are not in the registry: the user changes them on the session. The defaults for new sessions are.
 import AgentControl
+import ARCHEngine
 import Foundation
 
 /// What kind of value a setting takes, as `list_settings` names it.
@@ -376,12 +377,17 @@ extension AgentToolHost {
             let permission = arguments["permission"]?.stringValue ?? ""
             guard reachesPersona else { return Outcome(result: outOfRange) }
             let decision = name == "set_site_permission" ? arguments["decision"]?.stringValue : nil
-            if decision != nil {
-                sentence = "Set \(permission) to \(decision ?? "") for \(origin)"
-                shown = localized("Set \(permission) to \(decision ?? "") for \(origin)")
+            let permissionName = sitePermissionName(permission)
+            if let decision {
+                sentence = "Set \(permission) to \(decision) for \(origin)"
+                shown = switch decision {
+                case "allow": localized("Allow \(permissionName) for \(origin)")
+                case "deny": localized("Deny \(permissionName) for \(origin)")
+                default: localized("Set \(permissionName) to \(decision) for \(origin)")
+                }
             } else {
                 sentence = "Forget the \(permission) answer for \(origin)"
-                shown = localized("Forget the \(permission) answer for \(origin)")
+                shown = localized("Forget the \(permissionName) answer for \(origin)")
             }
             change = {
                 settings.setSitePermission(decision, permission: permission, origin: origin, inPersona: personaID)
@@ -692,5 +698,20 @@ extension AgentToolHost {
             outcome.ran = refusal.didChange
             return outcome
         }
+    }
+}
+
+/// The name the step's card shows for a site permission the tool names by its raw value, as Settings ▸ Websites names it. An unknown name shows as given.
+private func sitePermissionName(_ raw: String) -> String {
+    switch EnginePermissionType(rawValue: raw) {
+    case .camera: return localized("Camera")
+    case .microphone: return localized("Microphone")
+    case .screenCapture: return localized("Screen recording")
+    case .geolocation: return localized("Location")
+    case .notifications: return localized("Notifications")
+    case .clipboard: return localized("Clipboard")
+    case .midi: return localized("MIDI devices")
+    case .popups: return localized("Pop-ups")
+    case nil: return raw
     }
 }

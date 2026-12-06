@@ -484,7 +484,12 @@ import Foundation
         outsidePrograms.connectionDidClose(id)
         for state in states.values { state.cancelCalls(onConnection: id) }
         approvals.end(connection: id, because: reason)
-        connections.removeValue(forKey: id)?.cancelCalls()
+        let dropped = connections.removeValue(forKey: id)
+        dropped?.cancelCalls()
+        // An outside client's HTTP sign-ins last while it stays connected: its session ends with its last connection.
+        if let dropped, dropped.sessionID == nil, let key = dropped.identity?.key, !connections.values.contains(where: { $0.sessionID == nil && $0.identity?.key == key }) {
+            for grant in grants where grant.client.key == key { host.endSignIns(of: grant.id) }
+        }
         // A grant sheet closes once no connection that waits on it remains to receive the answer.
         for (key, waiting) in questionWaiters where waiting.contains(id) {
             questionWaiters[key]?.remove(id)
@@ -645,6 +650,14 @@ import Foundation
         activity.record(AgentActivityEntry(date: dependencies.now(), event: .granted, grantID: grantID, clientName: old.client.displayName, personaID: old.personaID, decision: .approved))
         if let grant = grants.first(where: { $0.id == grantID }) { describeInPanel(grant) }
         toolsDidChange(for: old.client.key)
+        if old.level != level {
+            // The grant's waiting cards follow its new level, as a session's follow its mode.
+            cardsFollowMode(of: grantID)
+            // The sessions the client started with `arch-cli task` run at most at the grant's level (`AgentTaskPlan.mode`): a lower level lowers them, which decides their waiting cards again (`modeDidChange`), and a higher one leaves each at its own mode.
+            for session in sessions where session.grantID == grantID && !session.hasEnded && session.mode.rank > level.rank {
+                session.setMode(level)
+            }
+        }
         objectWillChange.send()
     }
 
@@ -659,6 +672,7 @@ import Foundation
         endWatches(of: grant.id)
         runService?.cancel(ownerID: grant.id)
         states[grant.id] = nil
+        host.endSignIns(of: grant.id)
         programGrantDidEnd(grant.id)
         approvals.end(owner: grant.id, because: message)
         if wasKept { save() }
@@ -918,8 +932,9 @@ import Foundation
         if let session = session(withID: approval.ownerID) {
             session.setWaitingForAnswer(true)
         } else {
+            // An outside call's card shows on the tab or window it concerns, never in the agent panel, whose client panel only records the call's steps.
             if let grant = grants.first(where: { $0.id == approval.ownerID }) { describeInPanel(grant) }
-            host.showAgentPanel(for: approval.ownerID)
+            host.showOutsideCard(approval)
         }
         if approvals.pending.allSatisfy({ $0.ownerID != approval.ownerID || $0.id == approval.id }) { dependencies.attention(approval.ownerID) }
     }
@@ -1342,9 +1357,12 @@ import Foundation
             guard let host else { return }
             for tab in host.agentTabs(of: id) { host.closeAgentTab(tab.id) }
         }
+        session.endSignIns = { [weak host, id = session.id] in host?.endSignIns(of: id) }
         session.modeDidChange = { [weak self, weak session] in
             guard let self, let session else { return }
             self.toolsDidChange(forSession: session.id)
+            // The cards already waiting follow the new mode too.
+            self.cardsFollowMode(of: session.id)
         }
         session.describe = { [weak self] error in self?.describe(error) ?? (error.localizedDescription, .retry) }
         // The viewed tab counts only when the session reaches it, as list_tabs with scope all would list it; it then reads as a listed tab.
@@ -2097,6 +2115,7 @@ import Foundation
                                      exactText: call.arguments["script"]?.stringValue.map { String($0.prefix(4_000)) },
                                      createdAt: dependencies.now(), deadline: dependencies.now().addingTimeInterval(sessionQuestionWindow))
             card.displayAction = localized("Add the hook \u{201C}\(name)\u{201D}")
+            card.modeDecides = AgentModeVerdict.standard
             let answer = await tools.request(card, for: client)
             if let ended = tools.answerOutcome(answer, card: card, handle: "", client: client) { return ended }
             decision = tools.approvalDecision(card)
@@ -2132,13 +2151,16 @@ import Foundation
         // No card asked the user, so nothing reads as their refusal.
         guard !choices.isEmpty else { return AgentToolResult(status: .refused, code: "notAvailable", text: "No other eligible tab is open in the tabs this session reaches.") }
         let now = dependencies.now()
-        let card = AgentApproval(ownerID: session.id, clientName: session.cardName, isOutsideClient: session.isFromOutsideClient,
+        var card = AgentApproval(ownerID: session.id, clientName: session.cardName, isOutsideClient: session.isFromOutsideClient,
                                  kind: .shareSessionTab(choices), isSensitive: false, offers: [.deny],
                                  action: acting ? localized("Choose a tab for this session to read and act in") : localized("Choose a tab for this session to read"), agentSays: call.arguments["reason"]?.stringValue,
                                  connectionID: connectionID, createdAt: now, deadline: min(now.addingTimeInterval(sessionQuestionWindow), deadline))
+        // Always Allow asks no tab request (above), so one that waits when the user raises the session there answers as Always Allow does.
+        card.modeDecides = { $0 == .alwaysAllow ? .skips : .asks }
         let answer = await approvals.request(card)
         guard !Task.isCancelled, isConnected(), session.callEpoch == epoch, session.takeoverGeneration == generation,
               session.acceptsQuestions, !session.isTakenOver, !session.hasEnded else { return AgentToolHost.ended.result }
+        if answer == .notAsked { return AgentToolHost.alwaysAllowTabRequest }
         if answer == .timedOut { return AgentToolResult(status: .timeout, code: "notAnswered", text: "The user did not answer the tab request in time.") }
         if case .ended = answer { return AgentToolResult(status: .stale, code: "stale", text: "The tabs available to share changed. No tab was shared.") }
         guard case .tab(let id) = answer else { return AgentToolResult(status: .denied, text: "No tab was shared.") }
@@ -2860,6 +2882,7 @@ extension AgentService {
                                              isSensitive: false, offers: [.allowOnce, .deny, .denyAndStop], action: "Remove the hook \u{201C}\(hook.name)\u{201D}",
                                              connectionID: connection.id, createdAt: now, deadline: now.addingTimeInterval(tools.approvalWindow))
                     card.displayAction = localized("Remove the hook \u{201C}\(hook.name)\u{201D}")
+                    card.modeDecides = AgentModeVerdict.standard
                     let answer = await tools.request(card, for: AgentToolClient(grant: grant))
                     guard connections[connection.id] != nil, !running.isCancelled else { return }
                     guard answer.allows else {
@@ -3093,11 +3116,17 @@ extension AgentService {
                                      rules: [.p19], isSensitive: false, offers: [.allowOnce, .deny, .denyAndStop],
                                      action: "Let this agent run rename the tabs it reaches", createdAt: now, deadline: now.addingTimeInterval(tools.approvalWindow))
             card.displayAction = localized("Let this agent run rename the tabs it reaches")
+            // The grant's level decides as when the run starts: Read Only asks nothing and the run renames nothing, Ask Before Acting asks, and the other levels rename without asking.
+            card.modeDecides = AgentModeVerdict.standard
             let answer = await tools.request(card, for: client)
-            guard answer.allows, !Task.isCancelled, client.isCurrent else {
-                return refused("approvalDenied", "The agent run was not started because its approval was not granted.")
+            if case .refused = answer, !Task.isCancelled, client.isCurrent {
+                // Lowered to Read Only while the card waited: the run starts as a Read Only grant's run would, renaming nothing.
+            } else {
+                guard answer.allows, !Task.isCancelled, client.isCurrent else {
+                    return refused("approvalDenied", "The agent run was not started because its approval was not granted.")
+                }
+                request.renamingSharedTabs = request.sharedTabs
             }
-            request.renamingSharedTabs = request.sharedTabs
         }
         let personas = grant.allowedPersonas(in: host).filter { persona in
             let spaces = Set(host.spaces(in: persona.id).map(\.id))

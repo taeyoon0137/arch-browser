@@ -287,8 +287,8 @@ final class PageStub: EngineWebContents {
     var restorableState: Data?
     var isCapturingMedia = false
     let isLoading = true
-    let canGoBack = false
-    let canGoForward = false
+    var canGoBack = false
+    var canGoForward = false
     var isAudible = false
     var isInPictureInPicture = false
     var pictureInPictureRequests = 0

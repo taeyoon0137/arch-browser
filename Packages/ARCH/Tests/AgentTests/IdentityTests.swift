@@ -1,10 +1,11 @@
-// Who an outside client is (docs/agents.md, Outside clients: identity, grants, revocation), over a process table in memory: the walk passes over Arch's tools by their code and shells, `env`, `login`, and `sudo` by their paths; a team-signed client is its identifier and team; an ad hoc signed or unsigned one is its path and code directory hash; the client's name is the one it was started with; a client reached through a shell is marked as such; a chain that reaches launchd or Arch binds the process just below them; a program named like a shell elsewhere is the client; and a process that changes while it is read is no client. The system's own reader is checked against this test process and a process started through a link.
+// Who an outside client is (docs/agents.md, Outside clients: identity, grants, revocation), over a process table in memory: the walk passes over Arch's tools by their code and shells, `env`, `login`, `sudo`, and the system's command wrappers such as `timeout` by their paths; a team-signed client is its identifier and team; an ad hoc signed or unsigned one is its path and code directory hash; the client's name is the one it was started with; a client reached through a shell is marked as such; a chain that reaches launchd or Arch binds the process just below them; a program named like a shell elsewhere is the client; and a process that changes while it is read is no client. The system's own reader is checked against this test process and a process started through a link.
 import Darwin
 import Foundation
 import Testing
 @testable import Agent
 
-private struct TableInspector: AgentProcessInspector {
+/// A process table in memory, which `TabHandleTests` reads too.
+struct TableInspector: AgentProcessInspector {
     var records: [pid_t: AgentProcessRecord]
     var codes: [pid_t: AgentProcessCode]
     /// Start times that the second read of a process returns, as for one that ended and whose ID another took.
@@ -70,6 +71,28 @@ private struct TableInspector: AgentProcessInspector {
         inspector.records[10]?.parentID = 11
         inspector.records[11]?.parentID = Self.archID
         #expect(try identifier(inspector).identify(peer: 10).reachedThroughShell)
+    }
+
+    /// `timeout 60 arch-cli …`, as an agent runs a command it bounds, is the client that runs `arch-cli …`: the walk passes over the system's command wrappers by their paths, and one directly under the client marks no shell.
+    @Test func theSystemsCommandWrappersArePassedOver() throws {
+        let claude = AgentProcessCode(path: "/Users/someone/.local/share/claude/versions/2.1.323", codeHash: Data([0xEE]), signingIdentifier: "com.anthropic.claude-code", verifiedTeam: "Q6L2SF6YDW")
+        let plain = try identifier(chain(client: claude)).identify(peer: 10)
+        for wrapper in ["/usr/bin/timeout", "/usr/bin/nice", "/usr/bin/nohup", "/usr/bin/time", "/usr/bin/caffeinate"] {
+            // arch-cli (10) under the wrapper (9) under zsh (11), as a shell runs `timeout 60 arch-cli …`.
+            var wrapped = chain(client: claude)
+            wrapped.records[10]?.parentID = 9
+            wrapped.records[9] = AgentProcessRecord(processID: 9, parentID: 11, start: AgentProcessStart(seconds: 900, microseconds: 7))
+            wrapped.codes[9] = AgentProcessCode(path: wrapper, codeHash: Data([9]), signingIdentifier: "com.apple." + URL(fileURLWithPath: wrapper).lastPathComponent, verifiedTeam: nil)
+            let identity = try identifier(wrapped).identify(peer: 10)
+            #expect(identity.key == plain.key && identity.name == plain.name && identity.reachedThroughShell == plain.reachedThroughShell, Comment(rawValue: wrapper))
+            // Started by the client itself, with no shell between them, the wrapper marks no shell.
+            wrapped.records[9]?.parentID = 13
+            #expect(try identifier(wrapped).identify(peer: 10).reachedThroughShell == false, Comment(rawValue: wrapper))
+        }
+        // A program named like a wrapper elsewhere is the client.
+        var named = chain(client: claude)
+        named.codes[11] = AgentProcessCode(path: "/tmp/timeout", codeHash: Data([5]), signingIdentifier: "timeout", verifiedTeam: nil)
+        #expect(try identifier(named).identify(peer: 10).key == .unsigned(path: "/tmp/timeout", codeHash: "05"))
     }
 
     @Test func anAdHocOrUnsignedClientIsItsPathAndHash() throws {

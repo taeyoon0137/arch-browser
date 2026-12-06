@@ -44,6 +44,33 @@ import Testing
         await extensions.waitForUnloads()
     }
 
+    /// The app may still hold a profile's extensions object after the profile has gone, as a private window's off-the-record profile goes when the window closes. The object then says so, does nothing, fails a load, and reaches no request context, for an off-the-record profile and a Persona's alike.
+    @Test func anExtensionsObjectOutlivingItsProfileDoesNothing() async throws {
+        for isOffTheRecord in [true, false] {
+            var extensions: (any EngineExtensions)?
+            weak var weakContext: ChromiumBrowserContext?
+            do {
+                let context = ChromiumBrowserContext(requestContext: .global, isOffTheRecord: isOffTheRecord)
+                weakContext = context
+                extensions = context.extensions
+                #expect(extensions?.hasEnded == false)
+            }
+            #expect(weakContext == nil)
+            let ended = try #require(extensions)
+            #expect(ended.hasEnded)
+            let id = "abcdefghijklmnopabcdefghijklmnop"
+            await #expect(throws: (any Error).self) {
+                try await ended.load(EngineExtension(id: id, packageURL: URL(fileURLWithPath: "/nonexistent"), permissions: [], sites: []))
+            }
+            ended.unload(id)
+            ended.setAllowsPrivateWindows(true, for: id)
+            ended.stopUnloadedExtensions()
+            ended.setWindows([], focusedWindowID: nil)
+            await ended.removeData(of: id)
+            await ended.waitForUnloads()
+        }
+    }
+
     @Test func aContextWithExtensionsDisabledOffersNoExtensionRuntime() {
         let context = ChromiumBrowserContext(requestContext: .global, allowsExtensions: false)
         #expect(context.extensions == nil)

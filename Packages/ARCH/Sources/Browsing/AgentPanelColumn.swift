@@ -29,11 +29,14 @@ struct AgentPanelColumn: View {
                 .modifier(TrailingColumnWidth())
                 .background(PageFrameShape().fill(AgentPanelColumn.fill))
                 .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+                // While its page is expanded, the panel recedes and dims with the page area, as under Peek.
+                .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
         } else if let content = windowModel.agentPanel, let agents = session.agents {
             AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
                 .modifier(TrailingColumnWidth())
+                .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
                 // The page's own margin separates it from the panel.
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
@@ -71,89 +74,89 @@ struct AgentPanelColumn: View {
     }
 }
 
-/// `hand_to_user`'s page inside its hand-off card in the agent panel, as an output block: the live page while the panel shows it, where it takes clicks, keys, and its own scrolling as in a pane, or the placeholder with Bring Back once an explicit selection took it elsewhere (window rule 2). The card's note, Cancel, and Done stay below it. Open in Small Window moves the tab into a small window of its own, which grows from the block, and the step goes on there as with the Small Window host.
+/// `hand_to_user`'s page inside its hand-off card in the agent panel, as an output block: the live page while the panel shows it, at the panel's page zoom (`AgentPanelMetrics.handedPageZoom`), where it takes clicks, keys, and its own scrolling, the block's only scroller, as in a pane; or the placeholder with Bring Back once an explicit selection took it elsewhere (window rule 2). The card's note, Cancel, and Done stay below it. Expand Page grows the page from the block over the page area at its site's zoom, with Peek's interaction (`AgentPageExpansionOverlay`); the block keeps the page's last look meanwhile and takes the page back when the card returns.
 private struct AgentPanelPage: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var tab: Tab
     let session: BrowserSession
-    /// The block's frame in the window's content view, from its top leading corner, where the small window starts to grow.
+    /// The block's frame in the window's content view, from its top leading corner, where the expanded page grows from.
     @State private var frameInWindow: CGRect = .zero
-    /// The page's last look, taken as Open in Small Window starts, which stands in for the page once it leaves the block, while the block fades away and the small window grows.
-    @State private var departingImage: NSImage?
-    @State private var isMoving = false
+    /// The page's last look, taken as the page expands, which stands in for it in the block while the expanded card shows it.
+    @State private var expandedImage: NSImage?
+
+    private var isExpanded: Bool { windowModel.agentPageExpansion?.tabID == tab.id }
 
     var body: some View {
         Group {
-            if windowModel.showsInAgentPanel(tab) {
-                WebContentsHostView(contentView: tab.webContents.view, cornerRadius: AgentOutputBlock.cornerRadius)
+            if windowModel.showsInAgentPanel(tab), !isExpanded {
+                WebContentsHostView(contentView: tab.webContents.view, cornerRadius: AgentOutputBlock.cornerRadius,
+                                    hidesPageFromAccessibility: session.prompts.current(for: tab.id) != nil)
                     .accessibilityLabel(tab.shownTitle)
-                    .overlay { departingImageView }
+                    // Back from the expanded card, the page's last look covers it at the card's scale and fades once the page has taken the panel's zoom behind it.
+                    .overlay(alignment: .top) {
+                        if let image = windowModel.agentPageReturnImage {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                                .background(Color(nsColor: .windowBackgroundColor))
+                                .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                                .transition(.opacity)
+                        }
+                    }
+                    // The tab's own cards, such as a passkey or sign-in step, show over the page in the block as over a pane, at the block's width; the block is the only place that shows the page (window rule 1).
+                    .overlay {
+                        PanePromptLayer(prompts: session.prompts, promptID: tab.id, pageView: tab.webContents.view, isOnScreen: true, isFocusedPane: true,
+                                        isCovered: false, cornerRadius: AgentOutputBlock.cornerRadius, leadingClearance: 0, selectPane: {})
+                    }
                     .overlay(alignment: .topTrailing) {
-                        ArchPageCornerButton(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Open in Small Window"), action: moveToSmallWindow)
+                        ArchPageCornerButton(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Expand Page"), action: expand)
                             .padding(ArchPageCornerButton.inset)
                     }
+            } else if windowModel.showsInAgentPanel(tab) {
+                // The expanded card shows the page (window rule 1); its last look holds the block.
+                lastLookView
             } else if windowModel.agentPanelTabID == tab.id {
                 ShownElsewhereView(tab: tab, inAgentPanel: true)
             } else {
-                // The page has left the panel, as for a small window, and the block fades away with its last look in its place (window rule 1).
-                departingImageView
+                // The page has left the panel, as for a small window, and the block keeps its last look as it fades away (window rule 1).
+                lastLookView
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameInWindow = $0 }
+        .onChange(of: isExpanded) { if !isExpanded { expandedImage = nil } }
     }
 
-    /// The page's last look, filling the block from its top as the placeholder's image does, or nothing before one is taken.
-    @ViewBuilder private var departingImageView: some View {
-        if let departingImage {
-            Color.clear
-                .overlay(alignment: .top) {
-                    Image(nsImage: departingImage)
+    /// The page's last look, filling the block from its top as the placeholder's image does, or the window's background before one is taken.
+    private var lastLookView: some View {
+        Color(nsColor: .windowBackgroundColor)
+            .overlay(alignment: .top) {
+                if let expandedImage {
+                    Image(nsImage: expandedImage)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        } else {
-            Color.clear.allowsHitTesting(false)
-        }
-    }
-
-    /// Takes the page's last look, shows it over the page, then lets the page leave the conversation and shows it in a small window that grows from the block's frame on the screen with that look over its page, or, with Reduce Motion, appears without growing. A capture that does not arrive within a short time does not hold the move back, and a page the panel no longer shows by then stays where it is.
-    private func moveToSmallWindow() {
-        guard !isMoving else { return }
-        isMoving = true
-        var hasMoved = false
-        let move = { (image: NSImage?) in
-            guard !hasMoved else { return }
-            hasMoved = true
-            // A selection elsewhere while the capture was on its way took the page: the panel keeps its placeholder, and no small window takes the page back from there.
-            guard windowModel.showsInAgentPanel(tab) else { isMoving = false; return }
-            var instant = Transaction()
-            instant.disablesAnimations = true
-            withTransaction(instant) { departingImage = image }
-            // The image draws over the page before the page leaves the block.
-            DispatchQueue.main.async {
-                let source = reduceMotion ? nil : screenFrame
-                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.25)) {
-                    if session.moveAgentPanelTabToSmallWindow(tab, from: windowModel, growingFrom: source, snapshot: image) == nil {
-                        departingImage = nil
-                        isMoving = false
-                    }
-                }
             }
-        }
-        tab.webContents.captureViewport { move($0) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { move(nil) }
+            .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
-    /// The block's frame in screen coordinates, or nil while it has none.
-    private var screenFrame: CGRect? {
+    /// Takes the page's last look for the block, then expands the page from the block's frame; the capture never holds the expansion back.
+    private func expand() {
+        tab.webContents.captureViewport { image in
+            guard isExpanded else { return }
+            withAnimation(.easeOut(duration: 0.2)) { expandedImage = image }
+        }
+        windowModel.expandAgentPage(tab, from: windowFrame)
+    }
+
+    /// The block's frame in the window's coordinates, from its bottom left corner, or nil while it has none.
+    private var windowFrame: CGRect? {
         guard let window = windowModel.nsWindow, let content = window.contentView, !frameInWindow.isEmpty else { return nil }
         let local = content.isFlipped ? frameInWindow
             : CGRect(x: frameInWindow.minX, y: content.bounds.height - frameInWindow.maxY, width: frameInWindow.width, height: frameInWindow.height)
-        return window.convertToScreen(content.convert(local, to: nil))
+        return content.convert(local, to: nil)
     }
 }
 
@@ -363,7 +366,10 @@ private struct AgentsIndicatorMenu: View {
                 }
                 ForEach(agents.connectedClients) { grant in
                     let waits = approvals.pending.contains { $0.ownerID == grant.id }
-                    Button(waits ? localized("\(grant.client.displayName) \u{2014} Waiting for You") : grant.client.displayName) { windowModel.showClientPanel(grant.id) }
+                    // A waiting client's card is on its tab or window, which comes forward; the panel only records the client's steps.
+                    Button(waits ? localized("\(grant.client.displayName) \u{2014} Waiting for You") : grant.client.displayName) {
+                        if waits { windowModel.session.showWaitingAgent(grant.id) } else { windowModel.showClientPanel(grant.id) }
+                    }
                 }
                 Divider()
                 Button(localized("Stop All Agents"), action: agents.stopAllAgents)

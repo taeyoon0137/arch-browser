@@ -1,0 +1,202 @@
+// The agent panel's page, expanded over the page area with Peek's interaction (docs/agents.md, The agent panel).
+// It is its own presentation of the tab the panel holds for `hand_to_user`, not a Peek: Peek's preview, state, and model stay apart. It shares Peek's card measures, growth spring, recede and dimming, rail controls, and dismissal keys and clicks (`PeekMotion`, `PeekRecede`, `PeekRailButton`, `PreviewDismissal`).
+// The page grows from its block in the panel at the site's own zoom, and goes back into the block, where it takes the panel's zoom again (`AgentPanelMetrics.handedPageZoom`).
+import Agent
+import AppKit
+import SwiftUI
+
+/// The state of the agent panel's expanded page: which tab, the block's frame it grows from and returns to, and whether it is expanded or on its way back.
+struct AgentPageExpansion: Equatable {
+    enum Phase: Equatable {
+        case expanded
+        /// Going back into the panel's block; the expansion ends once the card has settled there (`PeekMotion.dismissalDuration`).
+        case collapsing
+    }
+
+    let tabID: UUID
+    /// The panel block's frame in the window's coordinates, from its bottom left corner, or nil to grow from the page area's center.
+    let sourceRectInWindow: CGRect?
+    var phase: Phase
+    /// Whether the page's last look covers it on its way back, so that it can take the panel's zoom unseen (`BrowserWindowModel.agentPageReturnImage`).
+    var hidesPage = false
+
+    var isExpanded: Bool { phase == .expanded }
+
+    /// Expand: only a tab the panel shows now expands. Expanding the tab on its way back turns it around in place; while another tab expands, nothing changes.
+    static func expanding(_ current: AgentPageExpansion?, tabID: UUID, from source: CGRect?, panelShowsTab: Bool) -> AgentPageExpansion? {
+        guard panelShowsTab else { return current }
+        guard let current else { return AgentPageExpansion(tabID: tabID, sourceRectInWindow: source, phase: .expanded) }
+        guard current.tabID == tabID else { return current }
+        return AgentPageExpansion(tabID: tabID, sourceRectInWindow: current.sourceRectInWindow, phase: .expanded)
+    }
+
+    /// Collapse: an expanded page starts back into the panel, under its last look when `hidesPage`.
+    static func collapsing(_ current: AgentPageExpansion?, hidesPage: Bool = false) -> AgentPageExpansion? {
+        guard var current else { return nil }
+        current.phase = .collapsing
+        current.hidesPage = hidesPage
+        return current
+    }
+
+    /// The card has settled in the panel's block: the expansion of `tabID` ends, unless it was turned around meanwhile.
+    static func finishing(_ current: AgentPageExpansion?, tabID: UUID) -> AgentPageExpansion? {
+        current?.tabID == tabID && current?.phase == .collapsing ? nil : current
+    }
+
+    /// The panel let go of `tabID`, as when the step ends, the tab closes, or a selection takes it elsewhere: its expansion ends at once.
+    static func ending(_ current: AgentPageExpansion?, tabID: UUID) -> AgentPageExpansion? {
+        current?.tabID == tabID ? nil : current
+    }
+
+    /// The zoom of the page of `tabID` for this window (`EngineWebContents.placementZoom`): the panel's own while the panel shows it in its block, and already on its way back while its last look hides it, so that the change never shows; the site's, nil, while it is expanded, on its way back in view, or anywhere else.
+    static func placementZoom(of tabID: UUID, panelShowsTab: Bool, expansion: AgentPageExpansion?) -> Double? {
+        guard panelShowsTab else { return nil }
+        if let expansion, expansion.tabID == tabID, expansion.isExpanded || !expansion.hidesPage { return nil }
+        return AgentPanelMetrics.handedPageZoom
+    }
+}
+
+/// The expanded agent page over the page area: the tab's live page on a card with a rail, grown from the panel's block with Peek's spring, the page area and the panel receding under it. Close, Escape, or a click outside the card take it back into the block with the reverse motion; Open in Small Window moves the tab into a small window of its own. The tab's cards, such as a passkey or sign-in step, show over the card, as over a pane.
+struct AgentPageExpansionOverlay: View {
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var tab: Tab
+    /// Observed so that Escape leaves the tab's card to the card.
+    @ObservedObject var prompts: TabPromptQueue
+    let session: BrowserSession
+    @State private var sourceRectInPanel: CGRect?
+    @State private var appeared = false
+    @State private var cardFrameInWindow: CGRect = .zero
+    @State private var isMoving = false
+
+    private var expansion: AgentPageExpansion? {
+        windowModel.agentPageExpansion.flatMap { $0.tabID == tab.id ? $0 : nil }
+    }
+
+    private var isExpanded: Bool { appeared && expansion?.isExpanded == true }
+
+    private var motion: Animation? {
+        guard !reduceMotion else { return nil }
+        guard expansion?.sourceRectInWindow != nil else { return .easeOut(duration: PagePreviewOverlay.fadeDuration) }
+        return PeekMotion.spring(closing: expansion?.isExpanded != true)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let railWidth = PeekMotion.railWidth
+            let card = PeekMotion.cardSize(in: geometry.size)
+            let presentation = PeekMotion.presentation(card: card, source: sourceRectInPanel, isSettled: isExpanded || reduceMotion)
+            let showsCard = prompts.current(for: tab.id) != nil
+            HStack(alignment: .top, spacing: PeekMotion.controlGap) {
+                WebContentsHostView(contentView: tab.webContents.view, cornerRadius: 0, hidesPageFromAccessibility: !isExpanded || showsCard)
+                    .frame(width: card.width, height: card.height)
+                    // The card's frame in the window's content view, where Open in Small Window grows the small window from.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrameInWindow = $0 }
+                    // On the way back the page's last look covers it, while it takes the panel's zoom unseen.
+                    .overlay(alignment: .top) {
+                        if expansion?.hidesPage == true, let image = windowModel.agentPageReturnImage {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                                .frame(width: card.width, height: card.height, alignment: .top)
+                                .clipped()
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(height: presentation.height, alignment: .top)
+                    .background(RoundedRectangle(cornerRadius: presentation.cornerRadius, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)))
+                    .clipShape(RoundedRectangle(cornerRadius: presentation.cornerRadius, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: presentation.cornerRadius, style: .continuous)
+                            .strokeBorder(Color.black.opacity(isExpanded ? 0.25 : 0), lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: .black.opacity(isExpanded ? 0.3 : 0), radius: 4, y: 1)
+                    // The tab's own cards, as a passkey or sign-in step, show over the expanded page as over a pane.
+                    .overlay {
+                        PanePromptLayer(prompts: prompts, promptID: tab.id, pageView: tab.webContents.view, isOnScreen: true, isFocusedPane: true,
+                                        isCovered: !isExpanded, cornerRadius: PeekMotion.cornerRadius, leadingClearance: 0, selectPane: {})
+                    }
+                    .allowsHitTesting(isExpanded)
+                VStack(spacing: 10) {
+                    PeekRailButton(symbol: "xmark", label: localized("Return to Agent Panel"), action: windowModel.collapseAgentPage)
+                    PeekRailButton(symbol: "macwindow", label: localized("Open in Small Window"), action: openInSmallWindow)
+                }
+                .disabled(!isExpanded)
+                .frame(width: PeekMotion.controlSize)
+            }
+            .frame(width: card.width + railWidth, height: presentation.height, alignment: .top)
+            // The presentation scales; the live page keeps its viewport.
+            .scaleEffect(presentation.scale, anchor: PeekMotion.scaleAnchor(cardWidth: card.width))
+            .offset(presentation.offset)
+            .frame(width: card.width + railWidth, height: card.height, alignment: .top)
+            .overlay(alignment: .topLeading) {
+                PeekLoadingIndicator(isLoading: tab.isLoading)
+                    .frame(width: 128, height: 4)
+                    .offset(x: card.width / 2 - 64, y: -(PeekMotion.verticalInset + 4) / 2)
+                    .opacity(isExpanded ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .opacity(sourceRectInPanel != nil || expansion?.sourceRectInWindow == nil ? 1 : 0)
+            .animation(motion, value: isExpanded)
+            // A page that changed its view while the card grew can keep that size, which the engine corrects once the page is at its own size.
+            .transaction(value: isExpanded) { transaction in
+                guard isExpanded else { return }
+                let webContents = tab.webContents
+                transaction.addAnimationCompletion(criteria: .removed) { webContents.viewDidEndScale() }
+            }
+            // The rail counts as the card, so its buttons are not outside clicks.
+            .background(PreviewDismissal(close: windowModel.collapseAgentPage,
+                                         ignoresEscape: { windowModel.isTabSwitcherVisible || prompts.current(for: tab.id) != nil },
+                                         closesOnOutsideClick: true,
+                                         cardTrailingInset: railWidth,
+                                         controlsSize: CGSize(width: PeekMotion.controlSize, height: PeekMotion.controlSize * 2 + 10),
+                                         blocksContent: { !isExpanded },
+                                         sourceRectInWindow: expansion?.sourceRectInWindow,
+                                         sourceGeometryChanged: receiveSourceRect))
+            .position(x: (geometry.size.width + railWidth) / 2, y: geometry.size.height / 2)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tab.shownTitle)
+        .accessibilityHidden(!isExpanded)
+        .onAppear {
+            if expansion?.sourceRectInWindow == nil || reduceMotion { appeared = true }
+            windowModel.focusAgentPage(tab)
+        }
+    }
+
+    private func receiveSourceRect(_ rect: CGRect) {
+        sourceRectInPanel = rect
+        guard !appeared else { return }
+        // The card first draws at the block's frame, then grows from there.
+        DispatchQueue.main.async { appeared = true }
+    }
+
+    /// Takes the page's last look, then lets the page leave the expanded card and shows it in a small window that grows from the card's frame on the screen with that look over its page, as the panel block's move did, or, with Reduce Motion, appears without growing. A capture that does not arrive within a short time does not hold the move back, and a page the card no longer shows by then stays where it is.
+    private func openInSmallWindow() {
+        guard isExpanded, !isMoving else { return }
+        isMoving = true
+        var hasMoved = false
+        let move = { (image: NSImage?) in
+            guard !hasMoved else { return }
+            hasMoved = true
+            guard windowModel.agentPageExpansion?.tabID == tab.id, windowModel.agentPageExpansion?.isExpanded == true else { isMoving = false; return }
+            let source = reduceMotion ? nil : cardScreenFrame
+            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.25)) {
+                if session.moveAgentPanelTabToSmallWindow(tab, from: windowModel, growingFrom: source, snapshot: image) == nil { isMoving = false }
+            }
+        }
+        tab.webContents.captureViewport { image in
+            if Thread.isMainThread { move(image) } else { DispatchQueue.main.async { move(image) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { move(nil) }
+    }
+
+    /// The expanded card's frame in screen coordinates, or nil while it has none.
+    private var cardScreenFrame: CGRect? {
+        guard let window = windowModel.nsWindow, let content = window.contentView, !cardFrameInWindow.isEmpty else { return nil }
+        let local = content.isFlipped ? cardFrameInWindow
+            : CGRect(x: cardFrameInWindow.minX, y: content.bounds.height - cardFrameInWindow.maxY, width: cardFrameInWindow.width, height: cardFrameInWindow.height)
+        return window.convertToScreen(content.convert(local, to: nil))
+    }
+}

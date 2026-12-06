@@ -2,11 +2,13 @@
 // The app menu's Check for Updates… and Settings ▸ General's update controls connect to it. Besides Sparkle's daily checks, it checks in the background when Arch starts and becomes active, at most once in 15 minutes, and right away when a release notice arrives as a push (`AppUpdatePush`). An update that Sparkle downloads and prepares in the background goes to the sidebar's Relaunch to Update button instead of an alert.
 import AppKit
 import Foundation
+import os
 import Preferences
 import Sparkle
 
 /// Sparkle's standard updater and the controls Settings ▸ General shows for it. Info.plist turns automatic checks and background downloads on, sets the check interval, and turns off Sparkle's system profile, which the updater also turns off at start, so that a check sends no data about the Mac.
 @MainActor final class AppUpdates {
+    private static let log = Logger(subsystem: "xyz.taeyoon.arch", category: "Updates")
     /// The target of the app menu's Check for Updates…, which it validates.
     let controller: SPUStandardUpdaterController
     let controls: AppUpdateControls
@@ -65,7 +67,9 @@ import Sparkle
     func handleRemoteNotification(_ userInfo: [String: Any]) {
         guard push != nil, AppUpdatePush.isReleaseNotice(userInfo) else { return }
         let updater = controller.updater
-        guard ReleaseNotice.allowsCheck(automaticallyChecks: updater.automaticallyChecksForUpdates, sessionInProgress: updater.sessionInProgress) else { return }
+        let decision = ReleaseNotice.decision(automaticallyChecks: updater.automaticallyChecksForUpdates, sessionInProgress: updater.sessionInProgress)
+        Self.log.notice("Release notice: \(decision.summary, privacy: .public)")
+        guard decision == .check else { return }
         updater.checkForUpdatesInBackground()
     }
 

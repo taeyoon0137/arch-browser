@@ -116,7 +116,8 @@ import Testing
         let pending = Task { await call("ask_user", ["question": "Continue?"], service: service, accessID: access) }
         try await waitUntil { !service.approvals.pending.isEmpty }
         #expect(service.panel.owners[access]?.name == "Plugin Browser")
-        #expect(harness.host.shownPanels == [access] && service.connectedClients.map(\.id) == [access])
+        // A plugin's card shows on its tab or window, never in the agent panel.
+        #expect(harness.host.shownOutsideCards == service.approvals.pending.map(\.id) && service.connectedClients.map(\.id) == [access])
         service.revokePluginGrant(pluginID: "org.example.browser", personaID: FakeHost.defaultPersona.id)
         let answer = await pending.value
         #expect(answer.code == "ended" && service.approvals.pending.isEmpty && service.pluginAccesses[access]?.isStopped == true)

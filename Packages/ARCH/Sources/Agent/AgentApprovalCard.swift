@@ -26,6 +26,8 @@ struct AgentApprovalCard: View {
     var tabIcon: AnyView? = nil
     /// Whether a question card may take the keyboard focus as it appears: only the one card that a panel shows first.
     var mayTakeFocus = false
+    /// Whether the card stands on the handed page itself, as an outside call's hand-off card does (`AgentOutsideCard`): the headline speaks of this page, and the page line with Show Tab stays out.
+    var isOnPage = false
     let showTab: () -> Void
     @State private var reply = ""
     @State private var isReplying = false
@@ -89,7 +91,7 @@ struct AgentApprovalCard: View {
                 handOffWords(reason)
                 ScrollView { handOffWords(reason) }
             }
-            handedPageGroup
+            if !isOnPage { handedPageGroup }
             handOffAnswers
         }
         .padding(12)
@@ -294,7 +296,7 @@ struct AgentApprovalCard: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(AgentCardText.handOffHeadline(reason, showsPage: handedPage != nil))
+            Text(AgentCardText.handOffHeadline(reason, showsPage: handedPage != nil || isOnPage))
                 .font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if let says = approval.agentSays, !says.isEmpty {

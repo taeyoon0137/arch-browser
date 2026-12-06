@@ -26,6 +26,14 @@ import Testing
         #expect(!ReleaseNotice.allowsCheck(automaticallyChecks: true, sessionInProgress: true))
     }
 
+    @Test func aSkippedNoticeNamesItsReason() {
+        #expect(ReleaseNotice.decision(automaticallyChecks: true, sessionInProgress: false) == .check)
+        #expect(ReleaseNotice.decision(automaticallyChecks: false, sessionInProgress: false) == .skipAutomaticChecksOff)
+        #expect(ReleaseNotice.decision(automaticallyChecks: false, sessionInProgress: true) == .skipAutomaticChecksOff)
+        #expect(ReleaseNotice.decision(automaticallyChecks: true, sessionInProgress: true) == .skipSessionInProgress)
+        #expect(ReleaseNotice.Decision.skipAutomaticChecksOff.summary.contains("automatic checks are off"))
+    }
+
     @MainActor @Test func registrationLastsWhileEitherClientNeedsIt() {
         var calls: [String] = []
         let registration = RemoteNotificationRegistration(register: { calls.append("register") }, unregister: { calls.append("unregister") })

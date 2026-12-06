@@ -582,7 +582,7 @@ import Testing
         #expect(main.agentPanel == .session(session.id) && small.agentPanel == nil && front.raises == 3 && popup.raises == 0)
         main.hideAgentPanel()
 
-        // A previous client owns the selected tab. The notification must show the client whose card is pending.
+        // An outside client's card never opens the agent panel: it shows over the window it concerns, which the notification brings forward.
         let previous = UUID(), waiting = UUID()
         for (id, name) in [(previous, "Previous client"), (waiting, "Waiting client")] {
             service.panel.describe(.init(name: name, access: "Read Only", place: "Home"), for: id)
@@ -595,22 +595,19 @@ import Testing
         let card = AgentApproval(ownerID: waiting, clientName: "Waiting client", isOutsideClient: true, kind: .question([]), isSensitive: false,
                                  offers: [.deny], action: "Question", createdAt: .now, deadline: .now.addingTimeInterval(60))
         service.approvals.open(card) { _ in }
-        #expect(main.agentPanel == clientDraft)
+        #expect(main.agentPanel == clientDraft && small.agentPanel == nil && browser.outsideCardWindow === main)
         browser.showWaitingAgent(waiting)
-        #expect(small.agentPanel == .client(waiting) && main.agentPanel == clientDraft && popup.raises == 1 && front.raises == 3)
-        small.showAgentSession(session.id)
-        // Both panels are occupied, so the explicit click opens the waiting client in the active window.
+        #expect(front.raises == 4 && popup.raises == 0 && main.agentPanel == clientDraft && small.agentPanel == nil)
+        service.approvals.end(card.id, because: "Answered elsewhere")
+        // A card about a tab that a window shows brings that window forward, which shows the card on the tab's page.
+        let tabCard = AgentApproval(ownerID: waiting, clientName: "Waiting client", isOutsideClient: true, kind: .question([]), isSensitive: false,
+                                 offers: [.deny], action: "Question", tabID: owned.id, createdAt: .now, deadline: .now.addingTimeInterval(60))
+        service.approvals.open(tabCard) { _ in }
         browser.showWaitingAgent(waiting)
-        #expect(front.raises == 4 && popup.raises == 1 && main.agentPanel == .client(waiting))
-        #expect(main.selectedTabID == owned.id && main.currentSpaceID == home.id && small.agentPanel == .session(session.id))
-        main.selectTab(owned.id)
-        #expect(main.agentPanel == .client(waiting))
-        main.selectTab(mainTab.id)
-        main.selectTab(owned.id)
-        #expect(main.agentPanel == .client(previous))
-        service.approvals.end(card.id, because: "Client left")
+        #expect(front.raises == 5 && popup.raises == 0 && main.agentPanel == clientDraft && small.agentPanel == nil)
+        service.approvals.end(tabCard.id, because: "Client left")
         browser.showWaitingAgent(waiting)
-        #expect(main.agentPanel == .client(previous) && front.raises == 4 && popup.raises == 1)
+        #expect(front.raises == 5 && popup.raises == 0 && main.agentPanel == clientDraft)
         await service.endSessionsForQuit()
     }
 }

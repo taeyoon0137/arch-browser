@@ -188,6 +188,7 @@ extension AgentService {
         let record = pluginAccesses[accessID]?.record
         stopPluginAccess(accessID)
         pluginAccesses[accessID] = nil
+        host.endSignIns(of: accessID)
         activity.forget(grants: [accessID])
         if let record, record.choice.duration == .once {
             oncePluginAccesses[record.id] = nil

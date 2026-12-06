@@ -497,7 +497,7 @@ import Foundation
         client.runScope?.opened(tab)
         let handle = state.handles.tabs.handle(for: tab.id)
         let load = isWritten && client.kind == .inApp ? state.beginWrittenLoad(url, in: tab.id) : nil
-        var outcome = await finishLoad(of: tab.id, handle: handle, load: load, client, state: state, box: box, since: AgentTabActivity(), opened: true, decision: decision)
+        var outcome = await finishLoad(of: tab.id, handle: handle, load: load, client, state: state, box: box, since: AgentTabActivity(), opened: true, address: url, decision: decision)
         outcome.site = AgentActivityEntry.site(of: url)
         return outcome
     }
@@ -581,8 +581,10 @@ import Foundation
         } else if !host.navigatePluginTab(tab.id, navigation) {
             return Self.notAvailable("This tab cannot be navigated by the plugin.")
         }
+        var address: URL?
+        if case .load(let url) = navigation { address = url }
         var outcome = await finishLoad(of: tab.id, handle: handle, load: load, client, state: state, box: box, since: before, opened: false,
-                                       history: navigation == .back || navigation == .forward, decision: decision)
+                                       history: navigation == .back || navigation == .forward, address: address, decision: decision)
         if case .load(let url) = navigation { outcome.site = AgentActivityEntry.site(of: url) }
         return outcome
     }
@@ -590,12 +592,13 @@ import Foundation
     /// How many redirect hops off the scope one call asks the user about before it gives up.
     static let askedHopsPerCall = 3
 
-    /// Waits for the load a call started and answers with it, with the user's decision when a card asked. A redirect hop of an in-app session's written address (`load`) that the scope stopped (`heldHops`) asks the user with the hop's full address; Allow adds it to the scope and loads it as a written address's navigation of its own, and any other answer ends the call without it. Once the call ends, a hop of its navigation that the scope stops is refused.
+    /// Waits for the load a call started and answers with it, with the user's decision when a card asked. A sign-in the tab asks for meanwhile ends the wait at once, and the answer names the address that waits for it: `address`, the one the call loads, or else the tab's. A redirect hop of an in-app session's written address (`load`) that the scope stopped (`heldHops`) asks the user with the hop's full address; Allow adds it to the scope and loads it as a written address's navigation of its own, and any other answer ends the call without it. Once the call ends, a hop of its navigation that the scope stops is refused.
     private func finishLoad(of tabID: UUID, handle: String, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox, since start: AgentTabActivity, opened: Bool,
-                            history: Bool = false, decision: AgentActivityEntry.Decision? = nil) async -> Outcome {
+                            history: Bool = false, address: URL? = nil, decision: AgentActivityEntry.Decision? = nil) async -> Outcome {
         var before = start
         var asked = 0
         var load = load
+        var address = address
         var decision = decision
         defer { if let load { state.stopAwaiting(load, in: tabID) } }
         while true {
@@ -604,7 +607,7 @@ import Foundation
             acting?.finish(activity)
             if Task.isCancelled { return Self.ended }
             guard let current = load, let question = state.takeHeldHop(of: current, in: tabID) else {
-                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history)
+                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history, address: address)
                 outcome.decision = decision
                 return outcome
             }
@@ -616,7 +619,7 @@ import Foundation
             }
             asked += 1
             guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == client.id, isInScope(tab, client) else {
-                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history)
+                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history, address: address)
                 outcome.decision = decision
                 return outcome
             }
@@ -628,6 +631,7 @@ import Foundation
                   currentTab.agentOwnerID == client.id, isInScope(currentTab, client) else { return Self.ended }
             before = state.activity(of: tabID)
             load = state.beginWrittenLoad(question.url, in: tabID)
+            address = question.url
             host.navigate(tabID, .load(question.url))
         }
     }
@@ -654,6 +658,8 @@ import Foundation
         card.displayAction = AgentCardText.address(handle: handle, isHop: isHop)
         card.exactTextNote = question.sentence
         card.addressQuestion = question
+        let kind = client.kind
+        card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.navigation(facts), client: kind, mode: $0)) }
         box.approvalID = card.id
         let answer = await request(card, for: client)
         if let ended = answerOutcome(answer, card: card, handle: handle ?? "", client: client) { return .outcome(ended) }
@@ -669,9 +675,10 @@ import Foundation
         case .readOnly:
             return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not show \(address) in the user's window."))
         case .askBeforeActing:
-            let card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
+            var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
                                      site: nil, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+            card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
@@ -712,19 +719,20 @@ import Foundation
         Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The page in \(handle) changed since your last snapshot. Take a new snapshot.", structured: ["tab": .string(handle)]))
     }
 
-    /// Waits until the tab's main frame finishes a document, the tab stops loading, the scope stops a hop of `load`, or it closes or leaves the client, at most `loadWait`, and says whether one of them happened.
+    /// Waits until the tab's main frame finishes a document, the tab stops loading, it asks for an HTTP sign-in, which holds the load until someone answers, the scope stops a hop of `load`, or it closes or leaves the client, at most `loadWait`, and says whether one of them happened.
     private func waitForLoad(of tabID: UUID, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity) async -> Bool {
         await Self.poll(for: loadWait) {
             let activity = state.activity(of: tabID)
             let isHeld = load != nil && state.heldHops[tabID]?.loadID == load
-            if activity.documents > before.documents || activity.stops > before.stops || activity.isGone || isHeld { return true }
+            if activity.documents > before.documents || activity.stops > before.stops || activity.signIns > before.signIns || activity.isGone || isHeld { return true }
             guard let tab = host.tabs(withIDs: [tabID]).first else { return true }
             return !client.isCurrent || !mayNavigate(tab, client, state: state) || !isInScope(tab, client) || (tab.agentOwnerID != client.id && !tab.isLoading)
         }
     }
 
-    /// The result of a load the call waited for: refused when the tab left the client, an error when no new document came, and otherwise the address and the title.
-    private func loadOutcome(of tabID: UUID, handle: String, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity, didLoad: Bool, opened: Bool, history: Bool = false) -> Outcome {
+    /// The result of a load the call waited for: refused when the tab left the client, that a sign-in holds the load at `address`, or else at the tab's address, when the tab asked for one, an error when no new document came, and otherwise the address and the title.
+    private func loadOutcome(of tabID: UUID, handle: String, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity, didLoad: Bool, opened: Bool, history: Bool = false,
+                             address pending: URL? = nil) -> Outcome {
         let activity = state.activity(of: tabID)
         guard let tab = host.tabs(withIDs: [tabID]).first else {
             return Outcome(result: AgentToolResult(status: .error, code: "tabNotFound", text: "\(handle) closed before its page loaded."), reportedTabID: tabID)
@@ -735,7 +743,18 @@ import Foundation
         let structured = Self.tabJSON(tab, handle: handle)
         let status: AgentResultStatus
         let text: String
-        if !didLoad {
+        if activity.signIns > before.signIns, activity.documents == before.documents, tab.isLoading {
+            // The engine may still show the previous page's address while the sign-in holds the new one.
+            let waiting = (pending ?? tab.url).map { AgentAddress.reduced($0).absoluteString } ?? address
+            let answer = AgentPolicy.decide(.dialog, client: client.kind, mode: client.level) == .allow
+                ? "Answer it with answer_sign_in, or the user answers in Arch; then call wait_for with load."
+                : "The user answers it in Arch; call wait_for with load to wait for the page."
+            var structured = structured
+            structured["signInWaits"] = true
+            structured["pendingUrl"] = .string(waiting)
+            return Outcome(result: AgentToolResult(status: .ok, text: "\(opened ? "Opened \(handle) in the background. A sign-in waits there" : "A sign-in waits in \(handle)") before \(waiting) loads: it asks for a user name and password. \(answer)",
+                                                   structured: .object(structured)), reportedTabID: tabID)
+        } else if !didLoad {
             status = .ok
             text = "\(handle) is still loading \(address) after \(Self.seconds(loadWait)). Call wait_for with load to wait longer."
         } else if activity.documents == before.documents, !tab.isLoading, !history {
@@ -788,6 +807,16 @@ import Foundation
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, tabID: tab.id, tabHandle: handle,
                                      site: tab.url?.host?.lowercased(), connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = shown
+            // As above: Act in Agent Tabs runs it without asking unless it needs a tab the user has not given for acting.
+            let actsWithoutCard = !needsActing || access(to: tab, client, state: state) == .shared(acting: true)
+            card.modeDecides = { mode in
+                switch mode {
+                case .readOnly: return .refuses
+                case .askBeforeActing: return .asks
+                case .actInAgentTabs: return actsWithoutCard ? .runs : .asks
+                case .alwaysAllow: return .runs
+                }
+            }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: handle, client: client) { return .outcome(ended) }
@@ -1413,15 +1442,16 @@ import Foundation
             json["asks"] = .string(Self.chooserName(mode))
             if !accepts.isEmpty { json["accepts"] = .array(accepts.map(AgentJSON.string)) }
             line = "A page in \(handle) asks for \(Self.chooserObject(mode))\(accepts.isEmpty ? "" : " (\(accepts.joined(separator: ", ")))"). Answer it with choose_files and the paths of files on this Mac (P7)."
-        case .fileChooserEnded(let mode, let chosen):
+        case .fileChooserEnded(let mode, let chosen, let byAgent):
             json["kind"] = "fileChooserEnded"
             json["rule"] = "P7"
             json["asks"] = .string(Self.chooserName(mode))
             json["chosen"] = chosen.map { .number(Double($0)) } ?? .null
+            json["chosenBy"] = byAgent ? "agent" : "user"
             switch chosen {
             case nil: line = "The file chooser in \(handle) ended before the user chose, so the page received no file (P7)."
-            case 0?: line = "The user cancelled the file chooser in \(handle), so the page received no file (P7)."
-            case let count?: line = "The user chose \(Self.chosenItems(count, mode: mode)) for the page in \(handle) (P7)."
+            case 0? where !byAgent: line = "The user cancelled the file chooser in \(handle), so the page received no file (P7)."
+            case let count?: line = byAgent ? "You chose \(Self.chosenItems(count, mode: mode)) for the page in \(handle) with choose_files (P7)." : "The user chose \(Self.chosenItems(count, mode: mode)) for the page in \(handle) (P7)."
             }
         case .watchFired(let id, let what, let note):
             json["kind"] = "watchFired"

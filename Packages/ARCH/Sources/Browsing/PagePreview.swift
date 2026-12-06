@@ -306,7 +306,7 @@ extension PagePreview: EngineWebContentsUIDelegate {
     /// Places the items the engine hands as a tab's menu places them, in the order of WebKit's own menu. The tab's own items, which open tabs, ask about the selection, or move in the tab's history, and the plugins' items, stay out, as a preview belongs to no tab.
     func webContents(_ webContents: any EngineWebContents, willShowContextMenuFor element: EngineContextMenuElement, menu: NSMenu) {
         let handed = PageContextMenuSections(takingItemsOf: menu, for: element)
-        PageContextMenuSections.show([handed.suggestions, handed.spelling, [handed.copyImage].compactMap { $0 }, handed.media, handed.lookUp, handed.editing, handed.fieldSubmenus, handed.share], in: menu)
+        PageContextMenuSections.show([handed.suggestions, handed.spelling, [handed.copyImage, handed.copySubject].compactMap { $0 }, handed.media, handed.lookUp, handed.editing, handed.fieldSubmenus, handed.share, handed.speech], in: menu)
     }
 }
 
@@ -352,16 +352,18 @@ struct BackdropClickSink: NSViewRepresentable {
     func updateNSView(_ view: SinkView, context: Context) {}
 }
 
-/// A page card with its controls outside the page, leaving the page's viewport uninterrupted.
-struct PagePreviewPanel: View {
+/// Peek's interaction, which other presentations of a live page over the page area share, such as the agent panel's expanded page (`AgentPageExpansionOverlay`): the card's measures beside its control rail, the spring that grows the card from a source rectangle and takes it back, the recede and dimming of what the card covers (`PeekRecede`), and the rail's controls (`PeekRailButton`). `PreviewDismissal` gives the keys and clicks that dismiss.
+enum PeekMotion {
     static let widthFraction: CGFloat = 0.8
     static let verticalInset: CGFloat = 12
     static let cornerRadius: CGFloat = 8
-    private static let controlSize: CGFloat = 33
-    private static let controlGap: CGFloat = 13
-    private static let closingResponse = 0.225
-    private static let closingDamping = 0.895
-    /// Retain the live page until its presentation has settled.
+    static let controlSize: CGFloat = 33
+    static let controlGap: CGFloat = 13
+    static let openingResponse = 0.245
+    static let openingDamping = 0.865
+    static let closingResponse = 0.225
+    static let closingDamping = 0.895
+    /// How long a closing card takes to settle into its source, after which its live page may move elsewhere.
     static let dismissalDuration: TimeInterval = {
         let spring = CASpringAnimation(keyPath: "transform")
         let frequency = 2 * Double.pi / closingResponse
@@ -371,9 +373,83 @@ struct PagePreviewPanel: View {
         return max(PagePreviewOverlay.fadeDuration, spring.settlingDuration)
     }()
 
+    /// The spring that grows a card from its source, or takes it back while `closing`.
+    static func spring(closing: Bool) -> Animation {
+        .spring(response: closing ? closingResponse : openingResponse, dampingFraction: closing ? closingDamping : openingDamping, blendDuration: 0)
+    }
+
+    /// The width of the rail beside the card.
+    static var railWidth: CGFloat { controlSize + controlGap }
+
+    /// The card's size in a page area of `size`, centered, with the rail's controls in reach even in a narrow small window.
+    static func cardSize(in size: CGSize) -> CGSize {
+        CGSize(width: max(0, min(size.width * widthFraction, size.width - railWidth * 2)), height: max(0, size.height - verticalInset * 2))
+    }
+
+    /// Where a card stands on its way: at its own size once settled, or scaled into `source`, a rectangle in the card's frame, before and after. The live page keeps its viewport; only the presentation scales.
+    struct Presentation: Equatable {
+        var scale: CGFloat
+        var height: CGFloat
+        var cornerRadius: CGFloat
+        var offset: CGSize
+    }
+
+    static func presentation(card: CGSize, source: CGRect?, isSettled: Bool) -> Presentation {
+        let width = card.width, height = card.height
+        guard !isSettled else { return Presentation(scale: 1, height: height, cornerRadius: cornerRadius, offset: .zero) }
+        let presentationHeight = width * (source.map { $0.height / max(1, $0.width) } ?? height / max(1, width))
+        return Presentation(scale: (source?.width ?? width) / max(1, width), height: presentationHeight, cornerRadius: 0,
+                            offset: CGSize(width: (source?.midX ?? width / 2) - width / 2, height: (source?.midY ?? presentationHeight / 2) - presentationHeight / 2))
+    }
+
+    /// The point the card and its rail scale about, on the card's center line, so that the card alone lands on its source.
+    static func scaleAnchor(cardWidth: CGFloat) -> UnitPoint {
+        UnitPoint(x: cardWidth / max(1, (cardWidth + railWidth) * 2), y: 0.5)
+    }
+
+    /// The press of a rail control.
+    static func press(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.63, blendDuration: 0)
+    }
+}
+
+/// What a card over the page area covers recedes by 9 points at each edge and dims, without changing a live page's viewport, as the page under Peek does; with Reduce Motion it only dims. `pagesToRescale` names the live pages under it, which an engine sizes again once the recede ends (`EngineWebContents.viewDidEndScale()`).
+struct PeekRecede: ViewModifier {
+    let isCovered: Bool
+    var pagesToRescale: () -> [any EngineWebContents] = { [] }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let isCovered = isCovered, shouldReduceMotion = reduceMotion
+        content
+            .visualEffect { content, geometry in
+                content
+                    .scaleEffect(x: isCovered && !shouldReduceMotion ? max(0, geometry.size.width - 18) / max(1, geometry.size.width) : 1,
+                                 y: isCovered && !shouldReduceMotion ? max(0, geometry.size.height - 18) / max(1, geometry.size.height) : 1)
+                    .opacity(isCovered ? 0.3 : 1)
+            }
+            .animation(reduceMotion ? nil : PeekMotion.spring(closing: isCovered), value: isCovered)
+            .transaction(value: isCovered) { transaction in
+                guard !isCovered else { return }
+                let pages = pagesToRescale
+                transaction.addAnimationCompletion(criteria: .removed) { pages().forEach { $0.viewDidEndScale() } }
+            }
+    }
+}
+
+/// A page card with its controls outside the page, leaving the page's viewport uninterrupted.
+struct PagePreviewPanel: View {
+    static let widthFraction = PeekMotion.widthFraction
+    static let verticalInset = PeekMotion.verticalInset
+    static let cornerRadius = PeekMotion.cornerRadius
+    private static let controlSize = PeekMotion.controlSize
+    private static let controlGap = PeekMotion.controlGap
+    private static let closingResponse = PeekMotion.closingResponse
+    /// Retain the live page until its presentation has settled.
+    static let dismissalDuration = PeekMotion.dismissalDuration
+
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.spaceTheme) private var theme
     @ObservedObject var preview: PagePreview
     /// Observed so that Escape leaves a popup's card to the card.
     @ObservedObject var prompts: TabPromptQueue
@@ -386,15 +462,13 @@ struct PagePreviewPanel: View {
     private var motion: Animation? {
         guard !reduceMotion else { return nil }
         guard preview.presentationSourceRectInWindow != nil else { return .easeOut(duration: PagePreviewOverlay.fadeDuration) }
-        return .spring(response: windowModel.isPreviewDismissing ? Self.closingResponse : 0.245,
-                       dampingFraction: windowModel.isPreviewDismissing ? Self.closingDamping : 0.865,
-                       blendDuration: 0)
+        return PeekMotion.spring(closing: windowModel.isPreviewDismissing)
     }
 
     private var snapshotMotion: Animation? {
         guard !reduceMotion else { return nil }
         let closing = windowModel.isPreviewDismissing
-        return .spring(response: closing ? Self.closingResponse * 0.65 : 0.245 * 0.5,
+        return .spring(response: closing ? Self.closingResponse * 0.65 : PeekMotion.openingResponse * 0.5,
                        dampingFraction: 0.95, blendDuration: 0)
             .delay(closing ? Self.closingResponse * 0.35 : 0)
     }
@@ -402,20 +476,21 @@ struct PagePreviewPanel: View {
     var body: some View {
         GeometryReader { geometry in
             // Keep the card centered and the close control reachable even in a narrow small window.
-            let railWidth = Self.controlSize + Self.controlGap
-            let cardWidth = max(0, min(geometry.size.width * Self.widthFraction, geometry.size.width - railWidth * 2))
-            let cardHeight = max(0, geometry.size.height - Self.verticalInset * 2)
+            let railWidth = PeekMotion.railWidth
+            let card = PeekMotion.cardSize(in: geometry.size)
+            let cardWidth = card.width
+            let cardHeight = card.height
             // A fallback opens from the pointer, then closes into the center of the page area.
             // A captured link keeps its original rectangle for the reverse image transition.
             let centersFallback = windowModel.isPreviewDismissing && preview.presentationSourceImage == nil && sourceRectInPanel != nil
             let source = centersFallback
                 ? CGRect(x: cardWidth / 2 - 40, y: cardHeight / 2 - 20, width: 80, height: 40)
                 : sourceRectInPanel
-            let scale = isExpanded || reduceMotion ? 1 : (source?.width ?? cardWidth) / max(1, cardWidth)
-            let presentationHeight = isExpanded || reduceMotion ? cardHeight : cardWidth * (source.map { $0.height / max(1, $0.width) } ?? cardHeight / max(1, cardWidth))
-            let radius = isExpanded || reduceMotion ? Self.cornerRadius : 0
-            let offset = isExpanded || reduceMotion ? CGSize.zero : CGSize(width: (source?.midX ?? cardWidth / 2) - cardWidth / 2,
-                                                                          height: (source?.midY ?? presentationHeight / 2) - presentationHeight / 2)
+            let presentation = PeekMotion.presentation(card: card, source: source, isSettled: isExpanded || reduceMotion)
+            let scale = presentation.scale
+            let presentationHeight = presentation.height
+            let radius = presentation.cornerRadius
+            let offset = presentation.offset
             HStack(alignment: .top, spacing: Self.controlGap) {
                 WebContentsHostView(contentView: preview.webContents.view, cornerRadius: 0,
                                     hidesPageFromAccessibility: !preview.isPresentationReady || windowModel.isPreviewDismissing)
@@ -452,7 +527,7 @@ struct PagePreviewPanel: View {
             }
             .frame(width: cardWidth + railWidth, height: presentationHeight, alignment: .top)
             // Transform the presentation without resizing the live page's viewport.
-            .scaleEffect(scale, anchor: UnitPoint(x: cardWidth / max(1, (cardWidth + railWidth) * 2), y: 0.5))
+            .scaleEffect(scale, anchor: PeekMotion.scaleAnchor(cardWidth: cardWidth))
             .offset(offset)
             .frame(width: cardWidth + railWidth, height: cardHeight, alignment: .top)
             .overlay(alignment: .topLeading) {
@@ -524,7 +599,7 @@ struct PagePreviewPanel: View {
                 })
                 menuAnchor.show(menu)
             } label: {
-                controlSymbol("ellipsis")
+                PeekRailSymbol(symbol: "ellipsis")
             }
             .buttonStyle(PreviewControlStyle())
             .background(PreviewMenuAnchorView(anchor: menuAnchor))
@@ -535,13 +610,30 @@ struct PagePreviewPanel: View {
     }
 
     private func control(symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { controlSymbol(symbol) }
+        PeekRailButton(symbol: symbol, label: label, action: action)
+    }
+}
+
+/// A control on the rail beside a Peek card, with the rail's hover and press feedback.
+struct PeekRailButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { PeekRailSymbol(symbol: symbol) }
             .buttonStyle(PreviewControlStyle())
             .help(label)
             .accessibilityLabel(label)
     }
+}
 
-    @ViewBuilder private func controlSymbol(_ symbol: String) -> some View {
+/// A rail control's symbol on its surface: Close on glass, the others on an opaque fill in the space's hue.
+struct PeekRailSymbol: View {
+    let symbol: String
+    @Environment(\.spaceTheme) private var theme
+
+    @ViewBuilder var body: some View {
         let image = Image(systemName: symbol)
             .font(.system(size: 15, weight: .semibold))
             .frame(width: 17, height: 17)
@@ -603,7 +695,7 @@ struct PagePreviewPanel: View {
 }
 
 /// Hover and press feedback belongs to the control; it never changes the page's layout.
-private struct PreviewControlStyle: ButtonStyle {
+struct PreviewControlStyle: ButtonStyle {
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -625,7 +717,7 @@ private struct PreviewControlFeedback: ViewModifier {
             .offset(y: isHovered && !reduceMotion ? -1 : 0)
             .animation(reduceMotion ? nil : .spring(response: 0.15, dampingFraction: 0.95, blendDuration: 0), value: isHovered)
             .scaleEffect(isPressed && !reduceMotion ? 0.95 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.63, blendDuration: 0), value: isPressed)
+            .animation(PeekMotion.press(reduceMotion: reduceMotion), value: isPressed)
     }
 }
 

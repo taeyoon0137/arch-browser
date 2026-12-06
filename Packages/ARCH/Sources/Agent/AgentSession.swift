@@ -191,6 +191,8 @@ extension AgentAPISession: AgentSessionRunning {
     }
     /// Closes the browser tabs the session still owns before waiting for its model to end.
     var closeOwnedTabs: (() -> Void)?
+    /// Forgets the HTTP sign-ins the session's agent answered, which last for the session at most.
+    var endSignIns: (() -> Void)?
     /// The service's: what the session did, for the `task/event` notifications of the client that started it.
     var taskEvent: ((AgentTaskEvent.Kind, String) -> Void)?
     /// The service's: one sentence and an action for an error, with the tool's name.
@@ -736,6 +738,7 @@ extension AgentAPISession: AgentSessionRunning {
         if isTurnRunning || state == .starting || state == .running { state = .stopped }
         isTurnRunning = false
         closeOwnedTabs?()
+        endSignIns?()
         return true
     }
 

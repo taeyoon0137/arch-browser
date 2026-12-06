@@ -58,6 +58,7 @@ import Testing
         func removeCookies(where predicate: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
         func removeSiteData(for origins: [URL], completion: @escaping () -> Void) { completion() }
         func removeHTTPCache(completion: @escaping () -> Void) { completion() }
+        func removeHTTPSignIns(completion: @escaping () -> Void) { completion() }
     }
 
     @MainActor final class Mac {

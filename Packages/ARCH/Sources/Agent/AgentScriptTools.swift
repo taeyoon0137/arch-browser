@@ -20,8 +20,10 @@ extension AgentToolHost {
         case .allow: return .value((tab, handle, nil))
         case .ask(let ask):
             let sentence = tool == "run_script" ? "Run a script in \(handle)" : "Change cookies for \(tab.url?.host ?? handle)"
-            let card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil,
+            var card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil,
                                       exactText: arguments["script"]?.stringValue ?? arguments["name"]?.stringValue, typing: false)
+            let kind = client.kind
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.interaction(step), client: kind, mode: $0)) }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: handle, client: client) { return .outcome(ended) }

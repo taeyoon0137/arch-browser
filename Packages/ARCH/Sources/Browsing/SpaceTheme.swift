@@ -63,7 +63,14 @@ public enum TintStrength: String, CaseIterable {
 
     public static let defaultsKey = "ARCHTintStrength"
 
-    public var title: String { rawValue.capitalized }
+    /// The name Settings shows.
+    public var title: String {
+        switch self {
+        case .subtle: return localized("Subtle")
+        case .medium: return localized("Medium")
+        case .strong: return localized("Strong")
+        }
+    }
 
     /// The wash's opacity at the window's top leading and bottom trailing corners.
     var opacities: (start: Double, end: Double) {

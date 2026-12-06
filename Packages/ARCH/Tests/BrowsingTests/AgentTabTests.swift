@@ -495,6 +495,76 @@ import Testing
                                     .dialogWaiting(.signInForAgent, message: "intranet.example")])
     }
 
+    /// The page questions that Ask Before Acting left to the user follow a later mode as on their arrival (docs/agents.md, Modes): raised to a mode that acts, the waiting permission request is granted, the confirm and the prompt are accepted, and their cards go, while the sign-in card stays and the agent may now answer it; lowered to Read Only, a waiting confirm is dismissed. Another owner's change leaves them alone.
+    @Test func anAgentTabsWaitingQuestionsFollowAModeChange() {
+        let folders = Folders()
+        let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
+        folders.folders = [agentFolder]
+        let (agentTab, page) = tab(in: agentFolder, folders: folders)
+        let monitor = MonitorDouble()
+        monitor.permissionDecision = .ask(AgentAsk(rules: [.p8], isSensitive: false))
+        agentTab.agentMonitor = monitor
+        var permissionCards: [(Bool) -> Void] = []
+        agentTab.requestPermission = { _, completion in permissionCards.append(completion) }
+        var cards: [(kind: PromptKind, completion: (PromptResponse) -> Void)] = []
+        agentTab.presentPrompt = { content, completion in cards.append((content.kind, completion)) }
+        var dismissed: [PromptKind] = []
+        // The queue ends the matching cards as dismissed, which runs their completions.
+        agentTab.dismissPromptKinds = { matching in
+            if matching(.sitePermission) {
+                dismissed.append(.sitePermission)
+                permissionCards.forEach { $0(false) }
+                permissionCards = []
+            }
+            let ending = cards.filter { matching($0.kind) }
+            cards.removeAll { matching($0.kind) }
+            dismissed += ending.map(\.kind)
+            ending.forEach { $0.completion(.dismissed) }
+        }
+        var granted: Bool?
+        agentTab.webContents(page, requestPermission: EnginePermissionRequest(origin: URL(string: "https://example.org")!, types: [.camera]), completion: { granted = $0 })
+        var confirmed: Bool?
+        agentTab.webContents(page, runJavaScriptConfirm: "Sure?", frameOrigin: nil, completion: { confirmed = $0 })
+        var typed: String??
+        agentTab.webContents(page, runJavaScriptPrompt: "Name?", defaultText: "Ada", frameOrigin: nil, completion: { typed = .some($0) })
+        let protectionSpace = URLProtectionSpace(host: "intranet.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+        let challenge = URLAuthenticationChallenge(protectionSpace: protectionSpace, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil, error: nil, sender: AgentChallengeSender())
+        var credentials: [URLCredential?] = []
+        agentTab.webContents(page, didReceiveAuthenticationChallenge: challenge) { credentials.append($0) }
+        #expect(granted == nil && confirmed == nil && typed == nil && permissionCards.count == 1 && cards.count == 3)
+        #expect(!agentTab.answerAgentSignIn(user: "ada", password: "secret"))
+
+        // Another owner's mode leaves them waiting.
+        monitor.permissionDecision = .allow
+        monitor.dialogDecision = .allow
+        agentTab.agentModeDidChange(owner: UUID())
+        #expect(granted == nil && confirmed == nil && dismissed.isEmpty)
+
+        agentTab.agentModeDidChange(owner: owner)
+        #expect(granted == true && confirmed == true && typed == .some("Ada"))
+        #expect(Set(dismissed) == [.sitePermission, .pageConfirm, .pageTextInput])
+        #expect(credentials.isEmpty)
+        #expect(agentTab.answerAgentSignIn(user: "ada", password: "secret"))
+        #expect(credentials.count == 1)
+        // The questions are decided in no set order.
+        for report in [AgentTabReport.permissionGranted([.camera]), .dialogAccepted(.confirm, message: "Sure?"), .dialogAccepted(.prompt, message: "Name?"),
+                       .dialogWaiting(.signInForAgent, message: "intranet.example")] {
+            #expect(monitor.reports.suffix(4).contains(report), "\(report)")
+        }
+
+        // Lowered to Read Only, a confirm that waits is dismissed as on its arrival.
+        monitor.dialogDecision = .leaveToUser(.p9)
+        cards = []
+        dismissed = []
+        var second: Bool?
+        agentTab.webContents(page, runJavaScriptConfirm: "Again?", frameOrigin: nil, completion: { second = $0 })
+        #expect(second == nil && cards.count == 1)
+        monitor.dialogDecision = .refuse(nil, AgentPolicy.readOnlySentence)
+        agentTab.agentModeDidChange(owner: owner)
+        #expect(second == false && dismissed == [.pageConfirm])
+        #expect(monitor.reports.last == .dialogDismissed(.confirm, message: "Again?"))
+    }
+
     /// hand_to_user's tab comes forward in the front main window, and the step's end puts that window back on the tab it showed, unless the user went elsewhere meanwhile.
     @Test func aHandedTabGivesTheWindowBackOnlyWhileItStillShowsIt() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchHandOffFocus-\(UUID().uuidString)", isDirectory: true)
@@ -630,6 +700,88 @@ extension AgentTabTests {
         release()
         #expect(window.agentPanelTabID == nil && window.shows(tab) && !window.showsPlaceholder(for: tab))
         #expect(tab.folderID == folderID && tab.webContents === page)
+    }
+
+    /// The panel's page takes the panel's zoom only while the panel shows it in its block: Expand Page gives it the site's zoom over the page area, the page area and panel recede under it, collapsing starts it back, and the panel letting go of the tab, by a selection elsewhere or the step's end, ends the expansion at once and gives the site's zoom back. Another window that shows the same page never takes the panel's zoom.
+    @Test func thePanelsPageZoomHoldsOnlyInThePanelsBlock() throws {
+        let (session, directory) = try handOffSession("ArchHandOffPanelZoom")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let host = BrowserAgentHost(session: session)
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        let release = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        let page = try #require(tab.webContents as? PageDouble)
+        #expect(page.placementZoom == AgentPanelMetrics.handedPageZoom && page.zoomFactor == 1)
+
+        let source = CGRect(x: 900, y: 200, width: 292, height: 400)
+        window.expandAgentPage(tab, from: source)
+        #expect(window.agentPageExpansion == AgentPageExpansion(tabID: tab.id, sourceRectInWindow: source, phase: .expanded))
+        #expect(window.isAgentPageExpanded && page.placementZoom == nil && window.showsInAgentPanel(tab))
+        window.collapseAgentPage()
+        #expect(window.agentPageExpansion?.phase == .collapsing && !window.isAgentPageExpanded && page.placementZoom == nil)
+        // Expanding again on the way back turns it around from the same block.
+        window.expandAgentPage(tab, from: nil)
+        #expect(window.agentPageExpansion == AgentPageExpansion(tabID: tab.id, sourceRectInWindow: source, phase: .expanded))
+        // With the page's last look in time, the look covers it on the way back, and it takes the panel's zoom at once, unseen.
+        page.viewportImage = NSImage(size: NSSize(width: 4, height: 4))
+        window.collapseAgentPage()
+        #expect(window.agentPageExpansion?.hidesPage == true && window.agentPageReturnImage != nil && page.placementZoom == AgentPanelMetrics.handedPageZoom)
+        window.expandAgentPage(tab, from: nil)
+        #expect(window.agentPageReturnImage == nil && page.placementZoom == nil)
+
+        // A selection here takes the page to the pane: the expansion ends at once, and the page has its site's zoom, while Bring Back can still return it, so the engine keeps what it needs for the panel's zoom.
+        window.selectTab(handed.id)
+        #expect(window.agentPageExpansion == nil && page.placementZoom == nil && window.shows(tab) && page.placementZoomEnds == 0)
+        window.bringBack(tab, toAgentPanel: true)
+        #expect(page.placementZoom == AgentPanelMetrics.handedPageZoom)
+        window.expandAgentPage(tab, from: source)
+        #expect(page.placementZoomEnds == 0)
+        // The hand-off's end lets the page go for good: the engine ends the panel's zoom once.
+        release()
+        #expect(window.agentPageExpansion == nil && page.placementZoom == nil && page.placementZoomEnds == 1)
+        // A tab the panel does not show does not expand.
+        window.expandAgentPage(tab, from: source)
+        #expect(window.agentPageExpansion == nil)
+    }
+
+    /// The expanded page's state on its own: only a page the panel shows expands, one tab at a time; collapsing ends once settled unless turned around; letting go ends it at once; and the panel's zoom applies only in the block.
+    @Test func theExpandedPagesStateMachine() {
+        let tab = UUID(), other = UUID()
+        let source = CGRect(x: 10, y: 20, width: 292, height: 400)
+        #expect(AgentPageExpansion.expanding(nil, tabID: tab, from: source, panelShowsTab: false) == nil)
+        let expanded = AgentPageExpansion.expanding(nil, tabID: tab, from: source, panelShowsTab: true)
+        #expect(expanded == AgentPageExpansion(tabID: tab, sourceRectInWindow: source, phase: .expanded))
+        #expect(AgentPageExpansion.expanding(expanded, tabID: other, from: nil, panelShowsTab: true) == expanded)
+        let collapsing = AgentPageExpansion.collapsing(expanded)
+        #expect(collapsing?.phase == .collapsing && collapsing?.isExpanded == false)
+        #expect(AgentPageExpansion.collapsing(nil) == nil)
+        #expect(AgentPageExpansion.finishing(collapsing, tabID: tab) == nil)
+        #expect(AgentPageExpansion.finishing(collapsing, tabID: other) == collapsing)
+        #expect(AgentPageExpansion.finishing(expanded, tabID: tab) == expanded)
+        #expect(AgentPageExpansion.expanding(collapsing, tabID: tab, from: nil, panelShowsTab: true) == expanded)
+        #expect(AgentPageExpansion.ending(collapsing, tabID: tab) == nil)
+        #expect(AgentPageExpansion.ending(expanded, tabID: other) == expanded)
+        #expect(AgentPageExpansion.placementZoom(of: tab, panelShowsTab: true, expansion: nil) == AgentPanelMetrics.handedPageZoom)
+        #expect(AgentPageExpansion.placementZoom(of: tab, panelShowsTab: true, expansion: expanded) == nil)
+        #expect(AgentPageExpansion.placementZoom(of: tab, panelShowsTab: true, expansion: collapsing) == nil)
+        #expect(AgentPageExpansion.placementZoom(of: tab, panelShowsTab: true, expansion: AgentPageExpansion.collapsing(expanded, hidesPage: true)) == AgentPanelMetrics.handedPageZoom)
+        #expect(AgentPageExpansion.placementZoom(of: other, panelShowsTab: true, expansion: expanded) == AgentPanelMetrics.handedPageZoom)
+        #expect(AgentPageExpansion.placementZoom(of: tab, panelShowsTab: false, expansion: nil) == nil)
+    }
+
+    /// Peek's card geometry, which the expanded agent page shares: settled at the card's own size, or scaled into its source with the source's aspect.
+    @Test func peeksPresentationGeometry() {
+        let card = PeekMotion.cardSize(in: CGSize(width: 1000, height: 700))
+        #expect(card == CGSize(width: 800, height: 676))
+        let settled = PeekMotion.presentation(card: card, source: CGRect(x: 0, y: 0, width: 200, height: 100), isSettled: true)
+        #expect(settled == PeekMotion.Presentation(scale: 1, height: 676, cornerRadius: PeekMotion.cornerRadius, offset: .zero))
+        let source = CGRect(x: 600, y: 100, width: 200, height: 100)
+        let growing = PeekMotion.presentation(card: card, source: source, isSettled: false)
+        #expect(growing.scale == 0.25 && growing.height == 400 && growing.cornerRadius == 0)
+        #expect(growing.offset == CGSize(width: 300, height: -50))
     }
 
     /// The agent panel's hold ends when the panel hides, and the window that keeps the tab selected shows it again.
@@ -898,6 +1050,13 @@ final class PageDouble: EngineWebContents {
     let restorableState: Data? = nil
     let isAudible = false
     var zoomFactor = 1.0
+    var placementZoom: Double?
+    /// How many times the app ended the placement's zoom for good.
+    private(set) var placementZoomEnds = 0
+    func endPlacementZoom() {
+        placementZoom = nil
+        placementZoomEnds += 1
+    }
     lazy var view = NSView()
     let navigationController: any EngineNavigationController = NavigationDouble()
     let mediaSession: any EngineMediaSession = MediaDouble()
@@ -920,6 +1079,18 @@ final class PageDouble: EngineWebContents {
         self.engineKind = engine
         self.url = url
         self.ownPageScripts = pageScripts
+    }
+
+    /// Starts a load that has not reached a new address yet, as a load that waits for an HTTP sign-in.
+    @MainActor func startLoading(in tab: Tab) {
+        isLoading = true
+        tab.webContentsDidChangeLoadingState(self)
+    }
+
+    /// Ends the load without a new document, as a stopped load.
+    @MainActor func stopLoading(in tab: Tab) {
+        isLoading = false
+        tab.webContentsDidChangeLoadingState(self)
     }
 
     /// Starts and finishes a load of `address`, as the engine reports one.
@@ -1040,8 +1211,12 @@ final class SessionTestEngine: Engine, EngineApplication {
     var readCookies: (@escaping ([EngineCookie]) -> Void) -> Void = { $0([]) }
     /// Counts the times a browser of this engine emptied its HTTP cache.
     private(set) var httpCacheRemovals = 0
+    /// Counts the times a browser of this engine forgot its HTTP sign-ins.
+    private(set) var httpSignInRemovals = 0
     func createBrowser(context: any EngineBrowserContext) -> any EngineBrowser {
-        Browser(kind: kind, readCookies: readCookies) { [weak self] in self?.httpCacheRemovals += 1 }
+        let browser = Browser(kind: kind, readCookies: readCookies) { [weak self] in self?.httpCacheRemovals += 1 }
+        browser.didRemoveHTTPSignIns = { [weak self] in self?.httpSignInRemovals += 1 }
+        return browser
     }
 
     private final class Context: EngineBrowserContext {
@@ -1077,6 +1252,11 @@ final class SessionTestEngine: Engine, EngineApplication {
         func removeSiteData(for origins: [URL], completion: @escaping () -> Void) { completion() }
         func removeHTTPCache(completion: @escaping () -> Void) {
             didRemoveHTTPCache()
+            completion()
+        }
+        var didRemoveHTTPSignIns: () -> Void = {}
+        func removeHTTPSignIns(completion: @escaping () -> Void) {
+            didRemoveHTTPSignIns()
             completion()
         }
     }

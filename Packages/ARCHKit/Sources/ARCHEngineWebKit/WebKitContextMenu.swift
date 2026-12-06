@@ -33,7 +33,7 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
     }).observe(document, { subtree: true, attributeFilter: ['type'], attributeOldValue: true });
     const archReportContext = (event) => {
       if (!event.isTrusted) return;
-      let link = null, image = null, media = null;
+      let link = null, image = null, media = null, imageNode = null;
       const absolute = (value, node) => { try { return new URL(value, node.baseURI).href; } catch { return null; } };
       for (const node of event.composedPath()) {
         if (!(node instanceof Element)) continue;
@@ -41,16 +41,16 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
           const href = typeof node.href === 'object' ? node.href.baseVal : node.href;
           if (href) link = absolute(href, node);
         }
-        if (!image && node instanceof HTMLImageElement) image = node.currentSrc || node.src || null;
-        if (!image && node instanceof SVGImageElement && node.href.baseVal) image = absolute(node.href.baseVal, node);
-        if (!image && node instanceof HTMLInputElement && node.type === 'image' && node.src) image = node.src;
-        if (!image && node instanceof HTMLObjectElement && node.data && node.type.startsWith('image/')) image = node.data;
+        if (!image && node instanceof HTMLImageElement) { image = node.currentSrc || node.src || null; imageNode = node; }
+        if (!image && node instanceof SVGImageElement && node.href.baseVal) { image = absolute(node.href.baseVal, node); imageNode = node; }
+        if (!image && node instanceof HTMLInputElement && node.type === 'image' && node.src) { image = node.src; imageNode = node; }
+        if (!image && node instanceof HTMLObjectElement && node.data && node.type.startsWith('image/')) { image = node.data; imageNode = node; }
         if (!image && node instanceof HTMLAreaElement) {
           // An image map's area is not inside its image, so the image is found through the map's name.
           const map = node.closest('map');
           const name = map && (map.name || map.id);
           const owner = name && node.getRootNode().querySelector(`img[usemap="#${CSS.escape(name)}"]`);
-          if (owner) image = owner.currentSrc || owner.src || null;
+          if (owner) { image = owner.currentSrc || owner.src || null; imageNode = owner; }
         }
         if (!media && node instanceof HTMLMediaElement) media = node.currentSrc || null;
       }
@@ -59,7 +59,24 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
       const mediaState = archContextMedia ?
         (\(EngineContextMenuMedia.hitTestFunction)).call(archContextMedia, 0, 0, false, true) : null;
       const password = archIsPasswordField(event.composedPath()[0]);
-      window.webkit.messageHandlers.\(handlerName).postMessage({ link, image, media, mediaState, password, selection: String(window.getSelection() ?? '') });
+      // The image's box in the top page's visual viewport, through the frames between that the script may read; null when a frame of another site lies between.
+      let imageRect = null;
+      if (image && imageNode) {
+        try {
+          const box = imageNode.getBoundingClientRect();
+          let x = box.left, y = box.top, frameWindow = window;
+          while (frameWindow !== frameWindow.top) {
+            const frame = frameWindow.frameElement;
+            if (!frame) throw new Error();
+            const frameBox = frame.getBoundingClientRect();
+            x += frameBox.left + frame.clientLeft; y += frameBox.top + frame.clientTop;
+            frameWindow = frameWindow.parent;
+          }
+          const viewport = frameWindow.visualViewport, scale = viewport ? viewport.scale : 1;
+          imageRect = [(x - (viewport ? viewport.offsetLeft : 0)) * scale, (y - (viewport ? viewport.offsetTop : 0)) * scale, box.width * scale, box.height * scale];
+        } catch { imageRect = null; }
+      }
+      window.webkit.messageHandlers.\(handlerName).postMessage({ link, image, imageRect, media, mediaState, password, selection: String(window.getSelection() ?? '') });
     };
     window.addEventListener('contextmenu', archReportContext, true);
     // Modifier clicks can bypass the DOM contextmenu event. Capture their media before WebKit opens its menu.
@@ -81,6 +98,7 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
         let selection = body["selection"] as? String
         let media = EngineContextMenuMedia(report: body["mediaState"])
         webView.pendingMediaFrame = media == nil ? nil : message.frameInfo
+        webView.pendingImageRect = (body["imageRect"] as? [Double]).flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
         webView.pendingElement = EngineContextMenuElement(linkURL: url("link"), imageURL: url("image"), mediaURL: url("media"),
                                                           selectedText: selection?.isEmpty == false ? selection : nil, isInMainFrame: message.frameInfo.isMainFrame,
                                                           isPasswordField: body["password"] as? Bool == true, media: media)
@@ -94,7 +112,7 @@ extension WebKitWebContents {
 
     /// Keeps WebKit's editing and spelling items and its Copy Image, which WebKit runs itself, adds macOS's text items aimed at `pageView` (the web view unless a test names another), opening at `location` in the tab's view, with `panels` (the system's unless a test names them), and lets the UI delegate build the rest, with the selection only when the click is on it. The text items take the place of WebKit's own Look Up, Translate, submenus, and Share…, and the tab adds Search with in the place of WebKit's, so that both engines show the same items. The menu is changed in place, because WebKit tracks the one it passed in. AppKit adds its own items, such as AutoFill and Services, because WebKit shows the menu as a context menu for the web view; they appear on Chromium's menu the same way.
     func prepareContextMenu(_ menu: NSMenu, for element: EngineContextMenuElement, at location: NSPoint = .zero, pageView: NSView? = nil,
-                            panels: EngineTextMenuItems.Panels? = nil, mediaFrame: WKFrameInfo? = nil) {
+                            panels: EngineTextMenuItems.Panels? = nil, mediaFrame: WKFrameInfo? = nil, imageRect: CGRect? = nil) {
         guard let uiDelegate, let kept = Self.keptContextMenuItems(of: menu, for: element) else { return }
         menu.removeAllItems()
         for item in kept {
@@ -112,6 +130,9 @@ extension WebKitWebContents {
             item.isEnabled = true
             menu.addItem(item)
         }
+        if element.imageURL != nil, let imageRect, let item = subjectItem(imageRect: imageRect) {
+            menu.addItem(item)
+        }
         if let media = element.media {
             media.items { [weak webView] action in
                 guard let webView else { return }
@@ -124,7 +145,21 @@ extension WebKitWebContents {
         uiDelegate.webContents(self, willShowContextMenuFor: element, menu: menu)
     }
 
-    /// The selection when the click is on it, as Chromium hands it (Blink's `IsSelected`), since the script reads the page's selection wherever the click is, as on a part of the page that a click cannot select, which keeps the selection. In a field, WebKit's right click has already selected the word under the click or set the caret there. Outside a field, WebKit's own hit test puts Copy (8) in its menu only for a click on the selection away from links, images, and media; a right click on a text link selects the link's text on both engines; and on an image or media the selection is dropped, since neither engine selects anything there.
+    /// Copy Subject for the image whose box in the page, in CSS pixels of the visual viewport, is `imageRect`: VisionKit looks for the subject in a snapshot of that box, which shows the image as the page draws it, whatever its address and from any frame the script can place. Nil when no part of the box is in view.
+    func subjectItem(imageRect: CGRect) -> NSMenuItem? {
+        let zoom = webView.pageZoom
+        let box = CGRect(x: imageRect.minX * zoom, y: imageRect.minY * zoom, width: imageRect.width * zoom, height: imageRect.height * zoom).intersection(webView.bounds)
+        guard !box.isNull, box.width >= 1, box.height >= 1 else { return nil }
+        return EngineSubjectMenuItem { [weak webView] completion in
+            guard let webView else { return completion(nil) }
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = box
+            configuration.afterScreenUpdates = false
+            webView.takeSnapshot(with: configuration) { image, _ in completion(image) }
+        }
+    }
+
+    /// The selection when the click is on it, as Chromium hands it (Blink's `IsSelected`), since the script reads the page's selection wherever the click is, as on a part of the page that a click cannot select, which keeps the selection. In a field, WebKit's right click has already selected the word under the click or set the caret there. Outside a field, WebKit's own hit test puts Copy (8) in its menu for a selection when the click is away from links, images, and media, which a capture of WebKit's menu on macOS 27.2 showed also for a click on the page away from the selection; a right click on a text link selects the link's text on both engines; and on an image or media the selection is dropped, since neither engine selects anything there.
     static func selectionUnderClick(_ element: EngineContextMenuElement, keptItems: [NSMenuItem]) -> String? {
         guard !element.isEditable else { return element.selectedText }
         guard element.imageURL == nil, element.mediaURL == nil, element.media == nil, element.linkURL != nil || keptItems.contains(where: { $0.tag == 8 }) else { return nil }
