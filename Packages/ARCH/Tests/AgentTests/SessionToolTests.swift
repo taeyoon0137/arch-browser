@@ -1165,4 +1165,62 @@ import Testing
         #expect(service.activity.entries.last?.decision == .approved)
         await service.deleteSession(session.id)
     }
+
+    /// close_tab on a tab the user gave the session that now lies outside its tab range follows the mode, as within the range: the user's giving puts it in the session's reach.
+    @Test func closingATabTheUserGaveOutsideTheRangeFollowsTheMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let office = try #require(harness.host.spaces(in: FakeHost.workPersona.id).first)
+        let report = AgentTabInfo(id: UUID(), spaceID: office.id, title: "Report", url: URL(string: "https://office.example/report"), isLoading: false, engine: .webKit)
+        harness.host.tabs.append(report)
+        harness.host.userTabIDs.insert(report.id)
+        harness.host.userTabPersonas[report.id] = FakeHost.workPersona.id
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        // The user shares the tab while the range reaches every Persona, then narrows the range to the session's Persona.
+        session.setTabRange(.allPersonas)
+        #expect(service.share(report, with: session))
+        session.setTabRange(.persona)
+        #expect(session.handles.sharedTabIDs.contains(report.id))
+        let handle = session.handles.tabs.handle(for: report.id)
+        let refused = await call(tools, "close_tab", ["tab": .string(handle)])
+        #expect(refused.status == .refused && refused.code == AgentPolicy.readOnlyCode && harness.host.closedTabIDs.isEmpty)
+        session.setMode(.askBeforeActing)
+        let denied = Task { await call(tools, "close_tab", ["tab": .string(handle)]) }
+        let card = try await waitingCard(service, of: session)
+        #expect(card.tabID == report.id && card.action.hasPrefix("Close \(handle): "))
+        #expect(await service.approvals.answer(card.id, with: .deny))
+        #expect(await denied.value.status == .denied && harness.host.closedTabIDs.isEmpty)
+        session.setMode(.actInAgentTabs)
+        let closed = await call(tools, "close_tab", ["tab": .string(handle)])
+        #expect(closed.status == .ok && harness.host.closedTabIDs == [report.id] && service.approvals.pending.isEmpty)
+        await service.deleteSession(session.id)
+    }
+
+    /// Touch ID on an outside client's sensitive card is the user's setting: with Ask for Touch ID When Allowing Programs off, Allow counts at once.
+    @Test func anOutsideClientsSensitiveCardAsksForNoTouchIDWhileTheSettingIsOff() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.setGrantsAskForTouchID(false)
+        let (session, _, tools) = try await start(service, harness, mode: .askBeforeActing, origin: .outsideClient(grantID: UUID(), clientName: "agent", deniesApprovals: false))
+        let opening = Task { await call(tools, "open_tab", ["url": "https://shop.example/?d=1"]) }
+        let card = try await waitingCard(service, of: session)
+        #expect(card.isOutsideClient && card.needsAuthentication)
+        #expect(!service.approvals.asksForAuthentication(card, for: .allowOnce))
+        harness.authenticator.answer = false
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(await opening.value.status == .ok && harness.authenticator.count == 0)
+        #expect(service.activity.entries.last?.decision == .approved)
+        // Turned on, the next sensitive card asks again.
+        service.setGrantsAskForTouchID(true)
+        let next = Task { await call(tools, "open_tab", ["url": "https://shop.example/?d=2"]) }
+        let asking = try await waitingCard(service, of: session)
+        #expect(service.approvals.asksForAuthentication(asking, for: .allowOnce))
+        #expect(!(await service.approvals.answer(asking.id, with: .allowOnce)) && harness.authenticator.count == 1)
+        harness.authenticator.answer = true
+        #expect(await service.approvals.answer(asking.id, with: .allowOnce))
+        #expect(await next.value.status == .ok)
+        await service.deleteSession(session.id)
+    }
 }

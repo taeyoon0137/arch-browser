@@ -214,7 +214,7 @@ public enum AgentPolicy {
         AgentRuleEntry(rule: .p13, trigger: "In-app navigation by a written address that is not a seen address, the search engine's results address, or the bare origin of a site in scope; a redirect hop of a written address's navigation to a site outside the scope",
                        effect: .asks(sensitive: true), sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
         AgentRuleEntry(rule: .p15, trigger: "request_approval", effect: .asks(sensitive: true), sentence: "The agent asks the user to approve a step."),
-        AgentRuleEntry(rule: .p17, trigger: "Acting on or closing a tab outside the session's reach: another session's agent tab, or a user's tab outside its tab range or not given to it", effect: .refuses,
+        AgentRuleEntry(rule: .p17, trigger: "Acting on or closing a tab outside the session's reach: another session's agent tab, or a user's tab neither in its tab range nor given to it", effect: .refuses,
                        sentence: "Agents act in their own agent tabs, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range; they close a user's tab there as the session's mode allows."),
         AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .followsMode, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
         AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: Read Only refuses; Ask Before Acting asks once for a shared tab; Act in Agent Tabs and Always Allow rename tabs in reach without asking", effect: .asks(sensitive: false),

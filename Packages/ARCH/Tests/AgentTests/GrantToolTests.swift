@@ -43,6 +43,13 @@ import Testing
         let now = try #require(service.grants.first)
         #expect(now.level == .alwaysAllow && now.scopes.searchHistory && now.scopes.startTasks && !now.scopes.watchEvents && now.runsPerDay == 50)
         #expect(await call(tools, "set_grant_access", ["grant": .string(UUID().uuidString), "access": "readOnly"]).code == "grantNotFound")
+        // The runs a day are the user's number: Arch sets no ceiling of its own on it.
+        #expect(await call(tools, "set_grant_access", ["grant": id, "runs_per_day": 50_000]).status == .ok && service.grants.first?.runsPerDay == 50_000)
+        // A number no Int holds is refused, not trapped on, and leaves the grant as it was.
+        #expect(await call(tools, "set_grant_access", ["grant": id, "runs_per_day": .number(1e20)]).code == "invalidArguments" && service.grants.first?.runsPerDay == 50_000)
+        service.setRunsPerDay(1_000_000, for: grant.id)
+        #expect(service.grants.first?.runsPerDay == 1_000_000)
+        service.setRunsPerDay(50, for: grant.id)
 
         // The scope stays within the tab range: the Work Persona and All Personas need All Personas' range; no Touch ID asks.
         #expect(await call(tools, "set_grant_scope", ["grant": id, "personas": ["Work"]]).code == AgentRule.p17.rawValue)

@@ -59,7 +59,7 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
     public var outcome: String?
     /// An agent run's model, as "provider/model".
     public var model: String?
-    /// The outside client's agent run the entry belongs to: the run's own entry and each of its tool calls, which count toward the run's limits rather than the client's 2,000 calls a day.
+    /// The outside client's agent run the entry belongs to: the run's own entry and each of its tool calls, which count toward the run's limits rather than the client's own calls.
     public var runID: UUID?
 
     public init(id: UUID = UUID(), date: Date, event: Event, grantID: UUID? = nil, sessionID: UUID? = nil, hookID: UUID? = nil, hookRunID: UUID? = nil, clientName: String, personaID: UUID? = nil, tool: String? = nil, toolClass: String? = nil,

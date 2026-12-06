@@ -616,4 +616,42 @@ extension FakeHost: AgentTabNaming {
         let other = try await starter.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": ["t5"]])
         #expect(other["code"] == "tabNotFound")
     }
+
+    /// A run follows the client's grant as it is now: the program's own calls, which mark the grant used at another time, leave the run going, and a level the user lowers while the run goes applies to its next call.
+    @Test func aRunFollowsTheLiveGrant() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, client) = try await connected(harness, scopes: AgentGrantScopes(startTasks: true), level: .alwaysAllow)
+        _ = scriptedRuns(service, harness)
+        harness.host.pages[URL(string: "https://docs.example/start")!] = (title: "Docs", text: "Docs")
+        let opened = try await client.callTool("open_tab", ["url": "https://docs.example/start"])
+        let own = try #require(opened.structured?["tab"]?.stringValue)
+        let grant = try #require(service.grants.first)
+        let tab = try #require(harness.host.tabs.first { $0.agentOwnerID == grant.id })
+        // The clock moves on, so agent/run marks the grant used at a new time before the run starts.
+        harness.now = harness.now.addingTimeInterval(60)
+        let named = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(own)]])
+        #expect(named["status"] == "completed" && named["actions"] == [["renamedTab": ["tab": .string(own), "name": "Named"]]])
+        #expect(suggestedNames[tab.id] == .some("Named"))
+        #expect(service.grants.first?.lastUsedAt == harness.now)
+
+        // The user lowers the grant to Read Only while the run's first request runs: its rename is refused under the new level.
+        suggestedNames[tab.id] = nil
+        let lowered = ScriptedClient { index in
+            index == 0 ? [.perform { await MainActor.run { service.setAccess(.readOnly, scopes: grant.scopes, for: grant.id) } },
+                          .event(.toolCall(AIToolCall(id: "r0", name: "rename_tab", arguments: Data(#"{"tab":"t1","name":"Named"}"#.utf8)))), .event(.finished(.toolUse))]
+                : [.event(.text("Done.")), .event(.finished(.completed))]
+        }
+        let provider = provider
+        service.runService = AgentRunner(host: harness.host, client: lowered, activity: service.activity, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
+                                         provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in true })
+        harness.now = harness.now.addingTimeInterval(60)
+        let refused = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(own)]])
+        #expect(service.grants.first?.level == .readOnly)
+        #expect(refused["status"] == "completed" && suggestedNames[tab.id] == nil)
+        let result = try #require(lowered.requests.last?.messages.last?.parts.compactMap { part -> AIToolResult? in
+            if case .toolResult(let result) = part { return result }; return nil
+        }.last)
+        #expect(result.isError)
+    }
 }

@@ -81,7 +81,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var callAnswerSeconds = AgentLimits.callAnswerSeconds
     /// How long an in-app session's CLI waits for Arch's tool server to start, in seconds, among `AgentLimits.toolServerStartSecondChoices`.
     public var toolServerStartSeconds = AgentLimits.toolServerStartSeconds
-    /// Ask for Touch ID When Allowing Programs: whether Allow on the grant sheet asks for Touch ID or the login password, for the grants `AgentGrantChoice.needsAuthentication` names. Off until the user turns it on.
+    /// Ask for Touch ID When Allowing Programs: whether Allow on the grant sheet asks for Touch ID or the login password, for the grants `AgentGrantChoice.needsAuthentication` names, and whether a scope change and Allow on an outside client's sensitive card, such as `request_tab`'s Share, ask for it outside Always Allow. Off until the user turns it on.
     public var grantsAskForTouchID = false
 
     public init() {}
@@ -165,12 +165,12 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     public var expiry: AgentGrantExpiry
     public var grantedAt: Date
     public var lastUsedAt: Date?
-    /// The agent runs `arch-cli agent run` may start a day under Start Agent Tasks (`docs/hooks.md`, arch-cli agent run and rename), 1 to 2,000, which the grant's row in Settings ▸ AI ▸ Agents changes. `ai-usage.json` keeps the day's count per grant.
+    /// The agent runs `arch-cli agent run` may start a day under Start Agent Tasks (`docs/hooks.md`, arch-cli agent run and rename), at least 1 and with no ceiling of Arch's own, which the grant's row in Settings ▸ AI ▸ Agents changes. `ai-usage.json` keeps the day's count per grant.
     public var runsPerDay: Int
 
     /// A new grant's runs a day.
     public static let defaultRunsPerDay = 200
-    public static let runsPerDayRange = 1...2_000
+    public static let runsPerDayRange = 1...Int.max
 
     public init(id: UUID = UUID(), client: AgentClientIdentity, personaID: UUID, spaceID: UUID, level: AgentAccessLevel, scopes: AgentGrantScopes, expiry: AgentGrantExpiry, grantedAt: Date, lastUsedAt: Date? = nil,
                 runsPerDay: Int = AgentGrant.defaultRunsPerDay, scope: AgentGrantScope? = nil) {

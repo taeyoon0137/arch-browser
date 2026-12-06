@@ -750,8 +750,8 @@ import Foundation
 
     private func closeTab(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
         let given = arguments["tab"]?.stringValue ?? ""
-        // An in-app session closes a user's tab in its tab range, and an outside client's grant one in its granted Personas and spaces, as its mode or level decides: Read Only refuses, Ask Before Acting asks on a card, and Act in Agent Tabs and Always Allow close it.
-        if client.pluginLevel == nil, let id = state.handles.tabs.id(for: given), let user = reachableUserTabs(client).first(where: { $0.id == id }), user.agentOwnerID == nil {
+        // An in-app session closes a user's tab in its tab range or one the user shared with it, and an outside client's grant one in its granted Personas and spaces or one the user shared with it, as its mode or level decides: Read Only refuses, Ask Before Acting asks on a card, and Act in Agent Tabs and Always Allow close it.
+        if client.pluginLevel == nil, let id = state.handles.tabs.id(for: given), let user = closableUserTab(id, client, state: state) {
             return await closeUserTab(user, handle: given, client, state: state, box: box)
         }
         let tab: AgentTabInfo, handle: String
@@ -760,7 +760,7 @@ import Foundation
         case .outcome(let failure): return failure
         }
         guard client.isCurrent else { return Self.ended }
-        // A user's tab the user shared that is outside the session's tab range is the session's to navigate, not to close (P17).
+        // Another agent's tab is outside the session's reach (P17).
         if client.session != nil, tab.agentOwnerID != client.id {
             return Outcome(result: Self.refusal(.p17, AgentPolicy.entry(.p17).sentence, handle: handle))
         }
@@ -796,6 +796,13 @@ import Foundation
         }
     }
 
+    /// One of the user's tabs that close_tab closes as the mode decides: one the client's tab range or grant reaches, or one the user shared with it, while it is still the user's and in the client's reach.
+    private func closableUserTab(_ id: UUID, _ client: AgentToolClient, state: AgentGrantState) -> AgentTabInfo? {
+        if let user = reachableUserTabs(client).first(where: { $0.id == id }), user.agentOwnerID == nil { return user }
+        guard state.handles.sharedTabIDs.contains(id), let tab = host.tabs(withIDs: [id]).first, tab.agentOwnerID == nil, client.isCurrent, isInScope(tab, client) else { return nil }
+        return tab
+    }
+
     /// close_tab on one of the user's tabs: it closes as the user closes it, into the closed tabs the user can reopen, as the mode decides (`userTabStep`).
     private func closeUserTab(_ tab: AgentTabInfo, handle: String, _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
         let name = Self.pageName(tab.title, url: tab.url)
@@ -806,8 +813,8 @@ import Foundation
         case .value(let answered): decision = answered
         case .outcome(let refusal): return refusal
         }
-        guard let current = host.tabs(withIDs: [tab.id]).first, current.agentOwnerID == nil, sessionUserTabs(client).contains(where: { $0.id == tab.id }) else {
-            return Self.error("tabNotFound", "\(handle) is closed or no longer in the session's tab range.")
+        guard closableUserTab(tab.id, client, state: state) != nil else {
+            return Self.error("tabNotFound", "\(handle) is closed or no longer in the session's reach.")
         }
         guard host.closePluginTab(tab.id) else { return Self.notAvailable("Arch could not close \(handle).") }
         acting?.clear(tabID: tab.id)
@@ -1055,7 +1062,7 @@ import Foundation
         if let scope = client.runScope {
             return client.isCurrent && scope.contains(tab, host: host)
         }
-        // An in-app session also reaches the user's tabs its tab range reaches and those the user shared with it, which navigate moves as the session's mode decides (`userTabStep`); close_tab closes only those of its tab range, as the mode decides too (`closeUserTab`).
+        // An in-app session also reaches the user's tabs its tab range reaches and those the user shared with it, which navigate moves as the session's mode decides (`userTabStep`); close_tab closes them as the mode decides too (`closeUserTab`).
         let sessionNavigatesUserTab = client.pluginLevel == nil && tab.agentOwnerID == nil
             && (reachableUserTabs(client).contains { $0.id == tab.id } || state?.handles.sharedTabIDs.contains(tab.id) == true)
         return client.isCurrent && (tab.agentOwnerID == client.id || sessionNavigatesUserTab

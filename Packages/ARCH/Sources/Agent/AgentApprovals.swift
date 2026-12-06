@@ -3,7 +3,7 @@
 // They also cover an outside client's first rename of a shared tab (P19), downloads, external links, and file choosers that agent pages start.
 // Each card ends when the user answers, time runs out, its page moves on, or the client's work ends. No answer means denial.
 // Several cards for a client can wait together, grouped by page. Allow on This Page, Allow on <site>, and Allow for This Tab also answer other cards that offer the same choice.
-// A sensitive allowance for an outside client requires Touch ID or the login password, unless its grant is in Always Allow.
+// A sensitive allowance for an outside client requires Touch ID or the login password only while the user's Ask for Touch ID When Allowing Programs setting is on, and never when its grant is in Always Allow.
 import AgentControl
 import AppKit
 import Foundation
@@ -219,7 +219,7 @@ public struct AgentApproval: Identifiable {
     var didEnd: ((UUID) -> Void)?
     /// Touch ID or the login password, for the sensitive cards of outside clients.
     var authenticator: any AgentAuthenticating = AgentDeviceOwnerAuthentication()
-    /// Whether the owner's grant, or the session an outside client started, is in Always Allow, whose cards ask for no Touch ID: the service's answer.
+    /// Whether the owner's cards ask for no Touch ID: the service's answer, true while Ask for Touch ID When Allowing Programs is off or when the owner's grant, or the session an outside client started, is in Always Allow.
     var skipsAuthentication: ((UUID) -> Bool)?
     /// Only the service's authenticated plugin grants may answer an approval without a card.
     var pluginAnswer: ((AgentApproval) -> AgentApprovalAnswer?)?
@@ -352,12 +352,12 @@ public struct AgentApproval: Identifiable {
         return groups
     }
 
-    /// Whether the answer counts only after Touch ID or the login password: `AgentApproval.needsAuthentication(for:)`, unless the owner's grant is in Always Allow.
+    /// Whether the answer counts only after Touch ID or the login password: `AgentApproval.needsAuthentication(for:)`, unless `skipsAuthentication` says the owner's cards ask for none (the setting off, or Always Allow).
     func asksForAuthentication(_ approval: AgentApproval, for answer: AgentApprovalAnswer) -> Bool {
         approval.needsAuthentication(for: answer) && skipsAuthentication?(approval.ownerID) != true
     }
 
-    /// The user's answer from a card, in the window that shows the card. Allow on a sensitive card of an outside client counts only after Touch ID or the login password, unless its grant is in Always Allow; a failure leaves the card waiting. Allow on This Page, on <site>, Allow Downloads, and Allow for This Tab also answer the other waiting cards of that page, site, or tab that offer the same. Says whether the answer counted.
+    /// The user's answer from a card, in the window that shows the card. Allow on a sensitive card of an outside client counts only after Touch ID or the login password while Ask for Touch ID When Allowing Programs is on and its grant is not in Always Allow; a failure leaves the card waiting. Allow on This Page, on <site>, Allow Downloads, and Allow for This Tab also answer the other waiting cards of that page, site, or tab that offer the same. Says whether the answer counted.
     @discardableResult
     public func answer(_ id: UUID, with answer: AgentApprovalAnswer, in window: NSWindow? = nil) async -> Bool {
         guard let approval = cards[id], isPending(id) else { return false }
