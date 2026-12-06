@@ -1,4 +1,5 @@
 // Tab close log: why each tab closed this launch, with its title, address, and crash counts, and why an engine or a Persona's profile did not start, shown in a debug window from View ▸ Developer.
+import AI
 import AppKit
 import ARCHEngine
 import SwiftUI
@@ -178,7 +179,7 @@ private struct TabCloseLogView: View {
             } else {
                 Table(log.entries) {
                     TableColumn(localized("Time")) { entry in
-                        Text(entry.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().second()))
+                        Text(entry.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().second().locale(AppLocale.current)))
                             .monospacedDigit()
                     }
                     .width(min: 110, ideal: 130)
@@ -230,7 +231,7 @@ private struct EngineStartFailuresView: View {
                 .font(.headline)
             ForEach(failures) { failure in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(failure.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().second()))
+                    Text(failure.date.formatted(.dateTime.month(.abbreviated).day().hour().minute().second().locale(AppLocale.current)))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                     Text(failure.engine.displayName)

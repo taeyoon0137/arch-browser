@@ -1294,7 +1294,7 @@ import UserNotifications
         defer { harness.cleanUp() }
         let provider = AIProviderID(rawValue: "work-cli")
         let reset = Date().addingTimeInterval(3600)
-        let notice = "Work subscription is limiting requests. Try again after \(reset.formatted(date: .abbreviated, time: .standard))."
+        let notice = "Work subscription is limiting requests. Try again after \(AppLocale.string(from: reset, date: .abbreviated, time: .standard))."
         let service = try harness.makeService(providerMessage: { error in
             guard case .rateLimited(let id, let until) = error, id == provider, until == reset else { return "Unknown provider" }
             return notice

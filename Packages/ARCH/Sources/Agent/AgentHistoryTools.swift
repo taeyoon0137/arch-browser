@@ -203,7 +203,7 @@ extension AgentToolHost {
         var rows: [AgentJSON] = []
         for download in downloads {
             let handle = state.handles.downloads.handle(for: download.id)
-            let size = download.totalBytes > 0 ? ByteCountFormatter.string(fromByteCount: download.totalBytes, countStyle: .file) : "size unknown"
+            let size = download.totalBytes > 0 ? download.totalBytes.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US"))) : "size unknown"
             let persona = names[download.personaID] ?? ""
             lines.append("\(handle) \(Self.oneLine(download.name))  \(download.state)  \(size)  \(download.path?.path ?? "no file yet")  from \(download.source.absoluteString)  in \(persona); can \(download.actions.joined(separator: ", "))")
             rows.append(["download": .string(handle), "name": .string(download.name), "path": download.path.map { .string($0.path) } ?? .null, "url": .string(download.source.absoluteString),

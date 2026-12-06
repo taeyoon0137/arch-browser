@@ -1,4 +1,5 @@
 // The agent panel's sidebar of earlier conversations (docs/agents.md, Earlier conversations): it slides in from the panel's leading edge and pushes the composer or conversation aside, and lists the window's Persona's conversations by day as the library's history does, with search, Archive, and an archived list of their own.
+import AI
 import Agent
 import AppKit
 import Controls
@@ -117,7 +118,7 @@ private struct AgentConversationRowView: View {
                 if row.isRunning {
                     ProgressView().controlSize(.mini)
                 }
-                Text(row.date.formatted(date: .omitted, time: .shortened))
+                Text(AppLocale.string(from: row.date, date: .omitted, time: .shortened))
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

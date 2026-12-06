@@ -1,4 +1,5 @@
 // Loads the library's history a page at a time from the current window's Persona.
+import AI
 import Combine
 import Foundation
 import History
@@ -39,7 +40,7 @@ struct LibraryHistoryDay: Identifiable {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return localized("Yesterday")
         }
-        return date.formatted(date: .abbreviated, time: .omitted)
+        return AppLocale.string(from: date, date: .abbreviated, time: .omitted)
     }
 }
 

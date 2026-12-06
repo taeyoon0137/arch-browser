@@ -1,5 +1,6 @@
 // Settings sections for General, Sidebar, and Appearance.
 // General controls the default browser, links from other apps, new pages, downloads, the app's language, and update checks. Sidebar controls tab archiving. Appearance controls the app's appearance.
+import AI
 import AppKit
 import ARCHEngine
 import Browsing
@@ -193,8 +194,8 @@ private struct UpdatesSettings: View {
             // As Settings ▸ Plugins words its checks: the time for a check today, and the date too for an earlier one.
             if let lastCheck = controls.lastCheck {
                 formFootnote(Calendar.current.isDateInToday(lastCheck)
-                    ? localized("Last checked at \(lastCheck.formatted(date: .omitted, time: .shortened)).")
-                    : localized("Last checked on \(lastCheck.formatted(date: .abbreviated, time: .shortened))."))
+                    ? localized("Last checked at \(AppLocale.string(from: lastCheck, date: .omitted, time: .shortened)).")
+                    : localized("Last checked on \(AppLocale.string(from: lastCheck, date: .abbreviated, time: .shortened))."))
             }
         }
     }

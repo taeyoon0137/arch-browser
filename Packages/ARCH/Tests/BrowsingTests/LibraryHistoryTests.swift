@@ -1,4 +1,5 @@
 // The library groups and pages one Persona's history, searches the store, and keeps removals within that Persona.
+import AI
 import ARCHEngine
 import Foundation
 import History
@@ -21,7 +22,7 @@ import Testing
         #expect(days.map(\.date) == [today, yesterdayEarly, older].map { calendar.startOfDay(for: $0.lastVisit) })
         #expect(days[0].title(relativeTo: now, calendar: calendar) == localized("Today"))
         #expect(days[1].title(relativeTo: now, calendar: calendar) == localized("Yesterday"))
-        #expect(days[2].title(relativeTo: now, calendar: calendar) == days[2].date.formatted(date: .abbreviated, time: .omitted))
+        #expect(days[2].title(relativeTo: now, calendar: calendar) == AppLocale.string(from: days[2].date, date: .abbreviated, time: .omitted))
         #expect(LibraryHistoryDay.group([], calendar: calendar).isEmpty)
     }
 

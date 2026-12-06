@@ -1,4 +1,5 @@
 // Answers websites' permission requests for the session: from the answers that Settings ▸ Websites remembers for the tab's Persona, or with a card on the tab, whose answer it then remembers in that Persona. It also keeps the answers that each engine profile keeps itself in line with its Persona's remembered ones. A website's notifications also need Arch's own notification permission from macOS, which the card asks for after Allow and names while it is off. In the agent-only Persona a request asks on the card as in any other, which an agent tab reaches only in Ask Before Acting (P8), and its answer is remembered nowhere.
+import AI
 import ARCHEngine
 import Combine
 import Foundation
@@ -193,6 +194,6 @@ final class SitePermissionAnswers {
             case .popups: return nil
             }
         }
-        return ListFormatter.localizedString(byJoining: phrases)
+        return AppLocale.list(phrases)
     }
 }

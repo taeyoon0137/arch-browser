@@ -804,7 +804,7 @@ private struct AgentTranscriptRow: View {
             if provider.commandLineAgent != nil {
                 parts.append(localized("Included in your subscription"))
             } else if let usage, let cost = settings.estimatedCost(of: usage, on: model) {
-                parts.append(localized("about \(cost.amount.formatted(.currency(code: cost.currency).precision(.fractionLength(2...4))))"))
+                parts.append(localized("about \(cost.amount.formatted(.currency(code: cost.currency).precision(.fractionLength(2...4)).locale(AppLocale.current)))"))
             }
         }
         return parts.joined(separator: " \u{00B7} ")

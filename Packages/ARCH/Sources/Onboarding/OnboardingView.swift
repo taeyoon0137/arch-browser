@@ -266,7 +266,7 @@ struct OnboardingView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let failed = model.failedCopies[manager.storeID] {
-                Text(localized("Couldn\u{2019}t install in \(failed.formatted(.list(type: .and))). Install it from Settings \u{25B8} Plugins."))
+                Text(localized("Couldn\u{2019}t install in \(AppLocale.list(failed)). Install it from Settings \u{25B8} Plugins."))
                     .font(.system(size: OnboardingMetrics.supportingSize))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)

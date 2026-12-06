@@ -1,4 +1,5 @@
 // The question that a web extension's request for more access asks, such as an optional permission or a site it requests with `permissions.request`: it names the extension, and for a version of a pair that version, states the access in the sentences of the install sheet, and Allow gives it at once, with no Touch ID after it, so that an extension's run-time request waits only for the user's answer on the tab. Native messaging is never granted here, since only the install grants it. The engines' own questions, in their own sentences, ask in the same way. The questions carry no interface; the host shows them (`WebExtensionQuestion`).
+import AI
 import ARCHEngine
 import Foundation
 import Plugins
@@ -67,7 +68,7 @@ enum WebExtensionEnginePrompt {
 
     /// A reload that names the extensions that run on the page once it loads again.
     static func reloadQuestion(names: [String]) -> WebExtensionQuestion {
-        let list = ListFormatter.localizedString(byJoining: names.map { "\u{201C}\($0)\u{201D}" })
+        let list = AppLocale.list(names.map { "\u{201C}\($0)\u{201D}" })
         return WebExtensionQuestion(kind: .reload, extensionName: "", message: list.isEmpty ? localized("The extension can run on this page once it loads again.") : localized("\(list) can run on this page once it loads again."))
     }
 }
