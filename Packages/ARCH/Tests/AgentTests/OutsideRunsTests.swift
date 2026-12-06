@@ -63,11 +63,19 @@ extension FakeHost: AgentTabNaming {
                                personaID: UUID(), spaceID: UUID(), level: .readOnly, scopes: AgentGrantScopes(startTasks: true), expiry: .whenArchQuits, grantedAt: Date())
         grant.runsPerDay = 12
         let run = AgentRunGrant.forClient(grant)
-        #expect(run.tools == Set(AgentToolHost.tools(for: grant.level, scopes: grant.scopes).map(\.name)) && run.tabAccess == .page)
+        // The run may offer every tool a grant can hold, whatever its level and scopes now: the live grant decides each call.
+        let every = Set(AgentToolHost.tools(for: .alwaysAllow, scopes: AgentGrantScopes(searchHistory: true)).map(\.name) + [AgentToolCatalog.renameTab.name])
+        #expect(run.tools == every && run.tabAccess == .page)
+        #expect(run.tools.contains(AgentToolCatalog.renameTab.name) && run.tools.contains("click") && run.tools.contains("search_history"))
+        grant.level = .alwaysAllow
+        grant.scopes.searchHistory = true
+        #expect(AgentRunGrant.forClient(grant).tools == run.tools)
         #expect(run.minimumRecord == .none && run.maximumRecord == .session && run.returnsReply && run.runsPerDay == 12)
         #expect(run.limits == nil)
         let none = AgentRunOptions(prompt: "Read it", tabAccess: .page, model: .tier(.standard), record: .none, tools: ["read_text"])
         #expect(run.refusal(for: none) == nil)
+        let renaming = AgentRunOptions(prompt: "Name it", model: .tier(.standard), record: .none, tools: [AgentToolCatalog.renameTab.name])
+        #expect(run.refusal(for: renaming) == nil)
     }
 
     @Test func anAskingRunRenamesItsOwnTabAndRequiresAnAllowanceForASharedOne() async throws {
@@ -653,5 +661,44 @@ extension FakeHost: AgentTabNaming {
             if case .toolResult(let result) = part { return result }; return nil
         }.last)
         #expect(result.isError)
+    }
+
+    /// A run started under Read Only offers `rename_tab` and refuses it; once the user raises the level while the run goes, the run's next call renames.
+    @Test func aRaisedLevelMakesRenameTabCallableOnTheRunsNextCall() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let (service, client) = try await connected(harness, scopes: AgentGrantScopes(startTasks: true), level: .readOnly)
+        harness.host.pages[URL(string: "https://docs.example/start")!] = (title: "Docs", text: "Docs")
+        let opened = try await client.callTool("open_tab", ["url": "https://docs.example/start"])
+        let own = try #require(opened.structured?["tab"]?.stringValue)
+        let grant = try #require(service.grants.first)
+        let tab = try #require(harness.host.tabs.first { $0.agentOwnerID == grant.id })
+        suggestedNames[tab.id] = nil
+        let raised = ScriptedClient { index in
+            switch index {
+            case 0: return [.event(.toolCall(AIToolCall(id: "r0", name: "rename_tab", arguments: Data(#"{"tab":"t1","name":"Before"}"#.utf8)))), .event(.finished(.toolUse))]
+            case 1: return [.perform { await MainActor.run { service.setAccess(.actInAgentTabs, scopes: grant.scopes, for: grant.id) } },
+                            .event(.toolCall(AIToolCall(id: "r1", name: "rename_tab", arguments: Data(#"{"tab":"t1","name":"After"}"#.utf8)))), .event(.finished(.toolUse))]
+            default: return [.event(.text("Done.")), .event(.finished(.completed))]
+            }
+        }
+        let provider = provider
+        service.runService = AgentRunner(host: harness.host, client: raised, activity: service.activity, resolve: { _, _ in [AIModelRef(provider: provider.id, model: "selected")] },
+                                         provider: { $0 == provider.id ? provider : nil }, reserve: { _, _ in true })
+        let result = try await client.call(AgentControlMethod.agentRun, params: ["prompt": "Name it", "tabs": [.string(own)], "limits": ["rounds": 3]])
+        #expect(service.grants.first?.level == .actInAgentTabs)
+        // The run offered rename_tab from the start, under Read Only.
+        #expect(raised.requests.first?.tools.contains { $0.name == AgentToolCatalog.renameTab.name } == true)
+        func toolResult(_ request: Int) -> AIToolResult? {
+            guard request < raised.requests.count else { return nil }
+            return raised.requests[request].messages.last?.parts.compactMap { part -> AIToolResult? in
+                if case .toolResult(let result) = part { return result }; return nil
+            }.last
+        }
+        #expect(raised.requests.count == 3)
+        #expect(toolResult(1)?.isError == true)
+        #expect(toolResult(2)?.isError == false)
+        #expect(result["status"] == "completed" && result["actions"] == [["renamedTab": ["tab": .string(own), "name": "After"]]])
+        #expect(suggestedNames[tab.id] == .some("After"))
     }
 }

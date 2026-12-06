@@ -3031,10 +3031,8 @@ extension AgentService {
         guard !ids.isEmpty else { return refused("noTab", "This client has no agent tab or shared tab to run on. Open one with open_tab first.") }
         let page = fields["tabAccess"] == .string(AgentRunTabAccess.page.rawValue)
         fields["tabAccess"] = fields["tabAccess"] ?? .string(AgentRunTabAccess.title.rawValue)
-        var defaultTools = page ? [AgentToolCatalog.renameTab.name, "read_text", "snapshot"] : [AgentToolCatalog.renameTab.name]
-        if grant.level == .readOnly {
-            defaultTools.removeAll { $0 == AgentToolCatalog.renameTab.name }
-        }
+        // `rename_tab` is offered in every mode: the grant at each call decides it, so Read Only refuses it until the user raises the level.
+        let defaultTools = page ? [AgentToolCatalog.renameTab.name, "read_text", "snapshot"] : [AgentToolCatalog.renameTab.name]
         fields["tools"] = fields["tools"] ?? .array(defaultTools.map(AgentJSON.string))
         fields["record"] = fields["record"] ?? .string(AgentRunRecord.activity.rawValue)
         fields["model"] = fields["model"] ?? ["tier": .string(AIModelTier.standard.rawValue)]
@@ -3052,7 +3050,7 @@ extension AgentService {
         }
         var request = AgentRunRequest(options: options, tabs: ids, allowedTabs: Set(reachable.map(\.id)), documents: documents, documentIDs: documentIDs, knownProviders: nil,
                                       origin: .outsideClient(grant: grant.id, run: run), promptSource: .program(name: identity.displayName), feature: .agentRun, grant: .forClient(grant))
-        // The run follows the grant as it is now, by its id: lowering its level and the user's edits to its places apply to the run's next call, while the tools the run offers are fixed when it starts, so a raised level adds tools from the next run; the program's other calls that mark it used leave the run going, and only its end ends the run.
+        // The run follows the grant as it is now, by its id: raising or lowering its level or scopes and the user's edits to its places apply to the run's next call, since the run offers every tool a grant can hold (`AgentRunGrant.forClient(_:)`) and the live grant decides each call; the program's other calls that mark it used leave the run going, and only its end ends the run.
         let liveGrant: @MainActor @Sendable () -> AgentGrant? = { [weak self] in self?.grants.first { $0.id == grant.id } }
         let liveClient: @MainActor @Sendable () -> AgentToolClient? = {
             if let plugin { return plugin.isCurrent() ? AgentToolClient(plugin: plugin) : nil }
@@ -3065,7 +3063,6 @@ extension AgentService {
             guard let self, let client = liveClient() else { return .notTheClients }
             return self.toolHost().access(to: tab, client, state: plugin?.state ?? self.state(for: grant))
         }
-        if grant.level == .readOnly { request.grant.tools.remove(AgentToolCatalog.renameTab.name) }
         request.browserGrant = grant
         request.snapshotValues = { [weak self] arguments, tab, _ in
             guard let self, let client = liveClient() else { return (false, AgentToolHost.ended.result) }
