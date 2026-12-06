@@ -1,5 +1,6 @@
 // Installing one plugin in several Personas: a review's Also Install In section, Install in Other Personas… for an installed plugin, and the result each shows in its sheet (`docs/web-store.md`, Several Personas).
 // Each Persona gets the same files with the grant approved once. Settings, storage, and secrets stay in each Persona, and the texts say so.
+import AI
 import ARCHEngine
 import Browsing
 import Plugins
@@ -131,7 +132,7 @@ struct OtherPersonasResult: View {
     let done: () -> Void
 
     private func list(_ ids: [Persona.ID]) -> String {
-        ListFormatter.localizedString(byJoining: ids.map(name))
+        AppLocale.list(ids.map(name))
     }
 
     var body: some View {

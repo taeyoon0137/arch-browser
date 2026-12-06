@@ -765,8 +765,8 @@ private struct UpdateCheckRow: View {
 
     /// "Last checked at 10:42.", with the date for a check on another day, as a run can span days.
     private static func lastChecked(_ date: Date) -> String {
-        guard Calendar.current.isDateInToday(date) else { return localized("Last checked on \(date.formatted(date: .abbreviated, time: .shortened)).") }
-        return localized("Last checked at \(date.formatted(date: .omitted, time: .shortened)).")
+        guard Calendar.current.isDateInToday(date) else { return localized("Last checked on \(AppLocale.string(from: date, date: .abbreviated, time: .shortened)).") }
+        return localized("Last checked at \(AppLocale.string(from: date, date: .omitted, time: .shortened)).")
     }
 }
 

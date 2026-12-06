@@ -1,4 +1,5 @@
 // Remembers the user's Allow and Don't Allow answers to websites' permission requests, per Persona, origin, and permission type, in `permissions.json` in the app's Application Support folder (Persona rule 6). The session answers a tab's request from its Persona's answers before asking, and Settings ▸ Websites changes and removes each Persona's answers. For each Persona the file also lists the answers the user removed until new ones replace them, so that an engine profile that was not running at a removal forgets its own copy of the answer when it starts. A file from before Personas kept their own answers holds one app-wide set, which the session copies into every Persona once at launch.
+import AI
 import ARCHEngine
 import Combine
 import Foundation
@@ -100,7 +101,7 @@ public final class SitePermissionStore: ObservableObject {
         let types: [(EnginePermissionType, String)] = [(.camera, localized("the camera")), (.microphone, localized("the microphone")), (.geolocation, localized("your location"))]
         let decisions = decisions(in: personaID)
         let allowed = types.filter { type, _ in decisions.values.contains { $0[type] == .allow } }.map(\.1)
-        return allowed.isEmpty ? nil : localized("Sites you allowed to use \(allowed.formatted(.list(type: .or))) keep that access in agent tabs that run in Chromium.")
+        return allowed.isEmpty ? nil : localized("Sites you allowed to use \(AppLocale.list(allowed, type: .or)) keep that access in agent tabs that run in Chromium.")
     }
 
     /// Remembers `decision` for each of `types` in the Persona, or forgets their answers when it is `nil` and lists them in its `removed`, and saves the file.

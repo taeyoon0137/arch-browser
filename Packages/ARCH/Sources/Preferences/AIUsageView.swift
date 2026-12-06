@@ -84,7 +84,7 @@ struct AIUsagePage: View {
         if row.errors > 0 { parts.append(localized("\(row.errors) failed")) }
         parts.append(localized("\(row.tokens.formatted()) tokens"))
         // Single requests often cost a fraction of a cent.
-        parts += row.costs.sorted { $0.key < $1.key }.map { localized("about \($0.value.formatted(.currency(code: $0.key).precision(.fractionLength(2...4))))") }
+        parts += row.costs.sorted { $0.key < $1.key }.map { localized("about \($0.value.formatted(.currency(code: $0.key).precision(.fractionLength(2...4)).locale(AppLocale.current)))") }
         return parts.joined(separator: " \u{00B7} ")
     }
 }
@@ -105,7 +105,7 @@ struct AIActivityPage: View {
                     // The time is secondary, as in the History window. A failure's reason takes a line of its own, so that a long one cannot squeeze the feature's name.
                     HStack(alignment: .firstTextBaseline) {
                         Text(service.features.first(where: { $0.id == entry.feature })?.name ?? entry.feature.rawValue)
-                        Text(entry.date, style: .time)
+                        Text(AppLocale.string(from: entry.date, date: .omitted, time: .shortened))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                         Spacer()

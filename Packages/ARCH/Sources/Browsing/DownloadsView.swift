@@ -1,4 +1,5 @@
 // The downloads list fills the top of the sidebar's library. Each row reflects one download's entry (`DownloadEntry.swift`) and offers open, reveal, pause, resume, retry, cancel, and remove actions, and gives a file that a hook renamed its original name back.
+import AI
 import Accessibility
 import AppKit
 import ARCHEngine
@@ -95,13 +96,13 @@ struct DownloadRowView: View {
     }
 
     private var status: String {
-        let formatter = ByteCountFormatter()
+        let size = { (bytes: Int64) in bytes.formatted(.byteCount(style: .file).locale(AppLocale.current)) }
         switch entry.state {
         case .inProgress:
-            let completed = formatter.string(fromByteCount: entry.completedBytes)
-            return entry.totalBytes > 0 ? localized("\(completed) of \(formatter.string(fromByteCount: entry.totalBytes))") : completed
+            let completed = size(entry.completedBytes)
+            return entry.totalBytes > 0 ? localized("\(completed) of \(size(entry.totalBytes))") : completed
         case .paused: return localized("Paused")
-        case .completed: return formatter.string(fromByteCount: entry.totalBytes > 0 ? entry.totalBytes : entry.completedBytes)
+        case .completed: return size(entry.totalBytes > 0 ? entry.totalBytes : entry.completedBytes)
         case .cancelled: return localized("Cancelled")
         case .failed: return entry.canRetry ? localized("Failed") : localized("Failed — start again from the page")
         }

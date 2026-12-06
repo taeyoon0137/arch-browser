@@ -445,7 +445,7 @@ enum CLICommands {
         case .once: return "for this connection"
         case .whenArchQuits: return "until Arch quits"
         case .whenRevoked: return "until you revoke it"
-        case .at(let date): return "until \(date.formatted(date: .abbreviated, time: .shortened))"
+        case .at(let date): return "until \(date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "en_US"))))"
         }
     }
 

@@ -154,7 +154,7 @@ private struct AIFeaturesPage: View {
     /// What the feature sends, in words.
     private static func sentence(for feature: AIFeature) -> String {
         let kinds = AIDataKind.allCases.filter(feature.data.kinds.contains).map(\.sentenceName)
-        let sends = kinds.isEmpty ? localized("It sends text only.") : localized("It sends \(ListFormatter.localizedString(byJoining: kinds)) with its requests.")
+        let sends = kinds.isEmpty ? localized("It sends text only.") : localized("It sends \(AppLocale.list(kinds)) with its requests.")
         return feature.trigger == .automatic ? localized("\(sends) It runs on its own.") : sends
     }
 }
@@ -254,7 +254,7 @@ private struct AITestPromptRows: View {
                     case .waiting(.queued):
                         status = localized("Waiting for a free request slot\u{2026}")
                     case .waiting(.rateLimited(let until)):
-                        status = localized("Waiting for the provider\u{2019}s rate limit until \(until.formatted(date: .omitted, time: .standard))\u{2026}")
+                        status = localized("Waiting for the provider\u{2019}s rate limit until \(AppLocale.string(from: until, date: .omitted, time: .standard))\u{2026}")
                     case .started(let ref):
                         model = ref
                         status = localized("Answering: \(settings.title(of: ref))")

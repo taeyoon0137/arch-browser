@@ -309,9 +309,9 @@ struct AgentSettingsPage: View {
         case .once: parts.append(String(localized: "Once", bundle: service.host.grantLocalizationBundle))
         case .whenArchQuits: parts.append(localized("until Arch quits"))
         case .whenRevoked: parts.append(String(localized: "Always", bundle: service.host.grantLocalizationBundle))
-        case .at(let date): parts.append(localized("until \(date.formatted(date: .abbreviated, time: .shortened))"))
+        case .at(let date): parts.append(localized("until \(AppLocale.string(from: date, date: .abbreviated, time: .shortened))"))
         }
-        parts.append(grant.lastUsedAt.map { localized("last used \($0.formatted(date: .abbreviated, time: .shortened))") } ?? localized("not used yet"))
+        parts.append(grant.lastUsedAt.map { localized("last used \(AppLocale.string(from: $0, date: .abbreviated, time: .shortened))") } ?? localized("not used yet"))
         return parts.joined(separator: " \u{00B7} ")
     }
 
@@ -335,10 +335,10 @@ struct AgentSettingsPage: View {
                 Text("No activity.", bundle: .module).foregroundStyle(.secondary)
             }
             ForEach(Self.days(of: listed), id: \.day) { day in
-                Text(day.day.formatted(date: .complete, time: .omitted)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(AppLocale.string(from: day.day, date: .complete, time: .omitted)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(day.entries) { entry in
                     HStack(alignment: .firstTextBaseline) {
-                        Text(entry.date, style: .time).monospacedDigit()
+                        Text(AppLocale.string(from: entry.date, date: .omitted, time: .shortened)).monospacedDigit()
                         Text(entry.hookID.flatMap(hookName) ?? entry.clientName)
                         Spacer()
                         Text(Self.summary(of: entry)).foregroundStyle(.secondary)
@@ -634,7 +634,7 @@ struct AgentCommandLineToolsSection: View {
         problem = nil
         do {
             let removed = try tools.removeLinks()
-            outcome = removed.isEmpty ? localized("No links to Arch's tools were found.") : localized("Removed \(removed.map(\.path).formatted(.list(type: .and))).")
+            outcome = removed.isEmpty ? localized("No links to Arch's tools were found.") : localized("Removed \(AppLocale.list(removed.map(\.path))).")
         } catch {
             problem = sentence(for: error)
         }

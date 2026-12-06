@@ -521,7 +521,7 @@ public final class AIAgentSession {
             try await limiter.acquire(isUser: feature.trigger == .user) { [continuation, name = candidate.provider.name] reason in
                 switch reason {
                 case .rateLimited(let until):
-                    continuation.yield(.notice(localized("\(name) is at its usage limit until \(until.formatted(date: .abbreviated, time: .shortened)). The message starts then; Stop cancels it.")))
+                    continuation.yield(.notice(localized("\(name) is at its usage limit until \(AppLocale.string(from: until, date: .abbreviated, time: .shortened)). The message starts then; Stop cancels it.")))
                 case .queued:
                     continuation.yield(.notice(localized("Waiting for another request to \(name) to finish.")))
                 }

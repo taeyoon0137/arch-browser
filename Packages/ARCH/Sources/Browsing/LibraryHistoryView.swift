@@ -1,4 +1,5 @@
 // The Library's History tab uses the window's Persona and the downloads list's row styles.
+import AI
 import AppKit
 import ARCHEngine
 import Controls
@@ -190,7 +191,7 @@ private struct LibraryHistoryRow: View, Equatable {
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
-                Text(entry.lastVisit.formatted(date: .omitted, time: .shortened))
+                Text(AppLocale.string(from: entry.lastVisit, date: .omitted, time: .shortened))
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

@@ -1,6 +1,7 @@
 // File ▸ Import from Browser… shows one section per browser and one row per profile with a destination Persona.
 // Each item has a checkbox, and search engines appear below the profiles. The sheet model holds the read browsers and user choices.
 // The import controller reads the source browsers and applies the selection.
+import AI
 import AppKit
 import Browsing
 import Combine
@@ -255,7 +256,7 @@ struct BrowserImportSheet: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 6) {
                 if model.engineChoices.count == 1, let choice = model.engineChoices.first {
-                    Toggle(localized("Use \(choice.engine.title) as the search engine, as in \(choice.browsers.formatted(.list(type: .and)))"), isOn: Binding {
+                    Toggle(localized("Use \(choice.engine.title) as the search engine, as in \(AppLocale.list(choice.browsers))"), isOn: Binding {
                         model.chosenEngine == choice.engine
                     } set: { isOn in
                         model.chosenEngine = isOn ? choice.engine : nil
@@ -265,7 +266,7 @@ struct BrowserImportSheet: View {
                     Picker(localized("Search engine"), selection: $model.chosenEngine) {
                         Text("Keep \(SearchEngine.current.title)", bundle: .module).tag(SearchEngine?.none)
                         ForEach(model.engineChoices, id: \.engine) { choice in
-                            Text("Use \(choice.engine.title), as in \(choice.browsers.formatted(.list(type: .and)))", bundle: .module).tag(Optional(choice.engine))
+                            Text("Use \(choice.engine.title), as in \(AppLocale.list(choice.browsers))", bundle: .module).tag(Optional(choice.engine))
                         }
                     }
                     .pickerStyle(.radioGroup)

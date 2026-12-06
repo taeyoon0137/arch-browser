@@ -1,4 +1,5 @@
 // Settings ▸ Sync uses only the account state and controls of this Mac's sync controller.
+import AI
 import Browsing
 import SwiftUI
 import Sync
@@ -93,7 +94,7 @@ struct SyncSection: View {
                     Button(localized("Turn Off Sync on This Mac")) { Task { await controller.setEnabled(false) } }
                 }
                 if let date = controller.lastSync {
-                    LabeledContent(localized("Last completed sync")) { Text(date, format: .dateTime) }
+                    LabeledContent(localized("Last completed sync")) { Text(date.formatted(.dateTime.locale(AppLocale.current))) }
                 } else {
                     LabeledContent(localized("Last completed sync"), value: localized("Never"))
                 }

@@ -40,7 +40,7 @@ extension AgentToolHost {
             row["modified"] = item.modified.map { .string(dates.string(from: $0)) } ?? .null
             return .object(row)
         }
-        let lines = shown.map { $0.isFolder ? "\($0.name)/" : "\($0.name)  \(ByteCountFormatter.string(fromByteCount: Int64($0.size), countStyle: .file))" }
+        let lines = shown.map { $0.isFolder ? "\($0.name)/" : "\($0.name)  \(Int64($0.size).formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US"))))" }
         var text = listed.isEmpty ? "\(url.path) is empty." : "\(url.path):\n" + lines.joined(separator: "\n")
         if listed.count > shown.count { text += "\n[\(listed.count - shown.count) more items are not listed]" }
         return Outcome(result: AgentToolResult(status: .ok, text: Self.limited(text), structured: ["path": .string(url.path), "items": .array(rows), "total": .number(Double(listed.count))]))
@@ -59,7 +59,7 @@ extension AgentToolHost {
         }
         guard let data = try? Data(contentsOf: url) else { return Self.error("unreadable", "Arch could not read \(url.path).") }
         guard let text = String(data: data, encoding: .utf8) else {
-            return Outcome(result: AgentToolResult(status: .ok, code: "notText", text: "\(url.path) is not UTF-8 text; it has \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)).",
+            return Outcome(result: AgentToolResult(status: .ok, code: "notText", text: "\(url.path) is not UTF-8 text; it has \(Int64(data.count).formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))).",
                                                    structured: ["path": .string(url.path), "bytes": .number(Double(data.count)), "text": false]))
         }
         let offset = max(0, arguments["offset"].flatMap(Self.integer) ?? 0)
@@ -115,7 +115,7 @@ extension AgentToolHost {
             return Outcome(result: AgentToolResult(status: .error, code: "notWritten", text: "Arch could not write \(url.path): \(error.localizedDescription)"), decision: decision)
         }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return Outcome(result: AgentToolResult(status: .ok, text: (appends ? "Added to \(url.path)" : "Wrote \(url.path)") + "; it has \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) now.",
+        return Outcome(result: AgentToolResult(status: .ok, text: (appends ? "Added to \(url.path)" : "Wrote \(url.path)") + "; it has \(Int64(size).formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))) now.",
                                                structured: ["path": .string(url.path), "bytes": .number(Double(size))]),
                        step: sentence, shownStep: appends ? localized("Add to the file \(url.path)") : localized("Write the file \(url.path)"), decision: decision)
     }

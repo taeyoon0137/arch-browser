@@ -439,7 +439,7 @@ struct ClaudeCodeStreamDecoder {
         guard let status = info["status"] as? String, status != "allowed" else { return nil }
         let kind = (info["rateLimitType"] as? String).map { " (\($0.replacingOccurrences(of: "_", with: " ")))" } ?? ""
         guard let reset = info["resetsAt"] as? Double else { return localized("Claude Code reports its usage limit\(kind): \(status).") }
-        let date = Date(timeIntervalSince1970: reset).formatted(date: .abbreviated, time: .shortened)
+        let date = AppLocale.string(from: Date(timeIntervalSince1970: reset), date: .abbreviated, time: .shortened)
         return localized("Claude Code reports its usage limit\(kind): \(status), until \(date).")
     }
 }

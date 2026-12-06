@@ -50,7 +50,7 @@ struct PageExchangeView: View {
         case .waiting(.queued):
             progress(localized("Waiting for a free request slot\u{2026}"))
         case .waiting(.rateLimited(let until)):
-            progress(localized("Waiting for the provider\u{2019}s rate limit until \(until.formatted(date: .omitted, time: .standard))\u{2026}"))
+            progress(localized("Waiting for the provider\u{2019}s rate limit until \(AppLocale.string(from: until, date: .omitted, time: .standard))\u{2026}"))
         case .answering:
             progress(exchange.model.map { localized("Answering with \(settings.title(of: $0))\u{2026}") } ?? localized("Answering\u{2026}"))
         case .finished(let reason):
@@ -243,7 +243,7 @@ enum PageReply {
             parts.append(localized("\((usage.inputTokens + usage.cachedInputTokens).formatted()) input and \(usage.outputTokens.formatted()) output tokens"))
             if let model = exchange.model, let cost = settings.estimatedCost(of: usage, on: model) {
                 // A single answer often costs a fraction of a cent.
-                parts.append(localized("about \(cost.amount.formatted(.currency(code: cost.currency).precision(.fractionLength(2...4))))"))
+                parts.append(localized("about \(cost.amount.formatted(.currency(code: cost.currency).precision(.fractionLength(2...4)).locale(AppLocale.current)))"))
             }
         }
         let footer = parts.joined(separator: " \u{00B7} ")

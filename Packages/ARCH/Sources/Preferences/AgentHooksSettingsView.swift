@@ -226,7 +226,7 @@ struct AgentHooksPage: View {
         }
         ForEach(Array(runs)) { run in
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(run.date.formatted(date: .omitted, time: .standard)) · \(HookSummary.description(of: run))")
+                Text("\(AppLocale.string(from: run.date, date: .omitted, time: .standard)) · \(HookSummary.description(of: run))")
                 if let message = run.message {
                     Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
@@ -368,7 +368,7 @@ enum HookSummary {
             lines.append(record(of: hook.record))
         }
         if let lastRun {
-            lines.append("\(lastRun.date.formatted(.relative(presentation: .named))) · \(description(of: lastRun))")
+            lines.append("\(lastRun.date.formatted(.relative(presentation: .named).locale(AppLocale.current))) · \(description(of: lastRun))")
         }
         if case .outsideClient(_, let name) = hook.origin {
             lines.append(localized("Added by \(name)"))

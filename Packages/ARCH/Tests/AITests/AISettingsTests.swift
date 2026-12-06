@@ -239,7 +239,7 @@ private final class WaitLog: @unchecked Sendable {
         let configured = provider("Work subscription", models: [])
         store.providers = [configured]
         let future = Date().addingTimeInterval(27 * 60 * 60)
-        let suffix = " Try again after \(future.formatted(date: .abbreviated, time: .standard))."
+        let suffix = " Try again after \(AppLocale.string(from: future, date: .abbreviated, time: .standard))."
         let unknown = AIProviderID()
         for until: Date? in [future, .distantPast, nil] {
             let end = until == future ? suffix : ""

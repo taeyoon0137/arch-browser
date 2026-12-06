@@ -1013,7 +1013,7 @@ import Foundation
         var lines: [String] = []
         for download in downloads {
             let name = Self.pageName(download.name, url: nil)
-            let size = download.totalBytes > 0 ? ByteCountFormatter.string(fromByteCount: download.totalBytes, countStyle: .file) : "size unknown"
+            let size = download.totalBytes > 0 ? download.totalBytes.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US"))) : "size unknown"
             rows.append(["name": .string(name), "completedBytes": .number(Double(download.completedBytes)), "totalBytes": .number(Double(download.totalBytes)), "state": .string(download.state.rawValue)])
             lines.append("\(name)  \(size)  \(download.state.rawValue)")
         }

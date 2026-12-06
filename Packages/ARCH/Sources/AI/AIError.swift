@@ -80,7 +80,7 @@ extension AIError: LocalizedError {
     /// Absolute local dates stay meaningful when a user returns to a saved message.
     static func rateLimitMessage(provider: String, until: Date?) -> String {
         guard let until, until > Date() else { return localized("\(provider) is limiting requests.") }
-        return localized("\(provider) is limiting requests. Try again after \(until.formatted(date: .abbreviated, time: .standard)).")
+        return localized("\(provider) is limiting requests. Try again after \(AppLocale.string(from: until, date: .abbreviated, time: .standard)).")
     }
 
     /// One sentence for the interface. It never contains a key.
