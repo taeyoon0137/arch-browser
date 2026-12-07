@@ -373,15 +373,17 @@ public enum GoogleAccountList {
                                                 source: GoogleAccountAddress.source(page: sourcePage, isAppLoad: false)) ?? url
     }
 
-    /// A service page that names its account makes it the Persona's current one, unless Arch moved the navigation to the account `requested` and the page landed on another: a service that drops the account Arch asked for and redirects to its first account does not make the first one current. A stale list is read again.
+    /// A service page that names its account makes it the Persona's current one, unless Arch moved the navigation to the account `requested` and the page landed on another: a service that drops the account Arch asked for and redirects to its first account does not make the first one current. Any service page reads a list not read yet or stale again.
     func didCommit(_ url: URL, in personaID: UUID, engine: EngineKind, requested: Int? = nil) {
-        guard isEnabled, let index = GoogleAccountAddress.explicitIndex(in: url) else { return }
-        if let requested, requested != index {
-            seenIndexes[personaID, default: []].insert(index)
-        } else {
-            setCurrentIndex(index, in: personaID)
+        guard isEnabled, GoogleAccountAddress.isServicePage(url) else { return }
+        if let index = GoogleAccountAddress.explicitIndex(in: url) {
+            if let requested, requested != index {
+                seenIndexes[personaID, default: []].insert(index)
+            } else {
+                setCurrentIndex(index, in: personaID)
+            }
         }
-        // A list not read yet is read now, since the account tab shows only once a signed-in account is known.
+        // The account tab shows only once a signed-in account is known, so a service page whose address names no account, as a document or a tab restored at launch, reads the list too.
         if staleLists.contains(personaID) || lists[personaID] == nil { refresh(personaID, engine: engine) }
     }
 

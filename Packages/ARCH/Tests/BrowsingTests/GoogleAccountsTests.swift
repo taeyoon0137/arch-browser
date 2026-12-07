@@ -155,6 +155,23 @@ import Testing
         }
     }
 
+    @Test func aServicePageReadsTheListEvenWhenItsAddressNamesNoAccount() throws {
+        try withStore { accounts, _, _ in
+            let persona = UUID()
+            var reads = 0
+            accounts.runtime = { _, _ in
+                reads += 1
+                return nil
+            }
+            accounts.didCommit(try #require(URL(string: "https://example.com/")), in: persona, engine: .webKit)
+            accounts.didCommit(try #require(URL(string: "https://www.google.com/search?q=arch")), in: persona, engine: .webKit)
+            #expect(reads == 0)
+            accounts.didCommit(try #require(URL(string: "https://docs.google.com/document/d/x/edit")), in: persona, engine: .webKit)
+            #expect(reads == 1)
+            #expect(accounts.currentIndex(in: persona) == 0)
+        }
+    }
+
     @Test func aServiceThatDropsTheMovedAccountDoesNotMakeAnotherCurrent() throws {
         try withStore { accounts, _, _ in
             let persona = UUID()
