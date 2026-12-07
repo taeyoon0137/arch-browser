@@ -521,6 +521,10 @@ enum AgentMentionReturn {
     var isListOpen: (() -> Bool)?
     private(set) var listOpenAtKeyDown = false
     var focusChanged: ((Bool) -> Void)?
+    /// The field's own undo history, which goes away with the field. With the window's, the typing it recorded stayed after the field left the panel, and ⌘Z in the window then sent it to the released field, which ended the app.
+    private let fieldUndoManager = UndoManager()
+
+    override var undoManager: UndoManager? { fieldUndoManager }
 
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); requestFocus() }
 

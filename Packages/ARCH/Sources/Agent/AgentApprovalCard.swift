@@ -839,6 +839,10 @@ final class AgentAnswerTextView: NSTextView {
     var placeholder = "" { didSet { needsDisplay = true } }
     /// Reports when the view takes or gives up the keyboard focus.
     var onFocusChange: ((Bool) -> Void)?
+    /// The field's own undo history, which goes away with the card, as the message field's does (`AgentMentionTextView`).
+    private let fieldUndoManager = UndoManager()
+
+    override var undoManager: UndoManager? { fieldUndoManager }
 
     override func becomeFirstResponder() -> Bool {
         let took = super.becomeFirstResponder()
