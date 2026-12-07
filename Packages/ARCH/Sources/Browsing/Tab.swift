@@ -91,6 +91,8 @@ import Foundation
     public private(set) var crashCount = 0
     /// The session's Google accounts, which keep the Persona's account in the tab's Google service pages (`docs/google-accounts.md`). Nil for a private tab and the Agents Persona's.
     weak var googleAccounts: GoogleAccounts?
+    /// The state of the Google account tab that hangs over the tab's pane on a Google service page.
+    let googleAccountTab = GoogleAccountTabModel()
     /// The page a navigation of the tab starts from, for Google accounts: the document the engine last committed in the tab, or before its first commit the page that opened it. The engine's address, and the tab's first `committedURL`, which takes it, are no guide, since Chromium reports a new page's address before it loads.
     var googleAccountSourcePage: URL? { engineCommittedURL ?? opener?.url }
     /// Rules decide explicit new-tab links before the source engine creates their pages.
@@ -451,7 +453,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         // The commit can come long before the load ends, and before the engine reports the address as `url`.
         if let url = url?.withoutCredentials {
             commit(url)
-            googleAccounts?.didCommit(url, in: personaID, engine: webContents.engineKind)
+            if let googleAccounts {
+                googleAccounts.didCommit(url, in: personaID, engine: webContents.engineKind)
+                googleAccountTab.pageDidCommit(isServicePage: GoogleAccountAddress.isServicePage(url), account: googleAccounts.currentIndex(in: personaID))
+            }
         }
         pageDownloads.documentDidCommit(site: Self.site(of: url))
         userDownloadRequests.removeAll()
@@ -1202,6 +1207,8 @@ extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
            shouldPreviewNavigation?(action) == true { return .openLinkInNewTab }
         // A Google service address that would lose the Persona's account loads again under it, as the app's own load, which then goes ahead. A link that opens in Peek is the preview's to keep (`PagePreview`).
         if let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) {
+            // The pane's account tab shows which account the page went to once it commits.
+            googleAccountTab.navigationMovedToAccount()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.webContents === webContents else { return }
                 webContents.navigationController.load(URLRequest(url: destination))

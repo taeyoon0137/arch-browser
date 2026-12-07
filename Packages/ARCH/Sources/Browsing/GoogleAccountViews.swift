@@ -1,4 +1,4 @@
-// The Google account control in the address pill and its popover, and the Google Accounts group of Settings ▸ Websites (`docs/google-accounts.md`).
+// The Google account tab that hangs over a pane on a Google service page, its account list, and the Google Accounts group of Settings ▸ Websites (`docs/google-accounts.md`).
 import Controls
 import SwiftUI
 
@@ -23,41 +23,123 @@ enum GoogleAccountText {
     }
 }
 
-/// The address pill's control on a Google service page: the first letter of the Persona's current account, or a person symbol before its list is read. It opens the account list. It shows only while keeping the account is on, in a tab that keeps it.
-struct GoogleAccountPillButton: View {
+/// The Google account tab over a pane whose tab shows a Google service page: a handle that peeks 4 points below the page frame's top edge, which grows into a tab with the account's number and email for two seconds when a page opens in another account or after Arch's account rule moved a navigation, and while the pointer is over it, and which opens the account list below it on a click (`GoogleAccountTabModel`). It hangs from the page frame as a prompt card does (`PageHangingLayer`), shows only while keeping the account is on in a tab that keeps it, and hides while a prompt card or the tab-in-use banner is over the pane. With Reduce Motion it changes without growing or sliding.
+struct GoogleAccountTabLayer: View {
     @ObservedObject var accounts: GoogleAccounts
     @ObservedObject var tab: Tab
-    @State private var isShowingAccounts = false
+    @ObservedObject private var model: GoogleAccountTabModel
+    /// Whether something over the pane's top hides the tab: a prompt card, or the tab-in-use banner.
+    let isSuppressed: Bool
+    /// The room the tab and its list leave at each side of the pane for a split view pane's close control, or 0 without one.
+    let sideClearance: CGFloat
+    let switchAccount: (Int) -> Void
     @AppStorage(GoogleAccounts.enabledKey) private var isEnabled = true
-    @Environment(\.spaceTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The pill's height; its round ends take half of it, as the account number's circle inside is concentric with them.
+    static let tabHeight: CGFloat = 28
+    /// How far the resting handle peeks below the page frame's top edge, and its width and corners.
+    static let handleHeight: CGFloat = 5
+    /// How far the handle and the pill sit below the page frame's top edge, inside the page.
+    static let handleInset: CGFloat = 6
+    static let handleWidth: CGFloat = 36
+    static let handleRadius: CGFloat = 4
+    /// The widest the tab and the list get.
+    static let maximumTabWidth: CGFloat = 320
+    static let listWidth: CGFloat = 280
+    /// The room between the tab and the list below it.
+    static let listGap: CGFloat = 8
+    /// The room around the handle that also takes the pointer and clicks, so the thin handle is easy to reach.
+    static let handleReach = EdgeInsets(top: 0, leading: 10, bottom: 6, trailing: 10)
+
+    init(accounts: GoogleAccounts, tab: Tab, isSuppressed: Bool, sideClearance: CGFloat, switchAccount: @escaping (Int) -> Void) {
+        self.accounts = accounts
+        self.tab = tab
+        model = tab.googleAccountTab
+        self.isSuppressed = isSuppressed
+        self.sideClearance = sideClearance
+        self.switchAccount = switchAccount
+    }
 
     var body: some View {
-        if isEnabled, tab.googleAccounts != nil, GoogleAccountAddress.isServicePage(tab.url) {
+        if isEnabled, tab.googleAccounts != nil, GoogleAccountAddress.isServicePage(tab.url), hasSignedInAccount {
             let current = accounts.currentIndex(in: tab.personaID)
-            let account = currentAccount(index: current)
-            Button {
-                isShowingAccounts.toggle()
-            } label: {
-                if let initial = account?.email.first {
-                    Text(String(initial).uppercased())
-                        .font(.system(size: 10, weight: .semibold))
-                        .frame(width: 18, height: 18)
-                        .overlay(Circle().strokeBorder(Color.secondary, lineWidth: 1))
+            PageHangingLayer { size in
+                let room = size.width - 2 * (sideClearance + 8)
+                if room >= Self.handleWidth + 40 {
+                    VStack(spacing: Self.listGap) {
+                        tabButton(current: current, maxWidth: min(Self.maximumTabWidth, room))
+                        if model.shape == .list {
+                            GoogleAccountListCard(accounts: accounts, tab: tab, current: current,
+                                              maxRowsHeight: max(64, size.height - Self.tabHeight - 140)) { index in
+                                model.closeList()
+                                switchAccount(index)
+                            }
+                            .frame(width: min(Self.listWidth, room))
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -8)))
+                        }
+                    }
+                    .background(OutsideClickDismissal(isActive: model.shape == .list, dismiss: model.closeList))
+                }
+            }
+            .opacity(model.isHidden ? 0 : 1)
+            .allowsHitTesting(!model.isHidden)
+            .accessibilityHidden(model.isHidden)
+            .animation(reduceMotion ? nil : PromptMotion.arrival(reduceMotion: false), value: model.shape)
+            .animation(reduceMotion ? nil : PromptMotion.scrim(reduceMotion: false), value: model.isHidden)
+            .onAppear {
+                model.setHidden(isSuppressed)
+                model.paneDidAppear(isServicePage: true, account: current)
+            }
+            .onChange(of: isSuppressed) { _, suppressed in model.setHidden(suppressed) }
+            .onChange(of: model.shape) { _, shape in
+                if shape == .list { accounts.refreshIfOld(tab.personaID, engine: tab.engineKind) }
+            }
+            .onDisappear { model.closeList() }
+        }
+    }
+
+    private func tabButton(current: Int, maxWidth: CGFloat) -> some View {
+        let email = currentAccount(index: current)?.email
+        let name = email ?? localized("Account \(current)")
+        let isGrown = model.shape != .handle
+        return Button(action: model.toggleList) {
+            ZStack(alignment: .top) {
+                if isGrown {
+                    GoogleAccountTabLabel(index: current, name: name, isListOpen: model.shape == .list, maxWidth: maxWidth)
+                        .frame(height: Self.tabHeight)
+                        // A pill inside the page, where the handle's dash sits, which grows out of it.
+                        .modifier(PromptSurface(shape: Capsule(), lift: 0.5))
+                        .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
+                        .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.4, anchor: .top)))
                 } else {
-                    Image(systemName: "person.crop.circle")
+                    // The handle is one blurred dash inside the page, just under its top edge, with no edge or shadow.
+                    // The blur alone vanishes on a white page, so a faint tint of the label color keeps the dash in view on any page.
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().fill(Color.primary.opacity(0.16)))
+                        .frame(width: Self.handleWidth, height: Self.handleHeight)
+                        .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
+                        .padding(Self.handleReach)
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
             }
-            .buttonStyle(.arch(.icon(isOn: isShowingAccounts)))
-            .help(localized("Google Account: \(GoogleAccountText.title(index: current, email: account?.email))"))
-            .accessibilityLabel(localized("Google Account: \(GoogleAccountText.title(index: current, email: account?.email))"))
-            .background(Color.clear
-                .popover(isPresented: $isShowingAccounts, arrowEdge: .bottom) {
-                    GoogleAccountsPopover(accounts: accounts, tab: tab) { isShowingAccounts = false }
-                }
-                .environment(\.colorScheme, theme.colorScheme))
-            .onChange(of: isShowingAccounts) { _, isShowing in
-                if isShowing { accounts.refresh(tab.personaID, engine: tab.engineKind) }
-            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { model.pointerDidEnter() } else { model.pointerDidExit() }
+        }
+        .help(localized("Google Account: \(name)"))
+        .accessibilityLabel(localized("Google Account: \(name)"))
+    }
+
+    /// Whether the Persona has an account to keep: Google listed a signed-in account, or the list could not be read, when the numbers the pages used stand in for it. While the list is not read yet, or lists none, the tab stays away, as it does on a page that is not Google's, so it never shows and then vanishes.
+    private var hasSignedInAccount: Bool {
+        switch accounts.lists[tab.personaID] {
+        case .loaded(let list): list.contains { $0.isValid && !$0.isSignedOut }
+        case .unreadable: true
+        case .loading, nil: false
         }
     }
 
@@ -67,48 +149,171 @@ struct GoogleAccountPillButton: View {
     }
 }
 
-/// The list of the tab's Persona's Google accounts by index, the current one checked. Choosing another reopens the page under it.
-struct GoogleAccountsPopover: View {
+/// The tab's label: the account's number, its email, and a chevron that turns over while the list is open.
+private struct GoogleAccountTabLabel: View {
+    let index: Int
+    let name: String
+    let isListOpen: Bool
+    let maxWidth: CGFloat
+
+    var body: some View {
+        HStack(spacing: 6) {
+            GoogleAccountNumberBadge(index: index)
+            Text(name)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: max(0, maxWidth - 54))
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(isListOpen ? 180 : 0))
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 5)
+        .padding(.trailing, 10)
+        .frame(height: GoogleAccountTabLayer.tabHeight)
+        .fixedSize()
+    }
+}
+
+/// An account's number in Google's account list, in SF Mono, in a circle of the current space's tint, the number in the tint's own color moved to the brightness that stands out on it.
+struct GoogleAccountNumberBadge: View {
+    let index: Int
+    @Environment(\.spaceTheme) private var theme
+
+    var body: some View {
+        Text(verbatim: String(index))
+            .font(.system(size: index < 10 ? 10 : 9, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Self.numberColor(on: theme.tint, in: theme.colorScheme))
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(theme.tint))
+            .accessibilityHidden(true)
+    }
+
+    /// The tint's own color at the brightness that stands out on it (`ContrastForeground`), resolved as `scheme` draws the tint.
+    static func numberColor(on tint: Color, in scheme: ColorScheme) -> Color {
+        ContrastForeground.color(on: SRGBColor(NSColor(tint), in: scheme)).color
+    }
+}
+
+/// The list of the tab's Persona's Google accounts below the tab, each by its number and email, the current one checked, on a prompt card's surface. Choosing one reopens the page under it.
+private struct GoogleAccountListCard: View {
     @ObservedObject var accounts: GoogleAccounts
     @ObservedObject var tab: Tab
-    @EnvironmentObject private var windowModel: BrowserWindowModel
-    var close: () -> Void
+    let current: Int
+    /// The tallest the rows get before they scroll.
+    let maxRowsHeight: CGFloat
+    let choose: (Int) -> Void
+
+    static let cornerRadius = PromptCard.cornerRadius
+    /// The room between the card's edge and its rows, whose corners stay concentric with the card's.
+    static let inset: CGFloat = 6
 
     var body: some View {
         let state = accounts.lists[tab.personaID]
-        let current = accounts.currentIndex(in: tab.personaID)
-        VStack(alignment: .leading, spacing: 12) {
-            SiteSettingsGroup(localized("Google Account"), footnote: footnote(state)) {
-                if state == .loading || state == nil {
-                    SiteSettingsRow(symbol: "hourglass", title: localized("Reading accounts\u{2026}"))
-                } else {
-                    let rows = GoogleAccountText.rows(state, seen: accounts.seenIndexes[tab.personaID] ?? [], current: current)
-                    ForEach(Array(rows.enumerated()), id: \.element.index) { offset, row in
-                        if offset > 0 { SiteSettingsDivider() }
-                        SiteSettingsRow(title: GoogleAccountText.title(index: row.index, email: row.account?.email),
-                                        action: {
-                                            close()
-                                            windowModel.session.switchGoogleAccount(of: tab, to: row.index)
-                                        }, icon: {
-                                            Image(systemName: row.index == current ? "checkmark" : "person.crop.circle")
-                                        }, accessory: {
-                                            if let status = row.account.flatMap(GoogleAccountText.status(of:)) {
-                                                Text(status).font(.system(size: 11)).foregroundStyle(.secondary)
-                                            }
-                                        })
-                        .accessibilityAddTraits(row.index == current ? .isSelected : [])
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Google Account", bundle: .module)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .accessibilityAddTraits(.isHeader)
+            if state == .loading || state == nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading accounts\u{2026}", bundle: .module).font(.system(size: 13)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 8)
+                .frame(minHeight: ArchRowSize.compact.height)
+            } else {
+                PromptScrollArea(maxHeight: maxRowsHeight) {
+                    VStack(spacing: 0) {
+                        ForEach(GoogleAccountText.rows(state, seen: accounts.seenIndexes[tab.personaID] ?? [], current: current), id: \.index) { row in
+                            Button { choose(row.index) } label: {
+                                GoogleAccountListRow(index: row.index, account: row.account, isCurrent: row.index == current)
+                            }
+                            .buttonStyle(GoogleAccountRowStyle(isSelected: row.index == current))
+                            .accessibilityAddTraits(row.index == current ? .isSelected : [])
+                        }
                     }
                 }
             }
+            Text(footnote(state))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
         }
-        .padding(12)
-        .frame(width: 300)
+        .padding(Self.inset)
+        .modifier(PromptSurface(shape: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(localized("Google Account"))
     }
 
     private func footnote(_ state: GoogleAccounts.ListState?) -> String {
         state == .unreadable
             ? localized("Arch couldn\u{2019}t read the account list, so only the numbers your pages used show.")
             : localized("Google links that name no account open in the checked account.")
+    }
+}
+
+/// One account in the list: its number, its email or its number alone, why it cannot be used if so, and a check for the current one.
+private struct GoogleAccountListRow: View {
+    let index: Int
+    let account: GoogleAccount?
+    let isCurrent: Bool
+    @Environment(\.spaceTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            GoogleAccountNumberBadge(index: index)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(account?.email ?? localized("Account \(index)"))
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let status = account.flatMap(GoogleAccountText.status(of:)) {
+                    Text(status)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if isCurrent {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.tint)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: ArchRowSize.compact.height, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A list row inside a card: the shared row fills under the pointer and for the current account, with corners concentric with the card's.
+private struct GoogleAccountRowStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        GoogleAccountRowBody(configuration: configuration, isSelected: isSelected)
+    }
+}
+
+private struct GoogleAccountRowBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isSelected: Bool
+    @State private var isHovering = false
+
+    var body: some View {
+        configuration.label
+            .archRowFill(isHovering: isHovering || configuration.isPressed, isSelected: isSelected,
+                         cornerRadius: GoogleAccountListCard.cornerRadius - GoogleAccountListCard.inset)
+            .onHover { isHovering = $0 }
     }
 }
 

@@ -85,7 +85,6 @@ struct AddressPillView: View {
             .accessibilityLabel(pageLabel.isEmpty ? localized("Edit Address") : localized("Edit Address, \(pageLabel)"))
             if let tab, !windowModel.isSelectedPageCovered {
                 TemporaryEngineLabel(tab: tab)
-                GoogleAccountPillButton(accounts: session.googleAccounts, tab: tab)
             }
             LowPowerModeIndicator()
             SidebarIconButton(symbol: "square.and.arrow.up", label: localized("Share"), action: windowModel.shareSelectedPage)
