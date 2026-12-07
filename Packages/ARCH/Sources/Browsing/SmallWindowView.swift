@@ -17,8 +17,10 @@ struct SmallWindowView: View {
         windowModel = window
     }
 
-    /// The page keeps the main window's margin on its sides and bottom, and half of it below the row at the top, which keeps the small window's bar thin.
-    private static let pageMargins = EdgeInsets(top: BrowserWindowView.pageMargin / 2, leading: BrowserWindowView.pageMargin, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin)
+    /// The page keeps the main window's margin on its sides and bottom. At the top it leaves below the row's controls the same room the window's top edge leaves above them: the row centers its controls on the window buttons, so the room above them follows where AppKit puts the buttons, and the page's top margin follows it too (`SidebarTopRow.topPadding(below:)`), which keeps the small window's bar thin and even.
+    private var pageMargins: EdgeInsets {
+        EdgeInsets(top: SidebarTopRow.topPadding(below: windowButtons), leading: BrowserWindowView.pageMargin, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin)
+    }
 
     var body: some View {
         ZStack {
@@ -28,7 +30,7 @@ struct SmallWindowView: View {
                         .modifier(SidebarAppearance())
                 }
                 HStack(spacing: 0) {
-                    PageAreaView(session: session, sidebarDrag: nil, margins: Self.pageMargins)
+                    PageAreaView(session: session, sidebarDrag: nil, margins: pageMargins)
                     if !windowModel.isPageFullscreen {
                         if windowModel.agentPanel != nil {
                             AgentPanelColumn(session: session)
