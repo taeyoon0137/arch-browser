@@ -367,6 +367,14 @@ struct ClaudeCodeStreamDecoder {
             if let usage = event["usage"] as? [String: Any], !requestUsages.isEmpty {
                 requestUsages[requestUsages.count - 1] = Self.usage(usage, over: requestUsages[requestUsages.count - 1])
             }
+        case "content_block_start":
+            // A thinking block can carry only a signature, its text left out or redacted; the empty thinking still tells the panel that the model thought.
+            let block = event["content_block"] as? [String: Any] ?? [:]
+            switch block["type"] as? String {
+            case "thinking": return [.thinking(block["thinking"] as? String ?? "")]
+            case "redacted_thinking": return [.thinking("")]
+            default: break
+            }
         case "content_block_delta":
             let delta = event["delta"] as? [String: Any] ?? [:]
             switch delta["type"] as? String {

@@ -115,6 +115,7 @@ git config core.hooksPath .githooks
 - [`docs/bookmarks.md`](../docs/bookmarks.md): the bookmarks design (saved pages, unloading, nested folders with their dragging, and the Bookmarks menu built): saved pages, unloading, nested folders, the Bookmarks menu, and the removed live folders.
 - [`docs/updates.md`](../docs/updates.md): app updates through Sparkle from the repository's GitHub Releases: design, bundle signing, keys, release steps, notarization, and user steps.
 - [`docs/localization.md`](../docs/localization.md): the interface's languages: string catalogs per module, Settings ▸ General ▸ Language, pages' `Accept-Language` on both engines, and how to add a string or a language.
+- [`docs/google-accounts.md`](../docs/google-accounts.md): keeping each Persona's Google account in Google links and switching it: address rules, the account list, and the address pill and Settings controls.
 
 <a id="scripts"></a>
 

@@ -1,4 +1,4 @@
-// The session panel's turns (docs/agent-panel-design.md): a model's title reply becomes a short title, and a running turn groups consecutive steps while replies stand alone in order.
+// The session panel's turns (docs/agent-panel-design.md): a model's title reply becomes a short title, a running turn groups consecutive steps while replies stand alone in order, and a finished turn keeps every reply in view.
 import AgentControl
 import Testing
 @testable import Agent
@@ -21,24 +21,74 @@ import Testing
         #expect(segments[2].id == items[3].id)
     }
 
-    /// 탭 정리 → 닫아도 되는 탭인지 확인 → 내부 탭 열기: the stage holds its steps and notes up to the next stage; the turn's last reply stands alone.
-    @Test func aStageHoldsTheStepsAndNotesThatFollowIt() {
+    /// 탭 정리 → 닫아도 되는 탭인지 확인 → 내부 탭 열기: the stage holds its steps and thinking up to the next stage or a reply; a reply, written to the user, stands alone in its place, and the steps after it form an untitled list.
+    @Test func aStageHoldsTheStepsAndThinkingThatFollowIt() {
         func stage(_ title: String) -> AgentTranscriptItem {
             AgentTranscriptItem(.step(AgentStep(tool: AgentStage.tool, sentence: AgentStage.title(from: title), tabHandle: nil, tabID: nil, status: .ok)))
         }
         let open = AgentTranscriptItem(.step(AgentStep(tool: "open_tab", sentence: "내부 탭을 엶", tabHandle: "t1", tabID: nil, status: .ok)))
         let read = AgentTranscriptItem(.step(AgentStep(tool: "read_text", sentence: "페이지 글을 읽음", tabHandle: "t1", tabID: nil, status: .ok)))
-        let note = AgentTranscriptItem(.reply("이 탭은 로그인 페이지임"))
+        let thought = AgentTranscriptItem(.thinking("로그인 페이지인지 봐야 함"))
+        let note = AgentTranscriptItem(.reply("이 탭은 로그인 페이지예요"))
+        let close = AgentTranscriptItem(.step(AgentStep(tool: "close_tab", sentence: "탭을 닫음", tabHandle: "t1", tabID: nil, status: .ok)))
         let move = AgentTranscriptItem(.step(AgentStep(tool: "move_tab", sentence: "탭을 옮김", tabHandle: nil, tabID: nil, status: .ok)))
         let answer = AgentTranscriptItem(.reply("정리했음"))
-        let items = [stage("닫아도 되는 탭인지 확인."), open, note, read, stage("탭 옮기기"), move, answer]
+        let items = [stage("닫아도 되는 탭인지 확인."), open, thought, read, note, close, stage("탭 옮기기"), move, answer]
         let segments = AgentTurnSegment.segments(of: items)
-        #expect(segments.count == 3)
-        guard case .stage(let first?, _, let firstItems) = segments[0], case .stage(let second?, _, let secondItems) = segments[1] else { Issue.record("stages missing"); return }
-        #expect(first == "닫아도 되는 탭인지 확인" && firstItems.map(\.id) == [open.id, note.id, read.id])
+        #expect(segments.count == 5)
+        guard case .stage(let first?, _, let firstItems) = segments[0], case .stage(let second?, _, let secondItems) = segments[3] else { Issue.record("stages missing"); return }
+        #expect(first == "닫아도 되는 탭인지 확인" && firstItems.map(\.id) == [open.id, thought.id, read.id])
+        if case .item(let reply) = segments[1] { #expect(reply.id == note.id) } else { Issue.record("the reply between steps is not alone") }
+        if case .stage(nil, _, let rest) = segments[2] { #expect(rest.map(\.id) == [close.id]) } else { Issue.record("the steps after the reply are not an untitled list") }
         #expect(second == "탭 옮기기" && secondItems.map(\.id) == [move.id])
-        if case .item(let last) = segments[2] { #expect(last.id == answer.id) } else { Issue.record("the answer is not alone") }
+        if case .item(let last) = segments[4] { #expect(last.id == answer.id) } else { Issue.record("the answer is not alone") }
         #expect(AgentStage.title(from: String(repeating: "가", count: 80)).count == 60)
         #expect(AgentStepText.sentence(for: AgentToolCall(name: AgentStage.tool, arguments: ["title": "탭 옮기기\n둘째 줄"]), result: AgentToolResult(status: .ok, text: "")) == "탭 옮기기")
+    }
+
+    /// The agent answers the user's tab question, asks with `ask_user`, replies to the answer, works on, and asks once more: the finished turn keeps all three replies in view in order, so the reply to the answer is never folded away and the last question is not the turn's only text.
+    @Test func aFinishedTurnKeepsEveryReplyInOrder() {
+        func step(_ tool: String, _ sentence: String, _ status: AgentResultStatus = .ok) -> AgentTranscriptItem {
+            AgentTranscriptItem(.step(AgentStep(tool: tool, sentence: sentence, tabHandle: nil, tabID: nil, status: status)))
+        }
+        let user = AgentTranscriptItem(.user("보고 있는 탭이 뭐야? 그리고 좋아하는 색을 물어봐."))
+        let stage = AgentTranscriptItem(.step(AgentStep(tool: AgentStage.tool, sentence: "탭 확인", tabHandle: nil, tabID: nil, status: .ok)))
+        let list = step("list_tabs", "탭 목록을 확인함")
+        let tabReply = AgentTranscriptItem(.reply("지금 보고 계신 탭은 Example이에요."))
+        let asked = step("ask_user", "질문함")
+        let thought = AgentTranscriptItem(.thinking("파랑을 골랐으니 파란 테마를 찾아야 함"))
+        let answerReply = AgentTranscriptItem(.reply("파랑을 고르셨네요. 파란 테마를 찾아볼게요."))
+        let notice = AgentTranscriptItem(.notice("사용량 한도에 가까워짐"))
+        let search = step("search_history", "기록을 검색함")
+        let failed = AgentTranscriptItem(.error("연결이 끊겼어요", .retry))
+        let askedAgain = step("ask_user", "질문함")
+        let lastReply = AgentTranscriptItem(.reply("테마 두 개 중 어느 것이 좋아요?"))
+        let footer = AgentTranscriptItem(.turnFooter(model: nil, usage: nil))
+        let items = [user, stage, list, tabReply, asked, thought, answerReply, notice, search, failed, askedAgain, lastReply, footer]
+        let turns = AgentTurn.turns(of: items)
+        #expect(turns.count == 1)
+        let turn = turns[0]
+        #expect(turn.isFinished)
+        #expect(turn.kept.map(\.id) == [tabReply.id, answerReply.id, failed.id, lastReply.id])
+        #expect(turn.work.map(\.id) == [stage.id, list.id, asked.id, thought.id, notice.id, search.id, askedAgain.id])
+        #expect(turn.answer?.id == lastReply.id)
+        // Kept and folded items split the body with none lost.
+        #expect(Set(turn.kept.map(\.id)).union(turn.work.map(\.id)) == Set(turn.body.map(\.id)) && turn.kept.count + turn.work.count == turn.body.count)
+        // What the finished turn shows stands as one item each, in order; its folded work never holds a reply.
+        let shown = AgentTurnSegment.segments(of: turn.kept)
+        #expect(shown.map(\.id) == turn.kept.map(\.id))
+        for segment in AgentTurnSegment.segments(of: turn.work) {
+            if case .stage(_, _, let run) = segment { #expect(!run.contains { if case .reply = $0.kind { return true } else { return false } }) }
+        }
+    }
+
+    /// The in-app agent's instructions say that its text outside tool calls is the user's to read and that it replies to an answer before going on.
+    @Test func sessionInstructionsKeepTextForTheUser() {
+        let text = AgentHarness.sessionInstructions
+        for phrase in ["Every text you write outside tool calls is shown to the user", "name what you are doing with begin_stage", "reply to that answer in text before you go on",
+                       "do not ask again what the user already answered"] {
+            #expect(text.contains(phrase), "\(phrase)")
+        }
+        #expect(!text.contains("progress notes"))
     }
 }

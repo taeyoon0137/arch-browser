@@ -1,5 +1,5 @@
 // The session transcript as turns (docs/agent-panel-design.md, As built): the user's message, the work of the turn, and its answer.
-// A finished turn folds its steps, thinking, and progress notes into one line that opens; its last reply stays in view.
+// Every reply is written to the user and stays in view in order, as between tool calls or after the user answers a question; a finished turn folds its steps, thinking, and notices into one line that opens.
 // A running turn lists its steps, notes, and replies in order, with a live line under them.
 // Replies render block Markdown: paragraphs, headings, lists, quotes, and code blocks, with inline Markdown inside them.
 import AgentControl
@@ -20,22 +20,28 @@ struct AgentTurn: Identifiable {
     var id: UUID { user?.id ?? body.first?.id ?? footer?.id ?? UUID() }
     var isFinished: Bool { footer != nil }
 
-    /// The last reply, which a finished turn keeps in view.
+    /// The last reply, which carries the turn's sources and Retry.
     var answer: AgentTranscriptItem? {
         body.last { if case .reply = $0.kind { return true } else { return false } }
     }
 
-    /// Errors stay in view so their action does.
-    var errors: [AgentTranscriptItem] {
-        body.filter { if case .error = $0.kind { return true } else { return false } }
+    /// What a finished turn keeps in view, in order: its replies and errors. Text the agent writes outside tool calls is for the user (`AgentHarness.sessionInstructions`), so every reply stays, also one between tool calls, such as the reply to an `ask_user` answer; errors stay so their action does.
+    var kept: [AgentTranscriptItem] {
+        body.filter { item in
+            switch item.kind {
+            case .reply, .error: return true
+            default: return false
+            }
+        }
     }
 
-    /// Everything a finished turn folds away.
+    /// Everything a finished turn folds away: steps, stages, thinking, and notices.
     var work: [AgentTranscriptItem] {
         body.filter { item in
-            if item.id == answer?.id { return false }
-            if case .error = item.kind { return false }
-            return true
+            switch item.kind {
+            case .reply, .error: return false
+            default: return true
+            }
         }
     }
 
@@ -89,38 +95,39 @@ extension AgentStep {
     }
 }
 
-/// One step as a line: the action's icon and sentence, orange with plain words when it did not go through, and Show Tab when it named a tab.
+/// One step as a line: the action's icon and sentence, orange with plain words when it did not go through, and Show Tab when it named a tab. A step that named a tab or kept its result's text opens when clicked to the tool it called, its tab, how it ended, and that text (`AgentStepDetails`); any other step stays a plain line whose sentence the user can select.
 struct AgentActivityLine: View {
     let step: AgentStep
     var showTab: ((UUID) -> Void)?
-    @State private var showsResult = false
+
+    private var canOpen: Bool { step.resultText != nil || step.tabHandle != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        AgentDisclosureLine(title: step.sentence, canOpen: canOpen) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: step.status == .ok ? step.symbol : step.status.symbol)
                     .frame(width: 16)
                     .accessibilityHidden(true)
-                // The sentence already says why a step did not go through ("Open a tab: you said no"); it can be selected and copied.
-                Text(step.sentence)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                // The result Arch kept for display, such as a command's output, opens under the line.
-                if step.resultText != nil {
-                    Button(showsResult ? localized("Hide Result") : localized("Show Result")) { showsResult.toggle() }
-                        .buttonStyle(.arch(.link, size: .small))
-                }
-                if let showTab, step.tabHandle != nil, let tabID = step.tabID {
-                    Button(localized("Show Tab")) { showTab(tabID) }
-                        .buttonStyle(.arch(.link, size: .small))
+                // The sentence already says why a step did not go through ("Open a tab: you said no"). On a plain line it can be selected; a line that opens is a button, whose label holds no selectable text, and Copy stays in its context menu.
+                if canOpen {
+                    Text(step.sentence)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(step.sentence)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .foregroundStyle(step.status == .ok ? Color.secondary : Color.orange)
-            if showsResult, let text = step.resultText {
-                AgentStepResultText(text: text)
-                    .padding(.leading, 24)
+        } accessories: {
+            if let showTab, step.tabHandle != nil, let tabID = step.tabID {
+                Button(localized("Show Tab")) { showTab(tabID) }
+                    .buttonStyle(.arch(.link, size: .small))
+                    .help(localized("Show the tab this step used"))
             }
+        } details: {
+            AgentStepDetails(step: step)
+                .padding(.leading, 24)
         }
         .contextMenu {
             Button(localized("Copy")) { AgentPasteboard.copy(step.sentence) }
@@ -137,7 +144,7 @@ enum AgentDuration {
     }
 }
 
-/// A run of a turn's items. A stage the agent named with `begin_stage` holds the steps that follow it and the notes between them, up to the next stage; steps before any stage sit close together as one untitled list, which a note ends. The turn's last item, which may become its answer, and errors stand alone.
+/// A run of a turn's items. A stage the agent named with `begin_stage` holds the steps that follow it and the thinking and notices between them, up to the next stage or a reply; steps before any stage, or after a reply, sit close together as one untitled list, which a reply, thought, or notice ends. Replies, which are written to the user, the turn's last item, and errors stand alone.
 enum AgentTurnSegment: Identifiable {
     case stage(title: String?, id: UUID, items: [AgentTranscriptItem])
     case item(AgentTranscriptItem)
@@ -161,7 +168,7 @@ enum AgentTurnSegment: Identifiable {
                 result.append(.stage(title: step.sentence, id: item.id, items: []))
             case .step:
                 if case .stage = result.last { appendToLast(item) } else { result.append(.stage(title: nil, id: item.id, items: [item])) }
-            case .reply, .thinking, .notice:
+            case .thinking, .notice:
                 if case .stage(.some, _, _) = result.last, index < items.count - 1 { appendToLast(item) } else { result.append(.item(item)) }
             default:
                 result.append(.item(item))
@@ -214,10 +221,7 @@ struct AgentStageGroup: View {
                                 Text(verbatim: "\u{00B7} " + (steps.count == 1 ? localized("1 step") : localized("\(steps.count) steps")))
                                     .foregroundStyle(.tertiary)
                             }
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                            AgentDisclosureChevron(isOpen: isOpen)
                         }
                         .contentShape(Rectangle())
                     }
@@ -245,7 +249,9 @@ struct AgentStageGroup: View {
                 case .reply(let text):
                     AgentMarkdownText(text: text, inline: formatReply, isSecondary: true)
                         .foregroundStyle(.secondary)
-                case .thinking(let text), .notice(let text):
+                case .thinking(let text):
+                    AgentThinkingLine(text: text)
+                case .notice(let text):
                     Text(text)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -303,7 +309,11 @@ struct AgentWorkSummary: View {
                         .font(.caption.weight(.semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .frame(width: 16)
-                    Text(count == 1 ? localized("Worked in 1 step") : localized("Worked in \(count) steps"))
+                    // A turn that only thought, with no step, says so rather than "Worked in 0 steps".
+                    Text(count == 0 ? localized("Thought") : count == 1 ? localized("Worked in 1 step") : localized("Worked in \(count) steps"))
+                        // The count keeps its line; the time and the failures after it wrap instead.
+                        .lineLimit(1)
+                        .fixedSize()
                     if let duration {
                         Text(verbatim: "\u{00B7} " + AgentDuration.text(duration)).foregroundStyle(.tertiary)
                     }

@@ -1,4 +1,4 @@
-// The address pill below the sidebar's top row: the page's site, which opens the command palette, the Low Power Mode symbol while the mode is on, and the buttons that share the page and open the site settings popover.
+// The address pill below the sidebar's top row: the page's site, which opens the command palette, the Google account of a Google service page, the Low Power Mode symbol while the mode is on, and the buttons that share the page and open the site settings popover.
 import AppKit
 import ARCHEngine
 import Controls
@@ -85,6 +85,7 @@ struct AddressPillView: View {
             .accessibilityLabel(pageLabel.isEmpty ? localized("Edit Address") : localized("Edit Address, \(pageLabel)"))
             if let tab, !windowModel.isSelectedPageCovered {
                 TemporaryEngineLabel(tab: tab)
+                GoogleAccountPillButton(accounts: session.googleAccounts, tab: tab)
             }
             LowPowerModeIndicator()
             SidebarIconButton(symbol: "square.and.arrow.up", label: localized("Share"), action: windowModel.shareSelectedPage)

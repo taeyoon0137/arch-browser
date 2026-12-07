@@ -17,6 +17,8 @@ public enum FavoriteTileLayout {
     static let height: CGFloat = 44
     static let iconSize: CGFloat = 16
     static let gridHeaderSpacing: CGFloat = 10
+    /// How far above a tile its corner's prompt mark may reach, which the sidebar leaves unclipped above the top row.
+    static let cornerMarkOverhang: CGFloat = 6
 
     public static func columnCount(_ stored: Int) -> Int {
         min(max(stored, choices.lowerBound), choices.upperBound)

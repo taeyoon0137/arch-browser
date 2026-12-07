@@ -295,8 +295,8 @@ struct CodexStreamDecoder {
             guard let text = item["text"] as? String, !text.isEmpty else { return [] }
             return [.text(text)]
         case "reasoning":
-            guard let text = item["text"] as? String, !text.isEmpty else { return [] }
-            return [.thinking(text)]
+            // Reasoning without its text still shows that the model thought.
+            return [.thinking(item["text"] as? String ?? "")]
         case "error":
             guard let message = item["message"] as? String else { return [] }
             if !isSession, message.hasPrefix(CodexAgent.codeModeUnavailablePrefix) { return [] }

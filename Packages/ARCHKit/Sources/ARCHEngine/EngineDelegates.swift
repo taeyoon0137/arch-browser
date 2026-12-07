@@ -22,14 +22,21 @@ public struct EngineNavigationAction: Sendable {
     public var opensLinkInNewTab: Bool
     /// A server redirect of a main frame navigation, asked about before the hop's request.
     public var isRedirect: Bool
+    /// The app started this navigation with `EngineNavigationController.load(_:)`, as the address field, a bookmark, or Arch's own controls do, rather than the page's link, form, or script.
+    public var isAppLoad: Bool
+    /// A move back or forward in the tab's history, or a reload, which returns to an address the tab already had.
+    public var isHistoryNavigation: Bool
 
-    public init(url: URL, disposition: EngineNavigationDisposition, isUserInitiated: Bool, isLinkActivation: Bool = false, opensLinkInNewTab: Bool = false, isRedirect: Bool = false) {
+    public init(url: URL, disposition: EngineNavigationDisposition, isUserInitiated: Bool, isLinkActivation: Bool = false, opensLinkInNewTab: Bool = false, isRedirect: Bool = false,
+                isAppLoad: Bool = false, isHistoryNavigation: Bool = false) {
         self.url = url
         self.disposition = disposition
         self.isUserInitiated = isUserInitiated
         self.isLinkActivation = isLinkActivation
         self.opensLinkInNewTab = opensLinkInNewTab
         self.isRedirect = isRedirect
+        self.isAppLoad = isAppLoad
+        self.isHistoryNavigation = isHistoryNavigation
     }
 }
 

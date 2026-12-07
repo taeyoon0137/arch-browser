@@ -402,7 +402,7 @@ public struct AgentSessionPanel: View {
         items.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
     }
 
-    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its work folds into one line above what it changed and its answer, which keeps its place. The last turn, once it ended, offers Retry, which sends the user's message again, unless an error under it already offers one: beside its answer's Copy Reply, or on its own line when the turn has no answer.
+    /// A turn in the order it happened: the user's message, then each step, note, and reply as it comes, with a live line under the work while it runs. When the turn ends, its steps, thinking, and notices fold into one line above what it changed and its replies, each of which stays in view in order. The last turn, once it ended, offers Retry, which sends the user's message again, unless an error under it already offers one: beside its answer's Copy Reply, or on its own line when the turn has no answer.
     @ViewBuilder private func turnView(_ turn: AgentTurn, isLast: Bool) -> some View {
         let resend: (() -> Void)? = {
             guard isLast, turn.isFinished, !session.isTurnRunning, !session.hasEnded, session.transcript.retryableErrorID == nil,
@@ -410,8 +410,7 @@ public struct AgentSessionPanel: View {
             return { resend(text) }
         }()
         let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
-        let kept = Set([turn.answer?.id].compactMap { $0 } + turn.errors.map(\.id))
-        let shown = turn.isFinished ? turn.body.filter { kept.contains($0.id) } : turn.body
+        let shown = turn.isFinished ? turn.kept : turn.body
         VStack(alignment: .leading, spacing: 14) {
             if let user = turn.user { row(user) }
             if turn.isFinished {
@@ -676,13 +675,9 @@ private struct AgentTranscriptRow: View {
                 }
             }
         case .thinking(let text):
-            AgentTechnicalDetails(title: localized("Thinking")) {
-                Text(text)
-                    .font(.system(size: AgentPanelMetrics.detailSize))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            // The same line as in a stage's list, so thinking reads alike while the turn runs and after it folds.
+            AgentThinkingLine(text: text)
+                .font(.callout)
         case .step(let step):
             stepRow(step)
         case .notice(let text):
@@ -753,10 +748,10 @@ private struct AgentTranscriptRow: View {
         .accessibilityLabel(localized("Copy Reply"))
     }
 
-    /// A step as one quiet line, with Show Tab for the tab it acted in.
+    /// A step as the same line a stage lists, which opens to its details, with Show Tab for the tab it acted in.
     private func stepRow(_ step: AgentStep) -> some View {
-        AgentStepLine(sentence: step.sentence, status: step.status, resultText: step.resultText,
-                      showTab: step.tabHandle != nil ? step.tabID.map { tabID in { actions.showTab(tabID) } } : nil)
+        AgentActivityLine(step: step, showTab: actions.showTab)
+            .font(.callout)
     }
 
     /// Links to tabs read for this transcript item while they remain available.

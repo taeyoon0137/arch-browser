@@ -89,6 +89,10 @@ import Foundation
     @Published public private(set) var hasCrashed = false
     /// How many times this tab's page process quit, kept for the tab close log.
     public private(set) var crashCount = 0
+    /// The session's Google accounts, which keep the Persona's account in the tab's Google service pages (`docs/google-accounts.md`). Nil for a private tab and the Agents Persona's.
+    weak var googleAccounts: GoogleAccounts?
+    /// The page a navigation of the tab starts from, for Google accounts: the document the engine last committed in the tab, or before its first commit the page that opened it. The engine's address, and the tab's first `committedURL`, which takes it, are no guide, since Chromium reports a new page's address before it loads.
+    var googleAccountSourcePage: URL? { engineCommittedURL ?? opener?.url }
     /// Rules decide explicit new-tab links before the source engine creates their pages.
     var routeNewTabLink: ((EngineNavigationAction) -> EngineNavigationPolicy)?
     var pendingSiteRuleOpenings: [(url: URL, disposition: EngineNavigationDisposition, destination: SiteRuleDestination, sourceWindowID: UUID?)] = []
@@ -445,7 +449,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         hasTypedInput = false
         engineCommittedURL = url
         // The commit can come long before the load ends, and before the engine reports the address as `url`.
-        if let url = url?.withoutCredentials { commit(url) }
+        if let url = url?.withoutCredentials {
+            commit(url)
+            googleAccounts?.didCommit(url, in: personaID, engine: webContents.engineKind)
+        }
         pageDownloads.documentDidCommit(site: Self.site(of: url))
         userDownloadRequests.removeAll()
         didCommitDocument?()
@@ -1193,6 +1200,14 @@ extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
         if let owner = agentOwnerID, agentMonitor?.agentTab(self, owner: owner, mayLoad: action.url, kind: kind) == false { return .cancel }
         if agentOwnerID == nil, action.disposition == .currentTab, !action.isRedirect,
            shouldPreviewNavigation?(action) == true { return .openLinkInNewTab }
+        // A Google service address that would lose the Persona's account loads again under it, as the app's own load, which then goes ahead. A link that opens in Peek is the preview's to keep (`PagePreview`).
+        if let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.webContents === webContents else { return }
+                webContents.navigationController.load(URLRequest(url: destination))
+            }
+            return .cancel
+        }
         if action.opensLinkInNewTab, action.isUserInitiated, let scheme = action.url.scheme?.lowercased(),
            ["http", "https", "file"].contains(scheme), openNewTab != nil {
             return agentOwnerID == nil ? (routeNewTabLink?(action) ?? .openLinkInNewTab) : .cancel

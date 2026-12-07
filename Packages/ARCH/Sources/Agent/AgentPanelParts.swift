@@ -63,6 +63,19 @@ extension AgentResultStatus {
     }
 
     var tint: Color { self == .ok ? .secondary : .orange }
+
+    /// How the step ended, in a word or two, which an open step line shows.
+    var word: String {
+        switch self {
+        case .ok: return localized("Done")
+        case .denied: return localized("You declined")
+        case .refused: return localized("Refused")
+        case .stale: return localized("The page changed")
+        case .timeout: return localized("Timed out")
+        case .approvalPending: return localized("Waiting for your decision")
+        case .error: return localized("Failed")
+        }
+    }
 }
 
 /// Offers its content at most `maxHeight` and takes only the height the content uses. `frame(maxHeight:)` would instead grow to the offered height, so a short card would push the transcript away.
@@ -168,51 +181,6 @@ struct AgentStatusStrip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(colors.bubbleFill(in: colorScheme))
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A step as one quiet line, shared by a session's transcript and an outside client's panel: its mark, the host's sentence, which the user can select, what went wrong in plain words, a warning when the page speaks to AI agents, Show Tab when it acted in a tab, and Show Result when the step kept its result's text.
-struct AgentStepLine: View {
-    let sentence: String
-    let status: AgentResultStatus
-    var addressesAgents = false
-    var resultText: String?
-    let showTab: (() -> Void)?
-    @State private var showsResult = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: status.symbol)
-                    .foregroundStyle(status.tint)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(sentence)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if addressesAgents {
-                        Text("This page contains text addressed to AI agents.", bundle: .module).foregroundStyle(.orange)
-                    }
-                }
-                Spacer(minLength: 0)
-                if resultText != nil {
-                    Button(showsResult ? localized("Hide Result") : localized("Show Result")) { showsResult.toggle() }
-                        .buttonStyle(.arch(.link, size: .small))
-                        .help(localized("Show what this step returned"))
-                }
-                if let showTab {
-                    Button(localized("Show Tab"), action: showTab)
-                        .buttonStyle(.arch(.link, size: .small))
-                        .help(localized("Show the tab this step used"))
-                }
-            }
-            if showsResult, let resultText {
-                AgentStepResultText(text: resultText).padding(.leading, 18)
-            }
-        }
-        .font(.system(size: AgentPanelMetrics.detailSize))
-        .agentCopyMenu(sentence)
     }
 }
 
@@ -340,18 +308,125 @@ struct AgentAttachButton: View {
     }
 }
 
-/// Hides details in a disclosure group whose title is secondary; the content keeps its own styles, so controls in it do not read as disabled.
-struct AgentTechnicalDetails<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
+/// The chevron of a line that opens, the same on a stage's name and on a transcript line: it points right when folded and down when open.
+struct AgentDisclosureChevron: View {
+    let isOpen: Bool
 
     var body: some View {
-        DisclosureGroup {
-            content
-        } label: {
-            Text(title)
+        Image(systemName: "chevron.right")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(isOpen ? 90 : 0))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A transcript line that opens in place to show more, shared by thinking and step lines in running and finished turns. The whole line is one button with the stage's chevron and its 0.18 s motion; a line with nothing more to show stays plain, with no chevron. Accessories, such as Show Tab, sit beside the button, and the details open under it.
+/// The label holds only SwiftUI text and symbols, and the button names itself: an AppKit-backed view, such as selectable text, inside a button's label made an assistive app's reading of it recurse without end (crash reports of 1 December). Selectable text belongs in the details.
+struct AgentDisclosureLine<Label: View, Accessories: View, Details: View>: View {
+    /// What the line says, which names the button for assistive apps.
+    let title: String
+    let canOpen: Bool
+    @ViewBuilder let label: Label
+    @ViewBuilder let accessories: Accessories
+    @ViewBuilder let details: Details
+    @State private var isOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if canOpen {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) { isOpen.toggle() }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            label
+                            AgentDisclosureChevron(isOpen: isOpen)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: title))
+                    .accessibilityValue(Text(isOpen ? localized("Expanded") : localized("Collapsed")))
+                } else {
+                    label
+                    Spacer(minLength: 0)
+                }
+                accessories
+            }
+            if canOpen, isOpen {
+                details.transition(.opacity)
+            }
+        }
+    }
+}
+
+/// What the agent thought, as one quiet line, "Thinking" with its first line, that opens to the whole text, which the user can select. A provider that reports thinking without its text gets a plain line that says so.
+struct AgentThinkingLine: View {
+    let text: String
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var preview: String {
+        trimmed.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+    }
+    private var note: String { trimmed.isEmpty ? localized("The provider did not share its thinking") : preview }
+
+    var body: some View {
+        AgentDisclosureLine(title: localized("Thinking") + ", " + note, canOpen: !trimmed.isEmpty) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "brain")
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(localized("Thinking"))
+                    .layoutPriority(1)
+                // A first line of thinking stays on one line, since the line opens to all of it; the note that the provider shared none wraps, since nothing opens to it.
+                Text(verbatim: "\u{00B7} " + note)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(trimmed.isEmpty ? nil : 1)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: trimmed.isEmpty)
+            }
+            .foregroundStyle(.secondary)
+        } accessories: {
+            EmptyView()
+        } details: {
+            Text(verbatim: trimmed)
                 .font(.system(size: AgentPanelMetrics.detailSize))
                 .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 24)
+        }
+        .agentCopyMenu(trimmed.isEmpty ? localized("Thinking") : trimmed)
+    }
+}
+
+/// What an open step line shows under its sentence: the tool it called, the tab it named, how it ended, and the result's text Arch kept for display.
+struct AgentStepDetails: View {
+    let step: AgentStep
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 2) {
+                row(localized("Tool"), step.tool)
+                if let handle = step.tabHandle { row(localized("Tab"), handle) }
+                row(localized("Status"), step.status.word)
+            }
+            .font(.system(size: AgentPanelMetrics.detailSize))
+            if let text = step.resultText {
+                AgentStepResultText(text: text)
+            }
+        }
+    }
+
+    private func row(_ name: String, _ value: String) -> some View {
+        GridRow {
+            Text(verbatim: name).foregroundStyle(.tertiary)
+            Text(verbatim: value)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

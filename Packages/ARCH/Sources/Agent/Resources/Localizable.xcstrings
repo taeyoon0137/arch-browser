@@ -331,6 +331,16 @@
         }
       }
     },
+    "Collapsed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접힘"
+          }
+        }
+      }
+    },
     "Deny %@ for %@" : {
       "localizations" : {
         "ko" : {
@@ -387,6 +397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지에서 인증 코드를 입력해 주세요"
+          }
+        }
+      }
+    },
+    "Expanded" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펼쳐짐"
           }
         }
       }
@@ -761,6 +781,16 @@
         }
       }
     },
+    "Status" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상태"
+          }
+        }
+      }
+    },
     "Stop loading “%@”" : {
       "localizations" : {
         "ko" : {
@@ -777,6 +807,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "개인정보 보호 창이 닫혔습니다."
+          }
+        }
+      }
+    },
+    "The provider did not share its thinking" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공자가 생각 내용을 공유하지 않음"
           }
         }
       }
@@ -2531,16 +2571,6 @@
         }
       }
     },
-    "Hide Result" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "결과 숨기기"
-          }
-        }
-      }
-    },
     "Hover over %@" : {
       "localizations" : {
         "ko" : {
@@ -4031,16 +4061,6 @@
         }
       }
     },
-    "Show what this step returned" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 단계가 돌려준 결과 보기"
-          }
-        }
-      }
-    },
     "Showed a space" : {
       "localizations" : {
         "ko" : {
@@ -4771,6 +4791,16 @@
         }
       }
     },
+    "Thought" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생각함"
+          }
+        }
+      }
+    },
     "Thinking" : {
       "localizations" : {
         "ko" : {
@@ -4957,6 +4987,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%2$@에서 %1$@의 스크린샷을 찍음"
+          }
+        }
+      }
+    },
+    "Tool" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구"
           }
         }
       }
