@@ -7,6 +7,8 @@ struct PromptScrollArea<Content: View>: View {
     var maxHeight: CGFloat?
     @ViewBuilder let content: Content
     @State private var contentHeight: CGFloat = 0
+    /// The height the area got, as laid out.
+    @State private var visibleHeight: CGFloat = 0
 
     var body: some View {
         ScrollView(.vertical) {
@@ -16,7 +18,14 @@ struct PromptScrollArea<Content: View>: View {
                 })
         }
         .scrollBounceBehavior(.basedOnSize)
+        // The scroller shows only once both heights are measured and the content is taller than the area. Before its content is measured the area is laid out with no height, and the system flashed its scroller at that first layout, which looked like the content overflowing as the card arrived.
+        .scrollIndicators(contentHeight > 0 && visibleHeight > 0 && contentHeight > visibleHeight + 0.5 ? .automatic : .never)
         .frame(idealHeight: height, maxHeight: height)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { visibleHeight = height }
+        }
         .onPreferenceChange(PromptContentHeightKey.self) { height in
             // Measuring is no change the user sees, so it takes no animation.
             var transaction = Transaction()

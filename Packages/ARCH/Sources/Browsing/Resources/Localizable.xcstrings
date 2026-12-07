@@ -5281,6 +5281,16 @@
         }
       }
     },
+    "Switched Account" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 전환됨"
+          }
+        }
+      }
+    },
     "Switching loads the page again in the other engine." : {
       "localizations" : {
         "ko" : {

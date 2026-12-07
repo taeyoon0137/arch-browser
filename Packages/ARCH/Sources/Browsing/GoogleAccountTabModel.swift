@@ -24,6 +24,8 @@ import Foundation
     @Published private(set) var shape: Shape = .handle
     /// Whether a prompt card over the pane hides the tab.
     @Published private(set) var isHidden = false
+    /// Whether the tab grew because the page's account changed: the account rule moved the navigation, or a service page followed one in another account. The bar then says the account switched.
+    @Published private(set) var announcesSwitch = false
 
     private var isAnnouncing = false
     private var isHovering = false
@@ -55,7 +57,8 @@ import Foundation
         movedByRule = false
         lastPage = (isServicePage, account)
         guard isServicePage else { return closeList() }
-        if wasMoved || previous?.isServicePage != true || previous?.account != account { announce() }
+        let switched = wasMoved || (previous?.isServicePage == true && previous?.account != account)
+        if switched || previous?.isServicePage != true { announce(switched: switched) }
     }
 
     /// The account rule cancelled a navigation and loads it again under the Persona's account; its commit grows the tab.
@@ -70,10 +73,11 @@ import Foundation
     }
 
     /// Grows the tab for `announcementDuration`, then lets it go back to the handle unless the pointer or the list holds it.
-    func announce() {
+    func announce(switched: Bool = false) {
         guard !isHidden else { return }
         cancelAnnouncement?()
         isAnnouncing = true
+        if announcesSwitch != switched { announcesSwitch = switched }
         cancelAnnouncement = schedule(Self.announcementDuration) { [weak self] in
             guard let self else { return }
             cancelAnnouncement = nil
@@ -145,5 +149,7 @@ import Foundation
     private func update() {
         let next: Shape = isListOpen ? .list : (isAnnouncing || isHovering) ? .expanded : .handle
         if shape != next { shape = next }
+        // Back at the handle, the next time the bar grows it says nothing of a switch unless a switch grows it.
+        if next == .handle, announcesSwitch { announcesSwitch = false }
     }
 }

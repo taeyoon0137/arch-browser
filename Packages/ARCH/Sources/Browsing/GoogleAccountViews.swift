@@ -23,7 +23,7 @@ enum GoogleAccountText {
     }
 }
 
-/// The Google account tab over a pane whose tab shows a Google service page: a handle that peeks 4 points below the page frame's top edge, which grows into a tab with the account's number and email for two seconds when a page opens in another account or after Arch's account rule moved a navigation, and while the pointer is over it, and which opens the account list below it on a click (`GoogleAccountTabModel`). It hangs from the page frame as a prompt card does (`PageHangingLayer`), shows only while keeping the account is on in a tab that keeps it, and hides while a prompt card or the tab-in-use banner is over the pane. With Reduce Motion it changes without growing or sliding.
+/// The Google account tab over a pane whose tab shows a Google service page: a handle that peeks 4 points below the page frame's top edge, which grows into a bar with Google's mark and the account's email for two seconds when a page opens in another account or after Arch's account rule moved a navigation, and while the pointer is over it, and which opens the account list below it on a click (`GoogleAccountTabModel`). It hangs from the page frame as a prompt card does (`PageHangingLayer`), shows only while keeping the account is on in a tab that keeps it, and hides while a prompt card or the tab-in-use banner is over the pane. With Reduce Motion it changes without growing or sliding.
 struct GoogleAccountTabLayer: View {
     @ObservedObject var accounts: GoogleAccounts
     @ObservedObject var tab: Tab
@@ -35,7 +35,7 @@ struct GoogleAccountTabLayer: View {
     let switchAccount: (Int) -> Void
     @AppStorage(GoogleAccounts.enabledKey) private var isEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The pill's width: its label's.
+    /// The bar's width: its label's.
     @State private var labelWidth: CGFloat = 0
     /// Whether the tab has been in view for a moment, so that a tab that comes into view already grown, as on a page that opens from a page that is not Google's, shows the handle first and grows out of it.
     @State private var isPlaced = false
@@ -43,11 +43,12 @@ struct GoogleAccountTabLayer: View {
     @State private var listHeight: CGFloat = 0
     @Environment(\.spaceTheme) private var theme
 
-    /// The pill's height; its round ends take half of it, as the account number's circle inside is concentric with them.
-    static let tabHeight: CGFloat = 28
+    /// The bar's height and corners: those of the bars that sit over a page, as the find bar and the page zoom indicator, and the corners of the card the bar opens into.
+    static let tabHeight: CGFloat = 40
+    static let barRadius: CGFloat = 14
     /// How far the resting handle peeks below the page frame's top edge, and its width and corners.
     static let handleHeight: CGFloat = 5
-    /// How far the handle and the pill sit below the page frame's top edge, inside the page.
+    /// How far the handle and the bar sit below the page frame's top edge, inside the page.
     static let handleInset: CGFloat = 6
     static let handleWidth: CGFloat = 36
     static let handleRadius: CGFloat = 4
@@ -100,7 +101,7 @@ struct GoogleAccountTabLayer: View {
         }
     }
 
-    /// One surface inside the page, just under its top edge, in the window's own background: the handle's dash, which widens and grows down into the pill, which grows on down into a card that holds the account list below the pill's row, all keeping the top edge. Whatever it holds is drawn at its place inside the surface and shows as the surface reaches it, so nothing arrives on its own.
+    /// One surface inside the page, just under its top edge, in the window's own background: the handle's dash, which widens and grows down into a bar, which grows on down into a card that holds the account list below the bar's row, all keeping the top edge. Whatever it holds is drawn at its place inside the surface and shows as the surface reaches it, so nothing arrives on its own.
     private func accountSurface(current: Int, maxWidth: CGFloat, listWidth: CGFloat, maxRowsHeight: CGFloat) -> some View {
         let email = currentAccount(index: current)?.email
         let name = email ?? localized("Account \(current)")
@@ -109,24 +110,40 @@ struct GoogleAccountTabLayer: View {
         let contentWidth = max(labelWidth, listWidth)
         let width = isOpen ? contentWidth : isGrown ? max(labelWidth, Self.handleWidth) : Self.handleWidth
         let height = isOpen ? Self.tabHeight + listHeight : isGrown ? Self.tabHeight : Self.handleHeight
-        // A capsule until it opens, then the card's corners.
-        let shape = RoundedRectangle(cornerRadius: isOpen ? GoogleAccountListContent.cornerRadius : height / 2, style: .continuous)
+        // The dash's round ends, then the bar's corners, which the opened card keeps.
+        let radius = isGrown ? Self.barRadius : height / 2
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         // The window's background under the space's tint, and the plain mark the design system's rule picks on it.
         let background = theme.windowBackground
         let mark = ContrastForeground.tone(on: background)
         let markScheme: ColorScheme = mark == .white ? .dark : .light
-        let label = GoogleAccountTabLabel(index: current, name: name, isListOpen: isOpen, maxWidth: maxWidth)
+        let caption = model.announcesSwitch ? localized("Switched Account") : localized("Google Account")
+        let label = GoogleAccountTabLabel(index: current, caption: caption, name: name, isListOpen: isOpen, maxWidth: maxWidth)
             .foregroundStyle(mark.color)
         return VStack(spacing: 0) {
-            Button(action: model.toggleList) {
-                label
+            ZStack {
+                Button(action: model.toggleList) {
+                    label
+                        .frame(width: contentWidth, height: Self.tabHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(localized("Google Account: \(name)"))
+                .accessibilityLabel(localized("Google Account: \(name)"))
+                .accessibilityHidden(!isGrown || isOpen)
+                // The bar's label leaves quickly as the card opens, so it never shows over the card's title.
+                .opacity(isOpen ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isOpen)
+                .allowsHitTesting(!isOpen)
+                // Opened, the surface is a card, and its first line is the card's title where the bar's label was.
+                Text("Google Account", bundle: .module)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: listWidth - 2 * GoogleAccountListContent.inset - 16, height: Self.tabHeight, alignment: .leading)
                     .frame(width: contentWidth, height: Self.tabHeight)
-                    .contentShape(Rectangle())
+                    .opacity(isOpen ? 1 : 0)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHidden(!isOpen)
             }
-            .buttonStyle(.plain)
-            .help(localized("Google Account: \(name)"))
-            .accessibilityLabel(localized("Google Account: \(name)"))
-            .accessibilityHidden(!isGrown)
             GoogleAccountListContent(accounts: accounts, tab: tab, current: current, maxRowsHeight: maxRowsHeight) { index in
                 model.closeList()
                 switchAccount(index)
@@ -156,7 +173,7 @@ struct GoogleAccountTabLayer: View {
                         .shadow(color: .black.opacity(0.06), radius: 0.5, y: 0.5)
                         .shadow(color: .black.opacity(markScheme == .dark ? 0.4 : 0.14), radius: isOpen ? 16 : 8, y: isOpen ? 6 : 3)
                     // The window's own background: the same material and tint the sidebar shows.
-                    SpaceBackgroundView(cornerRadius: isOpen ? GoogleAccountListContent.cornerRadius : height / 2)
+                    SpaceBackgroundView(cornerRadius: radius)
                         .clipShape(shape)
                 }
                 .opacity(isGrown ? 1 : 0)
@@ -180,7 +197,7 @@ struct GoogleAccountTabLayer: View {
         .padding(isGrown ? EdgeInsets() : Self.handleReach)
         .background(ArrowCursorArea())
         .contentShape(Rectangle())
-        // The label's width, read from a copy that is never drawn, which the pill grows to.
+        // The label's width, read from a copy that is never drawn, which the bar grows to.
         .background {
             label.hidden()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
@@ -190,7 +207,7 @@ struct GoogleAccountTabLayer: View {
         }
     }
 
-    /// How small the label is drawn while the capsule is the handle: the scale at which the full pill fits inside the dash.
+    /// How small the label is drawn while the surface is the handle: the scale at which the full bar fits inside the dash.
     private var handleScale: CGFloat {
         guard labelWidth > 0 else { return 0 }
         return min(Self.handleWidth / labelWidth, Self.handleHeight / Self.tabHeight)
@@ -211,55 +228,62 @@ struct GoogleAccountTabLayer: View {
     }
 }
 
-/// The tab's label: the account's number, its email, and a chevron that turns over while the list is open.
+/// The tab's label: Google's mark, a caption over the account's email that says whether the account just switched, and a chevron that turns over while the list is open.
 private struct GoogleAccountTabLabel: View {
     let index: Int
+    let caption: String
     let name: String
     let isListOpen: Bool
     let maxWidth: CGFloat
 
     var body: some View {
         HStack(spacing: 6) {
-            GoogleAccountNumberBadge(index: index)
-            Text(name)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: max(0, maxWidth - 54))
+            GoogleAccountLogo()
+            VStack(alignment: .leading, spacing: 1) {
+                Text(caption)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: max(0, maxWidth - 64), alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(isListOpen ? 180 : 0))
                 .accessibilityHidden(true)
         }
-        .padding(.leading, 5)
-        .padding(.trailing, 10)
+        // The mark's circle sits as far from the bar's leading edge as from its top and bottom.
+        .padding(.leading, (GoogleAccountTabLayer.tabHeight - 18) / 2)
+        .padding(.trailing, 12)
         .frame(height: GoogleAccountTabLayer.tabHeight)
         .fixedSize()
     }
 }
 
-/// An account's number in Google's account list, in SF Mono, in a circle of the current space's tint, the number in the tint's own color moved to the brightness that stands out on it.
-struct GoogleAccountNumberBadge: View {
-    let index: Int
-    @Environment(\.spaceTheme) private var theme
+/// Google's mark in a circle, where the bar and the list name an account: the user's artwork (`Resources/GoogleLogo.svg`), whose white square the circle cuts round.
+struct GoogleAccountLogo: View {
+    static let image: NSImage? = Bundle.module.url(forResource: "GoogleLogo", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
 
     var body: some View {
-        Text(verbatim: String(index))
-            .font(.system(size: index < 10 ? 10 : 9, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Self.numberColor(on: theme.tint, in: theme.colorScheme))
-            .frame(width: 18, height: 18)
-            .background(Circle().fill(theme.tint))
-            .accessibilityHidden(true)
-    }
-
-    /// The tint's own color at the brightness that stands out on it (`ContrastForeground`), resolved as `scheme` draws the tint.
-    static func numberColor(on tint: Color, in scheme: ColorScheme) -> Color {
-        ContrastForeground.color(on: SRGBColor(NSColor(tint), in: scheme)).color
+        Group {
+            if let image = Self.image {
+                Image(nsImage: image).resizable().interpolation(.high)
+            } else {
+                Color.white
+            }
+        }
+        .frame(width: 18, height: 18)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
     }
 }
 
-/// The list of the tab's Persona's Google accounts that the opened surface holds below the pill's row, each by its number and email, the current one checked. Choosing one reopens the page under it.
+/// The list of the tab's Persona's Google accounts that the opened surface holds below the bar's row, each by Google's mark and its email, the current one checked. Choosing one reopens the page under it.
 private struct GoogleAccountListContent: View {
     @ObservedObject var accounts: GoogleAccounts
     @ObservedObject var tab: Tab
@@ -268,19 +292,13 @@ private struct GoogleAccountListContent: View {
     let maxRowsHeight: CGFloat
     let choose: (Int) -> Void
 
-    static let cornerRadius = PromptCard.cornerRadius
+    static let cornerRadius = GoogleAccountTabLayer.barRadius
     /// The room between the card's edge and its rows, whose corners stay concentric with the card's.
     static let inset: CGFloat = 6
 
     var body: some View {
         let state = accounts.lists[tab.personaID]
         VStack(alignment: .leading, spacing: 0) {
-            Text("Google Account", bundle: .module)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .accessibilityAddTraits(.isHeader)
             if state == .loading || state == nil {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -310,6 +328,7 @@ private struct GoogleAccountListContent: View {
                 .padding(.bottom, 4)
         }
         .padding(.horizontal, Self.inset)
+        .padding(.top, 2)
         .padding(.bottom, Self.inset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Google Account"))
@@ -322,16 +341,15 @@ private struct GoogleAccountListContent: View {
     }
 }
 
-/// One account in the list: its number, its email or its number alone, why it cannot be used if so, and a check for the current one.
+/// One account in the list: Google's mark, its email or its number alone, why it cannot be used if so, and a check for the current one.
 private struct GoogleAccountListRow: View {
     let index: Int
     let account: GoogleAccount?
     let isCurrent: Bool
-    @Environment(\.spaceTheme) private var theme
 
     var body: some View {
         HStack(spacing: 8) {
-            GoogleAccountNumberBadge(index: index)
+            GoogleAccountLogo()
             VStack(alignment: .leading, spacing: 1) {
                 Text(account?.email ?? localized("Account \(index)"))
                     .font(.system(size: 13))
@@ -347,7 +365,6 @@ private struct GoogleAccountListRow: View {
             if isCurrent {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.tint)
                     .accessibilityHidden(true)
             }
         }
