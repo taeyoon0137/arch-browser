@@ -35,6 +35,10 @@ struct GoogleAccountTabLayer: View {
     let switchAccount: (Int) -> Void
     @AppStorage(GoogleAccounts.enabledKey) private var isEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The pill's width: its label's.
+    @State private var labelWidth: CGFloat = 0
+    /// Whether the tab has been in view for a moment, so that a tab that comes into view already grown, as on a page that opens from a page that is not Google's, shows the handle first and grows out of it.
+    @State private var isPlaced = false
 
     /// The pill's height; its round ends take half of it, as the account number's circle inside is concentric with them.
     static let tabHeight: CGFloat = 28
@@ -76,6 +80,7 @@ struct GoogleAccountTabLayer: View {
                                 switchAccount(index)
                             }
                             .frame(width: min(Self.listWidth, room))
+                            .background(ArrowCursorArea())
                             .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -8)))
                         }
                     }
@@ -90,43 +95,61 @@ struct GoogleAccountTabLayer: View {
             .onAppear {
                 model.setHidden(isSuppressed)
                 model.paneDidAppear(isServicePage: true, account: current)
+                DispatchQueue.main.async {
+                    withAnimation(reduceMotion ? nil : PromptMotion.arrival(reduceMotion: false)) { isPlaced = true }
+                }
             }
             .onChange(of: isSuppressed) { _, suppressed in model.setHidden(suppressed) }
             .onChange(of: model.shape) { _, shape in
                 if shape == .list { accounts.refreshIfOld(tab.personaID, engine: tab.engineKind) }
             }
-            .onDisappear { model.closeList() }
+            .onDisappear {
+                model.closeList()
+                isPlaced = false
+            }
         }
     }
 
     private func tabButton(current: Int, maxWidth: CGFloat) -> some View {
         let email = currentAccount(index: current)?.email
         let name = email ?? localized("Account \(current)")
-        let isGrown = model.shape != .handle
+        let isGrown = isPlaced && model.shape != .handle
+        let width = isGrown ? max(labelWidth, Self.handleWidth) : Self.handleWidth
+        let height = isGrown ? Self.tabHeight : Self.handleHeight
+        let label = GoogleAccountTabLabel(index: current, name: name, isListOpen: model.shape == .list, maxWidth: maxWidth)
         return Button(action: model.toggleList) {
-            ZStack(alignment: .top) {
-                if isGrown {
-                    GoogleAccountTabLabel(index: current, name: name, isListOpen: model.shape == .list, maxWidth: maxWidth)
-                        .frame(height: Self.tabHeight)
-                        // A pill inside the page, where the handle's dash sits, which grows out of it.
-                        .modifier(PromptSurface(shape: Capsule(), lift: 0.5))
-                        .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
-                        .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.4, anchor: .top)))
-                } else {
-                    // The handle is one blurred dash inside the page, just under its top edge, with no edge or shadow.
-                    // The blur alone vanishes on a white page, so a faint tint of the label color keeps the dash in view on any page.
-                    Capsule()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Capsule().fill(Color.primary.opacity(0.16)))
-                        .frame(width: Self.handleWidth, height: Self.handleHeight)
-                        .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
-                        .padding(Self.handleReach)
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
+            // One capsule inside the page, just under its top edge, that widens and grows down from the handle's dash into the pill and back, keeping its top edge.
+            ZStack {
+                // The handle is one blurred dash with no edge or shadow.
+                // The blur alone vanishes on a white page, so a faint tint of the label color keeps the dash in view on any page.
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(Color.primary.opacity(0.16)))
+                    .opacity(isGrown ? 0 : 1)
+                Color.clear
+                    .modifier(PromptSurface(shape: Capsule(), lift: 0.5))
+                    .opacity(isGrown ? 1 : 0)
+                // The label fades in once the capsule has room for it, and out first as it shrinks, clipped to the capsule all the while.
+                label
+                    .frame(width: labelWidth, height: Self.tabHeight)
+                    .opacity(isGrown ? 1 : 0)
+                    .animation(reduceMotion ? nil : isGrown ? PromptMotion.arrival(reduceMotion: false).delay(0.1) : .easeIn(duration: 0.08), value: isGrown)
+                    .frame(width: width, height: height)
+                    .clipShape(Capsule())
             }
+            .frame(width: width, height: height)
+            .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
+            // The handle also takes the pointer and clicks around it, so the thin dash is easy to reach.
+            .padding(isGrown ? EdgeInsets() : Self.handleReach)
+            .background(ArrowCursorArea())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The label's width, read from a copy that is never drawn, which the capsule grows to.
+        .background {
+            label.hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
+        }
         .onHover { inside in
             if inside { model.pointerDidEnter() } else { model.pointerDidExit() }
         }
