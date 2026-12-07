@@ -95,6 +95,8 @@ import Foundation
     let googleAccountTab = GoogleAccountTabModel()
     /// The page a navigation of the tab starts from, for Google accounts: the document the engine last committed in the tab, or before its first commit the page that opened it. The engine's address, and the tab's first `committedURL`, which takes it, are no guide, since Chromium reports a new page's address before it loads.
     var googleAccountSourcePage: URL? { engineCommittedURL ?? opener?.url }
+    /// The account Arch's account rule last moved the tab's navigation to, until that navigation commits.
+    var googleAccountRequest: Int?
     /// Rules decide explicit new-tab links before the source engine creates their pages.
     var routeNewTabLink: ((EngineNavigationAction) -> EngineNavigationPolicy)?
     var pendingSiteRuleOpenings: [(url: URL, disposition: EngineNavigationDisposition, destination: SiteRuleDestination, sourceWindowID: UUID?)] = []
@@ -454,7 +456,8 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if let url = url?.withoutCredentials {
             commit(url)
             if let googleAccounts {
-                googleAccounts.didCommit(url, in: personaID, engine: webContents.engineKind)
+                googleAccounts.didCommit(url, in: personaID, engine: webContents.engineKind, requested: googleAccountRequest)
+                googleAccountRequest = nil
                 googleAccountTab.pageDidCommit(isServicePage: GoogleAccountAddress.isServicePage(url), account: googleAccounts.currentIndex(in: personaID))
             }
         }
@@ -1209,11 +1212,17 @@ extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
         if let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) {
             // The pane's account tab shows which account the page went to once it commits.
             googleAccountTab.navigationMovedToAccount()
+            googleAccountRequest = GoogleAccountAddress.explicitIndex(in: destination)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.webContents === webContents else { return }
                 webContents.navigationController.load(URLRequest(url: destination))
             }
             return .cancel
+        }
+        // Another navigation of the tab's page than the load of the moved address ends the request; its redirects keep it.
+        if action.disposition == .currentTab, !action.isRedirect, googleAccountRequest != nil,
+           !(action.isAppLoad && GoogleAccountAddress.explicitIndex(in: action.url) == googleAccountRequest) {
+            googleAccountRequest = nil
         }
         if action.opensLinkInNewTab, action.isUserInitiated, let scheme = action.url.scheme?.lowercased(),
            ["http", "https", "file"].contains(scheme), openNewTab != nil {
