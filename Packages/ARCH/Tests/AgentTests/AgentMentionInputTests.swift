@@ -295,3 +295,24 @@ private struct MentionInputFixture: View {
         #expect(values.text == "@")
     }
 }
+
+/// The panel's editable text views keep their typing out of the window's undo history, so ⌘Z in the window after a field left the panel finds no step aimed at the released field, and ⌘Z in a field still undoes its own typing.
+@MainActor @Suite struct AgentTextUndoTests {
+    @Test(arguments: [false, true]) func typingInAPanelFieldStaysOutOfTheWindowsUndoHistory(answerField: Bool) throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let field: NSTextView = answerField ? AgentAnswerTextView() : AgentMentionTextView()
+        field.allowsUndo = true
+        window.contentView = field
+        #expect(window.makeFirstResponder(field))
+        field.insertText("typed", replacementRange: field.selectedRange())
+        field.breakUndoCoalescing()
+        let windowHistory = try #require(window.undoManager)
+        let fieldHistory = try #require(field.undoManager)
+        #expect(fieldHistory !== windowHistory)
+        #expect(!windowHistory.canUndo)
+        #expect(fieldHistory.canUndo)
+        fieldHistory.undo()
+        #expect(field.string.isEmpty)
+    }
+}
