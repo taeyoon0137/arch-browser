@@ -81,7 +81,8 @@ struct GoogleAccountTabLayer: View {
                             }
                             .frame(width: min(Self.listWidth, room))
                             .background(ArrowCursorArea())
-                            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -8)))
+                            // The list unfolds down out of the pill: it is revealed from its top edge as it grows to full size from there, as the page zoom indicator grows from its corner.
+                            .transition(reduceMotion ? .opacity : .modifier(active: PillUnfold(progress: 0), identity: PillUnfold(progress: 1)))
                         }
                     }
                     .background(OutsideClickDismissal(isActive: model.shape == .list, dismiss: model.closeList))
@@ -129,15 +130,16 @@ struct GoogleAccountTabLayer: View {
                 Color.clear
                     .modifier(PromptSurface(shape: Capsule(), lift: 0.5))
                     .opacity(isGrown ? 1 : 0)
-                // The label fades in once the capsule has nearly reached its size, so no part of it shows cut off at the capsule's ends, and leaves at once as it shrinks, before the capsule narrows past it, clipped to the capsule all the while.
-                label
-                    .frame(width: labelWidth, height: Self.tabHeight)
-                    .opacity(isGrown ? 1 : 0)
-                    .animation(reduceMotion ? nil : isGrown ? .easeOut(duration: 0.15).delay(0.25) : nil, value: isGrown)
-                    .frame(width: width, height: height)
-                    .clipShape(Capsule())
             }
             .frame(width: width, height: height)
+            // The label is part of the same object: drawn at its full size and scaled from the capsule's top edge by as much as the capsule has grown, in the same motion, so it neither slides nor arrives on its own and always fits inside the capsule.
+            .overlay(alignment: .top) {
+                label
+                    .frame(width: labelWidth, height: Self.tabHeight)
+                    .scaleEffect(isGrown ? 1 : handleScale, anchor: .top)
+                    .opacity(isGrown ? 1 : 0)
+            }
+            .clipShape(Capsule())
             .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
             // The handle also takes the pointer and clicks around it, so the thin dash is easy to reach.
             .padding(isGrown ? EdgeInsets() : Self.handleReach)
@@ -157,6 +159,12 @@ struct GoogleAccountTabLayer: View {
         .accessibilityLabel(localized("Google Account: \(name)"))
     }
 
+    /// How small the label is drawn while the capsule is the handle: the scale at which the full pill fits inside the dash.
+    private var handleScale: CGFloat {
+        guard labelWidth > 0 else { return 0 }
+        return min(Self.handleWidth / labelWidth, Self.handleHeight / Self.tabHeight)
+    }
+
     /// Whether the Persona has an account to keep: Google listed a signed-in account, or the list could not be read, when the numbers the pages used stand in for it. While the list is not read yet, or lists none, the tab stays away, as it does on a page that is not Google's, so it never shows and then vanishes.
     private var hasSignedInAccount: Bool {
         switch accounts.lists[tab.personaID] {
@@ -169,6 +177,20 @@ struct GoogleAccountTabLayer: View {
     private func currentAccount(index: Int) -> GoogleAccount? {
         guard case .loaded(let list) = accounts.lists[tab.personaID] else { return nil }
         return list.first { $0.index == index }
+    }
+}
+
+/// The account list's way in and out under the pill: shown from its top edge down, growing from 96% of its size at its top edge, and fading, all over the same motion.
+private struct PillUnfold: ViewModifier {
+    let progress: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .mask(alignment: .top) {
+                Rectangle().scaleEffect(x: 1, y: progress, anchor: .top)
+            }
+            .scaleEffect(0.96 + 0.04 * progress, anchor: .top)
+            .opacity(progress)
     }
 }
 
