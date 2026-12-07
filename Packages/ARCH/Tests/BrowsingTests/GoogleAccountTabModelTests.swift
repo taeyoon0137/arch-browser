@@ -86,6 +86,24 @@ import Testing
         #expect(tab.shape == .handle)
     }
 
+    @Test func onlyASwitchedAccountSaysSoInTheBar() {
+        let tab = model()
+        tab.pageDidCommit(isServicePage: false, account: 0)
+        tab.pageDidCommit(isServicePage: true, account: 0)
+        #expect(tab.shape == .expanded && !tab.announcesSwitch)
+        clock.advance(2)
+        tab.pageDidCommit(isServicePage: true, account: 2)
+        #expect(tab.shape == .expanded && tab.announcesSwitch)
+        clock.advance(2)
+        #expect(tab.shape == .handle && !tab.announcesSwitch)
+        tab.navigationMovedToAccount()
+        tab.pageDidCommit(isServicePage: true, account: 2)
+        #expect(tab.announcesSwitch)
+        clock.advance(2)
+        tab.pointerDidEnter()
+        #expect(tab.shape == .expanded && !tab.announcesSwitch)
+    }
+
     @Test func aNewAnnouncementRestartsTheTwoSeconds() {
         let tab = model()
         tab.pageDidCommit(isServicePage: true, account: 1)
