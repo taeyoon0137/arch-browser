@@ -1,4 +1,4 @@
-// Google accounts (`docs/google-accounts.md`): each Persona keeps the Google account it was using, by its index in the Persona's Google sign-in cookies, so that a Google link from outside Google's pages opens under that account rather than the first one. The address pill shows the account on a Google service page and switches it, and Settings ▸ Websites lists each Persona's accounts.
+// Google accounts (`docs/google-accounts.md`): each Persona keeps the Google account it was using, by its index in the Persona's Google sign-in cookies, so that a Google link from outside Google's pages opens under that account rather than the first one. A tab hanging from the top of the page frame shows the account on a Google service page and switches it (`GoogleAccountTabLayer`), and Settings ▸ Websites lists each Persona's accounts.
 import ARCHEngine
 import Foundation
 import OSLog
@@ -273,6 +273,8 @@ public enum GoogleAccountList {
 
     @Published public private(set) var currentIndexes: [UUID: Int] = [:]
     @Published public private(set) var lists: [UUID: ListState] = [:]
+    /// When each Persona's list was last read.
+    private var loadedAt: [UUID: Date] = [:]
     /// The indices that the Persona's committed service pages named in this run, which the list shows when the response could not be read.
     @Published public private(set) var seenIndexes: [UUID: Set<Int>] = [:]
     /// Personas whose cookies changed since their list was read.
@@ -332,7 +334,8 @@ public enum GoogleAccountList {
     func didCommit(_ url: URL, in personaID: UUID, engine: EngineKind) {
         guard isEnabled, let index = GoogleAccountAddress.explicitIndex(in: url) else { return }
         setCurrentIndex(index, in: personaID)
-        if staleLists.contains(personaID) { refresh(personaID, engine: engine) }
+        // A list not read yet is read now, since the account tab shows only once a signed-in account is known.
+        if staleLists.contains(personaID) || lists[personaID] == nil { refresh(personaID, engine: engine) }
     }
 
     /// The Persona's cookies changed, which can sign an account in or out: its list is read again when next needed.
@@ -349,6 +352,7 @@ public enum GoogleAccountList {
         let reader = GoogleAccountListReader(runtime: runtime) { [weak self] accounts in
             guard let self else { return }
             readers[personaID] = nil
+            loadedAt[personaID] = Date()
             if let accounts {
                 lists[personaID] = .loaded(accounts)
             } else {
@@ -360,9 +364,19 @@ public enum GoogleAccountList {
         reader.start()
     }
 
+    /// How long a list read without a cookie change since stays current when the account list opens.
+    static let listFreshness: TimeInterval = 30
+
+    /// Reads the Persona's accounts again unless the list was read in the last `listFreshness` seconds with no cookie change since, as when the account list opens right after the page that read it.
+    public func refreshIfOld(_ personaID: UUID, engine: EngineKind? = nil, now: Date = Date()) {
+        if !staleLists.contains(personaID), let read = loadedAt[personaID], now.timeIntervalSince(read) < Self.listFreshness, lists[personaID] != .unreadable { return }
+        refresh(personaID, engine: engine)
+    }
+
     /// Forgets a deleted Persona's current account. Returns whether the file no longer holds it.
     func removeData(ofPersona id: UUID) -> Bool {
         lists[id] = nil
+        loadedAt[id] = nil
         seenIndexes[id] = nil
         guard currentIndexes.removeValue(forKey: id) != nil else { return true }
         return save()

@@ -222,6 +222,8 @@ private struct PagePaneView: View {
     let isPageFullscreen: Bool
     @Environment(\.spaceTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The bottom edge of the tab-in-use banner over the pane, or 0 without one (`PaneTopClearances`).
+    @State private var topClearance: CGFloat = 0
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
     private var cornerRadius: CGFloat { isPageFullscreen ? 0 : PageFrameShape.cornerRadius }
@@ -233,6 +235,7 @@ private struct PagePaneView: View {
         // The preview panel floats over every pane.
         let isCovered = (isSelected && windowModel.internalPage != nil) || windowModel.preview != nil
         let showsCard = PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered) != nil
+        let hasTopBanner = topClearance > 0
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
                             standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil)
             .background(PageBackgroundView(isEmpty: false))
@@ -244,6 +247,13 @@ private struct PagePaneView: View {
                 }
             }
             .overlay(frameBorder.allowsHitTesting(false))
+            // On a Google service page, the account tab hangs from the page frame's top center, under the find bar and the prompt card, and hides while a card or the tab-in-use banner is over the pane. Fullscreen drops it.
+            .overlay {
+                if !isPageFullscreen {
+                    GoogleAccountTabLayer(accounts: session.googleAccounts, tab: tab, isSuppressed: showsCard || hasTopBanner,
+                                          sideClearance: isSplit ? PaneCloseButton.clearance : 0) { session.switchGoogleAccount(of: tab, to: $0) }
+                }
+            }
             // The find bar, the zoom indicator, and the question popover act on the selected tab, so they float over that pane's top trailing corner in that order. In a narrow pane they keep clear of its leading edge and of a split view pane's close control. A region capture hides them without closing them, so that their fields do not take the focus again when it ends, and so does a prompt card, under which they wait, going and coming back with its dimming.
             .overlay(alignment: .topTrailing) {
                 if isSelected {
@@ -275,6 +285,7 @@ private struct PagePaneView: View {
                         .padding(PaneCloseButton.inset)
                 }
             }
+            .onReceive(windowModel.paneTopClearances.$bottoms.map { [id = tab.id] in $0[id] ?? 0 }.removeDuplicates()) { topClearance = $0 }
     }
 
     /// The ring that marks the focused pane of a split view, or the faint edge of any other page frame, which fullscreen drops.

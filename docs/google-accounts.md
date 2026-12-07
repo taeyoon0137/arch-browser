@@ -1,11 +1,11 @@
 # Google Accounts
 
-With several Google accounts signed in, a Google address that names no account opens the first one, account 0. A link from another site or app, or an address the user types, therefore lands on account 0 even while the user works in another account. Arch keeps the account each Persona was using, shows which account each number maps to, and switches accounts from the address pill. Row 78 in `docs/features.md`.
+With several Google accounts signed in, a Google address that names no account opens the first one, account 0. A link from another site or app, or an address the user types, therefore lands on account 0 even while the user works in another account. Arch keeps the account each Persona was using, shows which account each number maps to, and switches accounts from a tab that hangs from the top of the page. Row 78 in `docs/features.md`.
 
 ## Per Persona
 
 - Each Persona has its own cookies, so it has its own Google sign-ins and its own current account. A private window and the Agents Persona keep none, and their pages are left as they are.
-- The current account is an index: the `N` in `/u/N/` and `authuser=N`. A committed main-frame page of a Google service that names an index makes it current. Choosing an account in Arch's switcher also makes it current.
+- The current account is an index: the `N` in `/u/N/` and `authuser=N`. A committed main-frame page of a Google service that names an index makes it current. Choosing an account in the account tab's list also makes it current.
 - `google-accounts.json` in Arch's data folder keeps each Persona's index. Sync does not carry it. Deleting a Persona removes its entry at the next launch, along with the Persona's other data.
 - Settings ▸ Websites ▸ Google Accounts has the switch that turns the feature off (`GoogleAccounts.keepsAccount` in the app's defaults; on by default).
 
@@ -55,12 +55,19 @@ Arch reads a Persona's accounts the way Chromium does, through `https://accounts
 
 The request runs in the Persona's own profile (`GoogleAccountListReader`). A web contents that no tab shows opens the address, so the GET carries the profile's cookies, and Arch never reads or copies them. From that page's own document, Arch then sends the POST that Chromium sends, with the profile's cookies; its `Origin` is `accounts.google.com`, since a page cannot set it. Arch reads the POST's body, or else the page's own text. The page downloads nothing, follows no address off `accounts.google.com`, and closes after it answers or after 15 seconds.
 
-- The list stays in memory. Arch reads it when the account control's list opens, when Settings shows a Persona that has used a Google account, and on Refresh. After the Persona's cookies change, it reads the list again on the next committed Google service page. Chromium refreshes after its `SAPISID` cookie changes (`GaiaCookieManagerService::OnCookieChange`). Arch's engines report a change without its name, so any cookie change marks the list stale.
+- The list stays in memory. Arch reads it when the account tab's list opens, when Settings shows a Persona that has used a Google account, and on Refresh. After the Persona's cookies change, it reads the list again on the next committed Google service page. Chromium refreshes after its `SAPISID` cookie changes (`GaiaCookieManagerService::OnCookieChange`). Arch's engines report a change without its name, so any cookie change marks the list stale.
 - `ListAccounts` is an undocumented web endpoint, not a system or engine private API, so it has no `flags://` entry. If the response cannot be read, the list shows the account numbers that the Persona's pages named and its current one, without emails, and keeping the account still works.
 
 ## Interface
 
-- **Address pill:** on a Google service page, a compact control shows the first letter of the current account's email, or a person symbol before the list is read. Clicking it opens a popover with the Persona's accounts by index, the current one checked. Choosing one reopens the page under that account and makes it the Persona's current one. A `/u/N/` page goes to the service's start page for that account, since a message or folder belongs to one account; a page with `authuser` keeps its address.
+- **Account pill:** on a Google service page, a pill sits inside the page at the top center, in each pane of a split view, with no part over the frame's edge. It has three looks (`GoogleAccountTabModel`):
+  - **Handle**, at rest: a blurred dash inside the page, just below the frame's top edge.
+  - **Pill**: the account's number in SF Mono in a circle of the current space's tint (the number in the tint's hue and saturation, its brightness moved only as far as a 5:1 contrast with the circle needs, or black or white where no brightness reaches it; `ContrastForeground`), its email (or "Account N" before the list is read), and a chevron, 28 points high, 6 points below the frame's top edge where the handle sits. The handle grows into it for two seconds, then shrinks back, when a tab's page commits a service page and the page before it was not a service page of the same account, when Arch's account rule moved the navigation (the commit after a rewrite in `Tab`), and when the account changed, from the list or Google's own switcher. Another page of the same account leaves the handle alone. A service page that a tab shows without a commit of its own, as a page taken from Peek, counts as opening when its pane first shows it. The pointer over the handle grows it too, and it shrinks back 0.4 seconds after the pointer leaves.
+  - **List**: a click on the handle or the tab opens the Persona's accounts below the tab, centered, on a card's surface: each account's number and email, why it cannot be used if so, the current one checked in the space's tint and on the row selection fill. Opening the list reads the accounts again unless they were read in the last 30 seconds with no cookie change since. Choosing one reopens the page under that account and makes it the Persona's current one. A `/u/N/` page goes to the service's start page for that account, since a message or folder belongs to one account; a page with `authuser` keeps its address. Escape, a click outside, a second click on the tab, or a choice closes the list back to the handle.
+  - Hidden: while a prompt card, the tab-in-use banner, an internal page, the preview panel, or a region capture is over the pane, and in page fullscreen. It comes back as the handle. It shows only once the Persona's account list names a signed-in account, or could not be read: a service page whose list is not read yet reads it, and while it loads, or when it lists no account or only signed-out ones, the tab stays away, so it never shows and then vanishes.
+  - Surface: the pill and the list use a prompt card's (`PromptSurface`); the pill's is a capsule with a lower lift, so its shadow stays close to it rather than spreading as a card's does. The handle is one blurred dash (an ultra-thin material capsule, 36 by 5 points, with a faint tint of the label color so it stays in view on a white page) inside the page, 6 points below its top edge, with no edge or shadow.
+  - Clicks and scrolls outside the tab and the open list reach the page (`PageHangingLayer`). The tab is one button named "Google Account: \<email>"; the list's rows are buttons, the current one selected. With Reduce Motion the tab and the list change without growing or sliding.
+  - It shows only while keeping the account is on, in a tab that keeps it, so not in private windows or the Agents Persona. Peek shows no pill: the gap above Peek's card holds its loading indicator at the top center, and a preview's page switches no account; a preview that becomes a tab shows the tab there.
 - **Settings ▸ Websites ▸ Google Accounts:** the switch, then each Persona's accounts by index with the current one marked and a Refresh button. As elsewhere in Settings, which has no space, a Persona is named alone.
 
 ## Checks that need a signed-in profile
@@ -69,5 +76,5 @@ These checks were not run, because they need real Google sign-ins:
 
 - That `ListAccounts` answers the GET and the page's POST, and that its body parses.
 - That the list's order matches `/u/N/`.
-- That the account control and the rewrite work in Gmail, Drive, Calendar, Docs, and Keep on both engines.
+- That the account tab and the rewrite work in Gmail, Drive, Calendar, Docs, and Keep on both engines.
 - That a hidden Chromium page can load without a window.
