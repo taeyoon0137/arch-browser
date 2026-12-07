@@ -263,6 +263,17 @@ import Testing
         #expect(ContrastForeground.hsb(of: mark).brightness < ContrastForeground.hsb(of: orange).brightness)
     }
 
+    @Test func thePlainMarkFollowsOKLabLightness() {
+        // Blue, red, and purple read better with white though WCAG favors black on them; yellow and light gray take black.
+        #expect(ContrastForeground.tone(on: SRGBColor(red: 0, green: 0.478, blue: 1)) == .white)
+        #expect(ContrastForeground.tone(on: SRGBColor(red: 1, green: 0.231, blue: 0.188)) == .white)
+        #expect(ContrastForeground.tone(on: SRGBColor(red: 0.686, green: 0.322, blue: 0.871)) == .white)
+        #expect(ContrastForeground.tone(on: SRGBColor(red: 1, green: 0.8, blue: 0)) == .black)
+        #expect(ContrastForeground.tone(on: SRGBColor(red: 0.95, green: 0.95, blue: 0.95)) == .black)
+        #expect(abs(ContrastForeground.oklabLightness(of: .white) - 1) < 0.001)
+        #expect(abs(ContrastForeground.oklabLightness(of: .black)) < 0.001)
+    }
+
     @Test func aDarkFillTakesALighterMark() {
         let navy = SRGBColor(red: 0.05, green: 0.1, blue: 0.3)
         #expect(ContrastForeground.hsb(of: ContrastForeground.color(on: navy)).brightness > ContrastForeground.hsb(of: navy).brightness)

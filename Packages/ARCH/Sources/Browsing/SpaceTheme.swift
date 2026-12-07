@@ -143,6 +143,9 @@ struct SpaceTheme: Equatable {
         sidebarColorScheme = usesOther ? (colorScheme == .dark ? .light : .dark) : colorScheme
     }
 
+    /// The window's background as it shows: the wash over the system material, opaque, for something drawn in the window's own color, such as the Google account pill.
+    var windowBackground: SRGBColor { wash }
+
     /// Both window kinds wash the system material with their tint at the theme's strength.
     var backgroundColors: [Color] {
         [tint.opacity(strength.opacities.start), tint.opacity(strength.opacities.end)]
