@@ -7,9 +7,9 @@
 # `ARCH_CEF_ARCHIVE` to that archive's path; the pin's checksum does not apply to it.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CEF_RELEASE="arch-8078-17"
-CEF_VERSION="156.0.82-arch-8078.3727+g3faf593+chromium-156.0.8078.48"
-CEF_SHA256="6f9d2437e580bf6741d3c4692ac0bc786b2fa65add11687e0650e77742137f90"
+CEF_RELEASE="arch-8078-18"
+CEF_VERSION="156.0.105-arch-8078.3751+gbd941ea+chromium-156.0.8078.129"
+CEF_SHA256="b0189378660f533e77093c39a0eb58f7479d6fc2a27b2c268ba974f5f6584389"
 NAME="cef_binary_${CEF_VERSION}_macosarm64_arch_minimal.tar.bz2"
 DOWNLOADS="$ROOT/Frameworks/cef-download"
 CEF="$ROOT/Frameworks/cef"
