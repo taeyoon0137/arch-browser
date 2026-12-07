@@ -39,6 +39,9 @@ struct GoogleAccountTabLayer: View {
     @State private var labelWidth: CGFloat = 0
     /// Whether the tab has been in view for a moment, so that a tab that comes into view already grown, as on a page that opens from a page that is not Google's, shows the handle first and grows out of it.
     @State private var isPlaced = false
+    /// The account list's height inside the opened surface.
+    @State private var listHeight: CGFloat = 0
+    @Environment(\.spaceTheme) private var theme
 
     /// The pill's height; its round ends take half of it, as the account number's circle inside is concentric with them.
     static let tabHeight: CGFloat = 28
@@ -51,8 +54,6 @@ struct GoogleAccountTabLayer: View {
     /// The widest the tab and the list get.
     static let maximumTabWidth: CGFloat = 320
     static let listWidth: CGFloat = 280
-    /// The room between the tab and the list below it.
-    static let listGap: CGFloat = 8
     /// The room around the handle that also takes the pointer and clicks, so the thin handle is easy to reach.
     static let handleReach = EdgeInsets(top: 0, leading: 10, bottom: 6, trailing: 10)
 
@@ -71,21 +72,9 @@ struct GoogleAccountTabLayer: View {
             PageHangingLayer { size in
                 let room = size.width - 2 * (sideClearance + 8)
                 if room >= Self.handleWidth + 40 {
-                    VStack(spacing: Self.listGap) {
-                        tabButton(current: current, maxWidth: min(Self.maximumTabWidth, room))
-                        if model.shape == .list {
-                            GoogleAccountListCard(accounts: accounts, tab: tab, current: current,
-                                              maxRowsHeight: max(64, size.height - Self.tabHeight - 140)) { index in
-                                model.closeList()
-                                switchAccount(index)
-                            }
-                            .frame(width: min(Self.listWidth, room))
-                            .background(ArrowCursorArea())
-                            // The list unfolds down out of the pill: it is revealed from its top edge as it grows to full size from there, as the page zoom indicator grows from its corner.
-                            .transition(reduceMotion ? .opacity : .modifier(active: PillUnfold(progress: 0), identity: PillUnfold(progress: 1)))
-                        }
-                    }
-                    .background(OutsideClickDismissal(isActive: model.shape == .list, dismiss: model.closeList))
+                    accountSurface(current: current, maxWidth: min(Self.maximumTabWidth, room), listWidth: min(Self.listWidth, room),
+                                   maxRowsHeight: max(64, size.height - Self.tabHeight - 140))
+                        .background(OutsideClickDismissal(isActive: model.shape == .list, dismiss: model.closeList))
                 }
             }
             .opacity(model.isHidden ? 0 : 1)
@@ -111,43 +100,87 @@ struct GoogleAccountTabLayer: View {
         }
     }
 
-    private func tabButton(current: Int, maxWidth: CGFloat) -> some View {
+    /// One surface inside the page, just under its top edge, in the window's own background: the handle's dash, which widens and grows down into the pill, which grows on down into a card that holds the account list below the pill's row, all keeping the top edge. Whatever it holds is drawn at its place inside the surface and shows as the surface reaches it, so nothing arrives on its own.
+    private func accountSurface(current: Int, maxWidth: CGFloat, listWidth: CGFloat, maxRowsHeight: CGFloat) -> some View {
         let email = currentAccount(index: current)?.email
         let name = email ?? localized("Account \(current)")
+        let isOpen = model.shape == .list
         let isGrown = isPlaced && model.shape != .handle
-        let width = isGrown ? max(labelWidth, Self.handleWidth) : Self.handleWidth
-        let height = isGrown ? Self.tabHeight : Self.handleHeight
-        let label = GoogleAccountTabLabel(index: current, name: name, isListOpen: model.shape == .list, maxWidth: maxWidth)
-        return Button(action: model.toggleList) {
-            // One capsule inside the page, just under its top edge, that widens and grows down from the handle's dash into the pill and back, keeping its top edge.
-            ZStack {
-                // The handle is one blurred dash with no edge or shadow.
-                // The blur alone vanishes on a white page, so a faint tint of the label color keeps the dash in view on any page.
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().fill(Color.primary.opacity(0.16)))
-                    .opacity(isGrown ? 0 : 1)
-                Color.clear
-                    .modifier(PromptSurface(shape: Capsule(), lift: 0.5))
-                    .opacity(isGrown ? 1 : 0)
-            }
-            .frame(width: width, height: height)
-            // The label is part of the same object: drawn at its full size and scaled from the capsule's top edge by as much as the capsule has grown, in the same motion, so it neither slides nor arrives on its own and always fits inside the capsule.
-            .overlay(alignment: .top) {
+        let contentWidth = max(labelWidth, listWidth)
+        let width = isOpen ? contentWidth : isGrown ? max(labelWidth, Self.handleWidth) : Self.handleWidth
+        let height = isOpen ? Self.tabHeight + listHeight : isGrown ? Self.tabHeight : Self.handleHeight
+        // A capsule until it opens, then the card's corners.
+        let shape = RoundedRectangle(cornerRadius: isOpen ? GoogleAccountListContent.cornerRadius : height / 2, style: .continuous)
+        // The window's background under the space's tint, and the plain mark the design system's rule picks on it.
+        let background = theme.windowBackground
+        let mark = ContrastForeground.tone(on: background)
+        let markScheme: ColorScheme = mark == .white ? .dark : .light
+        let label = GoogleAccountTabLabel(index: current, name: name, isListOpen: isOpen, maxWidth: maxWidth)
+            .foregroundStyle(mark.color)
+        return VStack(spacing: 0) {
+            Button(action: model.toggleList) {
                 label
-                    .frame(width: labelWidth, height: Self.tabHeight)
-                    .scaleEffect(isGrown ? 1 : handleScale, anchor: .top)
-                    .opacity(isGrown ? 1 : 0)
+                    .frame(width: contentWidth, height: Self.tabHeight)
+                    .contentShape(Rectangle())
             }
-            .clipShape(Capsule())
-            .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
-            // The handle also takes the pointer and clicks around it, so the thin dash is easy to reach.
-            .padding(isGrown ? EdgeInsets() : Self.handleReach)
-            .background(ArrowCursorArea())
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help(localized("Google Account: \(name)"))
+            .accessibilityLabel(localized("Google Account: \(name)"))
+            .accessibilityHidden(!isGrown)
+            GoogleAccountListContent(accounts: accounts, tab: tab, current: current, maxRowsHeight: maxRowsHeight) { index in
+                model.closeList()
+                switchAccount(index)
+            }
+            .frame(width: listWidth)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+            .opacity(isOpen ? 1 : 0)
+            .allowsHitTesting(isOpen)
+            .accessibilityHidden(!isOpen)
         }
-        .buttonStyle(.plain)
-        // The label's width, read from a copy that is never drawn, which the capsule grows to.
+        .frame(width: contentWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        // While the surface is the dash, everything in it is drawn small enough to fit inside the dash, and grows with it.
+        .scaleEffect(isGrown ? 1 : handleScale, anchor: .top)
+        .opacity(isGrown ? 1 : 0)
+        .environment(\.colorScheme, markScheme)
+        .frame(width: width, height: height, alignment: .top)
+        .clipShape(shape)
+        .background {
+            ZStack {
+                // The handle is one blurred dash with no edge or shadow; a faint tint of the label color keeps it in view on a white page.
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.fill(Color.primary.opacity(0.16)))
+                    .opacity(isGrown ? 0 : 1)
+                ZStack {
+                    shape.fill(background.color)
+                        .shadow(color: .black.opacity(0.06), radius: 0.5, y: 0.5)
+                        .shadow(color: .black.opacity(markScheme == .dark ? 0.4 : 0.14), radius: isOpen ? 16 : 8, y: isOpen ? 6 : 3)
+                    // The window's own background: the same material and tint the sidebar shows.
+                    SpaceBackgroundView(cornerRadius: isOpen ? GoogleAccountListContent.cornerRadius : height / 2)
+                        .clipShape(shape)
+                }
+                .opacity(isGrown ? 1 : 0)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                .environment(\.colorScheme, markScheme)
+                .opacity(isGrown ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
+        // The dash also takes the pointer and clicks around it, so it is easy to reach.
+        .overlay {
+            if !isGrown {
+                Button(action: model.toggleList) { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(localized("Google Account: \(name)"))
+            }
+        }
+        .padding(isGrown ? EdgeInsets() : Self.handleReach)
+        .background(ArrowCursorArea())
+        .contentShape(Rectangle())
+        // The label's width, read from a copy that is never drawn, which the pill grows to.
         .background {
             label.hidden()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
@@ -155,8 +188,6 @@ struct GoogleAccountTabLayer: View {
         .onHover { inside in
             if inside { model.pointerDidEnter() } else { model.pointerDidExit() }
         }
-        .help(localized("Google Account: \(name)"))
-        .accessibilityLabel(localized("Google Account: \(name)"))
     }
 
     /// How small the label is drawn while the capsule is the handle: the scale at which the full pill fits inside the dash.
@@ -177,20 +208,6 @@ struct GoogleAccountTabLayer: View {
     private func currentAccount(index: Int) -> GoogleAccount? {
         guard case .loaded(let list) = accounts.lists[tab.personaID] else { return nil }
         return list.first { $0.index == index }
-    }
-}
-
-/// The account list's way in and out under the pill: shown from its top edge down, growing from 96% of its size at its top edge, and fading, all over the same motion.
-private struct PillUnfold: ViewModifier {
-    let progress: CGFloat
-
-    func body(content: Content) -> some View {
-        content
-            .mask(alignment: .top) {
-                Rectangle().scaleEffect(x: 1, y: progress, anchor: .top)
-            }
-            .scaleEffect(0.96 + 0.04 * progress, anchor: .top)
-            .opacity(progress)
     }
 }
 
@@ -242,8 +259,8 @@ struct GoogleAccountNumberBadge: View {
     }
 }
 
-/// The list of the tab's Persona's Google accounts below the tab, each by its number and email, the current one checked, on a prompt card's surface. Choosing one reopens the page under it.
-private struct GoogleAccountListCard: View {
+/// The list of the tab's Persona's Google accounts that the opened surface holds below the pill's row, each by its number and email, the current one checked. Choosing one reopens the page under it.
+private struct GoogleAccountListContent: View {
     @ObservedObject var accounts: GoogleAccounts
     @ObservedObject var tab: Tab
     let current: Int
@@ -292,8 +309,8 @@ private struct GoogleAccountListCard: View {
                 .padding(.top, 6)
                 .padding(.bottom, 4)
         }
-        .padding(Self.inset)
-        .modifier(PromptSurface(shape: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)))
+        .padding(.horizontal, Self.inset)
+        .padding(.bottom, Self.inset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Google Account"))
     }
@@ -357,7 +374,7 @@ private struct GoogleAccountRowBody: View {
     var body: some View {
         configuration.label
             .archRowFill(isHovering: isHovering || configuration.isPressed, isSelected: isSelected,
-                         cornerRadius: GoogleAccountListCard.cornerRadius - GoogleAccountListCard.inset)
+                         cornerRadius: GoogleAccountListContent.cornerRadius - GoogleAccountListContent.inset)
             .onHover { isHovering = $0 }
     }
 }

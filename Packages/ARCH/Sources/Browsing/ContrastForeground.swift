@@ -1,9 +1,9 @@
-// A foreground color for text or a glyph drawn on a colored fill, such as a number on a circle of the space's tint: the fill's own hue and saturation, with only its brightness moved as far as it takes to stand out, so the mark keeps the fill's color rather than turning plain black or white.
+// Foreground colors for text or a glyph drawn on a colored fill: the plain black or white mark by the fill's OKLab lightness (`tone(on:)`), as on a badge or a number on a circle of the space's tint, or a mark in the fill's own hue with only its brightness moved as far as it takes to stand out (`color(on:)`).
 import Foundation
 
 /// Picks a foreground color that reaches `minimumContrast` against a fill.
 ///
-/// It keeps the fill's hue and saturation and moves its HSB brightness, darker on a bright fill and lighter on a dark one, by bisection to the first brightness that reaches the contrast, then checks the color as its channels round to 8 bits, moving on in small steps where rounding fell short. When even the end of that direction falls short, it takes black or white, whichever has the higher WCAG contrast with the fill. HSB to RGB is linear in brightness, so contrast grows steadily away from the fill and the bisection is exact.
+/// It keeps the fill's hue and saturation and moves its HSB brightness, darker on a bright fill and lighter on a dark one, by bisection to the first brightness that reaches the contrast, then checks the color as its channels round to 8 bits, moving on in small steps where rounding fell short. When even the end of that direction falls short, it takes the plain mark `tone(on:)` picks. HSB to RGB is linear in brightness, so contrast grows steadily away from the fill and the bisection is exact.
 enum ContrastForeground {
     /// The contrast the foreground reaches against the fill: WCAG AA's 4.5 for text with 0.5 to spare, which covers a fill drawn partly see-through over something lighter or darker than its own color.
     static let minimumContrast = 5.0
@@ -16,7 +16,7 @@ enum ContrastForeground {
         let (hue, saturation, brightness) = hsb(of: basis)
         func color(at value: Double) -> SRGBColor { rounded(rgb(hue: hue, saturation: saturation, brightness: value)) }
         func contrast(at value: Double) -> Double { color(at: value).contrast(with: basis) }
-        let fallback = SRGBColor.black.contrast(with: basis) >= SRGBColor.white.contrast(with: basis) ? SRGBColor.black : SRGBColor.white
+        let fallback = tone(on: basis)
 
         // A dark fill (brightness under half) takes a lighter mark, a bright one a darker mark.
         let isIncreasing = brightness < 50
@@ -41,6 +41,24 @@ enum ContrastForeground {
             steps += 1
         }
         return candidate.contrast(with: basis) >= minimumContrast ? candidate : fallback
+    }
+
+    /// Below this OKLab lightness of the fill, the plain mark is white; at or above it, black.
+    static let lightMarkMaximumLightness = 0.7
+
+    /// The plain black or white mark for a fill whose color the interface sets itself, such as a badge's: white on a fill whose OKLab lightness is under `lightMarkMaximumLightness`, black otherwise. OKLab lightness follows how bright a color looks, so a saturated mid-bright fill such as blue or red takes white, which reads better there although WCAG's ratio favors black.
+    static func tone(on fill: SRGBColor) -> SRGBColor {
+        oklabLightness(of: fill) < lightMarkMaximumLightness ? .white : .black
+    }
+
+    /// OKLab lightness from 0 to 1, with Björn Ottosson's public-domain coefficients.
+    static func oklabLightness(of color: SRGBColor) -> Double {
+        func linear(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        let (red, green, blue) = (linear(color.red), linear(color.green), linear(color.blue))
+        let l = cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue)
+        let m = cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue)
+        let s = cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue)
+        return 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s
     }
 
     /// Hue from 0 to 360, saturation from 0 to 1, and brightness from 0 to 100.
