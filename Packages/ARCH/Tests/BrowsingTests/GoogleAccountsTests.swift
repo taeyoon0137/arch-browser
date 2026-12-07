@@ -59,10 +59,37 @@ import Testing
 
     @Test func signInPagesAndOtherSitesAreNeverRewritten() throws {
         for text in ["https://accounts.google.com/ServiceLogin?continue=https://mail.google.com/mail/", "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
-                     "https://www.google.com/search?q=a", "https://example.com/mail/", "https://myaccount.google.com/"] {
+                     "https://www.google.com/search?q=a", "https://www.google.co.kr/maps", "https://google.com/", "https://ogs.google.com/widget/app",
+                     "https://example.com/mail/", "http://play.google.com/console/"] {
             #expect(GoogleAccountAddress.address(try url(text), index: 1) == nil)
             #expect(GoogleAccountAddress.destination(for: try url(text), currentIndex: 1, source: .outside) == nil)
         }
+    }
+
+    @Test func listedServicesTakeTheSegmentWhereTheirRedirectsKeepIt() throws {
+        #expect(GoogleAccountAddress.address(try url("https://play.google.com/console/developers/123/app-list"), index: 2)?.absoluteString
+            == "https://play.google.com/console/u/2/developers/123/app-list")
+        #expect(GoogleAccountAddress.address(try url("https://search.google.com/search-console"), index: 1)?.absoluteString == "https://search.google.com/u/1/search-console")
+        #expect(GoogleAccountAddress.address(try url("https://contacts.google.com/"), index: 1)?.absoluteString == "https://contacts.google.com/u/1/")
+        #expect(GoogleAccountAddress.address(try url("https://merchants.google.com/mc/overview"), index: 3)?.absoluteString == "https://merchants.google.com/mc/u/3/overview")
+        #expect(GoogleAccountAddress.explicitIndex(in: try url("https://play.google.com/console/u/1/developers")) == 1)
+        // The store under the same host takes authuser.
+        #expect(GoogleAccountAddress.address(try url("https://play.google.com/store/apps"), index: 2)?.absoluteString == "https://play.google.com/store/apps?authuser=2")
+    }
+
+    @Test func otherGoogleHostsReadEitherFormAndTakeAuthuser() throws {
+        #expect(GoogleAccountAddress.isServicePage(try url("https://console.cloud.google.com/home")))
+        #expect(GoogleAccountAddress.explicitIndex(in: try url("https://analytics.google.com/analytics/web/?authuser=2")) == 2)
+        #expect(GoogleAccountAddress.explicitIndex(in: try url("https://myaccount.google.com/u/1/intro")) == 1)
+        #expect(GoogleAccountAddress.explicitIndex(in: try url("https://photos.google.com/u/3/albums")) == 3)
+        #expect(GoogleAccountAddress.explicitIndex(in: try url("https://photos.google.com/u/3")) == nil)
+        #expect(GoogleAccountAddress.explicitIndex(in: try url("https://gemini.google.com/app")) == nil)
+        #expect(GoogleAccountAddress.address(try url("https://console.cloud.google.com/home?project=x"), index: 2)?.absoluteString
+            == "https://console.cloud.google.com/home?project=x&authuser=2")
+        // A segment the page already has keeps its form.
+        #expect(GoogleAccountAddress.address(try url("https://photos.google.com/u/0/albums?authuser=0"), index: 2)?.absoluteString == "https://photos.google.com/u/2/albums")
+        #expect(GoogleAccountAddress.destination(for: try url("https://console.cloud.google.com/"), currentIndex: 1, source: .google)?.absoluteString
+            == "https://console.cloud.google.com/?authuser=1")
     }
 
     @Test func navigationsFromOutsideKeepTheCurrentAccount() throws {
@@ -125,6 +152,18 @@ import Testing
             #expect(GoogleAccounts(directory: directory, defaults: defaults).currentIndex(in: persona) == 2)
             #expect(accounts.removeData(ofPersona: persona))
             #expect(GoogleAccounts(directory: directory, defaults: defaults).currentIndex(in: persona) == 0)
+        }
+    }
+
+    @Test func aServiceThatDropsTheMovedAccountDoesNotMakeAnotherCurrent() throws {
+        try withStore { accounts, _, _ in
+            let persona = UUID()
+            accounts.setCurrentIndex(2, in: persona)
+            accounts.didCommit(try #require(URL(string: "https://example.google.com/u/0/home")), in: persona, engine: .webKit, requested: 2)
+            #expect(accounts.currentIndex(in: persona) == 2)
+            #expect(accounts.seenIndexes[persona]?.contains(0) == true)
+            accounts.didCommit(try #require(URL(string: "https://example.google.com/u/0/home")), in: persona, engine: .webKit)
+            #expect(accounts.currentIndex(in: persona) == 0)
         }
     }
 
@@ -262,6 +301,30 @@ import Testing
             let gmail = page("https://mail.google.com/mail/u/1/#inbox")
             tab.opener = gmail
             #expect(tab.webContents(contents, decidePolicyFor: try link("https://mail.google.com/mail/u/0/")) == .allow)
+        }
+    }
+
+    @Test func aServiceLinkFromGmailKeepsTheAccountEvenIfTheServiceRedirectsToTheFirst() async throws {
+        try await withAccounts { accounts, persona in
+            let contents = page("https://mail.google.com/mail/u/1/#inbox")
+            let tab = Tab(id: UUID(), webContents: contents, spaceID: nil, isPinned: false, personaID: persona)
+            tab.googleAccounts = accounts
+            tab.webContents(contents, didCommitDocumentAt: try #require(URL(string: "https://mail.google.com/mail/u/1/#inbox")))
+            #expect(tab.webContents(contents, decidePolicyFor: try link("https://play.google.com/console")) == .cancel)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(contents.url?.absoluteString == "https://play.google.com/console/u/1/")
+            // The load of the moved address goes ahead and keeps the request through its redirects.
+            let moved = EngineNavigationAction(url: try #require(URL(string: "https://play.google.com/console/u/1/")), disposition: .currentTab, isUserInitiated: false, isAppLoad: true)
+            #expect(tab.webContents(contents, decidePolicyFor: moved) == .allow)
+            #expect(tab.googleAccountRequest == 1)
+            // The service sent it to its first account: account 1 stays current.
+            tab.webContents(contents, didCommitDocumentAt: try #require(URL(string: "https://play.google.com/console/u/0/developers")))
+            #expect(accounts.currentIndex(in: persona) == 1)
+            #expect(tab.googleAccountRequest == nil)
+            // Google's own switcher going to account 0 afterwards still makes it current.
+            #expect(tab.webContents(contents, decidePolicyFor: try link("https://play.google.com/console/u/0/")) == .allow)
+            tab.webContents(contents, didCommitDocumentAt: try #require(URL(string: "https://play.google.com/console/u/0/")))
+            #expect(accounts.currentIndex(in: persona) == 0)
         }
     }
 

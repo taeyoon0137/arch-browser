@@ -7,13 +7,15 @@ private let googleAccountsLog = Logger(subsystem: "xyz.taeyoon.arch", category: 
 
 /// Reads and writes the account index in Google service addresses.
 ///
-/// The forms come from Chromium's own source, which names these addresses for its shortcuts:
+/// The forms of the services listed in `services` come from Chromium's own source, which names these addresses for its shortcuts:
 /// - `https://mail.google.com/mail/u/0/…` (`chrome/common/url_constants.h`),
 /// - `https://drive.google.com/drive/u/0/…` (`chrome/browser/ash/file_manager/file_manager_string_util.cc`),
 /// - `https://docs.google.com/{document,spreadsheets,presentation,forms}/u/0/`, `https://calendar.google.com/calendar/u/0/…`, and `https://keep.google.com/u/0/` (`chrome/browser/ui/omnibox/omnibox_pedal_implementations.cc`),
-/// - and the `authuser` parameter, whose 0 is "the default (first) signed-in user in the cookie jar" (`chrome/browser/ui/lens/lens_overlay_query_controller.cc`).
+/// - and the `authuser` parameter, whose 0 is "the default (first) signed-in user in the cookie jar" (`chrome/browser/ui/lens/lens_overlay_query_controller.cc`);
 ///
-/// A page of one of these hosts is a service page. Any other host, `accounts.google.com` with its sign-in and consent pages among them, is left alone.
+/// or from the services' own redirects, which keep a `/u/N/` segment in these places: `play.google.com/console/u/N/`, and right after the host on `search.google.com`, `console.firebase.google.com`, `contacts.google.com`, `chat.google.com`, `sites.google.com`, `groups.google.com`, and `classroom.google.com`, and `merchants.google.com/mc/u/N/`.
+///
+/// Every other Google host is a service page too, read as Chromium reads any Google page's account (`components/enterprise/connectors/core/content_area_user_provider.cc` and `components/contextual_tasks/public/account_utils.h`): `authuser` first, then a `/u/N/` segment anywhere in the path. Such a page keeps a segment it has and otherwise takes `authuser`. The sign-in pages at `accounts.google.com`, the account menu's frame at `ogs.google.com`, and Google Search's own hosts (`www.google.com`, `google.com`, and their country domains, with Maps and the bot check under them) are left alone.
 public enum GoogleAccountAddress {
     /// A service and the paths under which its addresses take the `/u/N/` segment.
     struct Service {
@@ -30,7 +32,19 @@ public enum GoogleAccountAddress {
         Service(host: "calendar.google.com", prefixes: ["/calendar/"], segmentOnlyAtPrefix: false),
         Service(host: "docs.google.com", prefixes: ["/document/", "/spreadsheets/", "/presentation/", "/forms/"], segmentOnlyAtPrefix: true),
         Service(host: "keep.google.com", prefixes: ["/"], segmentOnlyAtPrefix: true),
+        Service(host: "play.google.com", prefixes: ["/console/"], segmentOnlyAtPrefix: false),
+        Service(host: "search.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "console.firebase.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "contacts.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "chat.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "sites.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "groups.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "classroom.google.com", prefixes: ["/"], segmentOnlyAtPrefix: false),
+        Service(host: "merchants.google.com", prefixes: ["/mc/"], segmentOnlyAtPrefix: false),
     ]
+
+    /// Google hosts that are not service pages: the sign-in pages, which pick the account themselves, and the account menu's frame.
+    static let excludedHosts: Set<String> = ["accounts.google.com", "ogs.google.com"]
 
     /// The highest index Arch reads or writes; Google signs in far fewer accounts at once.
     static let maximumIndex = 99
@@ -45,10 +59,31 @@ public enum GoogleAccountAddress {
         case accounts
     }
 
-    /// The service of `url`, an `https` address of one of the services' hosts.
+    /// The service of `url`, an `https` address of a Google host other than the excluded ones and Google Search's: one of `services`, or for any other host a service with no prefix, whose account goes in `authuser` or a segment its address already has.
     static func service(of url: URL) -> Service? {
         guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return nil }
-        return services.first { $0.host == host }
+        if let service = services.first(where: { $0.host == host }) { return service }
+        guard isGoogleHost(host), !excludedHosts.contains(host), !isSearchHost(host) else { return nil }
+        return Service(host: host, prefixes: [], segmentOnlyAtPrefix: true)
+    }
+
+    /// Whether `host` is Google Search's: `google.com` or `www.google.com`, or a country domain of either.
+    static func isSearchHost(_ host: String) -> Bool {
+        let labels = host.lowercased().split(separator: ".")
+        let first = labels.first == "www" ? 1 : 0
+        return labels.count > first && labels[first] == "google"
+    }
+
+    /// The index in a `/u/N/` segment anywhere in `path`, with the path's parts before and after it, as Chromium's `/u/(\d+)/` finds it.
+    private static func anySegment(in path: String) -> (before: String, index: Int, after: String)? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count >= 3 else { return nil }
+        for position in 0..<(parts.count - 2) where parts[position] == "u" {
+            let value = parts[position + 1]
+            guard let index = Int(value), String(index) == String(value), (0...maximumIndex).contains(index) else { continue }
+            return (parts[..<position].joined(separator: "/"), index, parts[(position + 2)...].joined(separator: "/"))
+        }
+        return nil
     }
 
     /// Whether `url` is a Google service page whose account Arch keeps.
@@ -90,10 +125,11 @@ public enum GoogleAccountAddress {
     /// The account index `url` names, in its `/u/N/` segment or its `authuser` parameter, or nil for a service page that names none or another address. An `authuser` that is an email address names no index.
     public static func explicitIndex(in url: URL) -> Int? {
         guard let service = service(of: url), let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        if let index = split(components.path, of: service)?.index { return index }
-        guard let value = components.queryItems?.last(where: { $0.name == "authuser" })?.value, let index = Int(value),
-              (0...maximumIndex).contains(index) else { return nil }
-        return index
+        let isListed = !service.prefixes.isEmpty
+        if isListed, let index = split(components.path, of: service)?.index { return index }
+        if let value = components.queryItems?.last(where: { $0.name == "authuser" })?.value, let index = Int(value),
+           (0...maximumIndex).contains(index) { return index }
+        return isListed ? nil : anySegment(in: components.path)?.index
     }
 
     /// `url` under the account `index`: in the `/u/N/` segment where the service's address has one or Chromium names one for it, else in `authuser`. With `servicePage`, the service's start page under that account in place of a deeper `/u/N/` page, since a message or folder of one account is not another's. Nil for an address that is not a service page.
@@ -109,6 +145,13 @@ public enum GoogleAccountAddress {
                 let items = (components.queryItems ?? []).filter { $0.name != "authuser" }
                 components.queryItems = items.isEmpty ? nil : items
             }
+            return components.url
+        }
+        // A page of an unlisted host that already has a segment keeps its form.
+        if service.prefixes.isEmpty, let segment = anySegment(in: components.path) {
+            components.path = segment.before + "/u/\(index)/" + segment.after
+            let items = (components.queryItems ?? []).filter { $0.name != "authuser" }
+            components.queryItems = items.isEmpty ? nil : items
             return components.url
         }
         var items = (components.queryItems ?? []).filter { $0.name != "authuser" }
@@ -330,10 +373,14 @@ public enum GoogleAccountList {
                                                 source: GoogleAccountAddress.source(page: sourcePage, isAppLoad: false)) ?? url
     }
 
-    /// A service page that names its account makes it the Persona's current one. A stale list is read again.
-    func didCommit(_ url: URL, in personaID: UUID, engine: EngineKind) {
+    /// A service page that names its account makes it the Persona's current one, unless Arch moved the navigation to the account `requested` and the page landed on another: a service that drops the account Arch asked for and redirects to its first account does not make the first one current. A stale list is read again.
+    func didCommit(_ url: URL, in personaID: UUID, engine: EngineKind, requested: Int? = nil) {
         guard isEnabled, let index = GoogleAccountAddress.explicitIndex(in: url) else { return }
-        setCurrentIndex(index, in: personaID)
+        if let requested, requested != index {
+            seenIndexes[personaID, default: []].insert(index)
+        } else {
+            setCurrentIndex(index, in: personaID)
+        }
         // A list not read yet is read now, since the account tab shows only once a signed-in account is known.
         if staleLists.contains(personaID) || lists[personaID] == nil { refresh(personaID, engine: engine) }
     }

@@ -11,7 +11,9 @@ With several Google accounts signed in, a Google address that names no account o
 
 ## Addresses
 
-`GoogleAccountAddress` handles only the forms that Chromium's own source names:
+`GoogleAccountAddress` treats every Google host as a service page, except the sign-in pages at `accounts.google.com`, the account menu's frame at `ogs.google.com`, and Google Search's own hosts (`google.com`, `www.google.com`, and their country domains, with Maps and the bot check under them).
+
+Some services take the account as a `/u/N/` segment in a known place. Chromium's own source names these forms:
 
 | Service | Form | Chromium source |
 |---|---|---|
@@ -20,10 +22,18 @@ With several Google accounts signed in, a Google address that names no account o
 | `calendar.google.com` | `/calendar/u/N/…` | `chrome/browser/ui/omnibox/omnibox_pedal_implementations.cc` |
 | `docs.google.com` | `/document/u/N/`, `/spreadsheets/u/N/`, `/presentation/u/N/`, `/forms/u/N/` | the same file |
 | `keep.google.com` | `/u/N/` | the same file |
-| any of these | `authuser=N` | `chrome/browser/ui/lens/lens_overlay_query_controller.cc`, whose comment calls `authuser=0` "the default (first) signed-in user in the cookie jar" |
+| any Google page | `authuser=N` | `chrome/browser/ui/lens/lens_overlay_query_controller.cc`, whose comment calls `authuser=0` "the default (first) signed-in user in the cookie jar" |
 
-- Mail, Drive, and Calendar take the segment on any page under their prefix. Docs and Keep take it only on the start pages that Chromium names, so a document such as `/document/d/…/edit` takes `authuser=N`. An address that already has a segment keeps its form.
-- Every other host is left alone. These include `accounts.google.com` with its sign-in, account chooser, OAuth, and consent pages, `www.google.com`, and `myaccount.google.com`.
+Other services keep a segment through their own redirects. On 2026-12-07, requests without a sign-in showed these forms:
+
+| Service | Form |
+|---|---|
+| `play.google.com` (Play Console) | `/console/u/N/…` |
+| `search.google.com`, `console.firebase.google.com`, `contacts.google.com`, `chat.google.com`, `sites.google.com`, `groups.google.com`, `classroom.google.com` | `/u/N/…` right after the host |
+| `merchants.google.com` | `/mc/u/N/…` |
+
+- Mail, Drive, Calendar, and the services in the second table take the segment on any page under their prefix. Docs and Keep take it only on the start pages that Chromium names, so a document such as `/document/d/…/edit` takes `authuser=N`. A page of a listed host outside its prefix, such as the Play Store, takes `authuser=N`. An address that already has a segment keeps its form.
+- Any other Google host, such as `console.cloud.google.com`, `analytics.google.com`, `ads.google.com`, `photos.google.com`, `gemini.google.com`, or `myaccount.google.com`, is read the way Chromium reads any Google page's account (`components/enterprise/connectors/core/content_area_user_provider.cc`, `components/contextual_tasks/public/account_utils.h`): `authuser` first, then a `/u/N/` segment anywhere in the path. A page that already has a segment keeps it, and any other page takes `authuser=N`. The Cloud console drops a `/u/N/` segment and Analytics answers one with 404, while both keep `authuser`.
 
 ## Keeping the account
 
@@ -40,6 +50,7 @@ The page's navigation delegate decides, the same way on both engines: the tab's 
   - An address that names no account goes to `N`, unless the sign-in pages started it.
   - An address that names account 0 goes to `N` when it came from outside. From Google's pages it is followed, as when Google's own account switcher goes to `/u/0/`.
   - An address that names another account is followed, and its commit makes that account current.
+  - After Arch moves a navigation to account `N`, a commit that lands on another account does not make that account current. This covers a service that drops the account it was given and redirects to its first account. The tab drops the request when its next navigation starts, other than the load of the moved address and that load's redirects.
 - With account 0 current nothing changes, since an address without an account opens account 0.
 - To rewrite a navigation, the tab cancels it and loads the new address as the app's own load. That load names the current account, so it goes ahead.
 
@@ -60,7 +71,7 @@ The request runs in the Persona's own profile (`GoogleAccountListReader`). A web
 
 ## Interface
 
-- **Account pill:** on a Google service page, a pill sits inside the page at the top center, in each pane of a split view, with no part over the frame's edge. It has three looks (`GoogleAccountTabModel`):
+- **Account pill:** on a Google service page (any Google page the rule covers), a pill sits inside the page at the top center, in each pane of a split view, with no part over the frame's edge. It has three looks (`GoogleAccountTabModel`):
   - **Handle**, at rest: a blurred dash inside the page, just below the frame's top edge.
   - **Pill**: the account's number in SF Mono in a circle of the current space's tint (the number in the tint's hue and saturation, its brightness moved only as far as a 5:1 contrast with the circle needs, or black or white where no brightness reaches it; `ContrastForeground`), its email (or "Account N" before the list is read), and a chevron, 28 points high, 6 points below the frame's top edge where the handle sits. The handle grows into it for two seconds, then shrinks back, when a tab's page commits a service page and the page before it was not a service page of the same account, when Arch's account rule moved the navigation (the commit after a rewrite in `Tab`), and when the account changed, from the list or Google's own switcher. Another page of the same account leaves the handle alone. A service page that a tab shows without a commit of its own, as a page taken from Peek, counts as opening when its pane first shows it. The pointer over the handle grows it too, and it shrinks back 0.4 seconds after the pointer leaves.
   - **List**: a click on the handle or the tab opens the Persona's accounts below the tab, centered, on a card's surface: each account's number and email, why it cannot be used if so, the current one checked in the space's tint and on the row selection fill. Opening the list reads the accounts again unless they were read in the last 30 seconds with no cookie change since. Choosing one reopens the page under that account and makes it the Persona's current one. A `/u/N/` page goes to the service's start page for that account, since a message or folder belongs to one account; a page with `authuser` keeps its address. Escape, a click outside, a second click on the tab, or a choice closes the list back to the handle.
@@ -77,4 +88,6 @@ These checks were not run, because they need real Google sign-ins:
 - That `ListAccounts` answers the GET and the page's POST, and that its body parses.
 - That the list's order matches `/u/N/`.
 - That the account tab and the rewrite work in Gmail, Drive, Calendar, Docs, and Keep on both engines.
+- That each service in the second table keeps a signed-in account in its segment. Those forms come from requests without a sign-in.
+- That services read only through the general rule, such as Photos, Gemini, Looker Studio, and Business Profile, honor `authuser` once signed in. Without a sign-in they drop it.
 - That a hidden Chromium page can load without a window.
