@@ -78,7 +78,9 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
            navigationAction.targetFrame?.isMainFrame != false || disposition == .newWindow || linkTab != nil {
             let isRedirect = isProvisional && disposition == .currentTab && navigationAction.targetFrame?.isMainFrame == true
             let action = EngineNavigationAction(url: url, disposition: disposition, isUserInitiated: isUserInitiatedLink,
-                                                isLinkActivation: navigationAction.navigationType == .linkActivated && !navigationAction.shouldPerformDownload && !requiresNativeOpener(navigationAction), opensLinkInNewTab: linkTab != nil && navigationAction.targetFrame != nil, isRedirect: isRedirect)
+                                                isLinkActivation: navigationAction.navigationType == .linkActivated && !navigationAction.shouldPerformDownload && !requiresNativeOpener(navigationAction), opensLinkInNewTab: linkTab != nil && navigationAction.targetFrame != nil, isRedirect: isRedirect,
+                                                isAppLoad: !isRedirect && owner.appLoadURL == url.absoluteURL,
+                                                isHistoryNavigation: navigationAction.navigationType == .backForward || navigationAction.navigationType == .reload)
             let decision = delegate.webContents(owner, decidePolicyFor: action)
             if decision == .openLinkInNewTab, let ui = owner.uiDelegate {
                 decisionHandler(.cancel)

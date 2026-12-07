@@ -41,6 +41,10 @@ final class PagePreview: ObservableObject {
     let openedURL: URL
     /// A native link opening keeps its opener when the user promotes it to a tab.
     weak var opener: (any EngineWebContents)?
+    /// The session's Google accounts, which keep the Persona's account in the preview's Google service pages (`docs/google-accounts.md`). The window sets it, except in the Agents Persona.
+    weak var googleAccounts: GoogleAccounts?
+    /// The page whose link the preview shows, when Arch opened the preview at an address rather than the engine from a page (`BrowserWindowModel.showPreview(of:engine:in:from:)`).
+    var sourcePage: URL?
     /// Captured at the opening request, in the window's coordinates; presentation converts it into its own view.
     var presentationSourceRectInWindow: CGRect?
     private(set) var presentationSourceImage: NSImage?
@@ -84,7 +88,11 @@ final class PagePreview: ObservableObject {
         url = webContents.url ?? openedURL
         isLoading = webContents.isLoading
         webContents.uiDelegate = self
+        webContents.navigationDelegate = self
     }
+
+    /// The page a navigation of the preview starts from, for Google accounts: the document it committed, or before its first commit the page whose link it shows.
+    var googleAccountSourcePage: URL? { committedURL ?? sourcePage ?? opener?.url }
 
     /// The site as the address pill names it.
     var host: String { AddressPillView.siteName(of: url) }
@@ -237,6 +245,19 @@ extension PagePreview {
             let result = CGRect(x: x, y: y, width: width, height: height).intersection(CGRect(origin: .zero, size: size))
             return result.isNull || result.isEmpty ? nil : result
         }
+    }
+}
+
+/// A preview's page asks only about Google accounts: a navigation to a Google service address that would lose the Persona's account loads again under it, as the app's own load, which then goes ahead (`GoogleAccounts.destination(for:from:in:)`). Every other navigation goes ahead as it did before the preview had a navigation delegate. A tab that takes the page puts its own delegate in place.
+extension PagePreview: @preconcurrency EngineWebContentsNavigationDelegate {
+    @MainActor func webContents(_ webContents: any EngineWebContents, decidePolicyFor action: EngineNavigationAction) -> EngineNavigationPolicy {
+        guard webContents === self.webContents,
+              let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) else { return .allow }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.webContents === webContents else { return }
+            webContents.navigationController.load(URLRequest(url: destination))
+        }
+        return .cancel
     }
 }
 

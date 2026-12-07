@@ -700,8 +700,8 @@ public enum BrowserWindowKind {
         showPreview(of: favorite.url, engine: session.defaultEngine, in: favorite.resolvedPersonaID)
     }
 
-    /// Shows `url` in the panel, in place of any other preview, in a web contents of the Persona's runtime for `engine` that no tab owns. A preview opened with the same address, Persona and requested engine stays as it is. The preview refuses downloads. User dismissal closes its page after the fade; programmatic teardown is immediate.
-    func showPreview(of url: URL, engine: EngineKind, in personaID: Persona.ID) {
+    /// Shows `url` in the panel, in place of any other preview, in a web contents of the Persona's runtime for `engine` that no tab owns. A preview opened with the same address, Persona and requested engine stays as it is. `sourcePage` is the page whose link it shows, which Google accounts read as where the navigation started; a favorite's preview has none. The preview refuses downloads. User dismissal closes its page after the fade; programmatic teardown is immediate.
+    func showPreview(of url: URL, engine: EngineKind, in personaID: Persona.ID, from sourcePage: URL? = nil) {
         guard !isPrivate, session.personas.contains(where: { $0.id == personaID }) else { return }
         if let preview, preview.openedURL == url, preview.personaID == personaID, preview.requestedEngine == engine {
             cancelPreviewDismissal(restoringFocus: true)
@@ -710,9 +710,10 @@ public enum BrowserWindowKind {
         let sourcePoint = previewPresentationPoint()
         let source = previewPresentationSource(in: personaID, opener: nil, point: sourcePoint)
         guard let runtime = session.runtime(for: engine, in: personaID) else { return NSSound.beep() }
-        let webContents = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: url))
+        let webContents = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: session.googleAccountAddress(url, in: personaID, from: sourcePage)))
         showPreview(webContents, openedURL: url, in: personaID, requestedEngine: engine,
                     presentationSourcePoint: sourcePoint, presentationSource: source)
+        if preview?.webContents === webContents { preview?.sourcePage = sourcePage }
     }
 
     /// Takes an engine's new page into Peek without reloading, preserving the native request and opener.
@@ -744,6 +745,8 @@ public enum BrowserWindowKind {
         preview.opener = opener
         preview.hostTab = host.tab
         preview.hostTabID = host.id
+        // Every preview keeps the Persona's Google account. A script's popup loads the new address in its own page, so its opener stays.
+        if personaID != session.agentOnlyPersonaID { preview.googleAccounts = session.googleAccounts }
         configure(preview, personaID: personaID, runtime: runtime)
         preview.presentationDidBecomeReady = { [weak self, weak preview] in
             guard let self, let preview, self.preview === preview else { return }

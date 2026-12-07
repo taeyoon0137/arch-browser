@@ -8,7 +8,7 @@ struct TabPromptIndicator: View {
 
     var body: some View {
         if prompts.hasPrompt(for: tabID) {
-            Image(systemName: "exclamationmark.bubble.fill")
+            Image(systemName: "person.badge.key.fill")
                 .font(.system(size: 10))
                 .foregroundStyle(Color.accentColor)
                 .help(localized("Waiting for your answer"))

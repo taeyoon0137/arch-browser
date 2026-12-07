@@ -287,7 +287,8 @@ struct SidebarSpaceContent: View {
             .offset(x: -position)
             .frame(width: width, alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
-            .clipped()
+            // Clip the other spaces' pages at the sides and the bottom, and leave room above for the prompt mark that a top-row tile carries on its corner.
+            .mask(Rectangle().padding(.top, -FavoriteTileLayout.cornerMarkOverhang))
             .animation(SidebarView.pageSpring, value: windowModel.currentSpaceID)
         }
     }

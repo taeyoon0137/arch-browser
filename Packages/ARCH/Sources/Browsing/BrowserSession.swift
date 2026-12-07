@@ -56,6 +56,8 @@ final class EngineRuntime {
     public let history: HistoryStore
     /// The remembered answers to websites' permission requests, each Persona's own (Persona rule 6), which Settings ▸ Websites changes.
     public let sitePermissions: SitePermissionStore
+    /// Each Persona's current Google account and its signed-in accounts (`docs/google-accounts.md`).
+    public let googleAccounts: GoogleAccounts
     /// The keyword shortcuts that the palette searches and Settings ▸ Site Search and imports change.
     public let siteSearch: SiteSearchStore
     public let siteRules: SiteRuleStore
@@ -206,6 +208,7 @@ final class EngineRuntime {
         let history = HistoryStore(directory: userDataDirectory, legacyPersona: Persona.defaultID)
         self.history = history
         sitePermissions = SitePermissionStore(directory: userDataDirectory)
+        googleAccounts = GoogleAccounts(directory: userDataDirectory)
         siteSearch = SiteSearchStore(directory: userDataDirectory)
         siteRules = SiteRuleStore(directory: userDataDirectory)
         siteIcons = SiteIconStore(directory: userDataDirectory)
@@ -237,15 +240,17 @@ final class EngineRuntime {
         // An engine cannot remove the storage of a profile it has loaded, so the removal comes before any engine starts.
         let permissions = sitePermissions
         let icons = siteIcons
+        let googleAccounts = googleAccounts
         personaDataRemoval = PersonaDataRemoval(ids: snapshot.removedPersonaIDs ?? [], registry: registry,
                                                 configuration: Self.engineConfiguration(userDataDirectory: userDataDirectory)) {
             let pluginDataRemoved = PluginManager.removeData(ofPersona: $0, in: userDataDirectory, secrets: pluginSecrets)
             let cookieRecordRemoved = CookieSync.removeRecord(ofPersona: $0, in: userDataDirectory)
             let permissionsRemoved = permissions.removeAnswers(ofPersona: $0)
+            let googleAccountRemoved = googleAccounts.removeData(ofPersona: $0)
             icons.removeAll(ofPersona: $0)
             // The store removes the visits on its queue and logs a failure; the Persona's pages show nowhere once it is gone.
             history.clear(persona: $0)
-            return pluginDataRemoved && cookieRecordRemoved && permissionsRemoved
+            return pluginDataRemoved && cookieRecordRemoved && permissionsRemoved && googleAccountRemoved
         }
         let candidates = [registry.defaultKind] + registry.registeredKinds.filter { $0 != registry.defaultKind }
         var primary: (any EngineApplication)?
@@ -293,6 +298,11 @@ final class EngineRuntime {
         pageAssistant.attach(to: self)
         pluginPages.attach(to: self)
         agentNetwork.attach(to: self)
+        // A Persona's Google accounts are read in its own profile; private sessions and the Agents Persona have none to keep.
+        googleAccounts.runtime = { [weak self] personaID, engine in
+            guard let self, personaID != agentOnlyPersonaID, personas.contains(where: { $0.id == personaID }) else { return nil }
+            return runtime(for: engine ?? defaultEngine, in: personaID)
+        }
         hooks.attach(to: self)
         pluginBrowserHost.attach(to: self)
         eventSource.documentDidChange = { tab, address, documentID in
@@ -1049,7 +1059,11 @@ final class EngineRuntime {
         followDownloadSettings(of: context)
         permissionAnswers.follow(context, of: persona.id)
         downloads += context.downloads.items.map { DownloadEntry(item: $0, personaID: persona.id, session: self) }
-        browser.cookiesDidChange = { [weak engines] in engines?.cookieSync.scheduleCopy(from: kind) }
+        let personaID = persona.id
+        browser.cookiesDidChange = { [weak engines, weak self] in
+            engines?.cookieSync.scheduleCopy(from: kind)
+            self?.googleAccounts.cookiesDidChange(in: personaID)
+        }
         // An engine that starts after another in the Persona takes what the running engine changed since the two stores last agreed. This first copy of a launch reads the Persona's record of that agreement, so it also carries what one engine changed while the other was not running (`CookieSync`).
         if let source = engines.runtimes.values.first(where: { $0.kind != kind }) {
             engines.cookieSync.copy(from: source, to: runtime) {}
@@ -1525,6 +1539,8 @@ final class EngineRuntime {
         let pluginScripts = plugins(in: personaID).contributions.pageScripts
         let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab)
         let requested = engine ?? defaultEngine
+        // A new page that Arch opens at a Google service address opens under the Persona's current account; a restored page keeps its own.
+        let url = state == nil && !agentTab ? url.map { googleAccountAddress($0, in: personaID) } : url
         // Without a profile the tab keeps its address in a stand-in, which opens the page once a profile can.
         guard let runtime = runtime(for: requested, in: personaID) else { return UnloadedWebContents(url: url, title: "", engine: requested, state: state) }
         return runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: url ?? Self.newTabURL, restorableState: runtime.kind == requested ? state : nil, pageScripts: pageScripts))
@@ -1557,6 +1573,7 @@ final class EngineRuntime {
     func makeTab(_ webContents: any EngineWebContents, id: UUID, spaceID: UUID?, personaID: UUID, pinned: Bool) -> Tab {
         let tab = Tab(id: id, webContents: webContents, spaceID: spaceID, isPinned: pinned, personaID: personaID)
         if privateRuntimes[personaID] != nil { tab.privateSessionID = personaID }
+        if !tab.isPrivate, personaID != agentOnlyPersonaID { tab.googleAccounts = googleAccounts }
         // A private window's pages leave no record, so their icons are not stored.
         tab.didChangeFavicon = { [weak self, weak tab] in
             guard let self, let tab, !tab.isPrivate, let icon = tab.favicon, let url = tab.url else { return }
@@ -1772,7 +1789,7 @@ final class EngineRuntime {
                self.siteRule(for: url).flatMap(self.siteRuleDestination) == nil,
                PeekPolicy.shouldPeek(from: tab.url, to: url, isPinnedOrFavorite: tab.isPinned || tab.spaceID == nil,
                                      disposition: .newBackgroundTab, isUserInitiatedLink: true, enabled: PeekPolicy.automaticallyPeeks) {
-                return window.showPreview(of: url, engine: tab.preferredEngine, in: tab.personaID)
+                return window.showPreview(of: url, engine: tab.preferredEngine, in: tab.personaID, from: tab.url)
             } else {
                 self.openTab(url: url, in: origin.id, select: false, engine: tab.preferredEngine).isUnread = true
             }
@@ -1815,7 +1832,7 @@ final class EngineRuntime {
                 opened.opener = tab.webContents
                 window.selectTab(opened.id)
             } else {
-                window.showPreview(of: url, engine: tab.preferredEngine, in: tab.personaID)
+                window.showPreview(of: url, engine: tab.preferredEngine, in: tab.personaID, from: tab.url)
             }
         }
         tab.presentPrompt = { [weak self, weak tab] content, completion in

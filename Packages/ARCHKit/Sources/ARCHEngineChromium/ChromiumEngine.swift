@@ -873,21 +873,43 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     fileprivate func showDevTools() { browser?.showDevTools() }
     fileprivate func closeDevTools() { browser?.closeDevTools() }
 
+    /// The address the app last asked to load, until the navigation delegate hears of it (`EngineNavigationAction.isAppLoad`) or a document commits.
+    private var appLoadURL: URL?
+    /// Set when the app moves in the history or reloads, until the navigation delegate hears of the navigation (`EngineNavigationAction.isHistoryNavigation`) or a document commits.
+    private var isHistoryNavigationPending = false
+
     fileprivate func load(_ request: URLRequest) {
         guard let target = request.url else { return }
+        appLoadURL = target.absoluteURL
+        isHistoryNavigationPending = false
         browser?.loadURL(target.absoluteString)
     }
-    fileprivate func reload() { browser?.reload() }
-    fileprivate func reloadWithoutCache() { browser?.reloadIgnoringCache() }
+    fileprivate func reload() {
+        isHistoryNavigationPending = true
+        browser?.reload()
+    }
+    fileprivate func reloadWithoutCache() {
+        isHistoryNavigationPending = true
+        browser?.reloadIgnoringCache()
+    }
     fileprivate func stop() { browser?.stopLoading() }
-    fileprivate func goBack() { browser?.goBack() }
-    fileprivate func goForward() { browser?.goForward() }
+    fileprivate func goBack() {
+        isHistoryNavigationPending = true
+        browser?.goBack()
+    }
+    fileprivate func goForward() {
+        isHistoryNavigationPending = true
+        browser?.goForward()
+    }
     /// The back-forward list, oldest first, and the current page's index, or -1 if empty.
     fileprivate var navigationEntries: (entries: [ARCHCEFNavigationEntry], current: Int) {
         guard let browser else { return ([], -1) }
         return (browser.navigationEntries, browser.currentNavigationEntryIndex)
     }
-    fileprivate func goToNavigationEntry(at index: Int, url: String) { browser?.goToNavigationEntry(at: index, url: url) }
+    fileprivate func goToNavigationEntry(at index: Int, url: String) {
+        isHistoryNavigationPending = true
+        browser?.goToNavigationEntry(at: index, url: url)
+    }
 }
 
 extension ChromiumWebContents: ARCHCEFBrowserDelegate {
@@ -918,6 +940,9 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         uiDelegate?.webContentsDidChangeLoadingState(self)
     }
     public func cefBrowserDidCommitDocument(_ url: String) {
+        // A history navigation served without asking leaves no mark for the next one.
+        appLoadURL = nil
+        isHistoryNavigationPending = false
         pictureInPictureDocumentGeneration += 1
         pictureInPictureGeometry = ChromiumPictureInPictureGeometry()
         pictureInPictureViewport = nil
@@ -976,8 +1001,15 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     /// Every main frame navigation reaches the navigation delegate, and each server redirect again before its request, marked as one, as on the WebKit engine, so that a hop the delegate refuses sends nothing. A frame inside the page loads without asking.
     public func cefBrowserShouldBrowse(toURL url: String, isRedirect: Bool, userGesture: Bool, isLinkActivation: Bool, referrer: ARCHCEFReferrer) -> Bool {
         guard let navigationDelegate, let target = URL(engineString: url) else { return true }
+        // The first request of a navigation says who started it; its redirects keep neither mark.
+        let isAppLoad = !isRedirect && appLoadURL == target.absoluteURL
+        let isHistoryNavigation = !isRedirect && isHistoryNavigationPending
+        if !isRedirect {
+            appLoadURL = nil
+            isHistoryNavigationPending = false
+        }
         let action = EngineNavigationAction(url: target, disposition: .currentTab, isUserInitiated: userGesture,
-                                            isLinkActivation: isLinkActivation, isRedirect: isRedirect)
+                                            isLinkActivation: isLinkActivation, isRedirect: isRedirect, isAppLoad: isAppLoad, isHistoryNavigation: isHistoryNavigation)
         let decision = navigationDelegate.webContents(self, decidePolicyFor: action)
         if decision == .openLinkInNewTab, action.isUserInitiated, action.isLinkActivation, !isRedirect {
             openLink(target, disposition: .newForegroundTab, referrer: referrer, isUserInitiatedLink: true)

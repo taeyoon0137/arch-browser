@@ -7830,6 +7830,166 @@
           }
         }
       }
+    },
+    "Account %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 %lld"
+          }
+        }
+      }
+    },
+    "Signed out" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그아웃됨"
+          }
+        }
+      }
+    },
+    "Sign in again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 로그인 필요"
+          }
+        }
+      }
+    },
+    "Google Account: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 계정: %@"
+          }
+        }
+      }
+    },
+    "Google Account" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 계정"
+          }
+        }
+      }
+    },
+    "Reading accounts…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정을 읽는 중…"
+          }
+        }
+      }
+    },
+    "Arch couldn’t read the account list, so only the numbers your pages used show." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 계정 목록을 읽지 못해 페이지에서 쓴 번호만 표시합니다."
+          }
+        }
+      }
+    },
+    "Google links that name no account open in the checked account." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정을 지정하지 않은 Google 링크는 체크된 계정으로 열립니다."
+          }
+        }
+      }
+    },
+    "Keep the Google account you were using" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용하던 Google 계정 유지"
+          }
+        }
+      }
+    },
+    "Google Accounts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 계정"
+          }
+        }
+      }
+    },
+    "Google links from other sites, other apps, and the address field open in the account each Persona last used, by its number in Google’s account list. Each Persona has its own Google sign-ins." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사이트, 다른 앱, 주소 필드에서 연 Google 링크는 각 Persona가 마지막으로 사용한 계정으로 열립니다. 계정은 Google 계정 목록의 번호로 구분합니다. 각 Persona는 Google 로그인을 따로 가집니다."
+          }
+        }
+      }
+    },
+    "Refresh" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로 고침"
+          }
+        }
+      }
+    },
+    "Accounts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정"
+          }
+        }
+      }
+    },
+    "Not read yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 읽지 않음"
+          }
+        }
+      }
+    },
+    "No Google accounts signed in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인한 Google 계정 없음"
+          }
+        }
+      }
+    },
+    "Current" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

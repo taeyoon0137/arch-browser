@@ -43,6 +43,7 @@ struct WebsitesSection: View {
         let hasAllowedSite = store.answers.values.contains { $0.decisions.values.contains { $0[.notifications] == .allow } }
         Form {
             SiteRulesSection(session: session)
+            GoogleAccountsSettingsSection(session: session)
             if personas.count > 1 {
                 Section {
                     Picker(localized("Persona"), selection: $personaID) {

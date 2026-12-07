@@ -1,0 +1,470 @@
+// Google accounts (`docs/google-accounts.md`): each Persona keeps the Google account it was using, by its index in the Persona's Google sign-in cookies, so that a Google link from outside Google's pages opens under that account rather than the first one. The address pill shows the account on a Google service page and switches it, and Settings ▸ Websites lists each Persona's accounts.
+import ARCHEngine
+import Foundation
+import OSLog
+
+private let googleAccountsLog = Logger(subsystem: "xyz.taeyoon.arch", category: "GoogleAccounts")
+
+/// Reads and writes the account index in Google service addresses.
+///
+/// The forms come from Chromium's own source, which names these addresses for its shortcuts:
+/// - `https://mail.google.com/mail/u/0/…` (`chrome/common/url_constants.h`),
+/// - `https://drive.google.com/drive/u/0/…` (`chrome/browser/ash/file_manager/file_manager_string_util.cc`),
+/// - `https://docs.google.com/{document,spreadsheets,presentation,forms}/u/0/`, `https://calendar.google.com/calendar/u/0/…`, and `https://keep.google.com/u/0/` (`chrome/browser/ui/omnibox/omnibox_pedal_implementations.cc`),
+/// - and the `authuser` parameter, whose 0 is "the default (first) signed-in user in the cookie jar" (`chrome/browser/ui/lens/lens_overlay_query_controller.cc`).
+///
+/// A page of one of these hosts is a service page. Any other host, `accounts.google.com` with its sign-in and consent pages among them, is left alone.
+public enum GoogleAccountAddress {
+    /// A service and the paths under which its addresses take the `/u/N/` segment.
+    struct Service {
+        let host: String
+        /// The paths after which `u/N/` goes, each ending in `/`; `/` for a service whose segment comes first.
+        let prefixes: [String]
+        /// Whether the segment goes only into a prefix's own page, so that a deeper page takes `authuser` instead: Chromium names only these services' start pages.
+        let segmentOnlyAtPrefix: Bool
+    }
+
+    static let services: [Service] = [
+        Service(host: "mail.google.com", prefixes: ["/mail/"], segmentOnlyAtPrefix: false),
+        Service(host: "drive.google.com", prefixes: ["/drive/"], segmentOnlyAtPrefix: false),
+        Service(host: "calendar.google.com", prefixes: ["/calendar/"], segmentOnlyAtPrefix: false),
+        Service(host: "docs.google.com", prefixes: ["/document/", "/spreadsheets/", "/presentation/", "/forms/"], segmentOnlyAtPrefix: true),
+        Service(host: "keep.google.com", prefixes: ["/"], segmentOnlyAtPrefix: true),
+    ]
+
+    /// The highest index Arch reads or writes; Google signs in far fewer accounts at once.
+    static let maximumIndex = 99
+
+    /// Who started a navigation, as far as the account rule cares.
+    public enum Source: Equatable {
+        /// Another site, another app, the address field, a bookmark, a pinned tab, or Arch's own controls.
+        case outside
+        /// A Google page other than the sign-in pages.
+        case google
+        /// Google's sign-in, account chooser, or consent pages at `accounts.google.com`, which pick the account themselves.
+        case accounts
+    }
+
+    /// The service of `url`, an `https` address of one of the services' hosts.
+    static func service(of url: URL) -> Service? {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return nil }
+        return services.first { $0.host == host }
+    }
+
+    /// Whether `url` is a Google service page whose account Arch keeps.
+    public static func isServicePage(_ url: URL?) -> Bool {
+        url.map { service(of: $0) != nil } ?? false
+    }
+
+    /// Whether `host` is Google's: `google.com` or a country domain such as `google.co.kr`, or a host under one.
+    static func isGoogleHost(_ host: String) -> Bool {
+        let labels = host.lowercased().split(separator: ".")
+        guard let google = labels.lastIndex(of: "google") else { return false }
+        let suffix = labels[labels.index(after: google)...]
+        return (1...2).contains(suffix.count) && suffix.allSatisfy { (2...3).contains($0.count) }
+    }
+
+    /// Who started a navigation from the page at `page`: the app's own load counts as outside, whatever the tab showed.
+    public static func source(page: URL?, isAppLoad: Bool) -> Source {
+        guard !isAppLoad, let page, ["http", "https"].contains(page.scheme?.lowercased() ?? ""), let host = page.host?.lowercased(), isGoogleHost(host) else { return .outside }
+        return host == "accounts.google.com" ? .accounts : .google
+    }
+
+    /// The prefix of `service` that the path falls under, with the rest of the path after it and the index of a `u/N/` segment right after it.
+    private static func split(_ path: String, of service: Service) -> (prefix: String, index: Int?, rest: String)? {
+        // `/mail` is the same page as `/mail/`.
+        let path = path.isEmpty ? "/" : path
+        for prefix in service.prefixes {
+            let bare = String(prefix.dropLast())
+            guard path.hasPrefix(prefix) || path == bare || prefix == "/" else { continue }
+            let rest = path == bare ? "" : String(path.dropFirst(prefix.count))
+            let parts = rest.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+            if parts.count >= 2, parts[0] == "u", let index = Int(parts[1]), (0...maximumIndex).contains(index), String(parts[1]) == String(index) {
+                return (prefix, index, parts.count > 2 ? String(parts[2]) : "")
+            }
+            return (prefix, nil, rest)
+        }
+        return nil
+    }
+
+    /// The account index `url` names, in its `/u/N/` segment or its `authuser` parameter, or nil for a service page that names none or another address. An `authuser` that is an email address names no index.
+    public static func explicitIndex(in url: URL) -> Int? {
+        guard let service = service(of: url), let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        if let index = split(components.path, of: service)?.index { return index }
+        guard let value = components.queryItems?.last(where: { $0.name == "authuser" })?.value, let index = Int(value),
+              (0...maximumIndex).contains(index) else { return nil }
+        return index
+    }
+
+    /// `url` under the account `index`: in the `/u/N/` segment where the service's address has one or Chromium names one for it, else in `authuser`. With `servicePage`, the service's start page under that account in place of a deeper `/u/N/` page, since a message or folder of one account is not another's. Nil for an address that is not a service page.
+    public static func address(_ url: URL, index: Int, servicePage: Bool = false) -> URL? {
+        guard let service = service(of: url), (0...maximumIndex).contains(index),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        if let parts = split(components.path, of: service), parts.index != nil || !service.segmentOnlyAtPrefix || parts.rest.isEmpty {
+            components.path = parts.prefix + "u/\(index)/" + (servicePage ? "" : parts.rest)
+            if servicePage {
+                components.queryItems = nil
+                components.fragment = nil
+            } else {
+                let items = (components.queryItems ?? []).filter { $0.name != "authuser" }
+                components.queryItems = items.isEmpty ? nil : items
+            }
+            return components.url
+        }
+        var items = (components.queryItems ?? []).filter { $0.name != "authuser" }
+        items.append(URLQueryItem(name: "authuser", value: String(index)))
+        components.queryItems = items
+        return components.url
+    }
+
+    /// Where a navigation to `url` goes so that it keeps the Persona's account `currentIndex`, or nil when it goes where it asked: an address that names no account goes to `currentIndex`, unless Google's sign-in pages started it, and one that names account 0 does too when it came from outside Google's pages. One that names another account is followed, and the commit then makes it the current one. With account 0 current nothing changes, since an address without an account opens the first one.
+    public static func destination(for url: URL, currentIndex: Int, source: Source) -> URL? {
+        guard currentIndex > 0, source != .accounts, service(of: url) != nil else { return nil }
+        switch explicitIndex(in: url) {
+        case nil: break
+        case .some(0) where source == .outside: break
+        default: return nil
+        }
+        return address(url, index: currentIndex)
+    }
+}
+
+/// One account in a Persona's Google sign-in cookies, as `ListAccounts` lists it.
+public struct GoogleAccount: Equatable, Sendable {
+    /// Its place in the list, which is the index in `/u/N/` and `authuser`.
+    public var index: Int
+    public var email: String
+    /// Whether its session still works: false once it expired or Google wants the password again.
+    public var isValid: Bool
+    /// Whether the account is only remembered in the cookies and is signed out.
+    public var isSignedOut: Bool
+}
+
+/// The response of `https://accounts.google.com/ListAccounts`, read as Chromium reads it.
+///
+/// Chromium asks for `ListAccounts?json=standard&laf=b64bin` (`kListAccountsSuffix` and `GaiaUrls::ListAccountsURLWithSource` in `google_apis/gaia/gaia_urls.cc`), as a POST with the profile's cookies (`GaiaAuthFetcher::StartListAccounts` in `google_apis/gaia/gaia_auth_fetcher.cc`), and reads the body in `gaia::ParseBinaryListAccountsData` (`google_apis/gaia/gaia_auth_util.cc`): Base64 text, decoded forgivingly, of a `ListAccountsResponse` message (`google_apis/gaia/list_accounts_response.proto`) whose field 1 repeats `Account`, with `display_email` = 3, `valid_session` = 9, `obfuscated_id` = 10, `signed_out` = 14, and `is_verified` = 15. Chromium skips an account without an email or an identifier, takes a missing `valid_session` as valid, and keeps the list's order, the first being the primary account. The message carries no display name. The endpoint is not a documented API.
+public enum GoogleAccountList {
+    public static let url = URL(string: "https://accounts.google.com/ListAccounts?json=standard&laf=b64bin")!
+
+    /// The accounts in a response body, or nil when it is not one. Each takes its place in the response's list as its index.
+    public static func parse(_ body: String) -> [GoogleAccount]? {
+        let text = body.filter { !$0.isWhitespace }
+        // An empty body decodes to an empty message, which Chromium's parser reads as no accounts, as Google answers a profile that no account signed in to.
+        if text.isEmpty { return [] }
+        guard let data = decodeBase64(text) else { return nil }
+        var reader = ProtoReader(data)
+        var accounts: [GoogleAccount] = []
+        var position = 0
+        while !reader.isAtEnd {
+            guard let (field, wire) = reader.key() else { return nil }
+            if field == 1, wire == 2 {
+                guard let bytes = reader.lengthDelimited(), let account = parseAccount(bytes, index: position) else { return nil }
+                position += 1
+                if let account { accounts.append(account) }
+            } else if !reader.skip(wire) {
+                return nil
+            }
+        }
+        return accounts
+    }
+
+    /// One `Account`, or `.some(nil)` for one Chromium skips, or nil when the bytes are not one.
+    private static func parseAccount(_ data: Data, index: Int) -> GoogleAccount?? {
+        var reader = ProtoReader(data)
+        var email = "", identifier = ""
+        var valid: Bool?, signedOut: Bool?
+        while !reader.isAtEnd {
+            guard let (field, wire) = reader.key() else { return nil }
+            switch (field, wire) {
+            case (3, 2):
+                guard let bytes = reader.lengthDelimited() else { return nil }
+                email = String(decoding: bytes, as: UTF8.self)
+            case (10, 2):
+                guard let bytes = reader.lengthDelimited() else { return nil }
+                identifier = String(decoding: bytes, as: UTF8.self)
+            case (9, 0):
+                guard let value = reader.varint() else { return nil }
+                valid = value != 0
+            case (14, 0):
+                guard let value = reader.varint() else { return nil }
+                signedOut = value != 0
+            default:
+                if !reader.skip(wire) { return nil }
+            }
+        }
+        guard !email.isEmpty, !identifier.isEmpty else { return .some(nil) }
+        return GoogleAccount(index: index, email: email, isValid: valid ?? true, isSignedOut: signedOut ?? false)
+    }
+
+    /// Base64 as Chromium's forgiving policy reads it: standard or URL-safe letters, with or without padding.
+    static func decodeBase64(_ text: String) -> Data? {
+        var standard = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        standard = standard.trimmingCharacters(in: CharacterSet(charactersIn: "="))
+        let remainder = standard.count % 4
+        if remainder == 1 { return nil }
+        if remainder > 0 { standard += String(repeating: "=", count: 4 - remainder) }
+        return Data(base64Encoded: standard)
+    }
+
+    /// Reads protocol buffer wire format: keys, varints, and length-delimited fields, skipping the rest.
+    struct ProtoReader {
+        private let bytes: [UInt8]
+        private var offset = 0
+
+        init(_ data: Data) { bytes = [UInt8](data) }
+
+        var isAtEnd: Bool { offset >= bytes.count }
+
+        mutating func varint() -> UInt64? {
+            var value: UInt64 = 0
+            var shift: UInt64 = 0
+            while offset < bytes.count, shift < 64 {
+                let byte = bytes[offset]
+                offset += 1
+                value |= UInt64(byte & 0x7F) << shift
+                if byte & 0x80 == 0 { return value }
+                shift += 7
+            }
+            return nil
+        }
+
+        mutating func key() -> (field: UInt64, wire: UInt64)? {
+            guard let key = varint(), key >> 3 > 0 else { return nil }
+            return (key >> 3, key & 7)
+        }
+
+        mutating func lengthDelimited() -> Data? {
+            guard let length = varint(), length <= UInt64(bytes.count - offset) else { return nil }
+            let end = offset + Int(length)
+            defer { offset = end }
+            return Data(bytes[offset..<end])
+        }
+
+        mutating func skip(_ wire: UInt64) -> Bool {
+            switch wire {
+            case 0: return varint() != nil
+            case 1: return advance(8)
+            case 2: return lengthDelimited() != nil
+            case 5: return advance(4)
+            default: return false
+            }
+        }
+
+        private mutating func advance(_ count: Int) -> Bool {
+            guard bytes.count - offset >= count else { return false }
+            offset += count
+            return true
+        }
+    }
+}
+
+/// Each Persona's current Google account and, in memory, its signed-in accounts. The session owns one. The current index of each Persona is kept in `google-accounts.json` in the app's data folder, which no sync carries; the account lists are read again after each launch.
+@MainActor public final class GoogleAccounts: ObservableObject {
+    /// The defaults key of the switch in Settings ▸ Websites. On by default.
+    public static let enabledKey = "GoogleAccounts.keepsAccount"
+
+    /// What Arch knows of a Persona's accounts.
+    public enum ListState: Equatable {
+        case loading
+        case loaded([GoogleAccount])
+        /// The response could not be read: only the indices the Persona's pages showed are known.
+        case unreadable
+    }
+
+    @Published public private(set) var currentIndexes: [UUID: Int] = [:]
+    @Published public private(set) var lists: [UUID: ListState] = [:]
+    /// The indices that the Persona's committed service pages named in this run, which the list shows when the response could not be read.
+    @Published public private(set) var seenIndexes: [UUID: Set<Int>] = [:]
+    /// Personas whose cookies changed since their list was read.
+    private var staleLists: Set<UUID> = []
+    private var readers: [UUID: GoogleAccountListReader] = [:]
+    private let fileURL: URL
+    private let defaults: UserDefaults
+    /// The session's runtime of a Persona for reading its list, set by the session.
+    var runtime: ((UUID, EngineKind?) -> EngineRuntime?)?
+
+    private struct File: Codable {
+        var version = 1
+        var personas: [String: Int]
+    }
+
+    init(directory: URL, defaults: UserDefaults = .standard) {
+        fileURL = directory.appendingPathComponent("google-accounts.json")
+        self.defaults = defaults
+        guard let data = try? Data(contentsOf: fileURL), let file = try? JSONDecoder().decode(File.self, from: data) else { return }
+        for (key, index) in file.personas {
+            if let id = UUID(uuidString: key), (0...GoogleAccountAddress.maximumIndex).contains(index) { currentIndexes[id] = index }
+        }
+    }
+
+    public var isEnabled: Bool {
+        defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+    }
+
+    public func currentIndex(in personaID: UUID) -> Int {
+        currentIndexes[personaID] ?? 0
+    }
+
+    /// Makes `index` the Persona's current account, as a committed page that names it or the user's choice in the switcher does.
+    public func setCurrentIndex(_ index: Int, in personaID: UUID) {
+        guard (0...GoogleAccountAddress.maximumIndex).contains(index) else { return }
+        seenIndexes[personaID, default: []].insert(index)
+        guard currentIndexes[personaID] != index else { return }
+        currentIndexes[personaID] = index
+        save()
+    }
+
+    /// Where a tab's navigation goes to keep the Persona's account (`GoogleAccountAddress.destination(for:currentIndex:source:)`), or nil to let it go where it asked. Only a navigation of the tab's own page asks: a redirect, a move in the history, and a reload go where they lead.
+    func destination(for action: EngineNavigationAction, from page: URL?, in personaID: UUID) -> URL? {
+        guard isEnabled, action.disposition == .currentTab, !action.isRedirect, !action.isHistoryNavigation else { return nil }
+        return GoogleAccountAddress.destination(for: action.url, currentIndex: currentIndex(in: personaID),
+                                                source: GoogleAccountAddress.source(page: page, isAppLoad: action.isAppLoad))
+    }
+
+    /// The address a page that Arch opens at `url` starts at, as a new tab or a preview: from the page whose link it is, or from outside Google's pages without one.
+    func initialAddress(_ url: URL, in personaID: UUID, from sourcePage: URL? = nil) -> URL {
+        guard isEnabled else { return url }
+        return GoogleAccountAddress.destination(for: url, currentIndex: currentIndex(in: personaID),
+                                                source: GoogleAccountAddress.source(page: sourcePage, isAppLoad: false)) ?? url
+    }
+
+    /// A service page that names its account makes it the Persona's current one. A stale list is read again.
+    func didCommit(_ url: URL, in personaID: UUID, engine: EngineKind) {
+        guard isEnabled, let index = GoogleAccountAddress.explicitIndex(in: url) else { return }
+        setCurrentIndex(index, in: personaID)
+        if staleLists.contains(personaID) { refresh(personaID, engine: engine) }
+    }
+
+    /// The Persona's cookies changed, which can sign an account in or out: its list is read again when next needed.
+    func cookiesDidChange(in personaID: UUID) {
+        guard lists[personaID] != nil else { return }
+        staleLists.insert(personaID)
+    }
+
+    /// Reads the Persona's accounts again through its own profile, in `engine` or the default one.
+    public func refresh(_ personaID: UUID, engine: EngineKind? = nil) {
+        guard readers[personaID] == nil, let runtime = runtime?(personaID, engine) else { return }
+        staleLists.remove(personaID)
+        if case .loaded = lists[personaID] {} else { lists[personaID] = .loading }
+        let reader = GoogleAccountListReader(runtime: runtime) { [weak self] accounts in
+            guard let self else { return }
+            readers[personaID] = nil
+            if let accounts {
+                lists[personaID] = .loaded(accounts)
+            } else {
+                googleAccountsLog.notice("ListAccounts could not be read for a Persona")
+                lists[personaID] = .unreadable
+            }
+        }
+        readers[personaID] = reader
+        reader.start()
+    }
+
+    /// Forgets a deleted Persona's current account. Returns whether the file no longer holds it.
+    func removeData(ofPersona id: UUID) -> Bool {
+        lists[id] = nil
+        seenIndexes[id] = nil
+        guard currentIndexes.removeValue(forKey: id) != nil else { return true }
+        return save()
+    }
+
+    @discardableResult private func save() -> Bool {
+        let file = File(personas: Dictionary(uniqueKeysWithValues: currentIndexes.map { ($0.key.uuidString, $0.value) }))
+        do {
+            try JSONEncoder().encode(file).write(to: fileURL, options: .atomic)
+            return true
+        } catch {
+            googleAccountsLog.error("Could not save google-accounts.json: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+}
+
+/// Reads one Persona's `ListAccounts` in a page of the Persona's own profile that no tab shows, so that the request carries the profile's cookies without Arch reading them. The page opens the address, then sends from its own document the POST that Chromium sends; the POST's body, or else the page's own text, is the response. The page downloads nothing, follows no address off `accounts.google.com`, and closes once it answers or after 15 seconds.
+@MainActor final class GoogleAccountListReader: @preconcurrency EngineWebContentsUIDelegate, @preconcurrency EngineWebContentsNavigationDelegate, @preconcurrency EnginePageScriptDelegate {
+    static let world = "ARCH.googleAccounts"
+    private static let script = """
+    (channel) => {
+      const body = document.body ? document.body.innerText : "";
+      fetch(location.href, { method: "POST", body: " ", credentials: "include", headers: { "Content-Type": "application/x-www-form-urlencoded" } })
+        .then((response) => response.ok ? response.text() : null)
+        .catch(() => null)
+        .then((posted) => channel.send({ posted, body }));
+      return null;
+    }
+    """
+
+    private let runtime: EngineRuntime
+    private var webContents: (any EngineWebContents)?
+    private var completion: (([GoogleAccount]?) -> Void)?
+    private var hasAsked = false
+
+    init(runtime: EngineRuntime, completion: @escaping ([GoogleAccount]?) -> Void) {
+        self.runtime = runtime
+        self.completion = completion
+    }
+
+    func start() {
+        let page = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: GoogleAccountList.url))
+        page.uiDelegate = self
+        page.navigationDelegate = self
+        page.pageScriptDelegate = self
+        webContents = page
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.finish(nil) }
+    }
+
+    private func finish(_ accounts: [GoogleAccount]?) {
+        guard let completion else { return }
+        self.completion = nil
+        if let page = webContents {
+            page.uiDelegate = nil
+            page.navigationDelegate = nil
+            page.pageScriptDelegate = nil
+            runtime.browser.closeWebContents(page)
+        }
+        webContents = nil
+        completion(accounts)
+    }
+
+    func webContents(_ webContents: any EngineWebContents, decidePolicyFor action: EngineNavigationAction) -> EngineNavigationPolicy {
+        action.disposition == .currentTab && action.url.host?.lowercased() == "accounts.google.com" && action.url.scheme == "https" ? .allow : .cancel
+    }
+
+    func webContentsDidFinishLoadingDocument(_ webContents: any EngineWebContents) {
+        guard webContents === self.webContents, !hasAsked else { return }
+        hasAsked = true
+        webContents.executeJavaScript(Self.script, inWorld: Self.world) { [weak self] result in
+            if case .failure = result { self?.finish(nil) }
+        }
+    }
+
+    func webContents(_ webContents: any EngineWebContents, shouldDownload url: URL, hasPage: Bool) -> Bool { false }
+
+    func webContents(_ webContents: any EngineWebContents, didReceive message: EnginePageScriptMessage, reply: @escaping (String?) -> Void) {
+        reply(nil)
+        guard webContents === self.webContents, message.world == Self.world, message.isMainFrame,
+              let data = message.json.data(using: .utf8),
+              let answer = try? JSONDecoder().decode([String: String?].self, from: data) else { return }
+        let bodies = [answer["posted"] ?? nil, answer["body"] ?? nil].compactMap { $0 }
+        finish(bodies.lazy.compactMap(GoogleAccountList.parse).first)
+    }
+
+    func webContentsProcessDidTerminate(_ webContents: any EngineWebContents) {
+        finish(nil)
+    }
+}
+
+extension BrowserSession {
+    /// `url` under the Persona's current Google account, for a page Arch opens from outside Google's pages; any other address, or one in a private session or the Agents Persona, stays as it is.
+    func googleAccountAddress(_ url: URL, in personaID: Persona.ID, from sourcePage: URL? = nil) -> URL {
+        guard personaID != agentOnlyPersonaID, personas.contains(where: { $0.id == personaID }) else { return url }
+        return googleAccounts.initialAddress(url, in: personaID, from: sourcePage)
+    }
+
+    /// Reopens the tab's Google service page under the account `index` and makes it the Persona's current one: a `/u/N/` page goes to the service's start page for that account, a page with `authuser` keeps its address.
+    public func switchGoogleAccount(of tab: Tab, to index: Int) {
+        guard !tab.isPrivate, let url = tab.url, let address = GoogleAccountAddress.address(url, index: index, servicePage: true) else { return }
+        googleAccounts.setCurrentIndex(index, in: tab.personaID)
+        tab.webContents.navigationController.load(URLRequest(url: address))
+    }
+}

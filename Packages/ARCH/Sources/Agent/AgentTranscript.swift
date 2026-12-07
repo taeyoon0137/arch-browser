@@ -124,10 +124,10 @@ struct AgentTranscript: Equatable {
         }
     }
 
-    /// Joins streamed thinking text to the current thinking item.
+    /// Joins streamed thinking text to the current thinking item. Empty text begins a thinking item when none is growing, since a provider can report that it thought without sharing the text, which the panel then says.
     mutating func thinkingText(_ text: String) {
-        guard !text.isEmpty else { return }
         if growing == .thinking, case .thinking(let earlier)? = items.last?.kind {
+            guard !text.isEmpty else { return }
             items[items.count - 1].kind = .thinking(earlier + text)
         } else {
             append(.thinking(text))
