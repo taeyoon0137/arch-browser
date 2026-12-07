@@ -129,11 +129,11 @@ struct GoogleAccountTabLayer: View {
                 Color.clear
                     .modifier(PromptSurface(shape: Capsule(), lift: 0.5))
                     .opacity(isGrown ? 1 : 0)
-                // The label fades in once the capsule has room for it, and out first as it shrinks, clipped to the capsule all the while.
+                // The label fades in once the capsule has nearly reached its size, so no part of it shows cut off at the capsule's ends, and leaves at once as it shrinks, before the capsule narrows past it, clipped to the capsule all the while.
                 label
                     .frame(width: labelWidth, height: Self.tabHeight)
                     .opacity(isGrown ? 1 : 0)
-                    .animation(reduceMotion ? nil : isGrown ? PromptMotion.arrival(reduceMotion: false).delay(0.1) : .easeIn(duration: 0.08), value: isGrown)
+                    .animation(reduceMotion ? nil : isGrown ? .easeOut(duration: 0.15).delay(0.25) : nil, value: isGrown)
                     .frame(width: width, height: height)
                     .clipShape(Capsule())
             }
