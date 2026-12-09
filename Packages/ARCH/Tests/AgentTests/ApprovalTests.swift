@@ -1188,6 +1188,9 @@ import Testing
         #expect(AgentQuestionKeys.field(returnWith: [.shift, .capsLock]) == .newline)
         #expect(AgentQuestionKeys.field(returnWith: [.option]) == .pass)
         #expect(AgentQuestionKeys.field(returnWith: [.command, .shift]) == .pass)
+        // Command-Return answers at once, as in the message field.
+        #expect(AgentQuestionKeys.field(returnWith: [.command]) == .sendNow)
+        #expect(AgentQuestionKeys.field(returnWith: [.command, .capsLock]) == .sendNow)
         #expect(AgentQuestionKeys.choiceAccepts([]) && AgentQuestionKeys.choiceAccepts([.numericPad, .function]) && AgentQuestionKeys.choiceAccepts([.capsLock]))
         #expect(!AgentQuestionKeys.choiceAccepts([.shift]) && !AgentQuestionKeys.choiceAccepts([.command]))
 
@@ -1263,6 +1266,11 @@ import Testing
         #expect(!AgentMentionReturn.onlyCommits(listOpen: true, listOpenAtKeyDown: true))
         #expect(!AgentMentionReturn.onlyCommits(listOpen: false, listOpenAtKeyDown: false))
         #expect(!AgentMentionReturn.onlyCommits(listOpen: false, listOpenAtKeyDown: true))
+        // A Return that went down while an input method composed only ends the composition; Command-Return still sends.
+        #expect(AgentMentionReturn.onlyCommits(composing: true, modifiers: []))
+        #expect(AgentMentionReturn.onlyCommits(composing: true, modifiers: [.shift]))
+        #expect(!AgentMentionReturn.onlyCommits(composing: true, modifiers: [.command]))
+        #expect(!AgentMentionReturn.onlyCommits(composing: false, modifiers: []))
         let field = AgentMentionTextView()
         var open = false
         field.isListOpen = { open }
@@ -1273,5 +1281,9 @@ import Testing
         open = true
         field.keyDown(with: key)
         #expect(field.listOpenAtKeyDown)
+        #expect(!field.composedAtKeyDown)
+        field.setMarkedText("\u{314E}", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        field.keyDown(with: key)
+        #expect(field.composedAtKeyDown)
     }
 }

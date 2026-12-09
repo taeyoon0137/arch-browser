@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ watches: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 감시 중: %2$@"
+          }
+        }
+      }
+    },
     "A blocked site can open windows only when you click or press a key." : {
       "localizations" : {
         "ko" : {
@@ -6001,6 +6011,16 @@
         }
       }
     },
+    "Watched by an agent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 감시 중"
+          }
+        }
+      }
+    },
     "Website Permission" : {
       "localizations" : {
         "ko" : {
@@ -8047,6 +8067,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트 열기"
+          }
+        }
+      }
+    },
+    "Find content related to “%@” on this page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 ‘%@’ 관련 내용을 찾아 줘."
+          }
+        }
+      }
+    },
+    "Ask an agent to find “%@” on this page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게 이 페이지에서 ‘%@’ 찾기 요청"
+          }
+        }
+      }
+    },
+    "Ask Agent to Find" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게 찾기"
           }
         }
       }

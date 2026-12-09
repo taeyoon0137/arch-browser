@@ -1,4 +1,4 @@
-// The Settings window uses a system-style toolbar for General, Sync, Site Search, Sidebar, Appearance, Shortcuts, Websites, Plugins, and AI.
+// The Settings window uses a system-style toolbar for About Arch, General, Sync, Site Search, Sidebar, Appearance, Shortcuts, Websites, Plugins, and AI.
 // Site Search saves shortcuts in its own file. Websites saves to `permissions.json`.
 // Plugins saves to each Persona's plugin files and the Keychain. AI saves to its own files and the Keychain. Other sections use `UserDefaults`.
 import Agent
@@ -58,6 +58,8 @@ public final class PreferencesWindowController: NSWindowController {
     public static var hooks: HookRegistry?
     /// The updater's controls, which Settings ▸ General shows. The app shell sets them at launch, before Settings first opens, when it has an updater; without them the section leaves updates out.
     public static var updates: AppUpdateControls?
+    /// Help ▸ Welcome to Arch, which Settings ▸ About Arch offers again. The app shell sets it at launch, before Settings first opens; without it the button is left out.
+    public static var showOnboarding: (() -> Void)?
 
     /// Sign In for a Claude Code or Codex provider outside Settings, as from the agent panel: the built-in terminal with the tool's sign-in typed, as the provider's editor types it.
     @MainActor public static func signInToAgentTool(_ providerID: AIProviderID) {
@@ -71,6 +73,8 @@ public final class PreferencesWindowController: NSWindowController {
     }
 
     private let aiNavigation: AISettingsView.Navigation
+    /// Settings ▸ About Arch, the first section, which the app menu's About Arch opens.
+    private let aboutSection: NSTabViewItem
     /// Settings ▸ AI, where the errors of AI features about models, keys, and limits send the user.
     private let aiSection: NSTabViewItem
     /// Settings ▸ Plugins, while the app shell has set `session`.
@@ -82,6 +86,8 @@ public final class PreferencesWindowController: NSWindowController {
         let sections = NSTabViewController()
         sections.tabStyle = .toolbar
         let session = Self.session
+        aboutSection = Self.section(localized("About Arch"), symbol: "info.circle", AboutSection(updates: Self.updates, showOnboarding: Self.showOnboarding))
+        sections.addTabViewItem(aboutSection)
         sections.addTabViewItem(Self.section(localized("General"), symbol: "gearshape", GeneralSection(updates: Self.updates)))
         if let sync = Self.syncController {
             sections.addTabViewItem(Self.section(localized("Sync"), symbol: "icloud", SyncSection(controller: sync)))
@@ -107,6 +113,8 @@ public final class PreferencesWindowController: NSWindowController {
         aiNavigation = navigation
         aiSection = Self.section(localized("AI"), symbol: "sparkles", AISettingsView(agents: Self.agents, hooks: Self.hooks, navigation: navigation))
         sections.addTabViewItem(aiSection)
+        // Settings… opens on General, as before About Arch came first; About Arch opens its own section.
+        sections.selectedTabViewItemIndex = 1
         let window = NSWindow(contentViewController: sections)
         window.styleMask = [.titled, .closable]
         window.toolbarStyle = .preference
@@ -140,6 +148,12 @@ public final class PreferencesWindowController: NSWindowController {
         if !window.isVisible { window.center() }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Brings the Settings window to the front on About Arch, for the app menu's About Arch.
+    public func showAbout() {
+        aboutSection.tabView?.selectTabViewItem(aboutSection)
+        show()
     }
 
     /// Brings the Settings window to the front on the AI section. The tab view controller follows its tab view's selection.

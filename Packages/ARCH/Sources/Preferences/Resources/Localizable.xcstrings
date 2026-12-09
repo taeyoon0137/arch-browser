@@ -671,6 +671,16 @@
         }
       }
     },
+    "About Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에 관하여"
+          }
+        }
+      }
+    },
     "Add Instructions for Pages…" : {
       "localizations" : {
         "ko" : {
@@ -1771,6 +1781,16 @@
         }
       }
     },
+    "Build" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빌드"
+          }
+        }
+      }
+    },
     "By Feature" : {
       "localizations" : {
         "ko" : {
@@ -2141,6 +2161,16 @@
         }
       }
     },
+    "Chromium engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 엔진"
+          }
+        }
+      }
+    },
     "Claude Code (Claude Subscription)…" : {
       "localizations" : {
         "ko" : {
@@ -2217,6 +2247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "명령줄 도구"
+          }
+        }
+      }
+    },
+    "Commit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커밋"
           }
         }
       }
@@ -2827,6 +2867,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "파일"
+          }
+        }
+      }
+    },
+    "First opened is when Arch made its data folder on this Mac. This copy installed is when this copy of Arch was added to its folder, which an update moves." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음 연 날은 Arch가 이 Mac에 데이터 폴더를 만든 날입니다. 이 사본을 설치한 날은 지금의 Arch 사본이 폴더에 추가된 날이며, 업데이트하면 바뀝니다."
+          }
+        }
+      }
+    },
+    "First opened on this Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 처음 연 날"
           }
         }
       }
@@ -5071,6 +5131,16 @@
         }
       }
     },
+    "Play sound effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "효과음 재생"
+          }
+        }
+      }
+    },
     "Plugins" : {
       "localizations" : {
         "ko" : {
@@ -6021,6 +6091,16 @@
         }
       }
     },
+    "Show Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 보기"
+          }
+        }
+      }
+    },
     "Show Content" : {
       "localizations" : {
         "ko" : {
@@ -6257,6 +6337,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작은 윈도우의 탭"
+          }
+        }
+      }
+    },
+    "Source code" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소스 코드"
           }
         }
       }
@@ -6771,6 +6861,16 @@
         }
       }
     },
+    "This copy installed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사본을 설치한 날"
+          }
+        }
+      }
+    },
     "This Month" : {
       "localizations" : {
         "ko" : {
@@ -7241,6 +7341,16 @@
         }
       }
     },
+    "Version %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %@"
+          }
+        }
+      }
+    },
     "Version %@ %@. %@" : {
       "localizations" : {
         "ko" : {
@@ -7321,12 +7431,32 @@
         }
       }
     },
+    "WebKit engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 엔진"
+          }
+        }
+      }
+    },
     "Websites" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "웹사이트"
+          }
+        }
+      }
+    },
+    "Welcome to Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에 오신 것을 환영합니다"
           }
         }
       }

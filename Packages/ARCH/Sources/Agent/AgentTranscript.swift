@@ -81,6 +81,8 @@ struct AgentTranscript: Equatable {
     private var turnUsage: AIUsage?
     private var turnPages: [AgentReadPage] = []
     private var turnStartIndex = 0
+    /// Where the turn before the running one began.
+    private var previousTurnStartIndex = 0
     private var growing: Growing?
 
     /// The kind of the last item while streamed text still grows it.
@@ -104,8 +106,19 @@ struct AgentTranscript: Equatable {
         }
     }
 
+    /// Puts an item of a turn that already ended at the end of that turn, before its footer: the turn before the running one when `afterNewerTurn`, otherwise the last turn. A turn that failed has no footer, so the item goes after its last item. The item that grows streamed text stays the same.
+    mutating func appendLate(_ kind: AgentTranscriptItem.Kind, afterNewerTurn: Bool) {
+        let range = afterNewerTurn ? previousTurnStartIndex..<turnStartIndex : turnStartIndex..<items.count
+        guard afterNewerTurn || !range.isEmpty else { return append(kind) }
+        let index = items[range].lastIndex(where: { if case .turnFooter = $0.kind { return true } else { return false } }) ?? range.upperBound
+        guard index < items.count else { return append(kind) }
+        items.insert(AgentTranscriptItem(kind), at: index)
+        if index < turnStartIndex { turnStartIndex += 1 }
+    }
+
     /// Resets per-turn state and appends the user's message unless retrying.
     mutating func beginTurn(_ text: String, isRetry: Bool, notice: String? = nil) {
+        previousTurnStartIndex = turnStartIndex
         turnStartIndex = items.count
         retryableErrorID = nil
         turnUsage = nil
@@ -162,6 +175,14 @@ struct AgentTranscript: Equatable {
         }
         turnPages = []
         turnUsage = nil
+    }
+
+    /// The name of the current turn's latest stage, as the panel heads its steps, or nil before the agent names one.
+    var currentStageTitle: String? {
+        for item in items[min(turnStartIndex, items.count)...].reversed() {
+            if case .step(let step) = item.kind, step.isStage { return step.sentence }
+        }
+        return nil
     }
 
     /// The last thing the user wrote, for Retry.

@@ -65,7 +65,7 @@ extension AgentService {
         guard let tab, let url = tab.url, dependencies.suggestsTasks(url), let client = dependencies.titleClient else { return nil }
         let key = url.absoluteString
         if let kept = suggestionCache[key] { return kept }
-        let language = Locale(identifier: "en").localizedString(forIdentifier: AppLocale.language) ?? "English"
+        let language = AppLocale.languageName
         let address = AgentAddress.reduced(url).absoluteString
         let request = AIRequest(feature: .agent, instructions: AgentTaskSuggestions.instructions(language: language),
                                 messages: [AIMessage(role: .user, parts: [.text("Title: \(tab.title)\nAddress: \(address)")])],

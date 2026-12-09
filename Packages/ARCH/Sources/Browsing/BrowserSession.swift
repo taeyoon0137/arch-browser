@@ -274,6 +274,7 @@ final class EngineRuntime {
         closedTabs = snapshot.closedTabs ?? []
         downloadNotifier.showWaitingAgent = { [weak self] owner in self?.showWaitingAgent(owner) }
         downloadNotifier.showEndedAgent = { [weak self] owner in self?.showEndedAgent(owner) }
+        downloadNotifier.replyToAgent = { [weak self] reply in self?.takeAgentReply(reply) }
         WebNotificationSenders.install(for: self)
         start(primary)
         nativeMessagingHosts.gateWidens = { [weak self] in await self?.takeGatedVersionsOutOfChromium() }
@@ -566,6 +567,16 @@ final class EngineRuntime {
             ?? windows.first { !$0.isPrivate } ?? sidebarTarget()
         window.openAgentConversation(ownerID)
         window.nsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// A reply typed in an agent notice goes to its session without bringing Arch forward; one that could not go waits in the conversation's message field, which then opens as at a click on the notice.
+    func takeAgentReply(_ reply: AgentAttention.Reply) {
+        guard let agents else { return }
+        Task { @MainActor [weak self] in
+            guard await !agents.takeNotificationReply(reply), agents.session(withID: reply.ownerID) != nil else { return }
+            NSApp.activate()
+            self?.showEndedAgent(reply.ownerID)
+        }
     }
 
     func showWaitingAgent(_ ownerID: UUID) {

@@ -427,29 +427,38 @@ struct AgentDisclosureLine<Label: View, Accessories: View, Details: View>: View 
 /// What the agent thought, as one quiet line, "Thinking" with its first line, that opens to the whole text, which the user can select. A provider that reports thinking without its text gets a plain line that says so.
 struct AgentThinkingLine: View {
     let text: String
+    /// Whether the thinking may still be arriving: the transcript's newest item while the turn runs. Until it ends, a line with no text yet says only Thinking, not that the provider shared none.
+    var isOngoing = false
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var preview: String {
         trimmed.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
     }
-    private var note: String { trimmed.isEmpty ? localized("The provider did not share its thinking") : preview }
+    private var note: String { trimmed.isEmpty ? (isOngoing ? "" : localized("The provider did not share its thinking")) : preview }
 
     var body: some View {
-        AgentDisclosureLine(title: localized("Thinking") + ", " + note, canOpen: !trimmed.isEmpty) {
+        AgentDisclosureLine(title: note.isEmpty ? localized("Thinking") : localized("Thinking") + ", " + note, canOpen: !trimmed.isEmpty) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "brain")
                     .frame(width: 16)
                     .accessibilityHidden(true)
-                Text(localized("Thinking"))
-                    .layoutPriority(1)
-                // A first line of thinking stays on one line, since the line opens to all of it; the note that the provider shared none wraps, since nothing opens to it.
-                Text(verbatim: "\u{00B7} " + note)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(trimmed.isEmpty ? nil : 1)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: trimmed.isEmpty)
+                if trimmed.isEmpty {
+                    // The note that the provider shared none is one sentence with Thinking, so a long one wraps under Thinking rather than in a column of its own.
+                    (Text(localized("Thinking")) + Text(verbatim: note.isEmpty ? "" : " \u{00B7} " + note).foregroundStyle(.tertiary))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(localized("Thinking"))
+                        .layoutPriority(1)
+                    // A first line of thinking stays on one line, since the line opens to all of it.
+                    Text(verbatim: "\u{00B7} " + note)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
             .foregroundStyle(.secondary)
+            // The line takes the row's width before the space after it does.
+            .layoutPriority(1)
         } accessories: {
             EmptyView()
         } details: {

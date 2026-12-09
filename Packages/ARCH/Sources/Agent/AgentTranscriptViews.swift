@@ -250,7 +250,7 @@ struct AgentStageGroup: View {
                     AgentMarkdownText(text: text, inline: formatReply, isSecondary: true)
                         .foregroundStyle(.secondary)
                 case .thinking(let text):
-                    AgentThinkingLine(text: text)
+                    AgentThinkingLine(text: text, isOngoing: isCurrent && item.id == items.last?.id)
                 case .notice(let text):
                     Text(text)
                         .foregroundStyle(.tertiary)

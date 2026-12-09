@@ -1,0 +1,25 @@
+// Sound effects: short macOS system sounds for moments the user should notice (docs/features.md, row 42).
+// Arch ships no audio files of its own. Settings ▸ General turns them off, and so does the system's "Play user interface sound effects".
+import AppKit
+
+public enum SoundEffects {
+    /// Settings ▸ General ▸ Play sound effects.
+    public static let defaultsKey = "ARCHSoundEffects"
+    /// On, since the sounds play only for moments the user does not see (`AgentSounds`) and the system's setting turns them off as it does other apps' interface sounds.
+    public static let enabledByDefault = true
+    /// System Settings' "Play user interface sound effects", which the global domain keeps; an absent key leaves it on.
+    static let systemInterfaceSoundsKey = "com.apple.sound.uiaudio.enabled"
+
+    /// Whether both Arch's setting and the system's interface sounds are on. `UserDefaults.standard` reads the global domain too.
+    public static func areEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        guard (defaults.object(forKey: defaultsKey) as? NSNumber)?.boolValue ?? enabledByDefault else { return false }
+        return (defaults.object(forKey: systemInterfaceSoundsKey) as? NSNumber)?.boolValue ?? true
+    }
+
+    /// Plays a system sound by name at `volume`, from 0 to 1, when sound effects are on. A copy lets the same sound play again before the last one ends.
+    @MainActor public static func play(_ name: NSSound.Name, volume: Float) {
+        guard areEnabled(), let sound = NSSound(named: name)?.copy() as? NSSound else { return }
+        sound.volume = volume
+        sound.play()
+    }
+}

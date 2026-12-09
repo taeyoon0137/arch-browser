@@ -1,5 +1,6 @@
 // A sidebar tab row holds its icon, inline name field, hover buttons, badges, shortcut numbers while Command is held, and the new-tab row.
-// Hover actions close, unload or delete a pinned tab, or return a pinned tab to its saved page. The inline field renames a tab or folder.
+// Hover actions close, unload or delete a pinned tab, or return a pinned tab to its saved page. The inline field renames a tab or folder. An eye marks a tab an agent session watches.
+import Agent
 import AI
 import AppKit
 import ARCHPrivateAPI
@@ -10,14 +11,13 @@ import SwiftUI
 enum TabRowHoverButton: Hashable {
     case goBackToSavedPage, close, unload, delete
 
-    /// A tab off its saved site first gets a back button (bookmark rule 3). A regular tab then gets its close button; a pinned tab an unload button while it has its page (bookmark rule 4), and always a delete button.
+    /// A tab off its saved site first gets a back button (bookmark rule 3). A regular tab then gets its close button. A pinned tab gets one button in the same place: an unload button while it has its page (bookmark rule 4), and a delete button once it has none, so deleting it takes a second click after the unload.
     static func buttons(isPinned: Bool, isLoaded: Bool, isOffSavedSite: Bool) -> [TabRowHoverButton] {
         var buttons: [TabRowHoverButton] = isOffSavedSite ? [.goBackToSavedPage] : []
         if !isPinned {
             buttons.append(.close)
         } else {
-            if isLoaded { buttons.append(.unload) }
-            buttons.append(.delete)
+            buttons.append(isLoaded ? .unload : .delete)
         }
         return buttons
     }
@@ -37,8 +37,11 @@ struct TabRowView: View {
     @Environment(\.isDraggingTab) private var isDraggingTab
     @State private var isHovering = false
     @State private var audioButtonFrame = CGRect.zero
+    @State private var watchButtonFrame = CGRect.zero
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
+    /// The row truncates long titles, so the tooltip has the whole title and the address.
+    private var rowHelp: String { ([tab.shownTitle] + [tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n") }
     /// A tab without its page, as one restored from the last session or unloaded since (bookmark rules 4 and 5), gets it again only when a window shows it, and its icon and title are dimmed until then, so the sidebar shows which tabs have pages.
     /// A tab that another window shows, as after it took this window's selected tab (open decision 5), looks like any other tab, and a click takes the page back here.
     private var isDimmed: Bool { !tab.isLoaded && !isSelected }
@@ -57,6 +60,7 @@ struct TabRowView: View {
             TabIconView(tab: tab)
                 .frame(width: 18, height: 18)
                 .opacity(isDimmed ? SidebarDimming.unopened : 1)
+                .help(rowHelp)
             if tab.isAudible || tab.isAudioMuted {
                 TabRowButton(symbol: tab.isAudioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                              label: tab.isAudioMuted ? localized("Unmute Tab") : localized("Mute Tab"),
@@ -78,11 +82,16 @@ struct TabRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .opacity(isDimmed ? SidebarDimming.unopened : 1)
+                    .help(rowHelp)
             }
             // The tab waits for the user's answer to a prompt, shown or not. It follows the title, so the close button's slot does not move it.
             TabPromptIndicator(prompts: session.prompts, tabID: tab.id)
+            // An agent session watches the tab; the eye follows the title, as the prompt mark does, and opens the session's panel, whose watch strip lists the watch.
+            if let agents = session.agents {
+                TabWatchIndicator(agents: agents, tabID: tab.id, frame: $watchButtonFrame) { windowModel.showAgentSession($0) }
+            }
             Spacer(minLength: 0)
-            // Show the close button under the pointer, after a back button while a pinned tab is off its saved site (bookmark rule 3). A pinned tab's row shows an unload button while it has its page (bookmark rule 4), then a delete button, which ⌘Z undoes (`TabRowHoverButton`). Otherwise, holding Command shows the row's ⌘-number shortcut in its place, and an unread tab shows a dot there.
+            // Show the close button under the pointer, after a back button while a pinned tab is off its saved site (bookmark rule 3). A pinned tab's row shows an unload button in its place while it has its page (bookmark rule 4), and a delete button once it has none, which ⌘Z undoes (`TabRowHoverButton`). The symbol changes in place without a fade. Otherwise, holding Command shows the row's ⌘-number shortcut in its place, and an unread tab shows a dot there.
             if showsHover {
                 HStack(spacing: 2) {
                     ForEach(TabRowHoverButton.buttons(isPinned: tab.isPinned, isLoaded: tab.isLoaded, isOffSavedSite: tab.isOffSavedSite && tab.savedPage != nil), id: \.self) { button in
@@ -98,6 +107,8 @@ struct TabRowView: View {
                             TabRowButton(symbol: "xmark", label: localized("Delete Tab"), help: localized("Delete Tab")) { session.requestDeleteTab(tab) }
                         }
                     }
+                    // The unload button turns into the delete button at once, while the row's dimming animates.
+                    .transition(.identity)
                 }
             } else if commandKey.showsShortcuts, let number = windowModel.shortcutNumber(for: tab) {
                 TabShortcutBadge(number: number)
@@ -131,14 +142,14 @@ struct TabRowView: View {
             }
         }
         .contentShape(Rectangle())
-        // The row truncates long titles, so the tooltip has the whole title and the address.
-        .help(([tab.shownTitle] + [tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n"))
+        // The row's tooltip sits behind its content and on the icon and title, so the eye and the buttons keep their own tooltips.
+        .background { Color.clear.help(rowHelp) }
         .onTapGesture(coordinateSpace: .named(BrowserWindowView.coordinateSpace)) { location in
-            if !audioButtonFrame.contains(location) { windowModel.selectTab(tab.id) }
+            if !audioButtonFrame.contains(location) && !watchButtonFrame.contains(location) { windowModel.selectTab(tab.id) }
         }
         // The first click selects the tab at once; the second starts renaming it.
         .simultaneousGesture(SpatialTapGesture(count: 2, coordinateSpace: .named(BrowserWindowView.coordinateSpace)).onEnded { value in
-            if !audioButtonFrame.contains(value.location) { windowModel.renamingTabID = tab.id }
+            if !audioButtonFrame.contains(value.location) && !watchButtonFrame.contains(value.location) { windowModel.renamingTabID = tab.id }
         })
         .onPreferenceChange(TabAudioButtonFramesKey.self) { audioButtonFrame = $0[tab.id] ?? .zero }
         .onHover { isHovering = $0 }
@@ -297,6 +308,38 @@ struct TabShortcutBadge: View {
             .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Color.primary.opacity(0.08)))
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
+    }
+}
+
+/// The watched tab's eye: one session's watch or several, named in the tooltip with what each waits for. A click shows the first session's panel, whose watch strip lists its watches. Its measured hit area, like the audio control's, does not select the tab.
+struct TabWatchIndicator: View {
+    @ObservedObject var agents: AgentService
+    let tabID: UUID
+    @Binding var frame: CGRect
+    let showSession: (UUID) -> Void
+
+    var body: some View {
+        let marks = agents.watchMarks(onTab: tabID)
+        if let first = marks.first {
+            let help = marks.map { localized("\(Self.title(of: $0)) watches: \($0.condition)") }.joined(separator: "\n")
+            Button { showSession(first.sessionID) } label: {
+                Image(systemName: "eye")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(help)
+            .accessibilityLabel(localized("Watched by an agent"))
+            .accessibilityHint(help)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BrowserWindowView.coordinateSpace)) } action: { frame = $0 }
+            .onDisappear { frame = .zero }
+        }
+    }
+
+    private static func title(of mark: AgentTabWatchMark) -> String {
+        mark.sessionTitle.isEmpty ? localized("Agent") : mark.sessionTitle
     }
 }
 

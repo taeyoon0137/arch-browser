@@ -294,10 +294,11 @@ private struct AgentMentionEditor: NSViewRepresentable {
             guard !isReplacing else { return }
             refresh(publishText: false)
         }
-        /// A line break that an input method sends as it commits its text with Return goes where a typed Return goes (`handle(_:)`), so it never stays at the end of the message: the commit and that Return's action happen at once. When the commit itself opened the "@" or "/" list, which was closed as the key went down, the Return only commits and leaves the list in view, choosing and sending nothing (`AgentMentionReturn`).
+        /// A line break that an input method sends as it commits its text with Return only commits: Return while a composition is open ends the composition, and the next Return sends, as the Korean input method's Return does. Command-Return still sends at once after its commit. When the commit itself opened the "@" or "/" list, which was closed as the key went down, the Return only commits and leaves the list in view, choosing and sending nothing (`AgentMentionReturn`).
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             guard selector == #selector(NSResponder.insertNewline(_:)), let event = NSApp.currentEvent, event.type == .keyDown else { return false }
             if AgentMentionReturn.onlyCommits(listOpen: parent.state.isOpen, listOpenAtKeyDown: editor?.listOpenAtKeyDown ?? false) { return true }
+            if AgentMentionReturn.onlyCommits(composing: editor?.composedAtKeyDown ?? false, modifiers: event.modifierFlags) { return true }
             return handle(event)
         }
 
@@ -473,6 +474,21 @@ enum AgentMentionReturn {
     static func onlyCommits(listOpen: Bool, listOpenAtKeyDown: Bool) -> Bool {
         listOpen && !listOpenAtKeyDown
     }
+
+    /// Whether a key belongs to an input method's composition: it went down while marked text was open, or it is that key again, which an input method hands on after it ends its composition.
+    static func composed(_ event: NSEvent, hasMarkedText: Bool, lastComposedKey: inout TimeInterval?) -> Bool {
+        if hasMarkedText {
+            lastComposedKey = event.timestamp
+            return true
+        }
+        defer { lastComposedKey = nil }
+        return lastComposedKey == event.timestamp
+    }
+
+    /// True for a Return that went down while an input method composed: it only ends the composition. Command-Return sends at once all the same.
+    static func onlyCommits(composing: Bool, modifiers: NSEvent.ModifierFlags) -> Bool {
+        composing && !modifiers.contains(.command)
+    }
 }
 
 @MainActor final class AgentMentionScrollView: NSScrollView {
@@ -520,6 +536,10 @@ enum AgentMentionReturn {
     /// Whether the "@" or "/" list shows, and whether it showed as the last key went down, before an input method committed anything.
     var isListOpen: (() -> Bool)?
     private(set) var listOpenAtKeyDown = false
+    /// Whether an input method composed as the last key went down, so that the Return that commits its text sends nothing.
+    private(set) var composedAtKeyDown = false
+    /// The time of the last key that went down while an input method composed: an input method that ends its composition may hand the same key on again.
+    private var lastComposedKey: TimeInterval?
     var focusChanged: ((Bool) -> Void)?
     /// The field's own undo history, which goes away with the field. With the window's, the typing it recorded stayed after the field left the panel, and ⌘Z in the window then sent it to the released field, which ended the app.
     private let fieldUndoManager = UndoManager()
@@ -550,8 +570,10 @@ enum AgentMentionReturn {
 
     override func keyDown(with event: NSEvent) {
         listOpenAtKeyDown = isListOpen?() ?? false
-        // While marked text is open the key goes to the input method first; a line break it sends with its commit comes back as `insertNewline:` (`Coordinator.textView(_:doCommandBy:)`).
-        if !hasMarkedText(), keyHandler?(event) == true { return }
+        composedAtKeyDown = AgentMentionReturn.composed(event, hasMarkedText: hasMarkedText(), lastComposedKey: &lastComposedKey)
+        // While marked text is open the key goes to the input method first; a line break it sends with its commit comes back as `insertNewline:` (`Coordinator.textView(_:doCommandBy:)`), or as the same key again, which only commits too.
+        let committingReturn = (event.keyCode == 36 || event.keyCode == 76) && AgentMentionReturn.onlyCommits(composing: composedAtKeyDown, modifiers: event.modifierFlags)
+        if !hasMarkedText(), !committingReturn, keyHandler?(event) == true { return }
         super.keyDown(with: event)
     }
 

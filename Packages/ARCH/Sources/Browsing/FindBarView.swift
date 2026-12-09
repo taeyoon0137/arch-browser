@@ -1,4 +1,4 @@
-// The find bar floats over the page's top-right corner. Typing searches the selected tab, Return and the arrows move through matches, and Escape or its close button closes the bar.
+// The find bar floats over the page's top-right corner. Typing searches the selected tab, Return and the arrows move through matches, Ask Agent beside Not found starts a task that looks for the search on the page, and Escape or its close button closes the bar.
 import Controls
 import SwiftUI
 
@@ -51,7 +51,14 @@ struct FindBarView: View {
         // The field takes the keyboard once it shows: when the bar opens, and when it grows out of the square.
         .onAppear { if !isCollapsed { DispatchQueue.main.async { isFocused = true } } }
         .onChange(of: isCollapsed) { _, collapsed in if !collapsed { DispatchQueue.main.async { isFocused = true } } }
-        .onChange(of: windowModel.findBarFocusRequests) { if !isCollapsed { DispatchQueue.main.async { isFocused = true } } }
+        .onChange(of: windowModel.findBarFocusRequests) {
+            guard !isCollapsed else { return }
+            DispatchQueue.main.async {
+                isFocused = true
+                // The field's text is selected, so typing replaces the search.
+                DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
+            }
+        }
     }
 
     /// The magnifier symbol's width at the bar's size.
@@ -87,6 +94,16 @@ struct FindBarView: View {
             .lineLimit(1)
             // A narrow pane shortens the field, not the count.
             .fixedSize()
+        // With nothing found, Ask Agent starts a task that looks for the search on this page; it shows at once, never fading in place.
+        if let offer = windowModel.findAskAgentOffer() {
+            Button(localized("Ask Agent to Find")) { windowModel.askAgentFromFindBar(offer) }
+                .buttonStyle(.arch(.link, size: .small))
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .fixedSize()
+                .help(localized("Ask an agent to find \u{201C}\(windowModel.findText.trimmingCharacters(in: .whitespacesAndNewlines))\u{201D} on this page"))
+                .transition(.identity)
+        }
         SidebarIconButton(symbol: "chevron.up", label: localized("Previous Match"), shortcut: windowModel.session.menuShortcut("findPrevious"), action: windowModel.findPrevious)
         SidebarIconButton(symbol: "chevron.down", label: localized("Next Match"), shortcut: windowModel.session.menuShortcut("findNext"), action: windowModel.findNext)
         SidebarIconButton(symbol: "xmark", label: localized("Close Find Bar"), action: windowModel.hideFindBar)

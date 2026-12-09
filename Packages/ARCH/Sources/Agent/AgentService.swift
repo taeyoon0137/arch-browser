@@ -126,6 +126,8 @@ import Foundation
         /// Called when a card opens, for the notification without content while Arch is in the background.
         var attention: (UUID) -> Void = AgentAttention.notify
         var withdrawAttention: (UUID) -> Void = AgentAttention.withdraw
+        /// Plays the sound effect for a session's or client's moment (`AgentSounds`); tests record the moments instead.
+        var sound: @MainActor (AgentSoundMoment, UUID) -> Void = AgentSounds.play
     }
 
     static let settingsFileName = "agent.json"
@@ -210,11 +212,39 @@ import Foundation
         AIService.shared.register(.agent)
         AIService.shared.register(.agentRun)
         AgentAttention.sender = { [weak self] in self?.notificationSender(for: $0) }
+        AgentAttention.replyTarget = { [weak self] in self?.notificationReplyTarget(for: $0, ended: $1) }
     }
 
-    /// The sender a session's notices name: its model's provider, by the provider's name, with the provider's mark as its picture. Nil for an outside client, for the automatic route, and for a provider without a mark of its own.
+    /// Where a reply typed in an in-app session's notice goes: after a task ended, the session's next message; while it waits, the `ask_user` card it waits on, and only while every card it waits on is a question, since an approval takes only a real click. A private window's session offers no Reply: its tasks keep nothing outside the window, and a reply's text would pass through the system's notification service. An outside client's notice offers none either.
+    func notificationReplyTarget(for ownerID: UUID, ended: Bool) -> AgentAttention.ReplyTarget? {
+        guard let session = session(withID: ownerID), !session.isPrivate, !session.hasEnded else { return nil }
+        if ended { return .message }
+        let cards = approvals.pending.filter { $0.ownerID == ownerID }
+        guard let first = cards.first, cards.allSatisfy({ if case .question = $0.kind { return true } else { return false } }) else { return nil }
+        return .question(first.id)
+    }
+
+    /// Takes a reply typed in a session's notice as the user's own words, which follow the session's mode as a message from the panel does: it answers the `ask_user` card the notice named while that card still waits, or goes to the session as its next message. A reply that cannot go, as to a question answered meanwhile or a session that refuses the message, waits in the conversation's message field; says whether it went, so that the caller then shows the conversation.
+    @discardableResult
+    public func takeNotificationReply(_ reply: AgentAttention.Reply) async -> Bool {
+        guard let session = session(withID: reply.ownerID), !session.isPrivate, !session.hasEnded else { return false }
+        switch reply.target {
+        case .question(let id):
+            if let card = approvals.pending.first(where: { $0.id == id }), card.ownerID == reply.ownerID, case .question = card.kind,
+               await approvals.answer(id, with: .answer(reply.text)) {
+                return true
+            }
+        case .message:
+            if (try? session.send(reply.text)) != nil { return true }
+        }
+        let draft = session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.messageDraft = draft.isEmpty ? reply.text : draft + "\n" + reply.text
+        return false
+    }
+
+    /// The sender a session's notices name: its model's provider, by the provider's name, with the provider's mark as its picture. Nil for an outside client, for a private window's session, whose notice donates no message to the system, for the automatic route, and for a provider without a mark of its own.
     func notificationSender(for ownerID: UUID) -> SenderNotification.Sender? {
-        guard let session = session(withID: ownerID), let id = (session.model ?? session.requestedModel)?.provider,
+        guard let session = session(withID: ownerID), !session.isPrivate, let id = (session.model ?? session.requestedModel)?.provider,
               let provider = AIService.shared.settings.providers.first(where: { $0.id == id }),
               let mark = AgentModelPresentation.logo(for: AgentModelPresentation.providerBrand(for: provider)) else { return nil }
         return SenderNotification.Sender(id: "arch.provider.\(id)", name: provider.name, picture: SenderNotification.picture(ofMark: mark))
@@ -946,7 +976,10 @@ import Foundation
             if let grant = grants.first(where: { $0.id == approval.ownerID }) { describeInPanel(grant) }
             host.showOutsideCard(approval)
         }
-        if approvals.pending.allSatisfy({ $0.ownerID != approval.ownerID || $0.id == approval.id }) { dependencies.attention(approval.ownerID) }
+        if approvals.pending.allSatisfy({ $0.ownerID != approval.ownerID || $0.id == approval.id }) {
+            dependencies.attention(approval.ownerID)
+            dependencies.sound(.waiting, approval.ownerID)
+        }
     }
 
     public func pendingAttention(for ownerID: UUID) -> Bool {
@@ -1345,9 +1378,14 @@ import Foundation
             guard let self, let session else { return }
             self.keep(session)
             // A task that ends while Arch is in the background says so, as a waiting card does; Stop is the user's own and says nothing.
+            // The sound effect follows the same moments; the notice carries no sound of its own.
             switch session.state {
-            case .done: AgentAttention.notifyEnded(session.id, failed: false)
-            case .turnFailed, .failed: AgentAttention.notifyEnded(session.id, failed: true)
+            case .done:
+                AgentAttention.notifyEnded(session.id, failed: false)
+                self.dependencies.sound(.finished, session.id)
+            case .turnFailed, .failed:
+                AgentAttention.notifyEnded(session.id, failed: true)
+                self.dependencies.sound(.failed, session.id)
             default: break
             }
         }
@@ -1846,18 +1884,18 @@ import Foundation
             }
             // A step that ran is recorded even when the client cancelled or the connection closed meanwhile; only a live call gets a reply. What waits for the record, such as Relaunch, runs last.
             let isLive = !running.isCancelled && connections[connection.id] != nil
-            if isLive || outcome.step != nil || outcome.ran { record(call, outcome: outcome, in: session) }
+            if isLive || outcome.step != nil || outcome.ran { record(call, outcome: outcome, in: session, arrivedAt: epoch) }
             if isLive { reply(connection, requestID, Self.json(outcome.result)) }
             outcome.afterRecord?()
         }
     }
 
     /// A session's call as a step in its transcript, with the host's sentence for the tools that act, and as an entry in the activity log with its site and the user's decision.
-    private func record(_ call: AgentToolCall, outcome: AgentToolHost.Outcome, in session: AgentSession) {
+    private func record(_ call: AgentToolCall, outcome: AgentToolHost.Outcome, in session: AgentSession, arrivedAt epoch: Int) {
         let result = outcome.result
         let tool = AgentToolCatalog.sessionTool(named: call.name)
         let tabHandle = result.structured?["tab"]?.stringValue ?? call.arguments["tab"]?.stringValue
-        session.record(AgentStepText.step(for: call, result: result, tabHandle: tabHandle, tabID: tabHandle.flatMap(session.handles.tabs.id(for:)), hostStep: outcome.step, shownStep: outcome.shownStep))
+        session.record(AgentStepText.step(for: call, result: result, tabHandle: tabHandle, tabID: tabHandle.flatMap(session.handles.tabs.id(for:)), hostStep: outcome.step, shownStep: outcome.shownStep), arrivedAt: epoch)
         let decision: AgentActivityEntry.Decision
         switch (call.name, result.status) {
         case (_, .refused): decision = .refused
@@ -1957,9 +1995,10 @@ import Foundation
 
         func run(_ call: AgentToolCall) async -> AgentToolResult {
             guard let service, let session, !session.hasEnded else { return AgentToolResult(status: .refused, code: "stopped", text: "The session ended.") }
-            let outcome = await service.sessionResult(of: call, in: session, arrivedAt: session.callEpoch)
-            // A step that ran is recorded even when Stop cancelled its call meanwhile.
-            if !Task.isCancelled || outcome.step != nil || outcome.ran { service.record(call, outcome: outcome, in: session) }
+            let epoch = session.callEpoch
+            let outcome = await service.sessionResult(of: call, in: session, arrivedAt: epoch)
+            // A step that ran is recorded even when Stop cancelled its call meanwhile, in the turn it belongs to.
+            if !Task.isCancelled || outcome.step != nil || outcome.ran { service.record(call, outcome: outcome, in: session, arrivedAt: epoch) }
             outcome.afterRecord?()
             return outcome.result
         }
@@ -2037,6 +2076,7 @@ import Foundation
             session.recordRead(read)
         }
         var withInstructions = outcome
+        addReplyLanguage(to: &withInstructions, call: call, in: session)
         addSiteInstructions(to: &withInstructions, call: call, in: session)
         return withInstructions
     }

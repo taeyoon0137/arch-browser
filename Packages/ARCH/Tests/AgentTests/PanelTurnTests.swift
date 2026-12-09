@@ -91,4 +91,22 @@ import Testing
         }
         #expect(!text.contains("progress notes"))
     }
+
+    /// The agents indicator's card names the running turn's latest stage, and none before the turn's first stage, even when an earlier turn had one.
+    @Test func theCurrentStageIsTheRunningTurnsLatest() {
+        func stage(_ title: String) -> AgentTranscriptItem.Kind {
+            .step(AgentStep(tool: AgentStage.tool, sentence: title, tabHandle: nil, tabID: nil, status: .ok))
+        }
+        var transcript = AgentTranscript()
+        transcript.beginTurn("탭 정리해 줘", isRetry: false)
+        #expect(transcript.currentStageTitle == nil)
+        transcript.append(stage("닫아도 되는 탭인지 확인"))
+        transcript.append(.step(AgentStep(tool: "list_tabs", sentence: "탭 목록을 확인함", tabHandle: nil, tabID: nil, status: .ok)))
+        #expect(transcript.currentStageTitle == "닫아도 되는 탭인지 확인")
+        transcript.append(stage("탭 옮기기"))
+        #expect(transcript.currentStageTitle == "탭 옮기기")
+        transcript.endTurn(model: nil)
+        transcript.beginTurn("고마워", isRetry: false)
+        #expect(transcript.currentStageTitle == nil)
+    }
 }

@@ -18,6 +18,8 @@ final class PreferencesLocalizationTests: XCTestCase {
         XCTAssertEqual(strings["Providers"], "제공자")
         XCTAssertEqual(strings["After %lld Hours"], "%lld시간 후")
         XCTAssertEqual(strings["System (default)"], "시스템 (기본값)")
+        XCTAssertEqual(strings["About Arch"], "Arch에 관하여")
+        XCTAssertEqual(strings["Play sound effects"], "효과음 재생")
     }
 
     /// The app shell has no test target of its own; `swift build` builds its bundle beside the others.

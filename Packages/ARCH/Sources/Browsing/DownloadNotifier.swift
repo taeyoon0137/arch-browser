@@ -1,9 +1,9 @@
-// Handles Arch’s local notification responses. A finished download opens in the Finder. An agent alert returns to its waiting conversation.
+// Handles Arch’s local notification responses. A finished download opens in the Finder. An agent alert returns to its waiting conversation, and its Reply goes to that session.
 import Agent
 import AppKit
 import UserNotifications
 
-/// Asks macOS for notification permission, through the session's `NotificationAuthorization`, when a download finishes while macOS has not asked yet, not at launch. A bare build has no app bundle and therefore no notification center, so it posts nothing. The notifier uses no notification categories: Chromium replaces the app's whole category set with its own while websites' notifications can show.
+/// Asks macOS for notification permission, through the session's `NotificationAuthorization`, when a download finishes while macOS has not asked yet, not at launch. A bare build has no app bundle and therefore no notification center, so it posts nothing. The notifier uses no notification categories: Chromium replaces the app's whole category set with its own while websites' notifications can show. An agent notice's Reply category is added again before each notice that offers it (`AgentAttention`).
 final class DownloadNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static let pathKey = "ARCHDownloadPath"
     private let center: UNUserNotificationCenter? = Bundle.main.bundleURL.pathExtension == "app" ? .current() : nil
@@ -11,6 +11,8 @@ final class DownloadNotifier: NSObject, UNUserNotificationCenterDelegate {
     var showWaitingAgent: (@MainActor (UUID) -> Void)?
     /// Opens the conversation a task-ended notice names.
     var showEndedAgent: (@MainActor (UUID) -> Void)?
+    /// Takes what the user typed in an agent notice's Reply.
+    var replyToAgent: (@MainActor (AgentAttention.Reply) -> Void)?
 
     /// Becoming the delegate at launch, before the session starts an engine, lets a click on a notification from an earlier run still reveal its file. Chromium's notification service, which posts websites' notifications through the same center, makes itself the delegate while it runs, passes the calls for the app's own notifications on to the delegate it replaced, and puts that delegate back when it ends (`docs/plan.md`, engine changes table), so the notifier never takes the role back and passes nothing on.
     init(authorization: NotificationAuthorization) {
@@ -49,6 +51,10 @@ final class DownloadNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// The center can call its delegate off the main thread, so the Finder is asked on the main thread.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         defer { completionHandler() }
+        if let reply = AgentAttention.reply(in: response) {
+            DispatchQueue.main.async { [weak self] in self?.replyToAgent?(reply) }
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let request = response.notification.request
         if let owner = AgentAttention.ownerID(in: request.identifier) {

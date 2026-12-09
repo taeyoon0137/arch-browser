@@ -33,6 +33,8 @@ struct AgentApprovalCard: View {
     @State private var isReplying = false
     @State private var written = ""
     @State private var chosenTab: UUID?
+    /// Whether a button that takes only a real click refused one another program made, which the card then says.
+    @State private var pointerWasRejected = false
     /// Kept here, since the facts are drawn twice: as they are, and in a scroll view.
     @State private var showsRules = false
     @State private var showsLargeCapture = false
@@ -198,6 +200,10 @@ struct AgentApprovalCard: View {
         .focusEffectDisabled()
         .focused($questionFocus, equals: .choices)
         .onKeyPress(phases: .down) { press in
+            // Command-Return answers at once with the highlighted row, or else the typed answer.
+            if press.key == .return, press.modifiers.intersection([.shift, .control, .option, .command]) == .command {
+                return answerNow(choices) ? .handled : .ignored
+            }
             let key: AgentQuestionKeys.ChoiceKey
             switch press.key {
             case .upArrow: key = .up
@@ -221,7 +227,7 @@ struct AgentApprovalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
                 AgentAnswerField(text: answerBinding, cardID: approval.id, placeholder: localized("Your answer"), focusRequest: fieldFocusRequest,
-                                 onFocusChange: { isAnswerFieldFocused = $0 }) { submitFromField(choices) }
+                                 onFocusChange: { isAnswerFieldFocused = $0 }, onSubmitNow: { answerNow(choices) }) { submitFromField(choices) }
                     .modifier(AgentCardField(isFocused: isAnswerFieldFocused))
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
@@ -237,6 +243,7 @@ struct AgentApprovalCard: View {
                     }
                 }
                 .controlSize(.small)
+                pointerNote
             }
             if approval.isOutsideClient {
                 AgentDetailRow(title: localized("Requested by")) {
@@ -260,6 +267,7 @@ struct AgentApprovalCard: View {
         AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answerQuestion(.cancel("")) }
         AgentPointerButton(title: localized("Answer"), requiresPointer: false, isProminent: true) { sendQuestionAnswer() }
             .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .help(localized("Answer (\u{2318}\u{21A9})"))
     }
 
     /// Sends the typed answer without the spaces and line breaks around it, such as a line break an input method leaves.
@@ -277,6 +285,17 @@ struct AgentApprovalCard: View {
             return
         }
         sendQuestionAnswer()
+    }
+
+    /// Command-Return on the field or the rows: the highlighted row's answer, or else the typed one, goes at once; with neither, nothing happens.
+    @discardableResult private func answerNow(_ choices: [String]) -> Bool {
+        if let index = highlightedChoice, choices.indices.contains(index), questionFocus == .choices || answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            answerQuestion(.answer(choices[index]))
+            return true
+        }
+        guard !answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        sendQuestionAnswer()
+        return true
     }
 
     /// Answers the question card, noting first whether it held the keyboard focus, so that the panel's next card, or its message field, takes it back.
@@ -392,7 +411,7 @@ struct AgentApprovalCard: View {
 
     @ViewBuilder private var handOffButtons: some View {
         AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answer(.cancel(written)) }
-        AgentPointerButton(title: localized("Done"), requiresPointer: true, isProminent: true) { answer(.done(written)) }
+        AgentPointerButton(title: localized("Done"), requiresPointer: true, isProminent: true, onRejected: { pointerWasRejected = true }) { answer(.done(written)) }
     }
 
     /// The host's facts, then the agent's own words.
@@ -479,6 +498,17 @@ struct AgentApprovalCard: View {
         VStack(alignment: .leading, spacing: 8) {
             inputs
             buttons
+            pointerNote
+        }
+    }
+
+    /// Says why a button did nothing when it refused a click another program made, such as a utility that clicks for the pointer.
+    @ViewBuilder private var pointerNote: some View {
+        if pointerWasRejected {
+            Text("Click the button yourself. A click another app makes cannot approve this step.", bundle: .module)
+                .font(.system(size: AgentPanelMetrics.detailSize))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -584,7 +614,7 @@ struct AgentApprovalCard: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, fillsWidth: true, inWindow: { answer(offer, in: $0) })
+            AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, fillsWidth: true, onRejected: { pointerWasRejected = true }, inWindow: { answer(offer, in: $0) })
                 .frame(maxWidth: .infinity)
         }
     }
@@ -608,7 +638,7 @@ struct AgentApprovalCard: View {
         switch approval.kind {
         case .shareSessionTab, .requestTab:
             AgentPointerButton(title: localized("Don\u{2019}t Share"), requiresPointer: false) { answer(.deny) }
-            AgentPointerButton(title: localized("Share"), requiresPointer: true) { if let chosenTab { answer(.tab(chosenTab)) } }
+            AgentPointerButton(title: localized("Share"), requiresPointer: true, onRejected: { pointerWasRejected = true }) { if let chosenTab { answer(.tab(chosenTab)) } }
                 .disabled(chosenTab == nil)
         default:
             ForEach(Array(approval.offers.enumerated()), id: \.offset) { _, offer in
@@ -617,7 +647,7 @@ struct AgentApprovalCard: View {
                         if isReplying, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { answer(.reply(reply)) } else { isReplying = true }
                     }
                 } else {
-                    AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, inWindow: { answer(offer, in: $0) })
+                    AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, onRejected: { pointerWasRejected = true }, inWindow: { answer(offer, in: $0) })
                 }
             }
         }
@@ -675,15 +705,18 @@ enum AgentQuestionKeys {
         case pass
         case newline
         case send
+        /// Command-Return: the answer goes at once, as Answer sends it, never moving the focus to the rows.
+        case sendNow
     }
 
     /// The modifiers that change what a key does; Caps Lock, the numeric pad, and the function key, which arrows and Return can carry, do not.
     static let deciding: NSEvent.ModifierFlags = [.shift, .control, .option, .command]
 
-    /// Return in the answer field, which the field asks only once an input method has handled the key (`AgentAnswerTextView.doCommand(by:)`): Shift adds a line, no deciding modifier sends, and others are the field's own.
+    /// Return in the answer field, which the field asks only once an input method has handled the key (`AgentAnswerTextView.doCommand(by:)`): Shift adds a line, no deciding modifier sends, Command sends at once, and others are the field's own.
     static func field(returnWith modifiers: NSEvent.ModifierFlags) -> FieldAction {
         let deciding = modifiers.intersection(Self.deciding)
         if deciding.isEmpty { return .send }
+        if deciding == .command { return .sendNow }
         return deciding == .shift ? .newline : .pass
     }
 
@@ -745,6 +778,7 @@ struct AgentAnswerField: NSViewRepresentable {
     let focusRequest: Int
     /// Reports whether the field holds the keyboard focus.
     var onFocusChange: (Bool) -> Void = { _ in }
+    var onSubmitNow: () -> Void = {}
     let onSubmit: () -> Void
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -785,6 +819,7 @@ struct AgentAnswerField: NSViewRepresentable {
             case .pass: return false
             case .newline: view?.insertNewlineIgnoringFieldEditor(nil)
             case .send: coordinator?.parent.onSubmit()
+            case .sendNow: coordinator?.parent.onSubmitNow()
             }
             return true
         }
@@ -856,8 +891,21 @@ final class AgentAnswerTextView: NSTextView {
         return gave
     }
 
+    /// Whether an input method composed as the last key went down, so that the Return that commits its text only commits, as in the message field (`AgentMentionReturn`).
+    private var composedAtKeyDown = false
+    private var lastComposedKey: TimeInterval?
+
+    override func keyDown(with event: NSEvent) {
+        composedAtKeyDown = AgentMentionReturn.composed(event, hasMarkedText: hasMarkedText(), lastComposedKey: &lastComposedKey)
+        super.keyDown(with: event)
+    }
+
     override func doCommand(by selector: Selector) {
-        if selector == #selector(NSResponder.insertNewline(_:)), !hasMarkedText(), onReturn?(NSApp.currentEvent?.modifierFlags ?? []) == true { return }
+        if selector == #selector(NSResponder.insertNewline(_:)), !hasMarkedText() {
+            let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+            if AgentMentionReturn.onlyCommits(composing: composedAtKeyDown, modifiers: modifiers) { return }
+            if onReturn?(modifiers) == true { return }
+        }
         super.doCommand(by: selector)
     }
 

@@ -43,6 +43,10 @@ import Foundation
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.personasDidChange?() } }
             .store(in: &cancellables)
         session.agentMonitor = self
+        // A session's sound effect stays quiet while its panel shows in the key window (`AgentSounds`).
+        AgentSounds.viewsOwner = { [weak session] ownerID in
+            session?.windows.contains { $0.agentPanel == .session(ownerID) && $0.nsWindow?.isKeyWindow == true } ?? false
+        }
     }
 
     public var personas: [AgentPersonaInfo] {

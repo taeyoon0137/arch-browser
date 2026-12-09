@@ -356,7 +356,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "주소에 “%@”이(가) 포함될 때마다"
+            "value" : "주소에 “%@” 문구가 들어갈 때마다"
           }
         }
       }
@@ -376,7 +376,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”이(가) 나타날 때마다"
+            "value" : "“%@” 문구가 나타날 때마다"
           }
         }
       }
@@ -386,7 +386,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”이(가) 사라질 때마다"
+            "value" : "“%@” 문구가 사라질 때마다"
           }
         }
       }
@@ -527,6 +527,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "기본 창"
+          }
+        }
+      }
+    },
+    "Message" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지"
           }
         }
       }
@@ -707,6 +717,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@”의 이름을 “%2$@”(으)로 바꿈"
+          }
+        }
+      }
+    },
+    "Reply" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답장"
           }
         }
       }
@@ -1597,6 +1617,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "답변"
+          }
+        }
+      }
+    },
+    "Answer (⌘↩)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변 (⌘↩)"
           }
         }
       }
@@ -2911,12 +2941,12 @@
         }
       }
     },
-    "Message the agent" : {
+    "Message the agent (⇧↩ new line)" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트에게 메시지 보내기"
+            "value" : "에이전트에게 메시지 보내기 (⇧↩ 줄바꿈)"
           }
         }
       }
@@ -3351,12 +3381,12 @@
         }
       }
     },
-    "Queue a message" : {
+    "Queue a message (⌘↩ sends now)" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "메시지 대기열에 추가"
+            "value" : "메시지 대기열에 추가 (⌘↩ 지금 보내기)"
           }
         }
       }
@@ -3871,12 +3901,62 @@
         }
       }
     },
+    "Add to Queue" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기열에 추가"
+          }
+        }
+      }
+    },
+    "Add to Queue (↩)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기열에 추가 (↩)"
+          }
+        }
+      }
+    },
+    "Send (↩) · New Line (⇧↩)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보내기 (↩) · 줄바꿈 (⇧↩)"
+          }
+        }
+      }
+    },
     "Send Now" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "지금 보내기"
+          }
+        }
+      }
+    },
+    "Stop the running turn and send now (⌘↩)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진행 중인 작업을 중단하고 지금 보내기 (⌘↩)"
+          }
+        }
+      }
+    },
+    "Stop the running turn and send this message now" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진행 중인 작업을 중단하고 이 메시지를 지금 보내기"
           }
         }
       }
@@ -5196,7 +5276,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "주소에 “%@”이(가) 포함될 때까지"
+            "value" : "주소에 “%@” 문구가 들어갈 때까지"
           }
         }
       }
@@ -5216,7 +5296,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”이(가) 나타날 때까지"
+            "value" : "“%@” 문구가 나타날 때까지"
           }
         }
       }
@@ -5226,7 +5306,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”이(가) 사라질 때까지"
+            "value" : "“%@” 문구가 사라질 때까지"
           }
         }
       }
@@ -5316,7 +5396,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "중단하여 %2$@의 감시 %1$@이(가) 끝났습니다."
+            "value" : "%2$@의 감시 %1$@ 종료: 작업을 중단했습니다."
           }
         }
       }
@@ -5326,7 +5406,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭이 닫혀 %2$@의 감시 %1$@이(가) 끝났습니다."
+            "value" : "%2$@의 감시 %1$@ 종료: 탭이 닫혔습니다."
           }
         }
       }
@@ -5336,7 +5416,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 세션이 더 이상 탭을 읽을 수 없어 %2$@의 감시 %1$@이(가) 끝났습니다."
+            "value" : "%2$@의 감시 %1$@ 종료: 이 작업이 더 이상 탭을 읽을 수 없습니다."
           }
         }
       }
@@ -5346,7 +5426,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "직접 중단하여 %2$@의 감시 %1$@이(가) 끝났습니다."
+            "value" : "%2$@의 감시 %1$@ 종료: 직접 중지했습니다."
           }
         }
       }
@@ -7407,6 +7487,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@” 배율을 %2$lld%%로 설정"
+          }
+        }
+      }
+    },
+    "Click the button yourself. A click another app makes cannot approve this step." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버튼을 직접 클릭해 주세요. 다른 앱이 보낸 클릭으로는 이 단계를 허용할 수 없습니다."
           }
         }
       }

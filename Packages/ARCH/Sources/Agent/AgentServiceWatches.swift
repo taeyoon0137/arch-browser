@@ -159,6 +159,15 @@ extension AgentService {
         return (tabWatches[session.id] ?? []).map { AgentWatchRow(id: $0.id, tabName: currentName(of: $0), condition: $0.condition.userSentence(repeats: $0.repeats), interval: $0.interval) }
     }
 
+    /// The watches that in-app sessions keep on one tab, as the tab's sidebar row marks them: oldest session first, none of an ended session. Outside clients' and plugins' watches have no panel to show them, so the row does not mark them.
+    public func watchMarks(onTab tabID: UUID) -> [AgentTabWatchMark] {
+        sessions.filter { !$0.hasEnded }.flatMap { session in
+            (tabWatches[session.id] ?? []).filter { $0.tabID == tabID }.map {
+                AgentTabWatchMark(sessionID: session.id, sessionTitle: session.title, watchID: $0.id, condition: $0.condition.userSentence(repeats: $0.repeats))
+            }
+        }
+    }
+
     /// The panel's Stop on a watch: the watch ends at once, the transcript shows a notice, and the agent learns of it as an event of its next call, so that it does not count on the watch. No turn starts.
     func stopWatch(_ id: String, of session: AgentSession) {
         guard let watch = tabWatches[session.id]?.first(where: { $0.id == id }) else { return }
@@ -293,4 +302,14 @@ extension AgentService {
             session.toolState.record(.watchFired(id: watch.id, what: what, note: watch.note), tab: watch.tabID)
         }
     }
+}
+
+/// A session's watch on a tab, as the tab's sidebar row marks it: the session to show and its title, and what the watch waits for in the panel's words.
+public struct AgentTabWatchMark: Equatable, Identifiable, Sendable {
+    public let sessionID: UUID
+    public let sessionTitle: String
+    public let watchID: String
+    public let condition: String
+
+    public var id: String { "\(sessionID.uuidString)/\(watchID)" }
 }
