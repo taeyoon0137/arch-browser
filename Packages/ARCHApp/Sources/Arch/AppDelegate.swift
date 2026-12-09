@@ -1295,6 +1295,8 @@ import Terminal
     /// Find's first press, held while a second may follow, and the timer that lets it go.
     private var heldPress: NSEvent?
     private var heldTimer: Timer?
+    /// Counts Find's first presses, so that a magnifier left waiting for an earlier press's hand-back does not drop a later one.
+    private var findPresses = 0
     /// The window whose find bar shows collapsed while Find's first press is held.
     private weak var findPendingWindow: BrowserWindowModel?
     /// The window a tab number's first press acted on, which the same number pressed again undoes and moves to that space.
@@ -1352,6 +1354,7 @@ import Terminal
                 switch shortcut {
                 case .find:
                     heldPress = event
+                    findPresses += 1
                     findPendingWindow = session.activeWindow
                     findPendingWindow?.setFindPending(true)
                     heldTimer = Timer.scheduledTimer(withTimeInterval: DoublePressCounter.interval, repeats: false) { [weak self] _ in
@@ -1398,9 +1401,19 @@ import Terminal
         isReleasingPress = true
         defer { isReleasingPress = false }
         NSApp.sendEvent(event)
-        findPendingWindow?.setFindPending(false)
+        // A focused page sees the press first and hands it back to the menu a moment later, so the magnifier waits for Find to grow it into the bar rather than leaving now and making the bar open anew. It leaves on its own if nothing opens the bar, as when the page keeps the press.
+        guard let window = findPendingWindow else { return }
         findPendingWindow = nil
+        let press = findPresses
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.findHandBackWait) { [weak self, weak window] in
+            // A later first press shows its own magnifier, which this one leaves alone.
+            guard let self, findPresses == press else { return }
+            window?.setFindPending(false)
+        }
     }
+
+    /// How long the find bar's magnifier waits for a press the page hands back before Find opens the bar.
+    private static let findHandBackWait: TimeInterval = 0.6
 
     // MARK: Tab switcher
 
