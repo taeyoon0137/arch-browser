@@ -20,6 +20,10 @@ struct PageAreaView: View {
     @State private var paneWeights: [UUID: CGFloat] = [:]
     /// Keep a measured overflow requirement until the bar closes, avoiding resize feedback.
     @State private var findBarRequiredWidth: CGFloat = 0
+    /// Whether the agents indicator shows at the page area's top trailing corner, which the trailing pane's bars keep clear of.
+    @State private var showsAgentIndicator = false
+    /// Whether an outside call's card shows over the page area's top trailing corner, which hides the agents indicator.
+    @State private var showsOutsideCard = false
 
     /// The window's full screen that a page asked for.
     private enum PageFullScreen {
@@ -57,19 +61,36 @@ struct PageAreaView: View {
             // Agent controls remain above page content, previews, and prompt cards, including in fullscreen.
             .overlay {
                 if let agents = session.agents {
+                    let tabs = paneTabs(isPageFullscreen: isPageFullscreen)
                     HStack(spacing: BrowserWindowView.pageMargin) {
-                        ForEach(paneTabs(isPageFullscreen: isPageFullscreen)) { tab in
+                        ForEach(tabs) { tab in
+                            // The trailing pane's banner keeps clear of the agents indicator.
                             AgentActingOverlay(agents: agents, tabID: tab.id,
                                                cornerRadius: isPageFullscreen ? 0 : PageFrameShape.cornerRadius,
-                                               isSplit: !isPageFullscreen && windowModel.paneTabs.count > 1)
+                                               isSplit: !isPageFullscreen && windowModel.paneTabs.count > 1,
+                                               hasAgentIndicator: showsAgentIndicator && tab.id == tabs.last?.id)
                         }
+                    }
+                }
+            }
+            // While an agent acts, the agents indicator sits in the page area's top trailing corner, in the Google account bar's row, above previews. Page fullscreen, a preview, and an outside call's card, which stands in that corner, hide it.
+            .overlay(alignment: .topTrailing) {
+                if let agents = session.agents {
+                    GeometryReader { proxy in
+                        AgentActivityIndicator(agents: agents, isSuppressed: isPageFullscreen || windowModel.preview != nil || showsOutsideCard,
+                                               maxRowsHeight: max(64, proxy.size.height - PageBar.height - 140)) { shown in
+                            if showsAgentIndicator != shown { showsAgentIndicator = shown }
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topTrailing)
                     }
                 }
             }
             // An outside call's card shows on the page or window it concerns, over the page area's top trailing corner.
             .overlay {
                 if let agents = session.agents {
-                    AgentOutsideCardLayer(agents: agents, session: session, paneTabIDs: paneTabs(isPageFullscreen: isPageFullscreen).map(\.id))
+                    AgentOutsideCardLayer(agents: agents, session: session, paneTabIDs: paneTabs(isPageFullscreen: isPageFullscreen).map(\.id)) { shown in
+                        if showsOutsideCard != shown { showsOutsideCard = shown }
+                    }
                 }
             }
             .padding(isPageFullscreen ? EdgeInsets() : margins)
@@ -162,7 +183,8 @@ struct PageAreaView: View {
                         ForEach(Array(panes.enumerated()), id: \.element.id) { index, tab in
                             Group {
                                 if windowModel.shows(tab) {
-                                    PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen)
+                                    PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen,
+                                                 hasAgentIndicator: showsAgentIndicator && index == panes.count - 1)
                                 } else {
                                     ShownElsewhereView(tab: tab, closePane: panes.count > 1 ? { windowModel.closePane(tab) } : nil)
                                 }
@@ -220,6 +242,8 @@ private struct PagePaneView: View {
     @ObservedObject var standby: StandbyPage
     let isSplit: Bool
     let isPageFullscreen: Bool
+    /// Whether the agents indicator sits over this pane's top trailing corner, which the find bar's stack and the Google account bar keep clear of.
+    let hasAgentIndicator: Bool
     @Environment(\.spaceTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bottom edge of the tab-in-use banner over the pane, or 0 without one (`PaneTopClearances`).
@@ -247,11 +271,13 @@ private struct PagePaneView: View {
                 }
             }
             .overlay(frameBorder.allowsHitTesting(false))
-            // On a Google service page, the account tab hangs from the page frame's top center, under the find bar and the prompt card, and hides while a card or the tab-in-use banner is over the pane. Fullscreen drops it.
+            // On a Google service page, the account tab hangs from the page frame's top center, under the find bar and the prompt card, and hides while a card or the tab-in-use banner is over the pane. Fullscreen drops it. In the pane under the agents indicator, it keeps clear of the indicator at both sides, so it stays centered.
             .overlay {
                 if !isPageFullscreen {
                     GoogleAccountTabLayer(accounts: session.googleAccounts, tab: tab, isSuppressed: showsCard || hasTopBanner,
-                                          sideClearance: isSplit ? PaneCloseButton.clearance : 0) { session.switchGoogleAccount(of: tab, to: $0) }
+                                          sideClearance: max(isSplit ? PaneCloseButton.clearance : 0, hasAgentIndicator ? AgentActivityIndicator.reach : 0)) {
+                        session.switchGoogleAccount(of: tab, to: $0)
+                    }
                 }
             }
             // The find bar, the zoom indicator, and the question popover act on the selected tab, so they float over that pane's top trailing corner in that order. In a narrow pane they keep clear of its leading edge and of a split view pane's close control. A region capture hides them without closing them, so that their fields do not take the focus again when it ends, and so does a prompt card, under which they wait, going and coming back with its dimming.
@@ -265,7 +291,8 @@ private struct PagePaneView: View {
                         PageZoomIndicatorView(indicator: windowModel.zoomIndicator)
                         PageQuestionLayer(session: session)
                     }
-                    .padding(.top, 12)
+                    // Below the agents indicator when it sits over this corner.
+                    .padding(.top, hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12)
                     .padding(.trailing, 16)
                     .padding(.leading, isSplit ? PaneCloseButton.clearance : 16)
                     .opacity(hidesPanels ? 0 : 1)
@@ -277,7 +304,8 @@ private struct PagePaneView: View {
             }
             .overlay {
                 PanePromptLayer(prompts: prompts, promptID: tab.id, pageView: tab.webContents.view, isOnScreen: isOnScreen, isFocusedPane: isSelected, isCovered: isCovered,
-                                cornerRadius: cornerRadius, leadingClearance: isSplit ? PaneCloseButton.clearance : 0, selectPane: selectTab)
+                                cornerRadius: cornerRadius, leadingClearance: isSplit ? PaneCloseButton.clearance : 0,
+                                trailingCornerReach: hasAgentIndicator ? AgentActivityIndicator.reach : 0, selectPane: selectTab)
             }
             .overlay(alignment: .topLeading) {
                 if isSplit, !isCapturingRegion {

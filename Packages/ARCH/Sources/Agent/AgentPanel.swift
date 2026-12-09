@@ -3,7 +3,7 @@
 // The transcript shows the user's messages in bubbles at the trailing edge, replies as the page reader does, collapsed thinking, steps with a mark and plain words for a step that did not go through, errors, and each turn's model and tokens.
 // The oldest waiting card is pinned above the message field and takes only the room it needs, up to a share of the panel; its buttons stay in view while its facts scroll.
 // Cards cover approvals, questions, tab sharing, downloads, and external links. Queued messages have Send Now and Remove.
-// Take Over and Hand Back control the session: while the user has control, a strip above the transcript says so with Hand Back, and an ended session's strip offers New Agent Task. The next-message field's Send becomes Stop while a turn runs.
+// Take Over and Hand Back control the session: while the user has control, a strip above the transcript says so with Hand Back, and an ended session's strip offers New Agent Task. The session's watches on tabs show in a strip there too, each with Stop. The next-message field's Send becomes Stop while a turn runs.
 import AgentControl
 import AI
 import AppKit
@@ -47,6 +47,11 @@ public struct AgentSessionPanel: View {
         VStack(spacing: 0) {
             header
             if let strip = statusStrip { strip }
+            // Watches the agent left on tabs keep running between turns, so they stay in view with Stop until they end.
+            let watches = service.watchRows(of: session)
+            if !watches.isEmpty {
+                AgentWatchStrip(watches: watches, stop: { service.stopWatch($0, of: session) }, stopAll: { service.stopAllWatches(of: session) })
+            }
             VStack(spacing: 0) {
                 // The transcript fades only within its own frame, between the title bar and the field.
                 transcript

@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ · every %lld seconds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld초마다"
+          }
+        }
+      }
+    },
     "; %lld paused shell hooks run again too" : {
       "localizations" : {
         "ko" : {
@@ -347,6 +357,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%2$@의 %1$@ 권한 거부"
+          }
+        }
+      }
+    },
+    "Each time the address contains “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소에 “%@”이(가) 포함될 때마다"
+          }
+        }
+      }
+    },
+    "Each time the page changes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 바뀔 때마다"
+          }
+        }
+      }
+    },
+    "Each time “%@” appears" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”이(가) 나타날 때마다"
+          }
+        }
+      }
+    },
+    "Each time “%@” is gone" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”이(가) 사라질 때마다"
           }
         }
       }
@@ -791,12 +841,32 @@
         }
       }
     },
+    "Stop All" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 중단"
+          }
+        }
+      }
+    },
     "Stop loading “%@”" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” 로드 중단"
+          }
+        }
+      }
+    },
+    "Stop watching %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 감시 중단"
           }
         }
       }
@@ -5131,6 +5201,46 @@
         }
       }
     },
+    "Until the address contains “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소에 “%@”이(가) 포함될 때까지"
+          }
+        }
+      }
+    },
+    "Until the page changes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 바뀔 때까지"
+          }
+        }
+      }
+    },
+    "Until “%@” appears" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”이(가) 나타날 때까지"
+          }
+        }
+      }
+    },
+    "Until “%@” is gone" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”이(가) 사라질 때까지"
+          }
+        }
+      }
+    },
     "Up to %lld agent runs a day, which Settings ▸ AI ▸ Agents can change." : {
       "localizations" : {
         "ko" : {
@@ -5241,12 +5351,32 @@
         }
       }
     },
+    "Watch %@ on %@ ended: you stopped it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 중단하여 %2$@의 감시 %1$@이(가) 끝났습니다."
+          }
+        }
+      }
+    },
     "Watch browser events" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "브라우저 이벤트 확인"
+          }
+        }
+      }
+    },
+    "Watches (%lld)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "감시 (%lld)"
           }
         }
       }

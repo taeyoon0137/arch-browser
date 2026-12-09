@@ -48,7 +48,7 @@ import Foundation
     /// The length of one of a watch's interval seconds, which `hand_to_user`'s page checks also count in; the service passes its own, and tests shorten it.
     var watchSecond: Duration = .seconds(1)
     /// Where `hand_to_user` shows a page the agent opened (`AgentSettings.handOffPlace`).
-    var handOffPlace = AgentHandOffPlace.smallWindow
+    var handOffPlace = AgentHandOffPlace.agentPanel
     /// After an action, how long the host waits for a load it started, and the pause after it.
     var settleWait: TimeInterval = 3
     var settlePause: TimeInterval = 0.3

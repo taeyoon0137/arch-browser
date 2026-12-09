@@ -27,6 +27,7 @@ public final class WebKitEngine: Engine {
             WebKitFileChooserAPI.register()
             WebKitPictureInPictureAPI.register()
             WebKitAudioMutingAPI.register()
+            WebKitAudibleStateAPI.register()
         }
     }
 
@@ -308,6 +309,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     var pictureInPictureDocuments: Set<String> = []
     /// The frame of each document that reports media, where its media actions run.
     var mediaFrames: [String: WKFrameInfo] = [:]
+    /// The page's passkey request that waits for the app's answer, and the frame that made it.
+    var passkeyRequest: (id: String, frame: WKFrameInfo)?
     lazy var webKitMediaSession = ScriptMediaSession { [weak self] document, action in self?.performMediaAction(action, inDocument: document) }
     /// The last search and the position of its active match, kept for when the page's selection cannot place the match.
     private var findQuery: String?
@@ -353,6 +356,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         installBridge()
         installContextMenu()
         installAudibleScript()
+        installPasskeyScript()
         allowInspection()
         userContent.setPageScripts(configuration.pageScripts)
         if let url = configuration.initialURL, waitsForExtension(ofPageAt: url) {
@@ -406,6 +410,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         installBridge()
         installContextMenu()
         installAudibleScript()
+        installPasskeyScript()
         allowInspection()
     }
 
@@ -455,7 +460,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         if let waitingPage { return waitingPage.state }
         return webView.interactionState as? Data
     }
-    public var isAudible: Bool { !audibleDocuments.isEmpty && !isAudioMuted }
+    /// WebKit's own audio state where its flag allows it (`WebKitAudibleStateAPI`), else the media script's documents.
+    public var isAudible: Bool { (WebKitAudibleStateAPI.isPlayingAudio(in: webView) ?? !audibleDocuments.isEmpty) && !isAudioMuted }
     private var cachedAudioMuted = false
     public var canSetAudioMuted: Bool { WebKitAudioMutingAPI.isAllowed(in: webView) }
     public var isAudioMuted: Bool {

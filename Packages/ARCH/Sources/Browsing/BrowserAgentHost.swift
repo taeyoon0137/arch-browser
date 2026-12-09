@@ -330,6 +330,9 @@ import Foundation
         return endingHandOff(of: tabID)
     }
 
+    /// Whether a window is on screen, where the user can follow its agent panel; tests, whose windows have none, set it.
+    var isOnScreen: (BrowserWindowModel) -> Bool = { $0.nsWindow?.isVisible == true && $0.nsWindow?.isMiniaturized == false }
+
     /// The hand-offs that wait on each agent tab, with how the first puts the tab back.
     private var handOffs: [UUID: (count: Int, putBack: @MainActor () -> Void)] = [:]
 
@@ -359,10 +362,17 @@ import Foundation
                 self.session.returnAgentTab(tab, from: window, folderID: folderID, spaceID: spaceID)
             }
         case .agentPanel:
-            let window = session.sidebarTarget()
+            // A window that shows the session's panel already, on screen, takes the page into the panel where the user follows the session, without taking focus or bringing a window forward. Otherwise the front main window's panel takes it and it opens expanded over the page area with Peek's interaction, in front of the user, who closes it back into the panel.
+            let showing = tab.agentOwnerID.flatMap { owner in
+                session.windows.first { $0.kind == .main && !$0.isPrivate && $0.agentPanel == .session(owner) && isOnScreen($0) }
+            }
+            let window = showing ?? session.sidebarTarget()
             let folderID = tab.folderID, spaceID = tab.spaceID
-            guard session.showAgentTabInAgentPanel(tab, in: window) else { return nil }
-            window.nsWindow?.makeKeyAndOrderFront(nil)
+            guard session.showAgentTabInAgentPanel(tab, in: window, focusesPage: showing == nil) else { return nil }
+            if showing == nil {
+                window.nsWindow?.makeKeyAndOrderFront(nil)
+                window.expandAgentPage(tab, from: nil)
+            }
             // The panel's Open in Small Window may have moved the tab meanwhile, and the step's end then puts it back from there.
             return { [weak self, weak tab, weak window] in
                 guard let self, let tab else { window?.releaseAgentPanelTab(tabID); return }

@@ -1,0 +1,442 @@
+// The window's agents indicator over the page area's top trailing corner (`docs/agents.md`), invisible with Open Agent under the pointer while no agent acts, and while any agent acts a circle in the Google account bar's surface, which bursts for a moment with the provider's mark when a session's turn starts and grows into a card of the acting sessions and clients, with Stop All Agents, under the pointer or on a click.
+import AI
+import Agent
+import Controls
+import SwiftUI
+
+/// The agents indicator: at rest a dot as high as the Google account handle and in its blurred style, `PageBar.topInset` from the page area's top and trailing edges, growing into a rounded rectangle as high as a page bar, in the same row as a Google account bar, whose surface it shares (`PageBarSurface`). It is in the window always, its dot invisible while no agent acts, when the pointer over it grows it into Open Agent instead of the card; it leaves the window's agent panel is open, in page fullscreen, under a preview, and while an outside call's card stands in its corner (`AgentActivityIndicatorModel.isShown`). When a turn of a session the window lists starts, the circle grows for two seconds into a rounded rectangle with the page bars' corners that says Thinking over the session's title, with its provider's mark where the agents mark was, then settles back. The pointer over it, or a click, grows it into a card that lists the sessions with their state and the outside clients, each of which opens as the sidebar's menu did, and Stop All Agents. With Reduce Motion it changes without growing.
+struct AgentActivityIndicator: View {
+    @ObservedObject var agents: AgentService
+    /// Observed so that a client's row says when its cards wait.
+    @ObservedObject var approvals: AgentApprovals
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+    @StateObject private var model = AgentActivityIndicatorModel()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.spaceTheme) private var theme
+    /// Whether a page fills the window, a preview covers the page area, or an outside call's card stands in the indicator's corner.
+    let isSuppressed: Bool
+    /// The tallest the card's rows get before they scroll.
+    let maxRowsHeight: CGFloat
+    /// Reports whether the dot can be seen, so the page area keeps the trailing pane's bars clear of it.
+    let shownDidChange: (Bool) -> Void
+    /// The burst's label width.
+    @State private var burstLabelWidth: CGFloat = 0
+    /// Open Agent's width.
+    @State private var idleLabelWidth: CGFloat = 0
+    /// The card's rows' height.
+    @State private var listHeight: CGFloat = 0
+    /// Whether the circle has been in view for a moment, so an indicator that comes into view with a burst shows the circle first and grows out of it.
+    @State private var isPlaced = false
+
+    static let cardWidth: CGFloat = 280
+    static let maximumBurstWidth: CGFloat = 280
+    /// The resting dot's size: the Google account handle's height, in its style.
+    static let dotSize = GoogleAccountTabLayer.handleHeight
+    /// The room around the dot that also takes the pointer and clicks, as around the Google account handle.
+    static let dotReach = EdgeInsets(top: 0, leading: 10, bottom: 6, trailing: 0)
+    /// How far the indicator reaches into the page area from its top and trailing edges when it grows, which the trailing pane's find bar and Google account bar keep clear of.
+    static let reach = PageBar.topInset + PageBar.height
+
+    init(agents: AgentService, isSuppressed: Bool, maxRowsHeight: CGFloat, shownDidChange: @escaping (Bool) -> Void) {
+        self.agents = agents
+        approvals = agents.approvals
+        self.isSuppressed = isSuppressed
+        self.maxRowsHeight = maxRowsHeight
+        self.shownDidChange = shownDidChange
+    }
+
+    /// The sessions this window lists: a private window's own, or those of no private window.
+    private var listedSessions: [AgentSession] {
+        agents.sessions.filter {
+            AgentActivityIndicatorModel.lists(sessionPrivateID: $0.privateSessionID, isTurnRunning: $0.isTurnRunning, windowPrivateID: windowModel.privateSessionID)
+        }
+    }
+
+    var body: some View {
+        let sessions = listedSessions
+        let isShown = AgentActivityIndicatorModel.isShown(isAgentPanelOpen: windowModel.agentPanel != nil, isSuppressed: isSuppressed)
+        let isVisible = AgentActivityIndicatorModel.isVisible(isShown: isShown, isAnyAgentActing: agents.isAnyAgentActing)
+        ZStack(alignment: .topTrailing) {
+            if isShown {
+                surface(sessions: sessions)
+                    // Escape or a click outside closes the card, whether the pointer or a click opened it.
+                    .background(OutsideClickDismissal(isActive: model.shape == .list, dismiss: model.closeList))
+                    .padding(.top, PageBar.topInset)
+                    .padding(.trailing, PageBar.topInset)
+                    .transition(.opacity)
+                    .onAppear {
+                        DispatchQueue.main.async {
+                            withAnimation(reduceMotion ? nil : PromptMotion.arrival(reduceMotion: false)) { isPlaced = true }
+                        }
+                    }
+                    .onDisappear { isPlaced = false }
+            }
+        }
+        .animation(reduceMotion ? nil : PromptMotion.arrival(reduceMotion: false), value: model.shape)
+        .animation(reduceMotion ? nil : PromptMotion.scrim(reduceMotion: false), value: isShown)
+        .onChange(of: sessions.map(\.id), initial: true) { _, ids in model.turnsDidChange(running: ids, isShown: isShown) }
+        .onChange(of: isShown, initial: true) { _, shown in
+            if !shown { model.rest() }
+        }
+        .onChange(of: isVisible, initial: true) { _, visible in shownDidChange(visible) }
+    }
+
+    /// One surface at the page area's top trailing corner in the window's own background: the circle, which widens leftward into the burst's rounded rectangle, or widens and grows down into the card, keeping its top trailing corner. What it holds is drawn at its place and shows as the surface reaches it.
+    private func surface(sessions: [AgentSession]) -> some View {
+        // With no agent acting the dot is invisible, and the pointer over it grows it into a bar with Open Agent instead of the card.
+        let isIdle = !agents.isAnyAgentActing
+        let isOpen = model.shape == .list && !isIdle
+        let isIdleOpen = model.shape == .list && isIdle
+        let burstSession: AgentSession? = if case .burst(let id) = model.shape, isPlaced { sessions.first { $0.id == id } ?? agents.sessions.first { $0.id == id } } else { nil }
+        let burstWidth = min(Self.maximumBurstWidth, burstLabelWidth + PageBar.height)
+        // At rest a dot as high as the Google account handle and in its blurred style; grown into the burst or the card, the page bars' rounded rectangle.
+        let isGrown = isPlaced && (isOpen || isIdleOpen || burstSession != nil)
+        let idleWidth = min(Self.maximumBurstWidth, idleLabelWidth)
+        let width = isOpen ? Self.cardWidth : isIdleOpen ? idleWidth : isGrown ? burstWidth : Self.dotSize
+        let height = isOpen ? PageBar.height + listHeight : isGrown ? PageBar.height : Self.dotSize
+        let radius = isGrown ? PageBar.cornerRadius : Self.dotSize / 2
+        let mark = PageBar.mark(on: theme)
+        let isWaiting = !approvals.pending.isEmpty || sessions.contains { $0.state == .waitingForUser }
+        let contentWidth = max(Self.cardWidth, burstWidth, idleWidth)
+        return VStack(alignment: .trailing, spacing: 0) {
+            HStack(spacing: 0) {
+                ZStack(alignment: .trailing) {
+                    if let burstSession {
+                        AgentBurstLabel(session: burstSession)
+                            .frame(maxWidth: Self.maximumBurstWidth - PageBar.height, alignment: .trailing)
+                            .transition(.opacity)
+                    } else if isIdleOpen {
+                        AgentOpenLabel(provider: newTaskProvider, open: openAgent)
+                            .transition(.opacity)
+                    }
+                    // Opened, the surface is a card, and its first line is the card's title.
+                    Text("Agents", bundle: .module)
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.leading, 8 + PageBar.rowInset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .opacity(isOpen ? 1 : 0)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityHidden(!isOpen)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                // Open Agent carries its own mark at its leading edge.
+                if !isIdleOpen {
+                    Button(action: isIdle ? openAgent : toggleList) {
+                        AgentIndicatorMark(provider: burstSession.flatMap(provider(of:)), providers: AgentProviderLogo.distinctMarks(sessions.map(provider(of:))),
+                                           isBursting: burstSession != nil, isWaiting: isWaiting)
+                            .frame(width: PageBar.height, height: PageBar.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(isIdle ? localized("Open Agent") : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
+                    .accessibilityLabel(isIdle ? localized("Open Agent") : localized("Agents"))
+                    .accessibilityValue(isIdle ? "" : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
+                }
+            }
+            .frame(width: contentWidth, height: PageBar.height)
+            AgentIndicatorList(agents: agents, approvals: approvals, sessions: sessions, maxRowsHeight: maxRowsHeight, close: model.closeList)
+                .frame(width: Self.cardWidth)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                .opacity(isOpen ? 1 : 0)
+                .allowsHitTesting(isOpen)
+                .accessibilityHidden(!isOpen)
+        }
+        .frame(width: contentWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(mark.color)
+        // While the surface is the dot, what it holds is drawn small enough to fit inside it, and grows with it, as in the Google account handle.
+        .scaleEffect(isGrown ? 1 : Self.dotSize / PageBar.height, anchor: .topTrailing)
+        .opacity(isGrown ? 1 : 0)
+        .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: !isGrown, isCard: isOpen)
+        // With no agent acting the resting dot is invisible; it still takes the pointer, which grows it into Open Agent.
+        .opacity(isIdle && !isGrown ? 0 : 1)
+        // A dot whose agent waits for the user takes the accent color, as the mark's dot does when grown.
+        .overlay(alignment: .topTrailing) {
+            Circle()
+                .fill(Color.accentColor)
+                .frame(width: Self.dotSize, height: Self.dotSize)
+                .opacity(!isGrown && isWaiting ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        // The dot also takes the pointer and clicks around it, so it is easy to reach.
+        .overlay {
+            if !isGrown {
+                Button(action: isIdle ? openAgent : toggleList) { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .help(isIdle ? localized("Open Agent") : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
+                    .accessibilityLabel(isIdle ? localized("Open Agent") : localized("Agents"))
+            }
+        }
+        .padding(isGrown ? EdgeInsets() : Self.dotReach)
+        .background(ArrowCursorArea())
+        .contentShape(Rectangle())
+        // The burst label's and Open Agent's widths, read from copies that are never drawn, which the surface grows to.
+        .background {
+            if let burstSession {
+                AgentBurstLabel(session: burstSession)
+                    .fixedSize()
+                    .hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { burstLabelWidth = $0 }
+            }
+            AgentOpenLabel(provider: newTaskProvider, open: {})
+                .fixedSize()
+                .hidden()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { idleLabelWidth = $0 }
+        }
+        .onHover { inside in
+            if inside {
+                if model.pointerDidEnter() { ArchHaptics.disclose() }
+            } else {
+                model.pointerDidExit()
+            }
+        }
+    }
+
+    /// Open Agent: the window's agent panel, with its draft, its latest conversation in the space, or a new task, as the toolbar's button opens it.
+    private func openAgent() {
+        model.closeList()
+        windowModel.toggleAgentPanel()
+    }
+
+    /// A click on the circle keeps the card open, with a tap on the trackpad when it grows, or closes a card a click opened.
+    private func toggleList() {
+        if model.toggleList() { ArchHaptics.disclose() }
+    }
+
+    /// The connection of the model a new task starts with, whose mark Open Agent shows: the saved new-task model, or the `agent` route's first, as the composer picks.
+    private var newTaskProvider: AIProviderConfiguration? {
+        guard let id = (agents.newSessionModel ?? agents.agentModels().first)?.provider else { return nil }
+        return AIService.shared.settings.providers.first { $0.id == id }
+    }
+
+    /// The connection of the session's model, whose mark the burst shows, or nil for the automatic route.
+    private func provider(of session: AgentSession) -> AIProviderConfiguration? {
+        guard let id = (session.model ?? session.requestedModel)?.provider else { return nil }
+        return AIService.shared.settings.providers.first { $0.id == id }
+    }
+}
+
+/// The circle's mark: the bursting session's provider mark, held still; otherwise the provider's mark while the window lists sessions of one provider, and the agents mark for several or none. A provider without artwork of its own shows the agents mark, as everywhere else (`AgentProviderLogo`). A dot in the accent color marks an agent waiting for the user.
+private struct AgentIndicatorMark: View {
+    let provider: AIProviderConfiguration?
+    /// One provider for each distinct mark, from `AgentProviderLogo.distinctMarks`.
+    let providers: [AIProviderConfiguration?]
+    let isBursting: Bool
+    let isWaiting: Bool
+    var body: some View {
+        Group {
+            if isBursting {
+                AgentProviderLogo(provider: provider)
+                    .transition(.opacity)
+            } else {
+                // One provider shows its mark; several, or none, show the agents mark.
+                AgentProviderLogo(provider: providers.count == 1 ? providers[0] : nil)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if isWaiting {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 5, height: 5)
+                    .offset(x: 4, y: -3)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Open Agent, with the mark of the provider a new task would use at its leading edge, or the agents mark: the bar the invisible dot grows into under the pointer while no agent acts.
+private struct AgentOpenLabel: View {
+    /// The provider of the model a new task starts with: the saved new-task model, or the `agent` route's first.
+    let provider: AIProviderConfiguration?
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 6) {
+                // In the secondary level, as the find bar's leading symbol; the artwork's clear space is trimmed from the layout, as in the composer's model menu.
+                AgentProviderLogo(provider: provider)
+                    .padding(.horizontal, -3)
+                Text("Open Agent", bundle: .module)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+            }
+            // The symbol's small stars leave room at its leading edge, so its side takes less inset than the text's.
+            .padding(.leading, 11)
+            .padding(.trailing, 14)
+            .frame(height: PageBar.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The burst's label: Thinking over the session's title, beside the mark.
+private struct AgentBurstLabel: View {
+    @ObservedObject var session: AgentSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("Thinking", bundle: .module)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(session.title)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        .frame(height: PageBar.height)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The card's rows: each session the window lists, by its provider's mark, title, place, and state, which opens its conversation; each outside client, which shows its card where it waits or its panel; and Stop All Agents.
+private struct AgentIndicatorList: View {
+    @ObservedObject var agents: AgentService
+    @ObservedObject var approvals: AgentApprovals
+    let sessions: [AgentSession]
+    let maxRowsHeight: CGFloat
+    let close: () -> Void
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PromptScrollArea(maxHeight: maxRowsHeight) {
+                VStack(spacing: 0) {
+                    ForEach(sessions) { session in
+                        Button {
+                            close()
+                            windowModel.showAgentSession(session.id)
+                        } label: {
+                            AgentIndicatorSessionRow(session: session, place: agents.place(of: session))
+                        }
+                        .buttonStyle(PageBarRowStyle())
+                    }
+                    ForEach(agents.connectedClients) { grant in
+                        let waits = approvals.pending.contains { $0.ownerID == grant.id }
+                        let isPlugin = agents.pluginGrants.contains { $0.id == grant.id }
+                        // A waiting client's card is on its tab or window, which comes forward; the panel only records the client's steps.
+                        Button {
+                            close()
+                            if waits { windowModel.session.showWaitingAgent(grant.id) } else { windowModel.showClientPanel(grant.id) }
+                        } label: {
+                            AgentIndicatorRow(symbol: isPlugin ? "puzzlepiece.extension" : "terminal", title: grant.client.displayName,
+                                              detail: waits ? localized("Waiting for You") : "\(grant.level.localizedTitle) \u{00B7} \(agents.place(of: grant))",
+                                              isWaiting: waits)
+                        }
+                        .buttonStyle(PageBarRowStyle())
+                    }
+                }
+            }
+            Divider()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            Button {
+                close()
+                agents.stopAllAgents()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 19)
+                        .accessibilityHidden(true)
+                    Text("Stop All Agents", bundle: .module)
+                        .font(.system(size: 13))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: ArchRowSize.compact.height, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PageBarRowStyle())
+        }
+        .padding(.horizontal, PageBar.rowInset)
+        .padding(.top, 2)
+        .padding(.bottom, PageBar.rowInset)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(localized("Agents"))
+    }
+}
+
+/// A session's row, which follows the session's title and state.
+private struct AgentIndicatorSessionRow: View {
+    @ObservedObject var session: AgentSession
+    let place: String
+
+    var body: some View {
+        let isWaiting = session.state == .waitingForUser
+        AgentIndicatorRow(provider: provider, title: session.title,
+                          detail: "\(place) \u{00B7} \(isWaiting ? localized("Waiting for You") : session.statusText)", isWaiting: isWaiting)
+    }
+
+    private var provider: AIProviderConfiguration? {
+        guard let id = (session.model ?? session.requestedModel)?.provider else { return nil }
+        return AIService.shared.settings.providers.first { $0.id == id }
+    }
+}
+
+/// One row of the card: a mark, a title, and a second line in the secondary style, with the accent color's dot while it waits for the user.
+private struct AgentIndicatorRow: View {
+    var symbol: String?
+    var provider: AIProviderConfiguration?
+    let title: String
+    let detail: String
+    let isWaiting: Bool
+
+    init(symbol: String, title: String, detail: String, isWaiting: Bool) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+        self.isWaiting = isWaiting
+    }
+
+    init(provider: AIProviderConfiguration?, title: String, detail: String, isWaiting: Bool) {
+        self.provider = provider
+        self.title = title
+        self.detail = detail
+        self.isWaiting = isWaiting
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 19)
+                } else {
+                    AgentProviderLogo(provider: provider)
+                }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 8)
+            if isWaiting {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: ArchRowSize.twoLine.height, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}

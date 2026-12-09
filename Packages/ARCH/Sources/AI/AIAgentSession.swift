@@ -595,7 +595,7 @@ public final class AIAgentSession {
                     return .failed(.providerUnavailable(provider, detail: localized("Claude Code could not confirm its turn limit. Update Claude Code in the terminal.")))
                 }
                 if process == nil || processKind != .claudeCode {
-                    try startClaudeCode(on: candidate, tool: tool, environment: environment, effortLevels: probe.effortLevels[candidate.model.name])
+                    try startClaudeCode(on: candidate, tool: tool, environment: environment, effortLevels: probe.effortLevels[candidate.model.name], showsThinking: probe.showsThinking)
                 } else if processModel != candidate.model.name {
                     // The user chose another model; the process keeps the conversation and serves the message on it.
                     modelRequestCount += 1
@@ -665,7 +665,7 @@ public final class AIAgentSession {
     // MARK: Processes
 
     /// Writes the session's MCP configuration and starts a persistent CLI process.
-    private func startClaudeCode(on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], effortLevels: [String]?) throws {
+    private func startClaudeCode(on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], effortLevels: [String]?, showsThinking: Bool) throws {
         let configuration = folder.appendingPathComponent("mcp.json")
         let data = try ClaudeCodeAgent.mcpConfiguration(request.toolServer)
         guard FileManager.default.createFile(atPath: configuration.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
@@ -685,7 +685,7 @@ public final class AIAgentSession {
         let arguments = ClaudeCodeAgent.sessionArguments(sessionID: UUID(), configuration: configuration, instructions: request.instructions,
                                                          model: candidate.model.name, effort: request.effort, skills: request.skills, userSkills: userSkills,
                                                          maxTurns: request.maxTurns,
-                                                         usesToolServers: request.usesToolServers, supportedEffort: effortLevels)
+                                                         usesToolServers: request.usesToolServers, supportedEffort: effortLevels, showsThinking: showsThinking)
         processModel = candidate.model.name
         try startProcess(kind: .claudeCode, executable: tool.executable, arguments: arguments,
                          environment: ClaudeCodeAgent.sessionEnvironment(environment, skills: request.skills, usesToolServers: request.usesToolServers, server: request.toolServer),

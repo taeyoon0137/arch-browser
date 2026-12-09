@@ -25,6 +25,20 @@ enum AgentWatchCondition: Equatable {
         }
     }
 
+    /// The condition as the panel's watch strip says it to the user, in the language Arch runs in.
+    func userSentence(repeats: Bool) -> String {
+        switch (self, repeats) {
+        case (.text(let text), false): return localized("Until \u{201C}\(text)\u{201D} appears")
+        case (.text(let text), true): return localized("Each time \u{201C}\(text)\u{201D} appears")
+        case (.textGone(let text), false): return localized("Until \u{201C}\(text)\u{201D} is gone")
+        case (.textGone(let text), true): return localized("Each time \u{201C}\(text)\u{201D} is gone")
+        case (.url(let text), false): return localized("Until the address contains \u{201C}\(text)\u{201D}")
+        case (.url(let text), true): return localized("Each time the address contains \u{201C}\(text)\u{201D}")
+        case (.changes, false): return localized("Until the page changes")
+        case (.changes, true): return localized("Each time the page changes")
+        }
+    }
+
     /// What happened, when the page meets the condition; `previous` is the page at the check before, which `changes` compares.
     func fired(_ page: AgentWatchPage, previous: AgentWatchPage?) -> String? {
         switch self {
@@ -82,6 +96,14 @@ struct AgentTabWatch: Equatable {
         if let host = tab.url?.host(), !host.isEmpty { return host }
         return tab.url?.absoluteString ?? ""
     }
+}
+
+/// One of a session's watches as the panel lists it: the tab by its title, never the agent's handle, what the watch waits for, and how often it checks.
+struct AgentWatchRow: Equatable, Identifiable {
+    let id: String
+    let tabName: String
+    let condition: String
+    let interval: Int
 }
 
 /// What ended a handoff by itself: the condition the page met, or nil while none has.

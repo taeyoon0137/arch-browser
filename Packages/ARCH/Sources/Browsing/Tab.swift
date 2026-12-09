@@ -118,6 +118,16 @@ import Foundation
     var didCancelDialogs: (() -> Void)?
     /// The session sets this callback to end the card of the page's passkey request, as its next step replaces it or the request ends.
     var endPasskeyPrompts: (() -> Void)?
+    /// The session sets this callback to move the tab to Chromium for a passkey request that its engine cannot make, and to set `passkeyReturnEngine`; false when it cannot.
+    var handPasskeyToChromium: (() -> Bool)?
+    /// The session sets this callback to move the tab back to the engine it left for a passkey.
+    var returnFromPasskey: ((EngineKind) -> Void)?
+    /// The engine the tab goes back to once a passkey request finishes in Chromium. The session sets it when it hands the tab to Chromium and clears it when anything else switches the tab's engine.
+    var passkeyReturnEngine: EngineKind?
+    /// Whether the user or the mode cancelled the current passkey request, after which the tab stays in Chromium.
+    private var passkeyRequestCancelled = false
+    /// Set once a passkey request finished in Chromium, until the tab goes back: when the page has no load in progress.
+    private var awaitsPasskeyReturn = false
     /// The state of the tab's own page's requests. A popup's in Peek has its own (`PagePreview.requests`).
     private let ownRequests = PageRequestState()
     /// The session sets this callback to end the card of the page's federated sign-in request, as its next step replaces it or the request ends.
@@ -405,6 +415,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         reportToAgent(.addressChanged(url))
         if Self.declineSite(of: url) != ownRequests.declinedExternalAppSite { ownRequests.declinedExternalAppSite = nil }
         if !webContents.isLoading { commit(url) }
+        // An address that changes without a load, as a Google service's own account switch can, names the account the page now shows.
+        if !webContents.isLoading, let url, let googleAccounts, googleAccounts.adoptAccount(named: url, in: personaID) {
+            googleAccountTab.pageDidCommit(isServicePage: true, account: googleAccounts.currentIndex(in: personaID))
+        }
         if isPinned, savedPage == nil, let url { savedPage = SavedPage(url: url, title: "") }
     }
     public func webContentsDidChangeFavicon(_ webContents: any EngineWebContents) {
@@ -434,6 +448,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if !isLoading {
             commit(url)
             didFinishLoad?()
+            if awaitsPasskeyReturn { returnFromPasskeyWhenIdle() }
         }
         if wasLoading, !isLoading {
             reportToAgent(.stoppedLoading)
@@ -983,7 +998,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         requests.passkeyStepCount += 1
         endPasskeyPrompts(of: webContents)
         let owner = dialogOwnerID
+        let isOwnPage = webContents === self.webContents
+        if isOwnPage, !requests.isPasskeyRequestShown { passkeyRequestCancelled = false }
         if Self.refuses(dialogDecision(of: owner)) {
+            if isOwnPage { passkeyRequestCancelled = true }
             requests.isPasskeyRequestShown = false
             reportDialog(.dialogDismissed(.passkey, message: step.relyingPartyID), to: owner)
             answer(.cancel)
@@ -1008,6 +1026,18 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         requests.passkeyStepCount += 1
         requests.isPasskeyRequestShown = false
         endPasskeyPrompts(of: webContents)
+        // A request that the tab moved to Chromium for and that nobody cancelled finished: the tab goes back once the page that it leads to loads, or after two seconds for a page that loads nothing after it.
+        guard webContents === self.webContents, webContents.engineKind == .chromium, passkeyReturnEngine != nil, !passkeyRequestCancelled else { return }
+        awaitsPasskeyReturn = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.returnFromPasskeyWhenIdle() }
+    }
+
+    /// Moves the tab back to the engine it left for a passkey, once nothing loads, with the cookies the sign-in set.
+    private func returnFromPasskeyWhenIdle() {
+        guard awaitsPasskeyReturn, !webContents.isLoading, webContents.engineKind == .chromium, let engine = passkeyReturnEngine else { return }
+        awaitsPasskeyReturn = false
+        passkeyReturnEngine = nil
+        returnFromPasskey?(engine)
     }
 
     /// Ends the passkey cards of the page that asks: the tab's own, or a popup's on its card.
@@ -1019,14 +1049,20 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     private func showPasskeyStep(_ step: EnginePasskeyStep, problem: TabPromptContent.PasskeyPINProblem?, count: Int, in webContents: any EngineWebContents, answer: @escaping (EnginePasskeyAnswer) -> Void) {
         let requests = requests(of: webContents)
-        showPrompt(TabPromptContent.passkey(step, problem: problem, identity: pageIdentity(of: webContents)), in: webContents) { [weak self, weak webContents] response in
+        // Only the tab's own page, outside a private window whose sign-in would not come back, can move to Chromium for the passkey.
+        let offersChromium = step.kind == .unavailable && webContents === self.webContents && !isPrivate && handPasskeyToChromium != nil
+        showPrompt(TabPromptContent.passkey(step, problem: problem, identity: pageIdentity(of: webContents), offersChromium: offersChromium), in: webContents) { [weak self, weak webContents] response in
             guard let self, let webContents, requests.passkeyStepCount == count else { return }
             // A card that ends without the user cancels the request, so the next request is new to an agent.
             if response == .dismissed { requests.isPasskeyRequestShown = false }
             if let problem = TabPromptContent.passkeyPINProblem(response, step: step) {
                 return self.showPasskeyStep(step, problem: problem, count: count, in: webContents, answer: answer)
             }
-            answer(TabPromptContent.passkeyAnswer(response))
+            // The page that asked goes away with the move, so its request needs no answer.
+            if offersChromium, TabPromptContent.passkeyChoosesChromium(response), self.handPasskeyToChromium?() == true { return }
+            let engineAnswer = TabPromptContent.passkeyAnswer(response)
+            if engineAnswer == .cancel, webContents === self.webContents { self.passkeyRequestCancelled = true }
+            answer(engineAnswer)
         }
     }
 

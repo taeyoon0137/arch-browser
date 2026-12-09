@@ -1,4 +1,4 @@
-// The sidebar's bottom bar: the library button, the strip of space symbols with the new space button, which scrolls and shrinks toward its ends when the symbols do not fit, a dot on the symbol of another space whose agent session waits for the user, and the agents indicator while an agent acts.
+// The sidebar's bottom bar: the library button, the strip of space symbols with the new space button, which scrolls and shrinks toward its ends when the symbols do not fit, and a dot on the symbol of another space whose agent session waits for the user. The agents indicator shows over the page area (`AgentActivityIndicator`).
 import AppKit
 import SwiftUI
 
@@ -91,7 +91,6 @@ struct SidebarBottomBar: View {
                 LibraryButton(session: session, isFlightTarget: libraryReveal < 0.5)
                     .opacity(1 - libraryReveal)
                 Spacer(minLength: 0)
-                AgentsIndicator(session: session)
             }
             // Center the symbols and new space button as one group, ignoring the library button. If they do not fit, scroll them together without covering the library button or widening the sidebar.
             ViewThatFits(in: .horizontal) {

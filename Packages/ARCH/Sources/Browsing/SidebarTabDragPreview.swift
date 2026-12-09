@@ -45,7 +45,7 @@ struct SidebarTabDragPreview: View, Animatable {
             return !(tab?.isLoaded == true || session.hasOpenPage(favorite))
         }
         guard let tab else { return true }
-        return (!tab.isLoaded && !isSelected) || windowModel.isShownInAnotherWindow(tab)
+        return !tab.isLoaded && !isSelected
     }
 
     var body: some View {
@@ -144,8 +144,7 @@ private struct SidebarTabDragDetails: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
-        let isShownElsewhere = windowModel.isShownInAnotherWindow(tab)
-        let isDimmed = (!tab.isLoaded && tab.id != windowModel.selectedTabID) || isShownElsewhere
+        let isDimmed = !tab.isLoaded && tab.id != windowModel.selectedTabID
         HStack(spacing: 8) {
             if tab.isAudible || tab.isAudioMuted { TabAudioBadge(isMuted: tab.isAudioMuted) }
             Text(tab.shownTitle)
@@ -153,7 +152,6 @@ private struct SidebarTabDragDetails: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .opacity(isDimmed ? SidebarDimming.unopened : 1)
-            if isShownElsewhere { TabShownElsewhereBadge() }
             TabPromptIndicator(prompts: session.prompts, tabID: tab.id)
             Spacer(minLength: 0)
             if commandKey.showsShortcuts, let number = windowModel.shortcutNumber(for: tab) {

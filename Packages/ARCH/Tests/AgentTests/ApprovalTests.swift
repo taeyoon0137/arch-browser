@@ -861,7 +861,7 @@ import Testing
         _ = try await client.hello()
         let opened = try await client.callTool("open_tab", ["url": "https://appleid.example/sign-in"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
-        #expect(service.settings.handOffPlace == .smallWindow)
+        #expect(service.settings.handOffPlace == .agentPanel)
         var expectedPlaces: [AgentHandOffPlace] = []
         for (setting, place) in [(AgentHandOffPlace.smallWindow, AgentHandOffPlace.smallWindow), (.agentPanel, .smallWindow), (.mainWindow, .mainWindow)] {
             service.setHandOffPlace(setting)

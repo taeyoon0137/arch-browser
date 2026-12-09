@@ -1,4 +1,4 @@
-// A step of a page's passkey request (Web Authentication) that the user acts on, which the Chromium adapter reports to the UI delegate (`webContents(_:showPasskeyStep:answer:)`) in place of Chromium's own dialog, and the user's answer to it. WebKit shows its passkey requests through macOS and reports none.
+// A step of a page's passkey request (Web Authentication) that the user acts on, which the Chromium adapter reports to the UI delegate (`webContents(_:showPasskeyStep:answer:)`) in place of Chromium's own dialog, and the user's answer to it. The WebKit adapter reports each request as one `unavailable` step, since WebKit makes passkey requests for any website only in an app with Apple's browser passkey entitlement.
 import Foundation
 
 /// One step of a page's passkey request: what to show and what the user may answer.
@@ -27,6 +27,8 @@ public struct EnginePasskeyStep: Equatable, Sendable {
         case error(Failure)
         /// The request waits for an authenticator to answer the step before, or for a system permission; the user may only cancel.
         case waiting
+        /// The engine cannot make the request, which the app may hand to another engine; the only answer is `cancel`, which the page receives as an error. Only the WebKit engine shows it.
+        case unavailable
     }
 
     /// Why a request failed.

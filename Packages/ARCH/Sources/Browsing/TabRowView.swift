@@ -40,9 +40,8 @@ struct TabRowView: View {
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
     /// A tab without its page, as one restored from the last session or unloaded since (bookmark rules 4 and 5), gets it again only when a window shows it, and its icon and title are dimmed until then, so the sidebar shows which tabs have pages.
-    /// Another window shows the tab's page, as after it took this window's selected tab (open decision 5): the row is dimmed and marked, and a click takes the page back here.
-    private var isShownElsewhere: Bool { windowModel.isShownInAnotherWindow(tab) }
-    private var isDimmed: Bool { (!tab.isLoaded && !isSelected) || isShownElsewhere }
+    /// A tab that another window shows, as after it took this window's selected tab (open decision 5), looks like any other tab, and a click takes the page back here.
+    private var isDimmed: Bool { !tab.isLoaded && !isSelected }
     /// Rows ignore the pointer while a tab is dragged over them.
     private var showsHover: Bool { isHovering && !isDraggingTab }
 
@@ -80,9 +79,6 @@ struct TabRowView: View {
                     .truncationMode(.tail)
                     .opacity(isDimmed ? SidebarDimming.unopened : 1)
             }
-            if isShownElsewhere {
-                TabShownElsewhereBadge()
-            }
             // The tab waits for the user's answer to a prompt, shown or not. It follows the title, so the close button's slot does not move it.
             TabPromptIndicator(prompts: session.prompts, tabID: tab.id)
             Spacer(minLength: 0)
@@ -118,14 +114,15 @@ struct TabRowView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill)
                 // Keep the outer shadow on the backing alone, so the bars do not cast shadows.
                 .shadow(color: .black.opacity(isSelected && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 0.5)
+                // Only a Favorite Tab's row shows its playback, selected or not; other rows and the pinned tiles show none.
                 .overlay {
-                    TabPlaybackWaveform(tab: tab, isEnabled: isSelected)
+                    TabPlaybackWaveform(tab: tab, isEnabled: tab.isPinned)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 // Without a measured spectrum, notes rise from behind the icon instead, kept inside the row.
                 .overlay {
                     // The icon's center: the row's 10-point leading padding and half the 18-point icon.
-                    TabPlaybackNotes(tab: tab, isEnabled: isSelected, iconCenterX: 19, cornerRadius: 12)
+                    TabPlaybackNotes(tab: tab, isEnabled: tab.isPinned, iconCenterX: 19, cornerRadius: 12)
                 }
         }
         .overlay {
@@ -325,17 +322,6 @@ struct TabAudioBadge: View {
     }
 }
 
-/// Marks a row whose tab another window shows, in the audio badge's size and color.
-struct TabShownElsewhereBadge: View {
-    var body: some View {
-        Image(systemName: "macwindow.on.rectangle")
-            .font(.system(size: 10))
-            .foregroundStyle(.secondary)
-            .help(localized("In use in another window"))
-            .accessibilityLabel(localized("In use in another window"))
-    }
-}
-
 /// A dot in the close button's place on a tab that a page opened and the user has not selected yet.
 struct TabUnreadDot: View {
     var body: some View {
@@ -386,8 +372,12 @@ public final class CommandKeyState: ObservableObject {
         }
     }
 
+    /// Runs just before a release of Command resets the windows' shortcut numbering, so that a ⌘-number press the app holds for a second press (`installDoublePressShortcuts`) still goes by the numbers it was pressed under.
+    public var willReleaseCommand: (() -> Void)?
+
     func update(_ flags: NSEvent.ModifierFlags) {
         let isDown = flags.contains(.command)
+        if isCommandDown, !isDown { willReleaseCommand?() }
         if isCommandDown != isDown { isCommandDown = isDown }
         if !flags.contains(.command) { isUsed = false }
         // Releasing Shift after ⇧⌘T leaves Command alone, but it was used.

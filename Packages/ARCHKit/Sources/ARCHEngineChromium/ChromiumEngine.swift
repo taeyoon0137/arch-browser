@@ -542,7 +542,9 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     /// CEF cannot fill a back-forward list, so a restored tab only loads its last address.
     public var restorableState: Data? { nil }
     private var hasAudibleMedia = false
-    public var isAudible: Bool { hasAudibleMedia && !isAudioMuted }
+    /// Chromium's own audible state, which counts every sound the page makes, on engines that report it; otherwise the media script's.
+    private var isEngineAudible = false
+    public var isAudible: Bool { (browser?.reportsAudibleState == true ? isEngineAudible : hasAudibleMedia) && !isAudioMuted }
     public var canSetAudioMuted: Bool { browser != nil }
     public var isAudioMuted: Bool { browser?.audioMuted ?? false }
     public var audioSpectrum: (any EngineAudioSpectrum)? {
@@ -1488,6 +1490,10 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         // keep its native coordinate transform; this reads no DOM, forces no layout and captures no frames.
         if isAudible { rememberPictureInPictureViewport() }
         hasAudibleMedia = isAudible
+        uiDelegate?.webContentsDidChangeAudibleState(self)
+    }
+    public func cefBrowserDidChangeEngineAudible(_ isAudible: Bool) {
+        isEngineAudible = isAudible
         uiDelegate?.webContentsDidChangeAudibleState(self)
     }
     public func cefBrowserDidChangeAudioSpectrum(_ bands: Data) {

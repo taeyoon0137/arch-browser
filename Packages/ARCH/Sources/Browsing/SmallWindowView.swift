@@ -17,7 +17,7 @@ struct SmallWindowView: View {
         windowModel = window
     }
 
-    /// The page keeps the main window's margin on its sides and bottom. At the top it leaves below the row's controls the same room the window's top edge leaves above them: the row centers its controls on the window buttons, so the room above them follows where AppKit puts the buttons, and the page's top margin follows it too (`SidebarTopRow.topPadding(below:)`), which keeps the small window's bar thin and even.
+    /// The page keeps the main window's margin on its sides and bottom. At the top it leaves below the row's controls the same room the window's top edge leaves above them: the row centers its controls on the window buttons, so the room above them follows where the buttons sit, and the page's top margin follows it too (`SidebarTopRow.topPadding(below:)`). `SmallWindowButtonsPlacement` keeps that room at least half the page margin on both sides, which keeps the small window's bar thin and even.
     private var pageMargins: EdgeInsets {
         EdgeInsets(top: SidebarTopRow.topPadding(below: windowButtons), leading: BrowserWindowView.pageMargin, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin)
     }
@@ -50,8 +50,56 @@ struct SmallWindowView: View {
         .background(SpaceBackgroundView())
         .modifier(SpaceThemeModifier(tint: windowModel.isPrivate ? .gray : windowModel.currentSpace.tint, isPrivate: windowModel.isPrivate))
         .background(WindowButtonsReader { windowButtons = $0 })
+        .background(SmallWindowButtonsPlacement())
         .ignoresSafeArea()
         .frame(minWidth: BrowserWindowKind.small.minimumContentSize.width, minHeight: BrowserWindowKind.small.minimumContentSize.height)
+    }
+}
+
+/// Lowers the small window's traffic light buttons where its compact title bar puts them higher than `minimumCenterY`, so the room above the top row's controls is never less than half the page margin and the page's matching top margin keeps that larger room too. AppKit lays the buttons out again as the window resizes or updates; each time, the buttons go back to `minimumCenterY` and `WindowButtonsReaderView` measures them again. Buttons that sit lower stay where AppKit put them.
+private struct SmallWindowButtonsPlacement: NSViewRepresentable {
+    /// The buttons' center from the window's top edge at which the room above the row's controls equals the room below them at half the page margin.
+    static let minimumCenterY = SidebarTopRow.height / 2 + BrowserWindowView.pageMargin / 2
+
+    func makeNSView(context: Context) -> PlacementView { PlacementView() }
+
+    func updateNSView(_ view: PlacementView, context: Context) {}
+
+    final class PlacementView: NSView {
+        private var observers: [NSObjectProtocol] = []
+
+        deinit {
+            observers.forEach(NotificationCenter.default.removeObserver)
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            for name in [NSWindow.didResizeNotification, NSWindow.didUpdateNotification, NSWindow.didExitFullScreenNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in self?.place() })
+            }
+            DispatchQueue.main.async { [weak self] in self?.place() }
+        }
+
+        private func place() {
+            guard let window, !window.styleMask.contains(.fullScreen) else { return }
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+            guard let close = buttons.first, close.window === window, let titlebar = close.superview else { return }
+            let centerY = window.frame.height - close.convert(close.bounds, to: nil).midY
+            let shift = (SmallWindowButtonsPlacement.minimumCenterY - centerY).rounded()
+            guard shift >= 1 else { return }
+            // A title bar too short to hold the lowered buttons keeps them where AppKit put them.
+            let lowered = buttons.map { button in
+                (button, NSPoint(x: button.frame.minX, y: button.frame.minY + (titlebar.isFlipped ? shift : -shift)))
+            }
+            guard lowered.allSatisfy({ titlebar.bounds.contains(NSRect(origin: $0.1, size: $0.0.frame.size)) }) else { return }
+            lowered.forEach { $0.0.setFrameOrigin($0.1) }
+            NotificationCenter.default.post(name: WindowButtonsReaderView.buttonsDidSettleNotification, object: window)
+        }
     }
 }
 

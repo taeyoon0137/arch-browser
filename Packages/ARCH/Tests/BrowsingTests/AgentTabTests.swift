@@ -702,6 +702,30 @@ extension AgentTabTests {
         #expect(tab.folderID == folderID && tab.webContents === page)
     }
 
+    /// A hand-off to the agent panel while no window shows the session's panel on screen opens the page expanded with Peek's interaction, in front of the user; a window that shows the panel takes it into the block without expanding it.
+    @Test func aHandOffOpensExpandedUnlessTheUserFollowsThePanel() throws {
+        let (session, directory) = try handOffSession("ArchHandOffExpanded")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let host = BrowserAgentHost(session: session)
+        host.isOnScreen = { _ in true }
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let tab = try #require(session.tabs.first { $0.id == handed.id })
+        // The panel was not open: the page opens expanded over the page area.
+        let release = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        #expect(window.showsInAgentPanel(tab) && window.agentPageExpansion == AgentPageExpansion(tabID: tab.id, sourceRectInWindow: nil, phase: .expanded))
+        release()
+        #expect(window.agentPageExpansion == nil)
+        // The panel open on a window that is not on screen counts as not followed either.
+        window.showAgentSession(owner)
+        host.isOnScreen = { _ in false }
+        let again = try #require(host.handAgentTab(handed.id, to: .agentPanel))
+        #expect(window.agentPageExpansion?.isExpanded == true)
+        again()
+    }
+
     /// The panel's page takes the panel's zoom only while the panel shows it in its block: Expand Page gives it the site's zoom over the page area, the page area and panel recede under it, collapsing starts it back, and the panel letting go of the tab, by a selection elsewhere or the step's end, ends the expansion at once and gives the site's zoom back. Another window that shows the same page never takes the panel's zoom.
     @Test func thePanelsPageZoomHoldsOnlyInThePanelsBlock() throws {
         let (session, directory) = try handOffSession("ArchHandOffPanelZoom")
@@ -710,11 +734,14 @@ extension AgentTabTests {
         let space = try #require(session.spaces.first)
         let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
         let host = BrowserAgentHost(session: session)
+        // The user follows the session's panel on screen, so the page joins it there.
+        host.isOnScreen = { _ in true }
+        window.showAgentSession(owner)
         let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
         let tab = try #require(session.tabs.first { $0.id == handed.id })
         let release = try #require(host.handAgentTab(handed.id, to: .agentPanel))
         let page = try #require(tab.webContents as? PageDouble)
-        #expect(page.placementZoom == AgentPanelMetrics.handedPageZoom && page.zoomFactor == 1)
+        #expect(page.placementZoom == AgentPanelMetrics.handedPageZoom && page.zoomFactor == 1 && window.agentPageExpansion == nil)
 
         let source = CGRect(x: 900, y: 200, width: 292, height: 400)
         window.expandAgentPage(tab, from: source)

@@ -633,6 +633,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)cefBrowserDidChangeFullscreen:(BOOL)isFullscreen;
 /// Reports whether any frame's media elements play sound that is not muted.
 - (void)cefBrowserDidChangeAudible:(BOOL)isAudible;
+/// Reports Chromium's own audible state of the page whenever it changes, on frameworks where `reportsAudibleState` is true. It counts every sound the page makes, which the media script's reports do not.
+- (void)cefBrowserDidChangeEngineAudible:(BOOL)isAudible;
 /// Main-thread measured frequency levels, 24 bytes from low to high frequency; empty data clears them.
 - (void)cefBrowserDidChangeAudioSpectrum:(NSData *)bands;
 /// Reports whether the page uses a video source, such as the camera, and an audio source, such as the microphone, whenever either changes (CEF's `OnMediaAccessChange`).
@@ -734,6 +736,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 @property (nonatomic) double zoomLevel;
 /// Mutes this browser's output without changing its pages' media-element state. Kept while CEF creates the browser.
 @property (nonatomic) BOOL audioMuted;
+/// Whether this framework reports Chromium's own audible state (`cefBrowserDidChangeEngineAudible:`).
+@property (nonatomic, readonly) BOOL reportsAudibleState;
 /// Whether this framework provides a passive audio observer that preserves the page's output.
 @property (nonatomic, readonly) BOOL canObserveAudioSpectrum;
 /// Measures audio only while a visible interface observes it. No effect on frameworks without support.

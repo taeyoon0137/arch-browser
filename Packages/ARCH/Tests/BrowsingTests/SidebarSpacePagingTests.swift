@@ -19,6 +19,24 @@ import Testing
         try await check(session, window, space)
     }
 
+    /// A tab number's shortcut pressed twice picks the space at that place, 9 the last one, and a number past the spaces changes nothing.
+    @Test func aNumberPressedTwicePicksTheSpaceOfThatNumber() async throws {
+        try await withSession { session, window, space in
+            let second = session.makeSpace(in: space.resolvedPersonaID)
+            let third = session.makeSpace(in: space.resolvedPersonaID)
+            let order = session.spaces.map(\.id)
+            window.switchToSpace(numbered: 2)
+            #expect(window.currentSpaceID == order[1])
+            window.switchToSpace(numbered: 9)
+            #expect(window.currentSpaceID == order.last)
+            window.switchToSpace(numbered: 8)
+            #expect(window.currentSpaceID == order.last)
+            window.switchToSpace(numbered: 1)
+            #expect(window.currentSpaceID == order[0])
+            #expect(Set(order).isSuperset(of: [space.id, second.id, third.id]))
+        }
+    }
+
     @Test func aSwipeMovesTabRowsButKeepsTheSharedGridInPlace() async throws {
         try await withSession { session, window, space in
             let next = session.makeSpace(in: space.resolvedPersonaID)

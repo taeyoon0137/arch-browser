@@ -172,6 +172,29 @@ import Testing
         }
     }
 
+    /// A typed address and an address a service changes in its page make the account they name current, so that the rule then keeps it: a typed `/u/0/` is no longer moved to the account that was current.
+    @Test func anAddressTypedOrChangedInThePageMakesItsAccountCurrent() throws {
+        try withStore { accounts, _, _ in
+            let persona = UUID()
+            accounts.setCurrentIndex(1, in: persona)
+            let typed = try #require(URL(string: "https://play.google.com/console/u/0/"))
+            #expect(GoogleAccountAddress.destination(for: typed, currentIndex: accounts.currentIndex(in: persona), source: .outside) != nil)
+            #expect(accounts.adoptAccount(named: typed, in: persona))
+            #expect(accounts.currentIndex(in: persona) == 0)
+            #expect(GoogleAccountAddress.destination(for: typed, currentIndex: accounts.currentIndex(in: persona), source: .outside) == nil)
+            // The same account again, an address without one, and another site change nothing.
+            #expect(!accounts.adoptAccount(named: typed, in: persona))
+            #expect(!accounts.adoptAccount(named: try #require(URL(string: "https://play.google.com/console/")), in: persona))
+            #expect(!accounts.adoptAccount(named: try #require(URL(string: "https://example.com/u/3/")), in: persona))
+            #expect(!accounts.adoptAccount(named: try #require(URL(string: "https://accounts.google.com/u/3/")), in: persona))
+            // A service's own switch in the page names the new account; a bare address then goes to it.
+            #expect(accounts.adoptAccount(named: try #require(URL(string: "https://play.google.com/console/u/1/developers")), in: persona))
+            let bare = try #require(URL(string: "https://play.google.com/console/"))
+            #expect(GoogleAccountAddress.destination(for: bare, currentIndex: accounts.currentIndex(in: persona), source: .outside)?.absoluteString
+                    == "https://play.google.com/console/u/1/")
+        }
+    }
+
     @Test func aServiceThatDropsTheMovedAccountDoesNotMakeAnotherCurrent() throws {
         try withStore { accounts, _, _ in
             let persona = UUID()

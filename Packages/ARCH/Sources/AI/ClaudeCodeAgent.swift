@@ -109,7 +109,7 @@ enum ClaudeCodeAgent {
 
     /// One long-lived session process (agent decision 11). With `skills`, the skill tool and the session's skill folder replace `--disable-slash-commands` (agent decision 16); `userSkills` adds the user's own skills and the instructions to use and install them. With `usesToolServers`, the user's own MCP servers load beside Arch's, and each call of their tools comes to Arch on standard output as a `can_use_tool` control request (Let In-App Agents Use the Tool's Own MCP Servers).
     static func sessionArguments(sessionID: UUID, configuration: URL, instructions: String, model: String, effort: String?, skills: AIAgentSkills?, userSkills: UserSkills? = nil,
-                                 maxTurns: Int? = nil, usesToolServers: Bool = false, supportedEffort: [String]? = nil) -> [String] {
+                                 maxTurns: Int? = nil, usesToolServers: Bool = false, supportedEffort: [String]? = nil, showsThinking: Bool = false) -> [String] {
         let userSkills = skills == nil ? nil : userSkills
         var arguments = ["-p", "--verbose",
                          "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
@@ -133,6 +133,8 @@ enum ClaudeCodeAgent {
         if let maxTurns { arguments += ["--max-turns", String(maxTurns)] }
         if !model.isEmpty { arguments += ["--model", model] }
         if let effort, (supportedEffort ?? effortLevels).contains(effort) { arguments += ["--effort", effort] }
+        // In print mode with stream-json the tool asks for no thinking display, so a model whose API default omits thinking streams empty thinking blocks; `summarized` brings back the text.
+        if showsThinking { arguments += ["--thinking-display", "summarized"] }
         return arguments
     }
 
@@ -224,7 +226,10 @@ enum ClaudeCodeAgent {
         // The option is hidden from help. With no value, its parser reports a missing argument before it can start a model.
         let limit = try await AIAgentCommand.run(executable, ["--max-turns"], environment: environment)
         let acceptsLimit = !limit.succeeded && limit.errorLine?.contains("--max-turns") == true && limit.errorLine?.contains("argument missing") == true
-        return AIAgentProbeResult(version: version, supportsRunOption: acceptsLimit)
+        // Also hidden from help, and checked the same way. A version without it runs sessions without the thinking text, as before.
+        let display = try await AIAgentCommand.run(executable, ["--thinking-display"], environment: environment)
+        let acceptsDisplay = !display.succeeded && display.errorLine?.contains("--thinking-display") == true && display.errorLine?.contains("argument missing") == true
+        return AIAgentProbeResult(version: version, supportsRunOption: acceptsLimit, showsThinking: acceptsDisplay)
     }
 
     static func missingFlags(inHelp help: String) -> [String] {

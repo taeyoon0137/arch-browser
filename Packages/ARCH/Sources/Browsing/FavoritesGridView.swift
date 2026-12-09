@@ -504,18 +504,6 @@ struct FavoriteTileView: View {
             .frame(maxWidth: .infinity)
             .frame(height: FavoriteTileLayout.height)
             .overlay {
-                if let tab {
-                    TabPlaybackWaveform(tab: tab)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-            }
-            // Without a measured spectrum, notes rise from behind the icon instead, kept inside the tile.
-            .overlay {
-                if let tab {
-                    TabPlaybackNotes(tab: tab, cornerRadius: 10)
-                }
-            }
-            .overlay {
                 if let icon {
                     Image(nsImage: icon)
                         .resizable()
