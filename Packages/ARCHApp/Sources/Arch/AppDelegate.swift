@@ -1292,14 +1292,19 @@ import Terminal
     /// Tab ▸ Select Tab 1 through 8 and Select Last Tab, whose shortcuts pressed twice switch spaces.
     private var tabNumberItems: [NSMenuItem] = []
     private var shortcutPresses = DoublePressCounter()
-    /// The first press of a shortcut that also counts pressed twice, held while a second may follow, what it is, and the timer that lets it go.
+    /// Find's first press, held while a second may follow, and the timer that lets it go.
     private var heldPress: NSEvent?
-    private var heldShortcut: DoublePressShortcut?
     private var heldTimer: Timer?
+    /// The window whose find bar shows collapsed while Find's first press is held.
+    private weak var findPendingWindow: BrowserWindowModel?
+    /// The window a tab number's first press acted on, which the same number pressed again undoes and moves to that space.
+    private weak var numberPressWindow: BrowserWindowModel?
     /// Set while a held press goes on to its target, so the monitor lets it pass.
     private var isReleasingPress = false
     /// The timestamp of the last press let go, which passes again when WebKit hands it back unhandled, possibly much later.
     private var releasedTimestamp: TimeInterval?
+    /// The last of these shortcuts pressed, which a second press must match.
+    private var lastShortcut: DoublePressShortcut?
 
     /// The shortcuts that mean something else pressed twice.
     private enum DoublePressShortcut: Equatable {
@@ -1317,23 +1322,24 @@ import Terminal
         return nil
     }
 
-    /// Find's shortcut, ⌘F unless the user changed it, pressed twice within `DoublePressCounter.interval` opens New Agent Task, without Find; a tab number's shortcut, ⌘1 through ⌘9, pressed twice switches to the space of that number, without selecting a tab. The first press waits that long for a second press of the same shortcut and then goes on to its target, the page included, as if it had just been pressed; another key down meanwhile lets it go first, then goes on itself. WebKit hands a key its page leaves unhandled back through `NSApp.sendEvent`, so the monitor can see one press twice; the counter counts it once.
+    /// Find's shortcut, ⌘F unless the user changed it, pressed twice within `DoublePressCounter.interval` opens New Agent Task, without Find; a tab number's shortcut, ⌘1 through ⌘9, pressed twice switches to the space of that number. Neither waits to show what the first press does: Find's first press shows the find bar collapsed to its magnifier at once and holds the press that long for a second, then goes on to its target, the page included, as if it had just been pressed, and the bar grows from its magnifier; another key down meanwhile lets it go first. A number's first press selects its tab at once, and the second undoes that before it switches spaces. WebKit hands a key its page leaves unhandled back through `NSApp.sendEvent`, so the monitor can see one press twice; the counter counts it once.
     private func installDoublePressShortcuts() {
-        // A held number press goes by the numbering shown while Command was down, which its release resets.
+        // Releasing Command resets the numbering, so a number pressed after it counts as a first press.
         CommandKeyState.shared.willReleaseCommand = { [weak self] in
-            guard let self, case .number = heldShortcut else { return }
+            guard let self, case .number = lastShortcut else { return }
             shortcutPresses.reset()
-            releaseHeldPress()
+            lastShortcut = nil
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !isReleasingPress, event.timestamp != releasedTimestamp else { return event }
             guard let shortcut = doublePressShortcut(of: event), !event.isARepeat else {
                 releaseHeldPress()
                 shortcutPresses.reset()
+                lastShortcut = nil
                 return event
             }
             // Another of these shortcuts lets the held one go and counts as a first press itself.
-            if let heldShortcut, heldShortcut != shortcut {
+            if let lastShortcut, lastShortcut != shortcut {
                 releaseHeldPress()
                 shortcutPresses.reset()
             }
@@ -1342,40 +1348,58 @@ import Terminal
                 return event
             case .first:
                 releaseHeldPress()
-                heldPress = event
-                heldShortcut = shortcut
-                heldTimer = Timer.scheduledTimer(withTimeInterval: DoublePressCounter.interval, repeats: false) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.shortcutPresses.reset()
-                        self?.releaseHeldPress()
+                lastShortcut = shortcut
+                switch shortcut {
+                case .find:
+                    heldPress = event
+                    findPendingWindow = session.activeWindow
+                    findPendingWindow?.setFindPending(true)
+                    heldTimer = Timer.scheduledTimer(withTimeInterval: DoublePressCounter.interval, repeats: false) { [weak self] _ in
+                        MainActor.assumeIsolated {
+                            self?.shortcutPresses.reset()
+                            self?.lastShortcut = nil
+                            self?.releaseHeldPress()
+                        }
                     }
+                    return nil
+                case .number:
+                    // The menu selects the tab at once; the window it acts on is kept for a second press.
+                    numberPressWindow = frontSidebarTarget()
+                    return event
                 }
-                return nil
             case .second:
                 heldTimer?.invalidate()
                 heldTimer = nil
                 heldPress = nil
-                heldShortcut = nil
+                lastShortcut = nil
                 switch shortcut {
-                case .find: newAgentTask()
-                case .number(let number): frontSidebarTarget().switchToSpace(numbered: number)
+                case .find:
+                    findPendingWindow?.setFindPending(false)
+                    findPendingWindow = nil
+                    newAgentTask()
+                case .number(let number):
+                    let window = numberPressWindow ?? frontSidebarTarget()
+                    numberPressWindow = nil
+                    window.undoLastNumberShortcut()
+                    window.switchToSpace(numbered: number)
                 }
                 return nil
             }
         }
     }
 
-    /// Sends the held first press on to its window, where the menu or the page handles it as usual.
+    /// Sends the held first press on to its window, where the menu or the page handles it as usual, and drops the collapsed find bar unless Find opened the bar from it.
     private func releaseHeldPress() {
         heldTimer?.invalidate()
         heldTimer = nil
-        heldShortcut = nil
         guard let event = heldPress else { return }
         heldPress = nil
         releasedTimestamp = event.timestamp
         isReleasingPress = true
         defer { isReleasingPress = false }
         NSApp.sendEvent(event)
+        findPendingWindow?.setFindPending(false)
+        findPendingWindow = nil
     }
 
     // MARK: Tab switcher

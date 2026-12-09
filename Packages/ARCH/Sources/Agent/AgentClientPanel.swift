@@ -112,13 +112,31 @@ public enum AgentAttention {
         return UNNotificationRequest(identifier: endedPrefix + ownerID.uuidString, content: content, trigger: nil)
     }
 
-    /// Posts the notice when a session's turn ends on its own or fails while Arch is inactive; a turn the user stopped posts none.
-    static func notifyEnded(_ ownerID: UUID, failed: Bool) {
-        guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert]) { granted, _ in
-            if granted { center.add(endedRequest(for: ownerID, failed: failed)) }
+    /// The sender a session's notices name: the provider of its model, with the provider's mark as its picture (`AgentService` sets it). Nil, as for an outside client, leaves the notice with the app's icon.
+    @MainActor static var sender: (UUID) -> SenderNotification.Sender? = { _ in nil }
+
+    /// `request` as a message from the owner's sender, where there is one.
+    @MainActor static func fromSender(_ request: UNNotificationRequest, ownerID: UUID) async -> UNNotificationRequest {
+        guard let sender = sender(ownerID), let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return request }
+        return UNNotificationRequest(identifier: request.identifier, content: await SenderNotification.contentAfterDonating(content, from: sender, conversation: ownerID.uuidString), trigger: nil)
+    }
+
+    /// Posts `request` as a message from the owner's sender, unless Arch became active while the message was donated.
+    @MainActor private static func post(_ request: UNNotificationRequest, ownerID: UUID) {
+        Task { @MainActor in
+            let request = await fromSender(request, ownerID: ownerID)
+            guard !NSApp.isActive else { return }
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert]) { granted, _ in
+                if granted { center.add(request) }
+            }
         }
+    }
+
+    /// Posts the notice when a session's turn ends on its own or fails while Arch is inactive; a turn the user stopped posts none.
+    @MainActor static func notifyEnded(_ ownerID: UUID, failed: Bool) {
+        guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
+        post(endedRequest(for: ownerID, failed: failed), ownerID: ownerID)
     }
 
     static func request(for ownerID: UUID) -> UNNotificationRequest {
@@ -128,12 +146,9 @@ public enum AgentAttention {
     }
 
     /// Posts a content-free notification when Arch is inactive and a client waits.
-    static func notify(_ ownerID: UUID) {
+    @MainActor static func notify(_ ownerID: UUID) {
         guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert]) { granted, _ in
-            if granted { center.add(request(for: ownerID)) }
-        }
+        post(request(for: ownerID), ownerID: ownerID)
     }
 
     /// Removes the owner's notification once nothing of it waits, so that a later click does not reopen an answered card.

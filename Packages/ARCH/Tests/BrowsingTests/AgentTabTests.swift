@@ -758,6 +758,19 @@ extension AgentTabTests {
         #expect(window.agentPageExpansion?.hidesPage == true && window.agentPageReturnImage != nil && page.placementZoom == AgentPanelMetrics.handedPageZoom)
         window.expandAgentPage(tab, from: nil)
         #expect(window.agentPageReturnImage == nil && page.placementZoom == nil)
+        // The block's look comes with the expansion from the block, stays while the page turns around on its way back, and goes once the panel lets go of the tab.
+        window.endAgentPageExpansion(of: tab.id)
+        let look = NSImage(size: NSSize(width: 2, height: 2))
+        window.expandAgentPage(tab, from: source, blockImage: look)
+        // With the block's look, the page keeps the panel's zoom until the card holds it.
+        #expect(window.agentPageBlockImage === look && page.placementZoom == AgentPanelMetrics.handedPageZoom)
+        window.agentPageReachedCard(tab)
+        #expect(window.agentPageExpansion?.waitsForCard == false && page.placementZoom == nil)
+        window.collapseAgentPage()
+        window.expandAgentPage(tab, from: nil, blockImage: nil)
+        #expect(window.agentPageBlockImage === look)
+        window.endAgentPageExpansion(of: tab.id)
+        #expect(window.agentPageBlockImage == nil && window.agentPageExpansion == nil)
 
         // A selection here takes the page to the pane: the expansion ends at once, and the page has its site's zoom, while Bring Back can still return it, so the engine keeps what it needs for the panel's zoom.
         window.selectTab(handed.id)
@@ -807,8 +820,10 @@ extension AgentTabTests {
         #expect(settled == PeekMotion.Presentation(scale: 1, height: 676, cornerRadius: PeekMotion.cornerRadius, offset: .zero))
         let source = CGRect(x: 600, y: 100, width: 200, height: 100)
         let growing = PeekMotion.presentation(card: card, source: source, isSettled: false)
-        #expect(growing.scale == 0.25 && growing.height == 400 && growing.cornerRadius == 0)
+        #expect(growing.scale == 0.25 && growing.height == 400 && growing.cornerRadius == PeekMotion.cornerRadius)
         #expect(growing.offset == CGSize(width: 300, height: -50))
+        // Grown from a block with corners of its own, the card meets them at the block's scale.
+        #expect(PeekMotion.presentation(card: card, source: source, isSettled: false, sourceCornerRadius: 10).cornerRadius == 40)
     }
 
     /// The agent panel's hold ends when the panel hides, and the window that keeps the tab selected shows it again.

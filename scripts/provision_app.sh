@@ -1,5 +1,5 @@
 #!/bin/sh
-# Get the provisioning profiles that let `scripts/bundle_app.sh` give Arch the iCloud (CloudKit) and push entitlements:
+# Get the provisioning profiles that let `scripts/bundle_app.sh` give Arch the iCloud (CloudKit), push, and communication notifications entitlements:
 # a Mac development profile through a build, and a Developer ID profile through an archive and its export. Xcode makes
 # and downloads profiles only for a project, so the script writes a stand-in project with Arch's bundle identifier and
 # entitlements into a temporary folder, builds it with automatic signing, and deletes the folder, along with the
@@ -158,6 +158,7 @@ cat > "$WORK/App/Arch.entitlements" <<PLIST
 	<key>com.apple.developer.aps-environment</key><string>development</string>
 	<key>com.apple.developer.icloud-container-identifiers</key><array><string>$CONTAINER</string></array>
 	<key>com.apple.developer.icloud-services</key><array><string>CloudKit</string></array>
+	<key>com.apple.developer.usernotifications.communication</key><true/>
 </dict>
 </plist>
 PLIST
@@ -298,6 +299,7 @@ for kind, profiles in found.items():
         "iCloud container: " + yes(container_granted),
         "CloudKit: " + yes(services == "*" or "CloudKit" in services),
         "push: " + granted.get("com.apple.developer.aps-environment", "no"),
+        "communication notifications: " + yes(granted.get("com.apple.developer.usernotifications.communication") is True),
         "expires " + profile["ExpirationDate"].strftime("%Y-%m-%d"),
     ]
     print(", ".join(parts))

@@ -87,6 +87,8 @@ import Foundation
     @Published public internal(set) var isUnread = false
     /// Set when the page's process quit and nothing has loaded since. The window covers such a page with a notice and a Reload button.
     @Published public private(set) var hasCrashed = false
+    /// The page's reports that its text changed, which it sends while an agent's watch has armed them (`BrowserAgentHost.observePage(of:_:)`).
+    let agentPageChanges = PassthroughSubject<Void, Never>()
     /// How many times this tab's page process quit, kept for the tab close log.
     public private(set) var crashCount = 0
     /// The session's Google accounts, which keep the Persona's account in the tab's Google service pages (`docs/google-accounts.md`). Nil for a private tab and the Agents Persona's.
@@ -1223,10 +1225,14 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 // MARK: Page scripts
 
 extension Tab: @preconcurrency EnginePageScriptDelegate {
-    /// `TabUnloading.inputScript`'s reports set `hasTypedInput`; every other world's values go to the plugins.
+    /// `TabUnloading.inputScript`'s reports set `hasTypedInput`, and the main frame's change reports for agents' watches go to `agentPageChanges`; every other world's values go to the plugins.
     public func webContents(_ webContents: any EngineWebContents, didReceive message: EnginePageScriptMessage, reply: @escaping (String?) -> Void) {
         if message.world == TabUnloading.inputWorld {
             if webContents === self.webContents, let event = TabUnloading.InputEvent(message) { hasTypedInput = event == .typed }
+            return reply(nil)
+        }
+        if message.world == AgentPageScripts.changesWorld {
+            if webContents === self.webContents, message.isMainFrame { agentPageChanges.send() }
             return reply(nil)
         }
         guard let receivePageScriptMessage else { return reply(nil) }

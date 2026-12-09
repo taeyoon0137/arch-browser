@@ -104,10 +104,10 @@ struct AgentActivityIndicator: View {
                     if let burstSession {
                         AgentBurstLabel(session: burstSession)
                             .frame(maxWidth: Self.maximumBurstWidth - PageBar.height, alignment: .trailing)
-                            .transition(.opacity)
+                            .transition(.identity)
                     } else if isIdleOpen {
                         AgentOpenLabel(provider: newTaskProvider, open: openAgent)
-                            .transition(.opacity)
+                            .transition(.identity)
                     }
                     // Opened, the surface is a card, and its first line is the card's title.
                     Text("Agents", bundle: .module)
@@ -146,10 +146,11 @@ struct AgentActivityIndicator: View {
         .foregroundStyle(mark.color)
         // While the surface is the dot, what it holds is drawn small enough to fit inside it, and grows with it, as in the Google account handle.
         .scaleEffect(isGrown ? 1 : Self.dotSize / PageBar.height, anchor: .topTrailing)
-        .opacity(isGrown ? 1 : 0)
+        // Shown or hidden at once, never faded in place: the scale and the surface carry the change.
+        .animation(nil) { $0.opacity(isGrown ? 1 : 0) }
         .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: !isGrown, isCard: isOpen)
         // With no agent acting the resting dot is invisible; it still takes the pointer, which grows it into Open Agent.
-        .opacity(isIdle && !isGrown ? 0 : 1)
+        .animation(nil) { $0.opacity(isIdle && !isGrown ? 0 : 1) }
         // A dot whose agent waits for the user takes the accent color, as the mark's dot does when grown.
         .overlay(alignment: .topTrailing) {
             Circle()
@@ -227,11 +228,11 @@ private struct AgentIndicatorMark: View {
         Group {
             if isBursting {
                 AgentProviderLogo(provider: provider)
-                    .transition(.opacity)
+                    .transition(.identity)
             } else {
                 // One provider shows its mark; several, or none, show the agents mark.
                 AgentProviderLogo(provider: providers.count == 1 ? providers[0] : nil)
-                    .transition(.opacity)
+                    .transition(.identity)
             }
         }
         .overlay(alignment: .topTrailing) {

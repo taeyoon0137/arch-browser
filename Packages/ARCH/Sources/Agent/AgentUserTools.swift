@@ -173,8 +173,11 @@ extension AgentToolHost {
         // The card also ends as Done once the page meets one of the agent's done_when conditions, read as watch_tab reads it.
         let reached = AgentHandOffReach()
         let check = checkHandOff(card.id, tab: tab.id, handle: handle, conditions: conditions, reached: reached, client: client, state: state)
+        // A sign-in or verification step that names no condition ends as Done once the user has signed in (`AgentHandOffSignIn.swift`).
+        let signIn = Self.checksSignIn(reason: reason, conditions: conditions) ? checkSignIn(card.id, tab: tab.id, handle: handle, reached: reached, client: client, state: state) : nil
         let answer = await request(card, for: client)
         check?.cancel()
+        signIn?.cancel()
         switch answer {
         case .done, .cancel: restore?()
         default: break
@@ -182,7 +185,8 @@ extension AgentToolHost {
         switch answer {
         case .done(let text) where reached.what != nil:
             let what = reached.what ?? ""
-            return Outcome(result: AgentToolResult(status: .ok, text: "The step in \(handle) is done: \(what), as done_when named, so Arch ended it without waiting for the user's Done.",
+            let why = conditions.isEmpty ? "so Arch took the sign-in as finished and ended the step without waiting for the user's Done" : "as done_when named, so Arch ended it without waiting for the user's Done"
+            return Outcome(result: AgentToolResult(status: .ok, text: "The step in \(handle) is done: \(what), \(why).",
                                                    structured: ["tab": .string(handle), "done": true, "message": .string(text), "reached": .string(what)]),
                            site: site, step: "The step in \(handle) finished: \(what)", shownStep: localized("The step in \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D} finished when the page reached the expected state"), decision: .approved)
         case .done(let text):

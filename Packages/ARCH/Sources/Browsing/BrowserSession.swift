@@ -274,6 +274,7 @@ final class EngineRuntime {
         closedTabs = snapshot.closedTabs ?? []
         downloadNotifier.showWaitingAgent = { [weak self] owner in self?.showWaitingAgent(owner) }
         downloadNotifier.showEndedAgent = { [weak self] owner in self?.showEndedAgent(owner) }
+        WebNotificationSenders.install(for: self)
         start(primary)
         nativeMessagingHosts.gateWidens = { [weak self] in await self?.takeGatedVersionsOutOfChromium() }
         // The default Persona's runtime of the primary engine starts with the session, so the other engine's runtime in that Persona, whenever it starts, takes its cookies from the primary engine.

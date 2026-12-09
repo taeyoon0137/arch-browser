@@ -117,6 +117,8 @@ enum AgentPageOperation: Encodable {
     case releaseInput
     /// The visible text of the page's frames that a snapshot reads, the same-origin frames in walk order, at most `limit` characters in all, and how many visible frames of other sites it could not read (`AgentFrameText`).
     case frameText(limit: Int)
+    /// How many visible fields of a sign-in or verification step the page and its same-origin frames show: password fields and fields for a one-time code (`AgentSignInFields`), which `hand_to_user`'s sign-in check reads.
+    case signInFields
 
     /// The keys of the operation's JSON for the page script.
     private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point, limit }
@@ -160,6 +162,8 @@ enum AgentPageOperation: Encodable {
         case .frameText(let limit):
             try container.encode("frameText", forKey: .op)
             try container.encode(limit, forKey: .limit)
+        case .signInFields:
+            try container.encode("signInFields", forKey: .op)
         }
     }
 }
@@ -1305,7 +1309,24 @@ public enum AgentPageScripts {
       return { url: location.href, frames, unread };
     }
 
-    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput, frameText };
+    /// The visible fields of a sign-in or verification step in the page and its same-origin frames: a password field, or a field whose `autocomplete`, name, ID, or label asks for a one-time code, or a short numeric field. It errs toward counting a field, since a count keeps a handoff open.
+    function signInFields() {
+      const CODE = /one-time-code|current-password|new-password|otp|totp|passcode|one.?time|2fa|mfa|verif|pincode|smscode|authcode|securitycode|twofactor|two.?factor/;
+      const WORD = /(^|[^a-z])(pin|code)([^a-z]|$)/;
+      let fields = 0;
+      walk({
+        ref(el, role) {
+          if (!["textbox", "spinbutton", "searchbox"].includes(role) || tagOf(el) !== "input") return;
+          if (typeOf(el) === "password") { fields += 1; return; }
+          const words = ["autocomplete", "name", "id", "aria-label", "placeholder"].map((key) => (el.getAttribute(key) || "").toLowerCase()).join(" ");
+          const numeric = (el.getAttribute("inputmode") || "").toLowerCase() === "numeric" && el.maxLength > 0 && el.maxLength <= 8;
+          if (CODE.test(words) || WORD.test(words) || numeric) fields += 1;
+        },
+      });
+      return { url: location.href, fields };
+    }
+
+    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput, frameText, signInFields };
     return JSON.stringify(operations[op.op]());
     """#
 }

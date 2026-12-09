@@ -165,6 +165,8 @@ public enum BrowserWindowKind {
     /// Where the open palette came from, which sets the direction it appears from.
     @Published public private(set) var commandPaletteOrigin = CommandPaletteOrigin.keyboard
     @Published public private(set) var isFindBarVisible = false
+    /// Whether Find's shortcut was pressed once and waits for a second press (New Agent Task), during which the find bar shows collapsed to its magnifier at its corner; Find then grows it into the bar.
+    @Published public private(set) var isFindPending = false
     /// Counts the requests to focus the find bar's field, one for each time the bar opens.
     @Published public private(set) var findBarFocusRequests = 0
     /// The text in the find bar. Each change searches the selected tab while the bar is visible.
@@ -1161,6 +1163,7 @@ public enum BrowserWindowKind {
 
     /// Selects a visible numbered tab, or opens a collapsed folder and numbers only its contents.
     public func selectTab(at index: Int) {
+        lastNumberShortcutChange = nil
         let rows = numberShortcutRows
         guard rows.indices.contains(index) else { return }
         selectNumberShortcut(rows[index])
@@ -1168,14 +1171,37 @@ public enum BrowserWindowKind {
 
     /// Command-9 selects the last numbered item in the current space or folder.
     public func selectLastTab() {
+        lastNumberShortcutChange = nil
         if let last = numberShortcutRows.last { selectNumberShortcut(last) }
+    }
+
+    /// What the last number shortcut changed, which the same number pressed again undoes before it switches spaces (`undoLastNumberShortcut()`).
+    private enum NumberShortcutChange {
+        case tab(previous: UUID?)
+        case folder(UUID)
+    }
+    private var lastNumberShortcutChange: NumberShortcutChange?
+
+    /// Undoes what the last number shortcut changed, the selected tab or a folder it opened or closed, so that the same number pressed twice switches spaces as if it had been pressed only that way.
+    public func undoLastNumberShortcut() {
+        guard let change = lastNumberShortcutChange else { return }
+        lastNumberShortcutChange = nil
+        switch change {
+        case .tab(let previous):
+            if selectedTabID != previous { selectTab(previous) }
+        case .folder(let id):
+            session.toggleCollapsed(ofFolder: id)
+            if numberShortcutFolderID == id { numberShortcutFolderID = nil }
+        }
     }
 
     private func selectNumberShortcut(_ row: FolderTree.Row) {
         switch row {
         case .tab(let tab, _):
+            lastNumberShortcutChange = .tab(previous: selectedTabID)
             selectTab(tab.id)
         case .folder(let folder, _):
+            lastNumberShortcutChange = .folder(folder.id)
             withAnimation(SpaceTabsView.folderMotion) {
                 session.toggleCollapsed(ofFolder: folder.id)
                 numberShortcutFolderID = folder.id
@@ -1821,6 +1847,12 @@ public enum BrowserWindowKind {
 
     // MARK: Find in page
 
+    /// Shows or drops the collapsed find bar while Find's first press waits for a second. It shows only where Find would open the bar.
+    public func setFindPending(_ pending: Bool) {
+        let shows = pending && !isFindBarVisible && selectedTab != nil && preview == nil && !hasPromptOnSelectedTab
+        if isFindPending != shows { isFindPending = shows }
+    }
+
     /// Opens the bar and searches the current text. While the bar is open, this only returns focus to its field without moving the match. The bar does not open under the preview panel, whose page it would not search, or while the page waits for the answer to its tab's prompt.
     public func showFindBar() {
         // Find again, as a second ⌘F, closes the bar it opened.
@@ -1829,6 +1861,7 @@ public enum BrowserWindowKind {
         // The page's engine view keeps the keyboard unless it lets go first, and the bar's field could not take it.
         nsWindow?.makeFirstResponder(nil)
         findBarFocusRequests += 1
+        isFindPending = false
         isFindBarVisible = true
         runFind(forward: true)
     }
@@ -2464,15 +2497,25 @@ public enum BrowserWindowKind {
         if tab.webContents.placementZoom != zoom { tab.webContents.placementZoom = zoom }
     }
 
-    /// Expands the page the panel shows over the page area, growing from `sourceRectInWindow`, the panel block's frame in the window's coordinates. Nothing happens while Peek shows.
-    func expandAgentPage(_ tab: Tab, from sourceRectInWindow: CGRect?) {
+    /// Expands the page the panel shows over the page area, growing from `sourceRectInWindow`, the panel block's frame in the window's coordinates, with `blockImage`, the block's look taken before the page left it (`agentPageBlockImage`). Nothing happens while Peek shows.
+    func expandAgentPage(_ tab: Tab, from sourceRectInWindow: CGRect?, blockImage: NSImage? = nil) {
         guard preview == nil else { return }
-        let next = AgentPageExpansion.expanding(agentPageExpansion, tabID: tab.id, from: sourceRectInWindow, panelShowsTab: showsInAgentPanel(tab))
+        let next = AgentPageExpansion.expanding(agentPageExpansion, tabID: tab.id, from: sourceRectInWindow, panelShowsTab: showsInAgentPanel(tab), waitsForCard: blockImage != nil)
         guard next != agentPageExpansion else { return }
         agentPageCollapse?.cancel()
         agentPageCollapse = nil
         agentPageReturnImage = nil
+        // A page turned around on its way back keeps the look of the block it left.
+        if agentPageExpansion?.tabID != tab.id { agentPageBlockImage = blockImage }
         agentPageExpansion = next
+        updatePlacementZoom(of: tab)
+    }
+
+    /// The expanded card holds the page: a page that kept the panel's zoom until then takes its site's zoom, under the block's look that covers the card as it grows.
+    func agentPageReachedCard(_ tab: Tab) {
+        guard var current = agentPageExpansion, current.tabID == tab.id, current.waitsForCard else { return }
+        current.waitsForCard = false
+        agentPageExpansion = current
         updatePlacementZoom(of: tab)
     }
 
@@ -2503,6 +2546,9 @@ public enum BrowserWindowKind {
     /// The expanded page's last look while it goes back into the panel's block and until it fades there.
     @Published private(set) var agentPageReturnImage: NSImage?
 
+    /// The panel block's look, taken before the page left the block for the expanded card: the block shows it, dimmed with the panel, while the card shows the page, the card fades it in as it lands, and the block shows it until the page has drawn there at the panel's zoom.
+    @Published private(set) var agentPageBlockImage: NSImage?
+
     private func beginAgentPageCollapse(_ current: AgentPageExpansion, of tab: Tab, hidesPage: Bool) {
         agentPageExpansion = AgentPageExpansion.collapsing(current, hidesPage: hidesPage)
         updatePlacementZoom(of: tab)
@@ -2521,11 +2567,14 @@ public enum BrowserWindowKind {
         agentPageExpansion = AgentPageExpansion.finishing(agentPageExpansion, tabID: id)
         guard agentPageExpansion == nil, let tab = session.allTabs.first(where: { $0.id == id }) else { return }
         updatePlacementZoom(of: tab)
-        // The look fades once the page in the block has drawn at the panel's zoom behind it.
-        if agentPageReturnImage != nil {
+        // The looks fade once the page in the block has drawn at the panel's zoom behind them.
+        if agentPageReturnImage != nil || agentPageBlockImage != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 guard let self, self.agentPageExpansion == nil else { return }
-                withAnimation(.easeOut(duration: 0.2)) { self.agentPageReturnImage = nil }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    self.agentPageReturnImage = nil
+                    self.agentPageBlockImage = nil
+                }
             }
         }
         // The page in the panel's block takes the keys again.
@@ -2542,6 +2591,7 @@ public enum BrowserWindowKind {
         agentPageCollapse?.cancel()
         agentPageCollapse = nil
         agentPageReturnImage = nil
+        agentPageBlockImage = nil
         agentPageExpansion = next
         if let tab = session.allTabs.first(where: { $0.id == id }) { updatePlacementZoom(of: tab) }
     }

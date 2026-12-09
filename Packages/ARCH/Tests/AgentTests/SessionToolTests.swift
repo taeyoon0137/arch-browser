@@ -717,6 +717,97 @@ import Testing
         #expect(result.status == .ok && result.structured?["reached"] == "the text \u{201C}Sign in to your account\u{201D} is gone")
     }
 
+    /// A sign-in handoff that names no done_when condition ends as Done by itself once the user has signed in, judged at the tab's events and not at intervals: the tab left the sign-in screen and settled on another address that is no sign-in screen and shows no password or code field. Steps of the sign-in itself, a password page, a code page on the same site, and a page that still loads, keep the card open.
+    @Test func aSignInHandOffEndsByItselfOnceTheUserHasSignedIn() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        // Retries come only a watch interval later, which this makes far longer than the test: the tab's events alone drive the check.
+        service.watchSecond = .seconds(1000)
+        let signIn = URL(string: "https://accounts.example/signin/identifier")!
+        let code = URL(string: "https://shop.example/verify")!
+        let pending = URL(string: "https://shop.example/orders")!
+        let home = URL(string: "https://shop.example/home")!
+        harness.host.pages[signIn] = ("Sign In", "Sign in to continue")
+        harness.host.pages[code] = ("Code", "Enter the code we sent")
+        harness.host.pages[pending] = ("Orders", "Your orders")
+        harness.host.pages[home] = ("Shop", "Welcome back")
+        harness.host.signInFields[signIn] = 1
+        harness.host.signInFields[pending] = 1
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(signIn.absoluteString)]).structured?["tab"]?.stringValue)
+        let tabID = try #require(harness.host.tabs.first { $0.url == signIn }?.id)
+        async let handed = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in, please."])
+        let card = try await waitingCard(service, of: session)
+        // Fixed waits on purpose: each checks that the card stays open while the tab shows a step of the sign-in.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        harness.host.load(code, in: tabID)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        // A page that shows a password or code field is still a step of the sign-in, whatever its address.
+        harness.host.load(pending, in: tabID)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        // A change report of the page wakes the check: the code field goes without a new document, yet the address is still the sign-in step's, so the card stays.
+        harness.host.signInFields[pending] = 0
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.approvals.isPending(card.id))
+        harness.host.load(home, in: tabID)
+        let result = await handed
+        #expect(result.status == .ok && result.structured?["done"] == true)
+        #expect(result.structured?["reached"] == "the tab left the sign-in screen for shop.example and shows no password or code field")
+        #expect(result.text.contains("without waiting for the user's Done") && !service.approvals.isPending(card.id))
+    }
+
+    /// A handoff for another reason, or one whose agent named a done_when condition, never ends by the sign-in check; Done still ends it.
+    @Test func onlyASignInHandOffWithoutConditionsEndsBySigningIn() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let signIn = URL(string: "https://login.example/session")!
+        let home = URL(string: "https://shop.example/")!
+        harness.host.pages[signIn] = ("Sign In", "Sign in to continue")
+        harness.host.pages[home] = ("Shop", "Welcome back")
+        let (session, _, tools) = try await start(service, harness, mode: .readOnly)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(signIn.absoluteString)]).structured?["tab"]?.stringValue)
+        let tabID = try #require(harness.host.tabs.first { $0.url == signIn }?.id)
+        for arguments: [String: AgentJSON] in [["reason": "payment"], ["reason": "sign_in", "done_when_text": "Never shown"]] {
+            async let handed = call(tools, "hand_to_user", arguments.merging(["tab": .string(handle), "message": "Go on."]) { $1 })
+            let card = try await waitingCard(service, of: session)
+            harness.host.load(home, in: tabID)
+            // A fixed wait on purpose: it checks that the card stays open after the tab left the sign-in screen.
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(service.approvals.isPending(card.id))
+            #expect(await service.approvals.answer(card.id, with: .done("")))
+            #expect(await handed.structured?["reached"] == nil)
+            harness.host.load(signIn, in: tabID)
+            try await waitUntil { harness.host.tabs.first { $0.id == tabID }?.url == signIn }
+        }
+    }
+
+    /// The sign-in check's rule: an address is a sign-in screen by its host's first label or a path word, and a read ends the sign-in only after one was seen, on a finished page at another address that shows no password or code field.
+    @Test func theSignInRuleWaitsForAFinishedPageAfterASignInScreen() {
+        for address in ["https://accounts.example.com/v3/signin/identifier", "https://example.com/login", "https://example.com/sessions/two-factor", "https://example.com/oauth2/callback", "https://example.com/u/mfa"] {
+            #expect(AgentSignInProgress.looksLikeSignIn(URL(string: address)!), "\(address)")
+        }
+        for address in ["https://mail.example.com/mail/u/0/", "https://example.com/", "https://shop.example/orders/42"] {
+            #expect(!AgentSignInProgress.looksLikeSignIn(URL(string: address)!), "\(address)")
+        }
+        let home = URL(string: "https://example.com/home")!, start = URL(string: "https://example.com/")!
+        var progress = AgentSignInProgress()
+        // A page that is no sign-in screen ends nothing before one was seen.
+        #expect(progress.read(url: home, isLoading: false, fields: 0) == nil)
+        // A password field marks the page as a sign-in screen, and the same address never ends it, even once the field is gone.
+        #expect(progress.read(url: start, isLoading: false, fields: 1) == nil)
+        #expect(progress.read(url: start, isLoading: false, fields: 0) == nil)
+        // The fragment does not count as another address, and a page that still loads ends nothing.
+        #expect(progress.read(url: URL(string: "https://example.com/#done")!, isLoading: false, fields: 0) == nil)
+        #expect(progress.read(url: home, isLoading: true, fields: 0) == nil)
+        #expect(progress.read(url: home, isLoading: false, fields: 0) != nil)
+    }
+
     /// A handoff the user ends, here with Cancel, stops its done_when check, so a later page change ends nothing; Done still answers a handoff that names a condition.
     @Test func aHandOffEndedOtherwiseStopsItsCheck() async throws {
         let harness = try Harness()

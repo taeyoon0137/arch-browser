@@ -1,5 +1,5 @@
-// An in-app session's watches on tabs (docs/agents.md, Watches): watch_tab names a tab and a condition, and the service checks the tab's page every interval and tells the agent when the condition holds.
-// A watch reads the page as read_text does, with the text of the same-origin frames a snapshot reads, so it sees only tabs the session may read and pages agents read. It ends quietly, with a notice in the transcript and no turn, when the user closes its tab, takes the tab out of the session, or stops the session; a check that fails for a moment, as on a page that does not answer or changes during the read, is tried again at the next interval.
+// An in-app session's watches on tabs (docs/agents.md, Watches): watch_tab names a tab and a condition, and the service checks the tab's page each time it may have changed, as the page and the host report it (`AgentPageSignal`), and tells the agent when the condition holds.
+// A watch reads the page as read_text does, with the text of the same-origin frames a snapshot reads, so it sees only tabs the session may read and pages agents read. It ends quietly, with a notice in the transcript and no turn, when the user closes its tab, takes the tab out of the session, or stops the session; a check that fails for a moment, as on a page that does not answer or changes during the read, is tried again an interval later, or sooner at the page's next change.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -78,7 +78,7 @@ struct AgentTabWatch: Equatable {
     /// The tab's name when the watch began, which notices use once the tab has closed.
     let tabName: String
     let condition: AgentWatchCondition
-    /// Seconds between checks.
+    /// The fewest seconds between two firings of a repeating watch, and the wait before a failed check is tried again; changes of the page wake the checks.
     let interval: Int
     let repeats: Bool
     let note: String?
@@ -98,7 +98,7 @@ struct AgentTabWatch: Equatable {
     }
 }
 
-/// One of a session's watches as the panel lists it: the tab by its title, never the agent's handle, what the watch waits for, and how often it checks.
+/// One of a session's watches as the panel lists it: the tab by its title, never the agent's handle, what the watch waits for, and its interval.
 struct AgentWatchRow: Equatable, Identifiable {
     let id: String
     let tabName: String
@@ -117,7 +117,7 @@ enum AgentWatchFailure: Equatable {
     case tabClosed
     /// The tab is no longer one the session may read, as when the user took it back or stopped sharing it: the watch ends without waking the agent.
     case tabLeftSession
-    /// The page did not answer or changed during the read, or the session is taken over or between turns: the next check tries again.
+    /// The page did not answer or changed during the read, or the session is taken over or between turns: the check is tried again (`AgentPageSignal.wake(after:)`).
     case retry
 
     /// `isCurrent` is whether the session still runs the check's client, which a take-over, Stop, or a new turn changes.
@@ -160,8 +160,8 @@ extension AgentToolHost {
         return .value(conditions)
     }
 
-    /// Checks the handed tab every watch interval, reading it as `watch_tab` does, and answers the card Done once the page meets one of `conditions`, which `reached` then holds.
-    /// The call cancels the check once the card ends, however it ends, and the check ends when the tab closes or leaves the client; while the session's turn has ended or the user holds it, it waits for the next interval.
+    /// Checks the handed tab each time its page may have changed (`AgentPageSignal`), reading it as `watch_tab` does, and answers the card Done once the page meets one of `conditions`, which `reached` then holds.
+    /// The call cancels the check once the card ends, however it ends, and the check ends when the tab closes or leaves the client; a check while the session's turn has ended or the user holds it, or one that fails for a moment, is tried again a watch interval later, or sooner at the page's next change.
     func checkHandOff(_ cardID: UUID, tab tabID: UUID, handle: String, conditions: [AgentWatchCondition], reached: AgentHandOffReach, client: AgentToolClient, state: AgentGrantState) -> Task<Void, Never>? {
         guard !conditions.isEmpty else { return nil }
         let pause = watchSecond * AgentLimits.watchDefaultIntervalSeconds
@@ -169,15 +169,23 @@ extension AgentToolHost {
         var quiet = self
         quiet.actingOwnerID = nil
         let reader = quiet
+        let signal = AgentPageSignal(host: host, tabID: tabID)
+        // The first check finds a page that already meets a condition.
+        signal.wake()
         return Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: pause)
+            defer { signal.end() }
+            for await _ in signal.wakes {
+                await signal.settleBeforeCheck()
                 guard !Task.isCancelled else { return }
                 // The card opens just after the check starts, and the call cancels the check once its card has ended.
-                guard approvals.isPending(cardID), client.isCurrent else { continue }
+                guard approvals.isPending(cardID), client.isCurrent else {
+                    signal.wake(after: pause)
+                    continue
+                }
                 switch await reader.watchPage(tabID, handle: handle, client: client, state: state) {
                 case .outcome(let failure):
                     if AgentWatchFailure(code: failure.result.code, isCurrent: true) != .retry { return }
+                    signal.wake(after: pause)
                 case .value(let page):
                     guard !Task.isCancelled, approvals.isPending(cardID), let what = conditions.lazy.compactMap({ $0.fired(page, previous: nil) }).first else { continue }
                     reached.what = what

@@ -3,6 +3,7 @@ import AgentControl
 import AI
 import AppKit
 import ARCHEngine
+import Combine
 import CryptoKit
 import Darwin
 import Foundation
@@ -13,7 +14,7 @@ import Testing
 @MainActor final class FakeHost: AgentBrowserHost {
     var personas: [AgentPersonaInfo]
     var spacesByPersona: [UUID: [AgentSpaceInfo]]
-    var tabs: [AgentTabInfo] = []
+    var tabs: [AgentTabInfo] = [] { didSet { reportPageChanges() } }
     private(set) var agentOnlyPersonaID: UUID?
     private(set) var madeAgentsPersonas = 0
     var personasDidChange: (() -> Void)?
@@ -45,7 +46,24 @@ import Testing
     private(set) var openedExternally: [URL] = []
 
     /// The pages the fake engine serves, by address, with their titles and text; any other address loads with an empty title and no text.
-    var pages: [URL: (title: String, text: String)] = [:]
+    var pages: [URL: (title: String, text: String)] = [:] { didSet { reportPageChanges() } }
+
+    /// The callbacks of `observePage(of:_:)`, by token, which each change of the tabs or of what the pages show calls on the next turn, as the browser reports a tab's changes and a page's own change reports.
+    private var pageObservers: [UUID: @MainActor () -> Void] = [:]
+
+    func observePage(of tabID: UUID, _ changed: @escaping @MainActor () -> Void) -> AnyCancellable {
+        let token = UUID()
+        pageObservers[token] = changed
+        return AnyCancellable { [weak self] in MainActor.assumeIsolated { self?.pageObservers[token] = nil } }
+    }
+
+    private func reportPageChanges() {
+        guard !pageObservers.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.pageObservers.values.forEach { $0() } }
+        }
+    }
+
     /// Server redirects, by the address that answers with the next.
     var redirects: [URL: URL] = [:]
     /// Addresses whose load never finishes, as a page that keeps loading.
@@ -146,7 +164,9 @@ import Testing
     }
 
     /// The text of each same-origin frame of a page at an address, and its visible frames of other sites, which a watch's frame read finds.
-    var pageFrames: [URL: (texts: [String], unread: Int)] = [:]
+    var pageFrames: [URL: (texts: [String], unread: Int)] = [:] { didSet { reportPageChanges() } }
+    /// The visible password and code fields of a page at an address, which `hand_to_user`'s sign-in check reads.
+    var signInFields: [URL: Int] = [:] { didSet { reportPageChanges() } }
 
     func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void) {
         if silentTabIDs.contains(tabID) { pendingReads[tabID] = completion; return }
@@ -164,6 +184,11 @@ import Testing
         if webContents[tabID] == nil, source.contains(#""op":"frameText""#), let url = tabs.first(where: { $0.id == tabID })?.url {
             let frames = pageFrames[url] ?? (texts: [], unread: 0)
             let reply: [String: Any] = ["url": url.absoluteString, "frames": frames.texts, "unread": frames.unread]
+            return completion(.success(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self)))
+        }
+        // A page without a web view shows the sign-in fields `signInFields` names for its address, none otherwise.
+        if webContents[tabID] == nil, source.contains(#""op":"signInFields""#), let url = tabs.first(where: { $0.id == tabID })?.url {
+            let reply: [String: Any] = ["url": url.absoluteString, "fields": signInFields[url] ?? 0]
             return completion(.success(String(decoding: try! JSONSerialization.data(withJSONObject: reply), as: UTF8.self)))
         }
         guard let contents = webContents[tabID] else { return completion(.failure(EngineReadableContentError.unreadable)) }

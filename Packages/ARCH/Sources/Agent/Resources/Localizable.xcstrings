@@ -1,16 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ · every %lld seconds" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$lld초마다"
-          }
-        }
-      }
-    },
     "; %lld paused shell hooks run again too" : {
       "localizations" : {
         "ko" : {
