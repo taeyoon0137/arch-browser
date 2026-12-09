@@ -907,10 +907,10 @@ final class EngineRuntime {
     }
 
     /// `hand_to_user` in the agent panel: `window`'s panel holds the agent tab (`BrowserWindowModel.holdInAgentPanel(_:)`), which keeps its folder and place there. False for a tab that is not an agent tab of a space, is in a small window, or is private, or for a window that is not a main window of a Persona.
-    func showAgentTabInAgentPanel(_ tab: Tab, in window: BrowserWindowModel) -> Bool {
+    func showAgentTabInAgentPanel(_ tab: Tab, in window: BrowserWindowModel, focusesPage: Bool = true) -> Bool {
         guard tab.agentOwnerID != nil, !tab.isPrivate, !tab.isInSmallWindow, tab.spaceID != nil, window.kind == .main, !window.isPrivate,
               windows.contains(where: { $0 === window }), tabs.contains(where: { $0 === tab }) else { return false }
-        window.holdInAgentPanel(tab)
+        window.holdInAgentPanel(tab, focusesPage: focusesPage)
         return true
     }
 
@@ -1697,6 +1697,19 @@ final class EngineRuntime {
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id) { $0 == .passkey }
         }
+        // A passkey request that WebKit cannot make goes to Chromium with the tab's cookies, and the tab comes back with Chromium's once the request finishes.
+        tab.handPasskeyToChromium = { [weak self, weak tab] in
+            guard let self, let tab, !tab.isPrivate, tab.engineKind != .chromium, self.runtime(for: .chromium, in: tab.personaID)?.kind == .chromium else { return false }
+            let returnEngine = tab.engineKind
+            self.switchEngine(of: tab, to: .chromium)
+            guard tab.requestedEngineSwitch == .chromium || tab.engineKind == .chromium else { return false }
+            tab.passkeyReturnEngine = returnEngine
+            return true
+        }
+        tab.returnFromPasskey = { [weak self, weak tab] engine in
+            guard let self, let tab else { return }
+            self.switchEngine(of: tab, to: engine)
+        }
         tab.endSignInPrompts = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id) { $0 == .federatedSignIn }
@@ -1883,9 +1896,10 @@ final class EngineRuntime {
         window.selectTab(tab.id)
     }
 
-    /// Moves a tab to another engine: a web contents from the Persona's runtime for `kind` loads the tab's address and takes the old one's place, and the tab keeps its place, pin, space, and selection. Nothing changes when `kind` cannot start, or for a tab without its page: a tab that no window has shown since launch or whose page unloaded lacks one, and the site settings popover offers the switch for a shown tab only.
+    /// Moves a tab to another engine: a web contents from the Persona's runtime for `kind` loads the tab's address and takes the old one's place, and the tab keeps its place, pin, space, and selection. Nothing changes when `kind` cannot start, or for a tab without its page: a tab that no window has shown since launch or whose page unloaded lacks one, and the site settings popover offers the switch for a shown tab only. A switch ends a pending return from a passkey's move to Chromium, which sets its own afterwards.
     public func switchEngine(of tab: Tab, to kind: EngineKind) {
         tab.pendingSyncEngine = nil
+        tab.passkeyReturnEngine = nil
         guard tab.isLoaded, allTabs.contains(where: { $0 === tab }) else { return }
         tab.requestedEngineSwitch = nil
         if tab.engineKind == kind {

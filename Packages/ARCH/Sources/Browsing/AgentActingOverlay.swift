@@ -10,13 +10,16 @@ struct AgentActingOverlay: View {
     let tabID: UUID
     let cornerRadius: CGFloat
     let isSplit: Bool
+    /// Whether the agents indicator sits over this pane's top trailing corner, which the banner keeps clear of.
+    let hasAgentIndicator: Bool
 
-    init(agents: AgentService, tabID: UUID, cornerRadius: CGFloat, isSplit: Bool) {
+    init(agents: AgentService, tabID: UUID, cornerRadius: CGFloat, isSplit: Bool, hasAgentIndicator: Bool) {
         self.agents = agents
         acting = agents.acting
         self.tabID = tabID
         self.cornerRadius = cornerRadius
         self.isSplit = isSplit
+        self.hasAgentIndicator = hasAgentIndicator
     }
 
     var body: some View {
@@ -30,10 +33,10 @@ struct AgentActingOverlay: View {
                             controls(for: actor, isNarrow: isNarrow)
                         }
                     }
-                    // A narrow split pane puts the capsule below its close control.
-                    .padding(.top, isSplit && isNarrow ? 34 : 12)
+                    // A narrow split pane puts the capsule below its close control, and a narrow pane under the agents indicator below the indicator; a wider pane under the indicator keeps the indicator's reach and the Google account bar's 8 points clear at the trailing edge, so that its buttons never sit under the indicator.
+                    .padding(.top, hasAgentIndicator && isNarrow ? AgentActivityIndicator.reach + 8 : isSplit && isNarrow ? 34 : 12)
                     .padding(.leading, isNarrow ? 6 : (isSplit ? 32 : 12))
-                    .padding(.trailing, isNarrow ? 6 : 12)
+                    .padding(.trailing, isNarrow ? 6 : hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12)
                     // The banner's bottom edge in the pane, below which the tab's prompt card hangs, so that the card never covers the banner nor the banner the card (`PromptLayout.cardTop(belowClearance:)`).
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reportBottom($0) }
                 }

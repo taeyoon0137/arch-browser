@@ -1153,6 +1153,13 @@ public:
         [owner_.delegate cefBrowserDidChangeMediaAccessWithVideo:has_video_access audio:has_audio_access];
     }
 
+#if defined(ARCH_CEF_AUDIBLE_STATE_API)
+    // Chromium's own audible state of the page, as its tab audio indicator decides (an experimental CEF API of Arch's engine): every sound the page makes, Web Audio and detached media elements included.
+    void OnAudibleStateChange(CefRefPtr<CefBrowser> browser, bool audible) override {
+        [owner_.delegate cefBrowserDidChangeEngineAudible:audible];
+    }
+#endif
+
     bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId sourceProcess,
                                   CefRefPtr<CefProcessMessage> message) override {
         if (message->GetName() == kLinkActivation && frame && sourceProcess == PID_RENDERER) {
@@ -1690,6 +1697,14 @@ private:
 
 - (BOOL)audioMuted {
     return _browser ? _browser->GetHost()->IsAudioMuted() : _audioMuted;
+}
+
+- (BOOL)reportsAudibleState {
+#if defined(ARCH_CEF_AUDIBLE_STATE_API)
+    return YES;
+#else
+    return NO;
+#endif
 }
 
 - (BOOL)canObserveAudioSpectrum {

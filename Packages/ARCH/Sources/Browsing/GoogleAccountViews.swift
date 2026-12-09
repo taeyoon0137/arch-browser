@@ -43,13 +43,13 @@ struct GoogleAccountTabLayer: View {
     @State private var listHeight: CGFloat = 0
     @Environment(\.spaceTheme) private var theme
 
-    /// The bar's height and corners: those of the bars that sit over a page, as the find bar and the page zoom indicator, and the corners of the card the bar opens into.
-    static let tabHeight: CGFloat = 40
-    static let barRadius: CGFloat = 14
+    /// The bar's height and corners: a page bar's (`PageBar`).
+    static let tabHeight = PageBar.height
+    static let barRadius = PageBar.cornerRadius
     /// How far the resting handle peeks below the page frame's top edge, and its width and corners.
     static let handleHeight: CGFloat = 5
     /// How far the handle and the bar sit below the page frame's top edge, inside the page.
-    static let handleInset: CGFloat = 6
+    static let handleInset = PageBar.topInset
     static let handleWidth: CGFloat = 36
     static let handleRadius: CGFloat = 4
     /// The widest the tab and the list get.
@@ -112,17 +112,14 @@ struct GoogleAccountTabLayer: View {
         let height = isOpen ? Self.tabHeight + listHeight : isGrown ? Self.tabHeight : Self.handleHeight
         // The dash's round ends, then the bar's corners, which the opened card keeps.
         let radius = isGrown ? Self.barRadius : height / 2
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        // The window's background under the space's tint, and the plain mark the design system's rule picks on it.
-        let background = theme.windowBackground
-        let mark = ContrastForeground.tone(on: background)
-        let markScheme: ColorScheme = mark == .white ? .dark : .light
+        // The plain mark the design system's rule picks on the window's background under the space's tint.
+        let mark = PageBar.mark(on: theme)
         let caption = model.announcesSwitch ? localized("Switched Account") : localized("Google Account")
         let label = GoogleAccountTabLabel(index: current, caption: caption, name: name, isListOpen: isOpen, maxWidth: maxWidth)
             .foregroundStyle(mark.color)
         return VStack(spacing: 0) {
             ZStack {
-                Button(action: model.toggleList) {
+                Button(action: toggleList) {
                     label
                         .frame(width: contentWidth, height: Self.tabHeight)
                         .contentShape(Rectangle())
@@ -159,37 +156,13 @@ struct GoogleAccountTabLayer: View {
         // While the surface is the dash, everything in it is drawn small enough to fit inside the dash, and grows with it.
         .scaleEffect(isGrown ? 1 : handleScale, anchor: .top)
         .opacity(isGrown ? 1 : 0)
-        .environment(\.colorScheme, markScheme)
-        .frame(width: width, height: height, alignment: .top)
-        .clipShape(shape)
-        .background {
-            ZStack {
-                // The handle is one blurred dash with no edge or shadow; a faint tint of the label color keeps it in view on a white page.
-                shape.fill(.ultraThinMaterial)
-                    .overlay(shape.fill(Color.primary.opacity(0.16)))
-                    .opacity(isGrown ? 0 : 1)
-                ZStack {
-                    shape.fill(background.color)
-                        .shadow(color: .black.opacity(0.06), radius: 0.5, y: 0.5)
-                        .shadow(color: .black.opacity(markScheme == .dark ? 0.4 : 0.14), radius: isOpen ? 16 : 8, y: isOpen ? 6 : 3)
-                    // The window's own background: the same material and tint the sidebar shows.
-                    SpaceBackgroundView(cornerRadius: radius)
-                        .clipShape(shape)
-                }
-                .opacity(isGrown ? 1 : 0)
-            }
-        }
-        .overlay {
-            shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                .environment(\.colorScheme, markScheme)
-                .opacity(isGrown ? 1 : 0)
-                .allowsHitTesting(false)
-        }
+        // The handle is one blurred dash; the bar and the card are the window's own background (`PageBarSurface`).
+        .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .top, isDash: !isGrown, isCard: isOpen)
         .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + Self.handleInset)
         // The dash also takes the pointer and clicks around it, so it is easy to reach.
         .overlay {
             if !isGrown {
-                Button(action: model.toggleList) { Color.clear.contentShape(Rectangle()) }
+                Button(action: toggleList) { Color.clear.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(localized("Google Account: \(name)"))
             }
@@ -203,8 +176,21 @@ struct GoogleAccountTabLayer: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
         }
         .onHover { inside in
-            if inside { model.pointerDidEnter() } else { model.pointerDidExit() }
+            if inside {
+                // The pointer that grows the handle into the bar taps the trackpad; a bar already grown stays quiet.
+                let wasHandle = model.shape == .handle
+                model.pointerDidEnter()
+                if wasHandle, model.shape != .handle { ArchHaptics.disclose() }
+            } else {
+                model.pointerDidExit()
+            }
         }
+    }
+
+    /// A click on the handle or the bar opens the list, with a tap on the trackpad, or closes it.
+    private func toggleList() {
+        model.toggleList()
+        if model.shape == .list { ArchHaptics.disclose() }
     }
 
     /// How small the label is drawn while the surface is the handle: the scale at which the full bar fits inside the dash.
@@ -292,9 +278,8 @@ private struct GoogleAccountListContent: View {
     let maxRowsHeight: CGFloat
     let choose: (Int) -> Void
 
-    static let cornerRadius = GoogleAccountTabLayer.barRadius
-    /// The room between the card's edge and its rows, whose corners stay concentric with the card's.
-    static let inset: CGFloat = 6
+    /// The room between the card's edge and its rows (`PageBar.rowInset`).
+    static let inset = PageBar.rowInset
 
     var body: some View {
         let state = accounts.lists[tab.personaID]
@@ -313,7 +298,7 @@ private struct GoogleAccountListContent: View {
                             Button { choose(row.index) } label: {
                                 GoogleAccountListRow(index: row.index, account: row.account, isCurrent: row.index == current)
                             }
-                            .buttonStyle(GoogleAccountRowStyle(isSelected: row.index == current))
+                            .buttonStyle(PageBarRowStyle(isSelected: row.index == current))
                             .accessibilityAddTraits(row.index == current ? .isSelected : [])
                         }
                     }
@@ -371,28 +356,6 @@ private struct GoogleAccountListRow: View {
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: ArchRowSize.compact.height, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// A list row inside a card: the shared row fills under the pointer and for the current account, with corners concentric with the card's.
-private struct GoogleAccountRowStyle: ButtonStyle {
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        GoogleAccountRowBody(configuration: configuration, isSelected: isSelected)
-    }
-}
-
-private struct GoogleAccountRowBody: View {
-    let configuration: ButtonStyleConfiguration
-    let isSelected: Bool
-    @State private var isHovering = false
-
-    var body: some View {
-        configuration.label
-            .archRowFill(isHovering: isHovering || configuration.isPressed, isSelected: isSelected,
-                         cornerRadius: GoogleAccountListContent.cornerRadius - GoogleAccountListContent.inset)
-            .onHover { isHovering = $0 }
     }
 }
 

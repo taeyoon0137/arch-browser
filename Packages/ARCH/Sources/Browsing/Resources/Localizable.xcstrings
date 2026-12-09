@@ -441,16 +441,6 @@
         }
       }
     },
-    "%@ — Waiting for You" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — 응답 대기 중"
-          }
-        }
-      }
-    },
     "%@, %@" : {
       "localizations" : {
         "ko" : {
@@ -7997,6 +7987,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "현재"
+          }
+        }
+      }
+    },
+    "Continue in Chromium" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium에서 계속"
+          }
+        }
+      }
+    },
+    "Thinking" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생각 중"
+          }
+        }
+      }
+    },
+    "Waiting for You" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 대기 중"
+          }
+        }
+      }
+    },
+    "WebKit tabs can’t use passkeys. Continue in Chromium opens this page in Chromium, where you use your passkey again; the tab returns to WebKit when you finish." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭에서는 패스키를 쓸 수 없습니다. Chromium에서 계속을 누르면 이 페이지가 Chromium으로 열리고, 거기서 패스키를 다시 사용하면 됩니다. 끝나면 탭이 WebKit으로 돌아옵니다."
+          }
+        }
+      }
+    },
+    "WebKit tabs can’t use passkeys. Open this page in a Chromium tab to use one." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭에서는 패스키를 쓸 수 없습니다. 패스키를 쓰려면 이 페이지를 Chromium 탭에서 여세요."
+          }
+        }
+      }
+    },
+    "Open Agent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 열기"
           }
         }
       }

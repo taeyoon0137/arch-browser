@@ -387,6 +387,14 @@ public enum GoogleAccountList {
         if staleLists.contains(personaID) || lists[personaID] == nil { refresh(personaID, engine: engine) }
     }
 
+    /// Makes the account a service page's address names the Persona's current one, for an address that never commits a document: a service's own account switch that changes the address in the page (`history.pushState`), and an address the user typed, whose account the user chose. Returns whether the current account changed.
+    @discardableResult func adoptAccount(named url: URL, in personaID: UUID) -> Bool {
+        guard isEnabled, GoogleAccountAddress.isServicePage(url), let index = GoogleAccountAddress.explicitIndex(in: url),
+              currentIndex(in: personaID) != index else { return false }
+        setCurrentIndex(index, in: personaID)
+        return true
+    }
+
     /// The Persona's cookies changed, which can sign an account in or out: its list is read again when next needed.
     func cookiesDidChange(in personaID: UUID) {
         guard lists[personaID] != nil else { return }

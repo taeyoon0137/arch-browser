@@ -619,6 +619,52 @@ import Testing
         #expect(!runner.sent.contains { $0.contains("watch w3") })
     }
 
+    /// The panel lists the session's watches by tab title and condition, and its Stop ends a watch at once with a notice, starts no turn, and tells the agent at its next call; Stop All ends the rest.
+    @Test func thePanelListsAndStopsTheSessionsWatches() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .milliseconds(10)
+        let page = URL(string: "https://status.example/build")!
+        harness.host.pages[page] = ("Build", "Build running")
+        let (session, runner, tools) = try await start(service, harness, mode: .readOnly)
+        let opened = await call(tools, "open_tab", ["url": .string(page.absoluteString)])
+        let handle = try #require(opened.structured?["tab"]?.stringValue)
+        #expect(service.watchRows(of: session).isEmpty)
+        #expect(await call(tools, "watch_tab", ["tab": .string(handle), "text": "passed"]).status == .ok)
+        #expect(await call(tools, "watch_tab", ["tab": .string(handle), "changes": true, "repeat": true, "interval_seconds": 30]).status == .ok)
+        #expect(await call(tools, "watch_tab", ["tab": .string(handle), "url": "done"]).status == .ok)
+        // Each row names the tab by its title, never the agent's handle.
+        #expect(service.watchRows(of: session) == [
+            AgentWatchRow(id: "w1", tabName: "Build", condition: "Until \u{201C}passed\u{201D} appears", interval: 15),
+            AgentWatchRow(id: "w2", tabName: "Build", condition: "Each time the page changes", interval: 30),
+            AgentWatchRow(id: "w3", tabName: "Build", condition: "Until the address contains \u{201C}done\u{201D}", interval: 15),
+        ])
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { !session.isTurnRunning }
+        let sent = runner.sent.count
+        service.stopWatch("w1", of: session)
+        #expect(service.watchRows(of: session).map(\.id) == ["w2", "w3"])
+        #expect(session.items.contains { $0.kind == .notice("Watch w1 on Build ended: you stopped it.") })
+        service.stopWatch("w2", of: session)
+        // The stopped watches' conditions come true, and nothing fires: no turn starts.
+        harness.host.pages[page] = ("Build", "Build passed")
+        // A fixed wait on purpose: it checks that the stopped watches start no turn within it. It spans more than two of w2's 300-millisecond checks and four of w1's, so a watch that kept running would have read the page.
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(runner.sent.count == sent && !session.isTurnRunning)
+        // Stop All ends the rest, and the agent's next call carries the user's stops.
+        service.stopAllWatches(of: session)
+        #expect(service.watchRows(of: session).isEmpty && service.tabWatches[session.id]?.isEmpty == true)
+        try session.send("Go on")
+        let next = await call(tools, "list_tabs")
+        for id in ["w1", "w2", "w3"] {
+            #expect(next.text.contains("The user stopped watch \(id) on \(handle) in Arch, so it no longer checks the tab."))
+        }
+        // The agent hears of each stop once.
+        #expect(!(await call(tools, "list_tabs")).text.contains("The user stopped watch"))
+        #expect(await call(tools, "list_watches").text == "This session has no watches.")
+    }
+
     /// hand_to_user with a done_when condition ends its card as Done once the page meets it, read as watch_tab reads it, and the result says so.
     @Test func aHandOffEndsByItselfWhenThePageMeetsItsCondition() async throws {
         let harness = try Harness()
@@ -710,8 +756,10 @@ import Testing
         harness.host.pages[page] = ("Sign In", "Sign in to continue")
         let (session, _, tools) = try await start(service, harness, mode: .readOnly)
         let handle = try #require(await call(tools, "open_tab", ["url": .string(page.absoluteString)]).structured?["tab"]?.stringValue)
-        #expect(service.settings.handOffPlace == .smallWindow)
-        // Small Window by default; Done gives the tab back.
+        // Agent Panel by default, which shows the page in the session's own panel.
+        #expect(service.settings.handOffPlace == .agentPanel)
+        // Small Window; Done gives the tab back.
+        service.setHandOffPlace(.smallWindow)
         async let done = call(tools, "hand_to_user", ["tab": .string(handle), "reason": "sign_in", "message": "Sign in, please."])
         let first = try await waitingCard(service, of: session)
         let tabID = try #require(first.tabID)

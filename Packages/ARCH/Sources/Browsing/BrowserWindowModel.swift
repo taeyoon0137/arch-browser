@@ -67,10 +67,10 @@ public enum BrowserWindowKind {
     private var commandKeyObserver: AnyCancellable?
     /// The tabs whose pages the window shows, left to right: its selected tab and each other pane of its split view that no other window shows. At most one window shows a tab (window rule 1), because a page's view has one superview. The list under Panes and split view tells it from the window's other lists of panes.
     @Published private(set) var shownTabIDs: [UUID] = [] {
-        // Every window's sidebar dims the rows of the tabs that another window shows, so the session announces the change too.
+        // Other windows read which tabs this window shows, as when they pick a tab to select or a pane to show, so the session announces the change too.
         willSet { session.objectWillChange.send() }
     }
-    /// `hand_to_user`'s agent tab that the agent panel holds while the user acts in it, shown in the owner's conversation above the hand-off card. The panel counts as a place that shows the tab (window rules 1 to 3): a pane that selects it shows the placeholder, and sidebars dim its row.
+    /// `hand_to_user`'s agent tab that the agent panel holds while the user acts in it, shown in the owner's conversation above the hand-off card. The panel counts as a place that shows the tab (window rules 1 to 3): and a pane that selects it shows the placeholder.
     @Published private(set) var agentPanelTabID: UUID? {
         willSet { session.objectWillChange.send() }
     }
@@ -393,6 +393,14 @@ public enum BrowserWindowKind {
     }
 
     /// Moves to the next or previous space, wrapping at either end.
+    /// A number shortcut pressed twice: 1 through 8 pick the space at that place in the spaces' order, and 9 the last space, as the tab shortcuts pick tabs. A private window has no other spaces.
+    public func switchToSpace(numbered number: Int) {
+        guard !isPrivate, (1...9).contains(number) else { return }
+        let spaces = session.spaces
+        guard let space = number == 9 ? spaces.last : spaces.indices.contains(number - 1) ? spaces[number - 1] : nil else { return }
+        if space.id != currentSpaceID { switchToSpace(space.id) }
+    }
+
     public func switchToAdjacentSpace(forward: Bool) {
         let spaces = session.spaces
         guard let index = spaces.firstIndex(where: { $0.id == currentSpaceID }) else { return }
@@ -1264,6 +1272,8 @@ public enum BrowserWindowKind {
             session.openRoutedTab(url: url, destination: destination, source: self, background: false)
             return followPopupHost()
         }
+        // An account the typed address names is the user's choice: it becomes the Persona's current one, so the account rule keeps it, and later addresses without one follow it.
+        if !isPrivate { session.googleAccounts.adoptAccount(named: url, in: mode == .editCurrent ? selectedTab?.personaID ?? personaID : personaID) }
         switch mode {
         case .editCurrent where selectedTab != nil:
             followPopupHost()
@@ -2397,7 +2407,7 @@ public enum BrowserWindowKind {
     }
 
     /// `hand_to_user` in the agent panel: the panel takes the agent tab from wherever it shows (window rule 2), without loading it again, and its page takes keyboard focus. The page shows in the conversation of the tab's owner, so the panel shows that session, or the client's panel, if it was hidden or showed something else; a composer's draft stays for its space.
-    func holdInAgentPanel(_ tab: Tab) {
+    func holdInAgentPanel(_ tab: Tab, focusesPage: Bool = true) {
         if let owner = tab.agentOwnerID {
             if session.agents?.session(withID: owner) != nil {
                 if agentPanel != .session(owner) { showAgentSession(owner) }
@@ -2412,6 +2422,8 @@ public enum BrowserWindowKind {
         session.loadPage(of: tab)
         updatePlacementZoom(of: tab)
         session.windows.forEach { $0.updateShownTabs() }
+        // A panel the user follows already keeps the focus where the user has it, as in its message field.
+        guard focusesPage else { return }
         DispatchQueue.main.async { [weak self, weak tab] in
             guard let self, let tab, self.showsInAgentPanel(tab), let window = self.nsWindow, tab.webContents.view.window === window else { return }
             window.makeFirstResponder(tab.webContents.view)

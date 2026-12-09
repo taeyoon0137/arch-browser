@@ -1,6 +1,7 @@
 // Bridges WKNavigationDelegate, WKUIDelegate, and KVO into ARCHEngine delegate calls.
 import AppKit
 import ARCHEngine
+import ARCHPrivateAPI
 import Foundation
 import WebKit
 
@@ -19,6 +20,7 @@ extension WebKitWebContents {
 final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
     unowned let owner: WebKitWebContents
     private var observations: [NSKeyValueObservation] = []
+    private var audibleStateObserver: WebKitAudibleStateObserver?
     /// The main frame's last committed address names a file chooser's page (`runOpenPanelWith`).
     /// WebKit gives `url` that address at commit. Before commit, `url` may already give the pending navigation's address.
     /// At the start of back or forward navigation, including `history.back()`, the back-forward list's current item is the target.
@@ -48,7 +50,16 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
             },
             webView.observe(\.estimatedProgress) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeLoadingState($0) } },
         ]
+        // Observed where the flag allows it when the page is made; `isAudible` reads through the flag again, so switching it off falls back to the media script at the next change.
+        if WKWebView.instancesRespond(to: NSSelectorFromString(WebKitAudibleStateAPI.key)),
+           MainActor.assumeIsolated({ PrivateAPIFlags.shared.allows(WebKitAudibleStateAPI.featureID) }) {
+            audibleStateObserver = WebKitAudibleStateObserver(webView: webView) { [weak owner] in
+                owner.map { $0.uiDelegate?.webContentsDidChangeAudibleState($0) }
+            }
+        }
     }
+
+    deinit { audibleStateObserver?.invalidate() }
 
     /// The scheme of web extensions' pages, which WebKit loads besides the web schemes: an options page or another extension page in a tab, and a frame an extension adds to a page. `WebKitExtensions` gives each extension its base URL in it.
     static let extensionScheme = "webkit-extension"

@@ -13,12 +13,15 @@ struct AgentOutsideCardLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The tabs whose pages this window's page area shows.
     let paneTabIDs: [UUID]
+    /// Reports whether a card shows, so that the page area hides the agents indicator under it.
+    let shownDidChange: (Bool) -> Void
 
-    init(agents: AgentService, session: BrowserSession, paneTabIDs: [UUID]) {
+    init(agents: AgentService, session: BrowserSession, paneTabIDs: [UUID], shownDidChange: @escaping (Bool) -> Void) {
         self.agents = agents
         approvals = agents.approvals
         self.session = session
         self.paneTabIDs = paneTabIDs
+        self.shownDidChange = shownDidChange
     }
 
     var body: some View {
@@ -41,6 +44,8 @@ struct AgentOutsideCardLayer: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: shown?.id)
+        .onChange(of: shown != nil, initial: true) { _, isShown in shownDidChange(isShown) }
+        .onDisappear { shownDidChange(false) }
     }
 
     /// The card this window shows: the oldest outside card that names a tab of its page area, else, in the card window, the oldest that names no tab or a tab no window shows.

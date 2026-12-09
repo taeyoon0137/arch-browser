@@ -1,4 +1,4 @@
-// Shows a tab's oldest prompt as a card over the tab's pane, in either kind of window and in each pane of a split view. The card hangs from 3 points above the page frame, in the window's margin, which a page cannot draw in, and comes down from behind that line, or, while an agent uses the tab, hangs below the tab-in-use banner, so that neither covers the other; the dimming takes the page's events while the rest of the window works on. The tab's next prompt follows once the card has left, under the same dimming. A card that shows again, as after the user comes back to its tab, shows at once with its page. A page's file chooser shows its open or save panel as a sheet on the window instead, without the dimming. A prompt that the page does not wait for (`PromptContent.blocksPage`) shows at the pane's top trailing corner without the dimming, and leaves the page its events and keys.
+// Shows a tab's oldest prompt as a card over the tab's pane, in either kind of window and in each pane of a split view. The card hangs from 3 points above the page frame, in the window's margin, which a page cannot draw in, and comes down from behind that line, or, while an agent uses the tab, hangs below the tab-in-use banner, so that neither covers the other, and below the agents indicator where it would reach under it; the dimming takes the page's events while the rest of the window works on. The tab's next prompt follows once the card has left, under the same dimming. A card that shows again, as after the user comes back to its tab, shows at once with its page. A page's file chooser shows its open or save panel as a sheet on the window instead, without the dimming. A prompt that the page does not wait for (`PromptContent.blocksPage`) shows at the pane's top trailing corner without the dimming, and leaves the page its events and keys.
 import AppKit
 import Combine
 import SwiftUI
@@ -24,6 +24,8 @@ struct PanePromptLayer: View {
     let cornerRadius: CGFloat
     /// The room the card leaves at the pane's leading edge for the pane's close control, or 0 without one.
     let leadingClearance: CGFloat
+    /// How far a control over the pane's top trailing corner reaches from the pane's top and trailing edges, the agents indicator's, or 0 without one; a card that would come under it hangs below it.
+    var trailingCornerReach: CGFloat = 0
     /// Selects the pane's tab, as a click on its page does.
     let selectPane: () -> Void
 
@@ -75,15 +77,17 @@ struct PanePromptLayer: View {
                 .animation(PromptMotion.scrim(reduceMotion: reduceMotion), value: isDimmed)
                 if let displayed {
                     let cardWidth = PromptLayout.cardWidth(inPaneWidth: proxy.size.width - leadingClearance)
-                    // Below the tab-in-use banner while an agent uses the tab, so that neither covers the other.
-                    let top = PromptLayout.cardTop(belowClearance: topClearance)
+                    let offset = PromptLayout.cardOffset(inPaneWidth: proxy.size.width, cardWidth: cardWidth, leadingClearance: leadingClearance,
+                                                         atTrailingEdge: !displayed.content.blocksPage)
+                    // Below the tab-in-use banner while an agent uses the tab, so that neither covers the other, and below the agents indicator when the card would reach under it.
+                    let top = PromptLayout.cardTop(belowClearance: topClearance, cornerReach: trailingCornerReach,
+                                                   trailingGap: (proxy.size.width - cardWidth) / 2 - offset)
                     PromptCard(state: displayed, width: cardWidth,
                                maxHeight: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height, top: top), isFocusedPane: isFocusedPane,
                                isArriving: isArriving, takesFocusOnAppear: takesFocusOnShow, focusRequests: focusRequests,
                                onFocusChange: focusDidChange, onAnswer: { prompts.answer(displayed.id, with: $0) })
                         // Centered in the pane, as the page frame and the dimming are, or at its trailing edge for a card that leaves the page working, and moved toward the trailing edge as far as the leading room needs.
-                        .offset(x: PromptLayout.cardOffset(inPaneWidth: proxy.size.width, cardWidth: cardWidth, leadingClearance: leadingClearance,
-                                                           atTrailingEdge: !displayed.content.blocksPage))
+                        .offset(x: offset)
                         // The layer starts `edgeOverlap` above the pane, so a card below a banner moves down by that too.
                         .padding(.top, top > 0 ? top + Self.edgeOverlap : 0)
                         .simultaneousGesture(TapGesture().onEnded { if !isFocusedPane { activate() } })

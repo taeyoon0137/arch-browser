@@ -151,6 +151,25 @@ extension AgentService {
         }
     }
 
+    /// The session's watches as its panel lists them, oldest first, each naming its tab by its title now; none once the session has ended.
+    func watchRows(of session: AgentSession) -> [AgentWatchRow] {
+        guard !session.hasEnded else { return [] }
+        return (tabWatches[session.id] ?? []).map { AgentWatchRow(id: $0.id, tabName: currentName(of: $0), condition: $0.condition.userSentence(repeats: $0.repeats), interval: $0.interval) }
+    }
+
+    /// The panel's Stop on a watch: the watch ends at once, the transcript shows a notice, and the agent learns of it as an event of its next call, so that it does not count on the watch. No turn starts.
+    func stopWatch(_ id: String, of session: AgentSession) {
+        guard let watch = tabWatches[session.id]?.first(where: { $0.id == id }) else { return }
+        endWatch(id, of: session.id)
+        session.note(localized("Watch \(watch.id) on \(currentName(of: watch)) ended: you stopped it."))
+        session.toolState.record(.decided("The user stopped watch \(watch.id) on \(watch.handle) in Arch, so it no longer checks the tab. Do not set it again unless the user asks."), tab: watch.tabID)
+    }
+
+    /// The panel's Stop All: every watch of the session ends as with Stop on each.
+    func stopAllWatches(of session: AgentSession) {
+        for watch in tabWatches[session.id] ?? [] { stopWatch(watch.id, of: session) }
+    }
+
     private func endWatch(_ id: String, of ownerID: UUID) {
         tabWatches[ownerID]?.removeAll { $0.id == id }
         watchTasks.removeValue(forKey: Self.watchKey(id, ownerID))?.cancel()

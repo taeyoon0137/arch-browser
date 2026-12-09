@@ -187,6 +187,8 @@ struct AIAgentProbeResult: Sendable, Equatable {
     var version: String?
     /// The installed CLI accepts the run-only option Arch checked (Claude Code's turn limit or Codex's ephemeral thread).
     var supportsRunOption: Bool
+    /// Claude Code: the installed CLI accepts `--thinking-display`, which a session sets to `summarized` so that the model's thinking reaches the panel as text.
+    var showsThinking = false
     /// Codex: the features Arch turns off (`CodexAgent.disabledFeatures(fromList:)`).
     var disabledFeatures: [String] = []
     /// Codex: each bundled model's effort levels, by slug.

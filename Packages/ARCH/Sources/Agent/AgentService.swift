@@ -958,7 +958,8 @@ import Foundation
     /// Arch's data folder, which holds `agent.json`, `ai.json`, and the browsing data.
     let dataDirectory: URL
     /// Each in-app session's watches on tabs, their checking tasks by session and watch, and how many watches each session has set (`AgentServiceWatches.swift`).
-    var tabWatches: [UUID: [AgentTabWatch]] = [:]
+    /// Published, so that the session panel's watch strip follows them.
+    @Published var tabWatches: [UUID: [AgentTabWatch]] = [:]
     var watchTasks: [String: Task<Void, Never>] = [:]
     var watchCounts: [UUID: Int] = [:]
     /// The conversations of the sessions the user started in Arch, kept after each turn (`AgentSessionArchive.swift`), newest first.

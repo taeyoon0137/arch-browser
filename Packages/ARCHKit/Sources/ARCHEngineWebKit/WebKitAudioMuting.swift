@@ -52,3 +52,53 @@ enum WebKitAudioMutingAPI {
         return get(webView, getter)
     }
 }
+
+/// WebKit's own audio state of a page, which counts every sound the page plays: Web Audio and media elements outside the document too, which the media script does not see. It stays true while the page is muted, so a muted page keeps its mute control.
+enum WebKitAudibleStateAPI {
+    static let apiID = "webkit.isPlayingAudio"
+    static let featureID = "webkit.audibleState"
+    /// Key-value observable; checked on macOS 27.2 with Web Audio, a detached `Audio`, a silent running `AudioContext` (false), and a muted page (still true).
+    static let key = "_isPlayingAudio"
+    private static let getter = NSSelectorFromString(key)
+
+    @MainActor static func register() {
+        let flags = PrivateAPIFlags.shared
+        flags.register(PrivateAPI(id: apiID, name: "WKWebView._isPlayingAudio", framework: "WebKit") {
+            WKWebView.instancesRespond(to: getter)
+        })
+        flags.register(PrivateAPIFeature(id: featureID, name: "Tab sound state on WebKit", apiIDs: [apiID]))
+    }
+
+    static func isAllowed(in webView: WKWebView) -> Bool {
+        MainActor.assumeIsolated { PrivateAPIFlags.shared.allows(featureID) } && webView.responds(to: getter)
+    }
+
+    /// Nil where the feature is off or the selector is missing.
+    static func isPlayingAudio(in webView: WKWebView) -> Bool? {
+        guard isAllowed(in: webView) else { return nil }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(webView.method(for: getter), to: Getter.self)(webView, getter)
+    }
+}
+
+/// Observes `_isPlayingAudio` by key, since the private property has no key path.
+final class WebKitAudibleStateObserver: NSObject {
+    private weak var webView: WKWebView?
+    private let changed: () -> Void
+
+    init(webView: WKWebView, changed: @escaping () -> Void) {
+        self.webView = webView
+        self.changed = changed
+        super.init()
+        webView.addObserver(self, forKeyPath: WebKitAudibleStateAPI.key, options: [], context: nil)
+    }
+
+    func invalidate() {
+        webView?.removeObserver(self, forKeyPath: WebKitAudibleStateAPI.key)
+        webView = nil
+    }
+
+    override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        if Thread.isMainThread { changed() } else { DispatchQueue.main.async { [changed] in changed() } }
+    }
+}

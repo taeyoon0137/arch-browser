@@ -65,7 +65,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     /// Let In-App Agents Search History: whether in-app sessions may call `search_history`, over the history of the session's Persona.
     public var inAppAgentsSearchHistory = false
     /// Show Pages Handed to You In: where `hand_to_user` shows a page the agent opened.
-    public var handOffPlace = AgentHandOffPlace.smallWindow
+    public var handOffPlace = AgentHandOffPlace.agentPanel
     /// Keep Codex's Copy of Agent Conversations: deleting a session then leaves its thread in Codex's folder.
     public var keepsCodexCopy = false
     /// Let In-App Agents Use the Tool's Own MCP Servers: Claude Code sessions also load the servers the user connected to Claude Code, and their calls follow the session's mode: Read Only refuses them, Ask Before Acting asks on a card, and the other modes run them. On until the user turns it off.
@@ -111,7 +111,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         hasNewSessionEffortDefault = try container.decodeIfPresent(Bool.self, forKey: .hasNewSessionEffortDefault) ?? container.contains(.newSessionEffort)
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
-        handOffPlace = (try? container.decodeIfPresent(AgentHandOffPlace.self, forKey: .handOffPlace)) ?? .smallWindow
+        handOffPlace = (try? container.decodeIfPresent(AgentHandOffPlace.self, forKey: .handOffPlace)) ?? .agentPanel
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
         instructions = try container.decodeIfPresent(String.self, forKey: .instructions) ?? ""
         siteInstructions = try container.decodeIfPresent([AgentSiteInstruction].self, forKey: .siteInstructions) ?? []

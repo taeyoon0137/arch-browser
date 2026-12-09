@@ -88,16 +88,38 @@ enum AgentModelPresentation {
     }
 }
 
-/// Original provider artwork, or a neutral system symbol when none is bundled.
-struct AgentProviderLogo: View {
+/// Original provider artwork, or the agents mark (sparkles) when none is bundled, so every place that marks a provider uses the same fallback. `Browsing`'s agents indicator shows it too.
+public struct AgentProviderLogo: View {
     let provider: AIProviderConfiguration?
 
-    var body: some View {
+    public init(provider: AIProviderConfiguration?) {
+        self.provider = provider
+    }
+
+    /// Whether the provider has a mark of its own, rather than the agents mark.
+    public static func hasMark(_ provider: AIProviderConfiguration?) -> Bool {
+        AgentModelPresentation.logo(for: AgentModelPresentation.providerBrand(for: provider)) != nil
+    }
+
+    /// One provider for each mark the providers show, in their order: connections of one brand share a mark, and so do those without one.
+    public static func distinctMarks(_ providers: [AIProviderConfiguration?]) -> [AIProviderConfiguration?] {
+        var brands: [AgentModelPresentation.ProviderBrand] = []
+        var result: [AIProviderConfiguration?] = []
+        for provider in providers {
+            let brand = AgentModelPresentation.providerBrand(for: provider)
+            guard !brands.contains(brand) else { continue }
+            brands.append(brand)
+            result.append(provider)
+        }
+        return result
+    }
+
+    public var body: some View {
         Group {
             if let logo = AgentModelPresentation.logo(for: AgentModelPresentation.providerBrand(for: provider)) {
                 Image(nsImage: logo).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
             } else {
-                Image(systemName: "cpu").font(.system(size: 12))
+                Image(systemName: "sparkles").font(.system(size: 13, weight: .medium))
             }
         }
         .foregroundStyle(.secondary)

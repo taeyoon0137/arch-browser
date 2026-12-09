@@ -137,7 +137,8 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
                          "--no-session-persistence", "--session-id", sessionID, "--restricted", "--tools", "", "--strict-mcp-config",
                          "--mcp-config", fixture.folder.appendingPathComponent("mcp.json").path, "--allowedTools", "mcp__arch__*",
                          "--permission-mode", "dontAsk", "--permission-prompts", "none", "--disable-slash-commands",
-                         "--append-system-prompt", harness, "--model", "haiku", "--effort", "low"])
+                         "--append-system-prompt", harness, "--model", "haiku", "--effort", "low",
+                         "--thinking-display", "summarized"])
         #expect(!call.contains("--fallback-model"))
 
         let environment = cli.environment()
@@ -961,6 +962,24 @@ private let automaticAgentFeature = AIFeature(id: AIFeatureID(rawValue: "agentHo
         #expect(!FileManager.default.fileExists(atPath: fixture.folder.path))
     }
 
+    @Test(arguments: [true, false])
+    func aClaudeSessionAsksForSummarizedThinkingWhereTheCLIAcceptsIt(_ accepts: Bool) async throws {
+        let cli = try FakeCLI.claude(turns: try claudeTurns("claude-session"), acceptsThinkingDisplay: accepts)
+        let fixture = try AgentFixture(cli: cli)
+        let session = try fixture.start()
+        let log = AgentEventLog(session)
+        try session.send("Call the session_info tool, then reply with only the code word it returned.")
+        try await log.wait { $0.contains("finished:completed") }
+        await session.end()
+        let args = try #require(cli.calls().first { $0.contains("--input-format") })
+        if accepts {
+            let i = try #require(args.firstIndex(of: "--thinking-display"))
+            #expect(args[i + 1] == "summarized")
+        } else {
+            #expect(!args.contains("--thinking-display"))
+        }
+    }
+
     @Test(arguments: [AIAgentKind.claudeCode, .codex])
     func anUnsupportedRunOptionStopsBeforeThePromptReachesTheCLI(_ kind: AIAgentKind) async throws {
         let cli = try kind == .codex ? FakeCLI.codex(acceptsEphemeral: false) : FakeCLI.claude(turns: [], acceptsTurnLimit: false)
@@ -1548,7 +1567,7 @@ private struct FakeCLI {
     private static let logCall = #"{ printf '<<CALL>>'; printf '%s\0' "$@"; printf '\n'; } >> "$DIR/calls.log""#
 
     static func claude(turns: [String], interrupt: String? = nil, ordinary: String? = nil, signedIn: Bool = true,
-                       help: String? = nil, acceptsTurnLimit: Bool = true) throws -> FakeCLI {
+                       help: String? = nil, acceptsTurnLimit: Bool = true, acceptsThinkingDisplay: Bool = true) throws -> FakeCLI {
         let cli = try FakeCLI(kind: .claudeCode)
         try cli.write("help.txt", help ?? ClaudeCodeAgent.requiredFlags.map { "  \($0) <value>  Something" }.joined(separator: "\n") + "\n")
         for (index, turn) in turns.enumerated() { try cli.write("turn-\(index + 1).jsonl", turn) }
@@ -1560,6 +1579,7 @@ private struct FakeCLI {
           "auth status --json") [ -f "$DIR/status-sleeps" ] && sleep 2; echo '{"loggedIn":\(signedIn),"email":"someone@example.org"}'; exit 0;;
           "--help") cat "$DIR/help.txt"; exit 0;;
           "--max-turns") echo "\(acceptsTurnLimit ? "option '--max-turns <turns>' argument missing" : "unknown option '--max-turns'")" >&2; exit 1;;
+          "--thinking-display") echo "\(acceptsThinkingDisplay ? "option '--thinking-display <display>' argument missing" : "unknown option '--thinking-display'")" >&2; exit 1;;
         esac
         case "$*" in
           *"--input-format"*) ;;

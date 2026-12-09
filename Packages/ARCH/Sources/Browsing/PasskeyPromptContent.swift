@@ -1,4 +1,4 @@
-// The card of each step of a page's passkey request on the Chromium engine, in Arch's words, and what each answer means for the engine. The engine's names appear only for an account and for a way Arch has no words of its own for.
+// The card of each step of a page's passkey request on the Chromium engine, and of a request the WebKit engine cannot make, in Arch's words, and what each answer means for the engine. The engine's names appear only for an account and for a way Arch has no words of its own for.
 import AppKit
 import ARCHEngine
 import CoreImage
@@ -14,8 +14,8 @@ extension TabPromptContent {
         case mismatch
     }
 
-    /// The card of a passkey step, under the page's identity. `problem` is what was wrong with the PIN the user typed on this step before.
-    static func passkey(_ step: EnginePasskeyStep, problem: PasskeyPINProblem? = nil, identity: PromptIdentity) -> PromptContent {
+    /// The card of a passkey step, under the page's identity. `problem` is what was wrong with the PIN the user typed on this step before. `offersChromium` adds Continue in Chromium to an `unavailable` step, which moves the tab to Chromium for the passkey and back once it finishes (`Tab.webContents(_:showPasskeyStep:answer:)`).
+    static func passkey(_ step: EnginePasskeyStep, problem: PasskeyPINProblem? = nil, identity: PromptIdentity, offersChromium: Bool = false) -> PromptContent {
         let site = step.relyingPartyID
         let cancel = PromptButton(id: "cancel", title: localized("Cancel"))
         let otherOptions = step.canStartOver ? [PromptButton(id: "startOver", title: localized("Other Options"), isAlternative: true)] : []
@@ -83,6 +83,17 @@ extension TabPromptContent {
             content.glyph = .symbol("hourglass", tint: .accent, label: localized("Passkey"))
             content.title = localized("Working on your passkey")
             content.message = localized("This can take a moment. Answer any request from your security key or from macOS.")
+        case .unavailable:
+            content.glyph = .symbol("person.badge.key.fill", tint: .accent, label: localized("Passkey"))
+            content.title = step.isRegistration ? localized("Save a new passkey for \(site)") : localized("Sign in to \(site) with a passkey")
+            if offersChromium {
+                content.message = localized("WebKit tabs can\u{2019}t use passkeys. Continue in Chromium opens this page in Chromium, where you use your passkey again; the tab returns to WebKit when you finish.")
+                content.buttons = [cancel, PromptButton(id: chromiumButtonID, title: localized("Continue in Chromium"))]
+                content.defaultButtonID = chromiumButtonID
+            } else {
+                content.message = localized("WebKit tabs can\u{2019}t use passkeys. Open this page in a Chromium tab to use one.")
+                content.buttons = [PromptButton(id: "cancel", title: localized("Close"))]
+            }
         case let .error(failure):
             let words = failureWords(failure, site: site)
             content.glyph = .symbol("exclamationmark.triangle.fill", tint: .yellow, label: localized("Passkey"))
@@ -127,6 +138,14 @@ extension TabPromptContent {
     }
 
     private static let choicePrefix = "choice-"
+    /// The button of an `unavailable` step that hands the request to Chromium.
+    static let chromiumButtonID = "chromium"
+
+    /// Whether the user chose Continue in Chromium.
+    static func passkeyChoosesChromium(_ response: PromptResponse) -> Bool {
+        if case let .answered(answer) = response { return answer.buttonID == chromiumButtonID }
+        return false
+    }
 
     /// An account's passkey shows its user name, its display name, and where it is kept, and a saved password its account's user name; the other ways show Arch's words, or the engine's name for a way Arch has none for.
     private static func choices(of step: EnginePasskeyStep) -> [PromptChoice] {

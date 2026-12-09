@@ -184,6 +184,67 @@ struct AgentStatusStrip: View {
     }
 }
 
+/// The session's watches that keep checking tabs, above the transcript in the status strip's fill: each names its tab and what it waits for, with Stop, and Stop All once there are several. Many watches scroll within the strip.
+struct AgentWatchStrip: View {
+    let watches: [AgentWatchRow]
+    let stop: (String) -> Void
+    let stopAll: () -> Void
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if watches.count > 1 {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(localized("Watches (\(watches.count))"))
+                        .font(.system(size: AgentPanelMetrics.detailSize, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button(localized("Stop All"), action: stopAll).buttonStyle(.arch(.secondary, size: .small))
+                }
+            }
+            AgentHeightCap(maxHeight: 132) {
+                ViewThatFits(in: .vertical) {
+                    rows
+                    ScrollView { rows }
+                }
+            }
+        }
+        .font(.system(size: AgentPanelMetrics.supportingSize))
+        .padding(.horizontal, AgentPanelMetrics.inset)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.bubbleFill(in: colorScheme))
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(watches) { watch in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "eye")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(watch.tabName)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(localized("\(watch.condition) \u{00B7} every \(watch.interval) seconds"))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    Button(localized("Stop")) { stop(watch.id) }
+                        .buttonStyle(.arch(.secondary, size: .small))
+                        .help(localized("Stop watching \(watch.tabName)"))
+                        .accessibilityLabel(localized("Stop watching \(watch.tabName)"))
+                }
+            }
+        }
+    }
+}
+
 /// Copies text to the general pasteboard.
 enum AgentPasteboard {
     static func copy(_ text: String) {

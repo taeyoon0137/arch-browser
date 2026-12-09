@@ -1,4 +1,4 @@
-// The card of each step of a page's passkey request on Chromium and what its answers mean: choices answer with their index in Arch's words, a PIN goes on only after the card's own checks, errors offer Try Again only where the engine allows, and a card that ended without the user cancels the request.
+// The card of each step of a page's passkey request on Chromium, and of one WebKit cannot make, and what its answers mean: choices answer with their index in Arch's words, a PIN goes on only after the card's own checks, errors offer Try Again only where the engine allows, and a card that ended without the user cancels the request.
 import AppKit
 import ARCHEngine
 import Foundation
@@ -69,5 +69,19 @@ import Testing
         #expect(content.picture != nil)
         #expect((content.picture?.image.size.width ?? 0) > 0)
         #expect(content.notes.map(\.id) == ["securityKey"])
+    }
+
+    @Test func aRequestWebKitCannotMakeOffersChromiumOnlyWhereTheTabCanMove() {
+        let step = EnginePasskeyStep(kind: .unavailable, relyingPartyID: "example.com")
+        let offered = TabPromptContent.passkey(step, identity: Self.site, offersChromium: true)
+        #expect(offered.title == "Sign in to example.com with a passkey")
+        #expect(offered.buttons.map(\.id) == ["cancel", TabPromptContent.chromiumButtonID] && offered.defaultButtonID == TabPromptContent.chromiumButtonID)
+        #expect(TabPromptContent.passkeyChoosesChromium(Self.answered(TabPromptContent.chromiumButtonID)))
+        #expect(!TabPromptContent.passkeyChoosesChromium(Self.answered("cancel")) && !TabPromptContent.passkeyChoosesChromium(.dismissed))
+        #expect(TabPromptContent.passkeyAnswer(Self.answered(TabPromptContent.chromiumButtonID)) == .cancel)
+        let registration = EnginePasskeyStep(kind: .unavailable, isRegistration: true, relyingPartyID: "example.com")
+        let plain = TabPromptContent.passkey(registration, identity: Self.site)
+        #expect(plain.title == "Save a new passkey for example.com")
+        #expect(plain.buttons.map(\.id) == ["cancel"] && plain.buttons.first?.title == "Close")
     }
 }

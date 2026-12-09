@@ -330,61 +330,6 @@ private struct ConnectedAgentRow: View {
     }
 }
 
-/// The bottom bar's agents indicator, while a session's turn runs or an outside client is connected.
-struct AgentsIndicator: View {
-    @ObservedObject var session: BrowserSession
-
-    var body: some View {
-        if let agents = session.agents {
-            AgentsIndicatorMenu(agents: agents)
-        }
-    }
-}
-
-/// The bottom bar's agents menu, which marks when an agent waits for the user.
-private struct AgentsIndicatorMenu: View {
-    @ObservedObject var agents: AgentService
-    /// The cards that wait, which a client's row names, since a composer or a session in the column does not give way to a client's panel.
-    @ObservedObject var approvals: AgentApprovals
-    @EnvironmentObject private var windowModel: BrowserWindowModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init(agents: AgentService) {
-        self.agents = agents
-        approvals = agents.approvals
-    }
-
-    var body: some View {
-        if agents.isAnyAgentActing {
-            Menu {
-                // A private window's sessions show only in that window, and a Persona's only in the Personas' windows.
-                ForEach(agents.sessions.filter { $0.isTurnRunning && $0.privateSessionID == windowModel.privateSessionID }) { session in
-                    let title = "\(session.title) \u{2014} \(agents.place(of: session))"
-                    Button(session.state == .waitingForUser ? localized("\(title) \u{2014} Waiting for You") : title) {
-                        windowModel.showAgentSession(session.id)
-                    }
-                }
-                ForEach(agents.connectedClients) { grant in
-                    let waits = approvals.pending.contains { $0.ownerID == grant.id }
-                    // A waiting client's card is on its tab or window, which comes forward; the panel only records the client's steps.
-                    Button(waits ? localized("\(grant.client.displayName) \u{2014} Waiting for You") : grant.client.displayName) {
-                        if waits { windowModel.session.showWaitingAgent(grant.id) } else { windowModel.showClientPanel(grant.id) }
-                    }
-                }
-                Divider()
-                Button(localized("Stop All Agents"), action: agents.stopAllAgents)
-            } label: {
-                ArchMenuIcon(symbol: "sparkles", size: .small)
-                    .symbolEffect(.pulse, isActive: !reduceMotion)
-            }
-            // A small icon menu, as a Space's options.
-            .archMenu(size: .small)
-            .help(approvals.pending.isEmpty ? localized("Agents are working") : localized("An agent is waiting for you"))
-            .accessibilityLabel(localized("Agents"))
-        }
-    }
-}
-
 /// A dot on the bottom bar's symbol of a space other than the window's own while a session of that space waits for the user. It follows the symbol's scale.
 struct AgentWaitingDot: ViewModifier {
     let agents: AgentService?

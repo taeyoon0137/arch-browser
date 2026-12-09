@@ -175,7 +175,7 @@ public protocol EngineWebContentsUIDelegate: AnyObject {
     /// Offers a link that belongs to another app. The engines call this instead of loading a scheme they do not handle. `isUserInitiated` is true when the user clicked the link.
     func webContents(_ webContents: any EngineWebContents, openExternally url: URL, isUserInitiated: Bool)
     func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void)
-    /// Shows a step of the page's passkey request, which replaces the request's step shown before, and returns true; false leaves this step and the rest of the request to the engine's own dialog. Call `answer` at most once; an answer after the next step or after `webContentsDidEndPasskeyRequest(_:)` does nothing. Only the Chromium engine calls this.
+    /// Shows a step of the page's passkey request, which replaces the request's step shown before, and returns true; false leaves this step and the rest of the request to the engine's own dialog. Call `answer` at most once; an answer after the next step or after `webContentsDidEndPasskeyRequest(_:)` does nothing. The Chromium engine reports each step; the WebKit engine reports one `unavailable` step per request, and false lets WebKit make the request.
     func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool
     /// The page's passkey request has no step to show anymore: it finished, was canceled, or went to the engine's own dialog.
     func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents)

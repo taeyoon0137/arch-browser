@@ -51,6 +51,11 @@ enum PromptLayout: Equatable {
         clearance > 0 ? clearance + clearanceGap : 0
     }
 
+    /// How far below the pane's top a card hangs when a control sits over the pane's top trailing corner, reaching `cornerReach` points from the pane's top and trailing edges, as the agents indicator does, or 0 without one: a card whose trailing edge comes within that reach of the pane's trailing edge (`trailingGap`) hangs `clearanceGap` below the control as it does below a banner, so that the control neither covers the card nor takes its clicks.
+    static func cardTop(belowClearance clearance: CGFloat, cornerReach: CGFloat, trailingGap: CGFloat) -> CGFloat {
+        cardTop(belowClearance: cornerReach > 0 && trailingGap < cornerReach ? max(clearance, cornerReach) : clearance)
+    }
+
     /// The tallest a card can be in a pane of `paneHeight` when it hangs `top` points below the pane's top.
     static func maximumHeight(inPaneHeight paneHeight: CGFloat, top: CGFloat) -> CGFloat {
         maximumHeight(inPaneHeight: paneHeight - top)
