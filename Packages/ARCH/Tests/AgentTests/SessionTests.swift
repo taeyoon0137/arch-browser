@@ -273,6 +273,40 @@ import UserNotifications
         #expect(runner.sent[2] == "First queued" && session.queuedMessages == ["Third queued"])
     }
 
+    @Test func aStepThatEndsAfterSendNowJoinsTheStoppedTurnNotTheNewOne() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let (session, runner) = try start(service, harness)
+        let oldEpoch = session.callEpoch
+        session.record(AgentStep(tool: "list_tabs", sentence: "Listed tabs", tabHandle: nil, tabID: nil, status: .ok), arrivedAt: oldEpoch)
+        try session.send("Stop and summarize")
+        session.sendQueuedMessageNow(at: 0)
+        runner.emit(.turnFinished(.stopped))
+        try await waitUntil { runner.sent.count == 2 }
+        // The stopped turn's last call finishes only now, after the new message began its turn.
+        session.record(AgentStep(tool: "wait_for", sentence: "Waited", tabHandle: nil, tabID: nil, status: .ok), arrivedAt: oldEpoch)
+        let kinds = session.items.map { item -> String in
+            switch item.kind {
+            case .user(let text): return "user:" + text
+            case .step(let step): return "step:" + step.tool
+            case .turnFooter: return "footer"
+            default: return "other"
+            }
+        }
+        #expect(Array(kinds.suffix(4)) == ["step:list_tabs", "step:wait_for", "footer", "user:Stop and summarize"])
+        let turns = AgentTurn.turns(of: session.items)
+        #expect(turns.last?.user.map { if case .user(let text) = $0.kind { text == "Stop and summarize" } else { false } } == true)
+        #expect(turns.last?.body.isEmpty == true)
+
+        // With no turn running, a late step still goes before the footer of the turn it belongs to.
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { !session.isTurnRunning }
+        let newEpoch = session.callEpoch
+        session.record(AgentStep(tool: "read_text", sentence: "Read", tabHandle: nil, tabID: nil, status: .ok), arrivedAt: newEpoch)
+        if case .turnFooter = session.items.last?.kind {} else { Issue.record("the footer must stay last") }
+    }
+
     // MARK: Tickets
 
     @Test func cancellingOneGatedCallReleasesOnlyItsWaitAndCannotRunItAfterHandBack() async throws {
@@ -393,6 +427,78 @@ import UserNotifications
             #expect(request.identifier != AgentAttention.identifier(for: owner))
             #expect(request.content.subtitle.isEmpty && request.content.body.isEmpty && request.content.userInfo.isEmpty)
         }
+    }
+
+    @Test func aRepliableNoticeCarriesOnlyItsCategoryAndQuestion() throws {
+        let owner = UUID(), question = UUID()
+        let waiting = AgentAttention.request(for: owner, question: question)
+        #expect(waiting.content.categoryIdentifier == AgentAttention.replyCategory)
+        #expect(waiting.content.userInfo.count == 1 && waiting.content.userInfo[AgentAttention.questionKey] as? String == question.uuidString)
+        #expect(waiting.content.subtitle.isEmpty && waiting.content.body.isEmpty)
+        #expect(AgentAttention.request(for: owner).content.categoryIdentifier.isEmpty)
+        let ended = AgentAttention.endedRequest(for: owner, failed: false, repliable: true)
+        #expect(ended.content.categoryIdentifier == AgentAttention.replyCategory && ended.content.userInfo.isEmpty)
+        #expect(AgentAttention.endedRequest(for: owner, failed: true).content.categoryIdentifier.isEmpty)
+        let action = try #require(AgentAttention.replyCategoryDefinition.actions.first as? UNTextInputNotificationAction)
+        #expect(action.identifier == AgentAttention.replyAction && !action.options.contains(.foreground))
+
+        func reply(_ request: UNNotificationRequest, action: String = AgentAttention.replyAction, text: String? = " Use the blue one\n") -> AgentAttention.Reply? {
+            AgentAttention.reply(identifier: request.identifier, action: action, userInfo: request.content.userInfo, text: text)
+        }
+        #expect(reply(waiting) == AgentAttention.Reply(ownerID: owner, target: .question(question), text: "Use the blue one"))
+        #expect(reply(ended) == AgentAttention.Reply(ownerID: owner, target: .message, text: "Use the blue one"))
+        // A click, an empty reply, a waiting notice that names no question, and another app's notification carry no reply.
+        #expect(reply(waiting, action: UNNotificationDefaultActionIdentifier) == nil)
+        #expect(reply(ended, text: " \n") == nil && reply(ended, text: nil) == nil)
+        #expect(reply(AgentAttention.request(for: owner)) == nil)
+        #expect(AgentAttention.reply(identifier: "download." + owner.uuidString, action: AgentAttention.replyAction, userInfo: [:], text: "Hi") == nil)
+    }
+
+    @Test func aNoticeReplyAnswersOnlyItsQuestionOrBecomesTheNextMessage() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try harness.makeService()
+        let (session, runner) = try start(service, harness, task: "Compare the plans")
+        runner.emit(.ready(AIModelRef(provider: AIProviderID(rawValue: "claude"), model: "sonnet")))
+        try await waitUntil { session.model != nil }
+        #expect(service.notificationReplyTarget(for: UUID(), ended: true) == nil)
+        #expect(service.notificationReplyTarget(for: session.id, ended: false) == nil)
+
+        func question(_ text: String) -> AgentApproval {
+            AgentApproval(ownerID: session.id, clientName: "Fixture", isOutsideClient: false, kind: .question([]), isSensitive: false,
+                          offers: [.cancel("")], action: "The agent asks you a question", agentSays: text,
+                          createdAt: Date(), deadline: Date().addingTimeInterval(30))
+        }
+        var answers: [UUID: AgentApprovalAnswer] = [:]
+        let first = question("Which plan?")
+        service.approvals.open(first) { answers[first.id] = $0 }
+        #expect(service.notificationReplyTarget(for: session.id, ended: false) == .question(first.id))
+        // An approval waiting beside the question takes the Reply away: a reply never answers an approval.
+        let approval = AgentApproval(ownerID: session.id, clientName: "Fixture", isOutsideClient: false, kind: .step, isSensitive: true,
+                                     offers: [.allowOnce, .deny], action: "Click \u{201C}Buy\u{201D} on shop.example", createdAt: Date(), deadline: Date().addingTimeInterval(30))
+        service.approvals.open(approval) { answers[approval.id] = $0 }
+        #expect(service.notificationReplyTarget(for: session.id, ended: false) == nil)
+        #expect(await !service.takeNotificationReply(.init(ownerID: session.id, target: .question(approval.id), text: "Allow")))
+        #expect(service.approvals.isPending(approval.id) && answers[approval.id] == nil)
+        #expect(session.messageDraft == "Allow")
+        session.messageDraft = ""
+
+        #expect(await service.takeNotificationReply(.init(ownerID: session.id, target: .question(first.id), text: "The yearly one")))
+        #expect(answers[first.id] == .answer("The yearly one") && service.approvals.isPending(approval.id))
+        // A question answered meanwhile, or another session's, leaves the reply in the message field.
+        #expect(await !service.takeNotificationReply(.init(ownerID: session.id, target: .question(first.id), text: "Late answer")))
+        #expect(session.messageDraft == "Late answer")
+        #expect(await service.approvals.answer(approval.id, with: .deny))
+
+        runner.emit(.turnFinished(.completed))
+        try await waitUntil { !session.isTurnRunning }
+        #expect(service.notificationReplyTarget(for: session.id, ended: true) == .message)
+        #expect(await service.takeNotificationReply(.init(ownerID: session.id, target: .message, text: "Now book it")))
+        try await waitUntil { runner.sent.count == 2 }
+        #expect(runner.sent[1] == "Now book it" && session.messageDraft == "Late answer")
+        await service.deleteSession(session.id)
+        #expect(service.notificationReplyTarget(for: session.id, ended: true) == nil)
+        #expect(await !service.takeNotificationReply(.init(ownerID: session.id, target: .message, text: "Gone")))
     }
 
     @Test func aWaitingOwnerNotifiesOnceAndLateAttentionCannotSelectAnotherSession() async throws {
@@ -784,7 +890,8 @@ import UserNotifications
         #expect(session.siteScope == ["example.com", "excluded.example", "example.org"])
         // The request gave the CLI only the static harness, the server with the ticket, the first tool list, and the session's skill folder.
         let request = try #require(harness.requests.last)
-        #expect(request.instructions == AgentHarness.sessionInstructions)
+        #expect(request.instructions == AgentHarness.sessionInstructions(language: AppLocale.languageName))
+        #expect(request.instructions.hasSuffix(AgentHarness.replyLanguage(AppLocale.languageName)))
         #expect(request.toolServer.arguments == ["--session"])
         #expect(request.toolServer.environment == [AgentMCPServer.ticketVariable: try #require(session.ticket).text])
         #expect(request.toolServer.tools == ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "choose_files", "answer_sign_in", "set_cookie", "delete_cookies", "list_files", "read_file", "write_file", "run_command", "install_plugin", "watch_tab", "list_watches", "unwatch", "list_sessions", "read_session", "wait_for", "list_downloads", "ask_user", "request_approval", "hand_to_user", "guide", "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab", "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite", "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine", "control_media", "set_appearance"] + AreaTools.acting + ["propose_hook", "rename_tab"])
@@ -1048,6 +1155,9 @@ import UserNotifications
         #expect(service.activity.entries.last?.sessionID == session.id && service.activity.entries.last?.tool == "session_info")
         let guide = try await client.callTool("guide")
         #expect(guide.text == AgentHarness.sessionInstructions)
+        // begin_stage's result repeats Arch's language, so a long turn keeps writing to the user in it.
+        let stage = try await client.callTool("begin_stage", ["title": "탭 확인"])
+        #expect(stage.text == "The panel now lists your steps under \u{201C}탭 확인\u{201D}. " + AgentHarness.replyLanguageReminder(AppLocale.languageName))
         let research = try await client.callTool("guide", ["topic": "research"])
         // The session's research topic sends the agent to sources by links from pages it read, since an address it writes may ask the user.
         #expect(research.text.contains("Shared Tabs") && research.text.contains("by following links from the pages you read"))

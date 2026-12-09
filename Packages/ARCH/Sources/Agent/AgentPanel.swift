@@ -339,15 +339,18 @@ public struct AgentSessionPanel: View {
         .padding(.vertical, 10)
     }
 
-    /// Shows transcript items and keeps the newest in view. A plain stack measures every row, so the scroller never jumps as estimated heights resolve, and the scroll view keeps its bottom in place as content grows instead of animating a scroll for each streamed change.
+    /// Shows transcript items and keeps the newest in view. A plain stack measures every row, so the scroller never jumps as estimated heights resolve. While the transcript follows its bottom, new rows and a growing reply arrive as one motion: the whole transcript rises and the new row comes up from the bottom edge (`AgentBottomAnchor`). Rows inside a turn have no transition of their own, so nothing fades in place or slides the other way. The scroller shows only while the user scrolls (`AgentUserScrollIndicators`).
     private var transcript: some View {
+        let turns = AgentTurn.turns(of: session.items)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    let turns = AgentTurn.turns(of: session.items)
                     ForEach(turns) { turn in
                         // A sent message rises from the message field, growing a little from its trailing corner on a spring; with Reduce Motion it only fades in.
-                        turnView(turn, isLast: turn.id == turns.last?.id)
+                        let isLast = turn.id == turns.last?.id
+                        turnView(turn, isLast: isLast)
+                            // A turn that a new one follows folds at once: after Send Now its stopped turn folds in the same update as the new message arrives, and fading its rows out in place left them under the rising message.
+                            .transaction { if !isLast { $0.animation = nil } }
                             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 48)).combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)),
                                                                               removal: .opacity))
                     }
@@ -357,12 +360,13 @@ public struct AgentSessionPanel: View {
                 .padding(.vertical, 14)
                 // A wide table in a reply scrolls sideways across the transcript's padding, to its edges.
                 .environment(\.agentTableBleed, AgentTableBleed(leading: 16, trailing: 16))
-                .animation(Self.arrival(reduceMotion), value: session.items.count)
-                .animation(.easeOut(duration: 0.22), value: session.isTurnRunning)
+                // Only a new turn animates its layout; the rows of a running turn come into view with the transcript's rise.
+                .animation(Self.arrival(reduceMotion), value: turns.count)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: session.isTurnRunning)
             }
             // The scroller stays inside the faded edges, so the fade never covers it.
             .contentMargins(.vertical, Self.edgeFade, for: .scrollIndicators)
-            .defaultScrollAnchor(.bottom)
+            .modifier(AgentUserScrollIndicators())
             .modifier(AgentBottomAnchor(proxy: proxy, bottomID: Self.bottomID, count: session.items.count, last: session.items.last))
         }
     }
@@ -398,7 +402,8 @@ public struct AgentSessionPanel: View {
         AgentTranscriptRow(item: item, actions: actions, settings: settings, readTab: { service.currentReadPage($0, in: session) },
                            retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil,
                            resend: resend,
-                           editAndResend: session.hasEnded ? nil : { putInField($0) })
+                           editAndResend: session.hasEnded ? nil : { putInField($0) },
+                           isNewest: session.isTurnRunning && item.id == session.transcript.items.last?.id)
             .id(item.id)
     }
 
@@ -415,38 +420,58 @@ public struct AgentSessionPanel: View {
             return { resend(text) }
         }()
         let steps = turn.body.compactMap { item -> AgentStep? in if case .step(let step) = item.kind, !step.isStage { return step } else { return nil } }
-        let shown = turn.isFinished ? turn.kept : turn.body
+        // The newest turn keeps the rows it folds in its layout, collapsed, so that its fold shrinks them in place as one layout change: what follows moves up into their room, or, at the bottom of a conversation that follows its end, what comes before moves down. An earlier turn shows only what it keeps.
+        let keepsFoldedRows = isLast
+        let shown = turn.isFinished && !keepsFoldedRows ? turn.kept : turn.body
+        let folded = turn.isFinished
+        let summaryShown = folded && !turn.work.isEmpty
+        let changes = AgentChangesCard.changesSidebar(steps)
         VStack(alignment: .leading, spacing: 14) {
             if let user = turn.user { row(user) }
-            if turn.isFinished {
-                if !turn.work.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                if summaryShown || (keepsFoldedRows && !folded) {
                     AgentWorkSummary(items: turn.work, duration: turn.footer.map { $0.date.timeIntervalSince(turn.user?.date ?? turn.body.first?.date ?? $0.date) },
                                      formatReply: actions.formatReply, showTab: actions.showTab)
                         .modifier(AgentStepsMenu(steps: Self.steps(in: turn.work)))
-                        .transition(.opacity)
+                        .modifier(AgentFoldRow(isShown: summaryShown))
                 }
-                if AgentChangesCard.changesSidebar(steps) {
-                    AgentChangesCard(steps: steps).transition(.opacity)
+                if changes && (folded || keepsFoldedRows) {
+                    AgentChangesCard(steps: steps)
+                        .padding(.top, 14)
+                        .modifier(AgentFoldRow(isShown: folded))
                 }
-            }
-            let segments = AgentTurnSegment.segments(of: shown)
-            let running = !turn.isFinished && session.isTurnRunning
-            let lastStageID = segments.last { if case .stage(.some, _, _) = $0 { return true } else { return false } }?.id
-            ForEach(segments) { segment in
-                switch segment {
-                case .stage(let title, let id, let items):
-                    // The stage the agent works in stays open with a spinner; an earlier one folds to its name.
-                    AgentStageGroup(title: title, items: items, isCurrent: running && id == lastStageID, formatReply: actions.formatReply, showTab: actions.showTab)
-                        .font(.callout)
-                        .modifier(AgentStepsMenu(steps: Self.steps(in: items)))
-                        .transition(.opacity)
-                case .item(let item):
-                    row(item, resend: item.id == turn.answer?.id ? resend : nil).transition(.opacity.combined(with: .offset(y: 6)))
+                let segments = AgentTurnSegment.segments(of: shown)
+                let running = !turn.isFinished && session.isTurnRunning
+                let lastStageID = segments.last { if case .stage(.some, _, _) = $0 { return true } else { return false } }?.id
+                let firstID = segments.first?.id
+                ForEach(segments) { segment in
+                    // The first row sits right under the user's message while the Worked in line is hidden, and 14 points under the line once it shows.
+                    let gap: CGFloat = segment.id != firstID || summaryShown ? 14 : 0
+                    switch segment {
+                    case .stage(let title, let id, let items):
+                        // The stage the agent works in stays open with a spinner; an earlier one folds to its name.
+                        AgentStageGroup(title: title, items: items, isCurrent: running && id == lastStageID, formatReply: actions.formatReply, showTab: actions.showTab)
+                            .font(.callout)
+                            .modifier(AgentStepsMenu(steps: Self.steps(in: items)))
+                            .padding(.top, gap)
+                            .modifier(AgentFoldRow(isShown: !folded))
+                    case .item(let item):
+                        if Self.isKept(item) {
+                            row(item, resend: item.id == turn.answer?.id ? resend : nil)
+                                .padding(.top, gap)
+                        } else {
+                            row(item)
+                                .padding(.top, gap)
+                                .modifier(AgentFoldRow(isShown: !folded))
+                        }
+                    }
                 }
-            }
-            if !turn.isFinished && session.isTurnRunning {
-                AgentWorkingLine(start: turn.user?.date ?? turn.body.first?.date ?? Date(), stepCount: steps.count)
-                    .transition(.opacity)
+                if !turn.isFinished && session.isTurnRunning {
+                    // The live line is last, with nothing under it to move: it goes at once when the turn ends.
+                    AgentWorkingLine(start: turn.user?.date ?? turn.body.first?.date ?? Date(), stepCount: steps.count)
+                        .padding(.top, 14)
+                        .transition(.identity)
+                }
             }
             if let resend, turn.answer == nil {
                 Button(action: resend) {
@@ -454,8 +479,16 @@ public struct AgentSessionPanel: View {
                 }
                 .buttonStyle(.arch(.quiet, size: .small))
                 .help(localized("Send your last message again"))
-                .transition(.opacity)
+                .transition(.identity)
             }
+        }
+    }
+
+    /// What a finished turn keeps in view: its replies and errors (`AgentTurn.kept`).
+    private static func isKept(_ item: AgentTranscriptItem) -> Bool {
+        switch item.kind {
+        case .reply, .error: return true
+        default: return false
         }
     }
 
@@ -511,7 +544,10 @@ public struct AgentSessionPanel: View {
                         Button(localized("Edit")) { editQueued(at: index) }
                     }
                     Spacer()
-                    ArchIconButton(symbol: "arrow.up.circle", label: localized("Send Now"), size: .small) { session.sendQueuedMessageNow(at: index) }
+                    // Send Now says what it does in words, beside Remove, in the same role and size.
+                    Button(localized("Send Now")) { session.sendQueuedMessageNow(at: index) }
+                        .buttonStyle(.arch(.secondary, size: .small))
+                        .help(localized("Stop the running turn and send this message now"))
                     Button(localized("Remove")) { session.removeQueuedMessage(at: index) }
                         .buttonStyle(.arch(.secondary, size: .small))
                 }
@@ -535,7 +571,7 @@ public struct AgentSessionPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
                     draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
-                    placeholder: session.isTurnRunning ? localized("Queue a message") : localized("Message the agent"),
+                    placeholder: session.isTurnRunning ? localized("Queue a message (\u{2318}\u{21A9} sends now)") : localized("Message the agent (\u{21E7}\u{21A9} new line)"),
                     onSubmit: send, onSubmitNow: sendNow, onEmptyArrow: { direction in
                         guard direction < 0, session.messageDraft.isEmpty, let last = session.transcript.lastUserMessage else { return false }
                         session.messageDraft = last
@@ -563,11 +599,17 @@ public struct AgentSessionPanel: View {
                             .help(localized("Stop (Esc or ⌘.)"))
                             .accessibilityLabel(localized("Stop"))
                     } else {
-                        AgentRoundButton(symbol: "arrow.up",
-                            isEnabled: !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.hasEnded,
-                            action: send)
-                            .help(localized("Send"))
-                            .accessibilityLabel(localized("Send"))
+                        let hasDraft = !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.hasEnded
+                        if session.isTurnRunning {
+                            // While a turn runs, Return and the round button queue the message; Send Now, in words, stops the turn and sends it.
+                            Button(localized("Send Now"), action: sendNow)
+                                .buttonStyle(.arch(.secondary, size: .small))
+                                .disabled(!hasDraft)
+                                .help(localized("Stop the running turn and send now (\u{2318}\u{21A9})"))
+                        }
+                        AgentRoundButton(symbol: "arrow.up", isEnabled: hasDraft, action: send)
+                            .help(session.isTurnRunning ? localized("Add to Queue (\u{21A9})") : localized("Send (\u{21A9}) \u{00B7} New Line (\u{21E7}\u{21A9})"))
+                            .accessibilityLabel(session.isTurnRunning ? localized("Add to Queue") : localized("Send"))
                     }
                 }
             }
@@ -625,6 +667,8 @@ private struct AgentTranscriptRow: View {
     var resend: (() -> Void)?
     /// Edit and Resend for the user's own message: it puts the text in the message field.
     var editAndResend: ((String) -> Void)?
+    /// Whether the item is the newest while the turn runs, so thinking without text yet may still arrive.
+    var isNewest = false
     @State private var copied = false
 
     var body: some View {
@@ -681,21 +725,25 @@ private struct AgentTranscriptRow: View {
             }
         case .thinking(let text):
             // The same line as in a stage's list, so thinking reads alike while the turn runs and after it folds.
-            AgentThinkingLine(text: text)
+            AgentThinkingLine(text: text, isOngoing: isNewest)
                 .font(.callout)
         case .step(let step):
             stepRow(step)
         case .notice(let text):
-            // A notice sits centered between two rules.
-            HStack(spacing: 8) {
-                VStack { Divider() }
-                Text(text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack { Divider() }
+            // A notice that fits on one line sits centered between two rules. A longer one takes the transcript's width under a single rule, instead of wrapping into a narrow column between the rules.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    VStack { Divider() }.frame(minWidth: 16)
+                    noticeText(text)
+                        .lineLimit(1)
+                        .fixedSize()
+                    VStack { Divider() }.frame(minWidth: 16)
+                }
+                VStack(spacing: 6) {
+                    Divider()
+                    noticeText(text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .agentCopyMenu(text)
         case .error(let text, let action):
@@ -795,6 +843,14 @@ private struct AgentTranscriptRow: View {
         return footer(model: model, usage: usage, settings: settings)
     }
 
+    private func noticeText(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+    }
+
     private func footer(model: AIModelRef?, usage: AIUsage?) -> String { Self.footer(model: model, usage: usage, settings: settings) }
 
     /// The model and tokens; a subscription shows no cost (docs/agents.md, Usage and cost).
@@ -827,7 +883,8 @@ extension View {
     }
 }
 
-/// Keeps the transcript's bottom in view while the user is there. From macOS 15 a growing reply, a new item, or the user's own message scrolls to the bottom only while the user was at it when their last scroll ended; scrolling away stops that and shows a button that goes back. Earlier, a new or changed last item scrolls there without animation, so scrolls never stack up while a reply streams.
+/// Keeps the transcript's bottom in view while the user is there. From macOS 15 a growing reply, a new item, or the user's own message scrolls to the bottom only while the user was at it when their last scroll ended; scrolling away stops that and shows a button that goes back.
+/// From macOS 15 the scroll view keeps its top in place as content grows, and the transcript then follows with a spring, so the whole transcript rises and a new row comes up from the bottom edge in one motion; with Reduce Motion it jumps there. Before, the scroll view kept its bottom in place, so the content jumped up by the new row's height while the row faded in where it landed. Earlier than macOS 15, a new or changed last item scrolls there without animation, so scrolls never stack up while a reply streams.
 private struct AgentBottomAnchor: ViewModifier {
     let proxy: ScrollViewProxy
     let bottomID: String
@@ -849,9 +906,22 @@ private struct AgentBottomAnchor: ViewModifier {
         var distance: CGFloat
     }
 
+    /// How the transcript follows new content: the spring new turns arrive with, so a streamed line and a new row rise alike.
+    private static let follow = Animation.spring(response: 0.35, dampingFraction: 0.82)
+
+    /// Scrolls to the bottom as content grows, with the spring unless Reduce Motion is on. The scroll's passing positions do not stop following.
+    private func followBottom() {
+        seeksBottom = true
+        withAnimation(reduceMotion ? nil : Self.follow) { proxy.scrollTo(bottomID, anchor: .bottom) }
+    }
+
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
             content
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .alignment)
+                // Content growth keeps the top in place; `followBottom` then moves to the new bottom.
+                .defaultScrollAnchor(.top, for: .sizeChanges)
                 .onScrollGeometryChange(for: Extent.self) { geometry in
                     Extent(height: geometry.contentSize.height, visibleHeight: geometry.visibleRect.height, distance: geometry.contentSize.height - geometry.visibleRect.maxY)
                 } action: { old, new in
@@ -862,7 +932,8 @@ private struct AgentBottomAnchor: ViewModifier {
                         // The content and the panel stayed and the position moved: the scroller, the keyboard, or assistive technology moved it, which counts as the user's scroll unless the button is on its way down.
                         if !seeksBottom { follows = new.distance <= Self.slack }
                     } else if follows {
-                        proxy.scrollTo(bottomID, anchor: .bottom)
+                        // Grown content rises into view; a resized panel keeps its bottom at once.
+                        if new.visibleHeight == old.visibleHeight, new.height > old.height { followBottom() } else { proxy.scrollTo(bottomID, anchor: .bottom) }
                     }
                 }
                 .onScrollPhaseChange { _, phase, context in
@@ -871,7 +942,7 @@ private struct AgentBottomAnchor: ViewModifier {
                 }
                 .onChange(of: count) {
                     if case .user? = last?.kind { follows = true }
-                    if follows { proxy.scrollTo(bottomID, anchor: .bottom) }
+                    if follows { followBottom() }
                 }
                 .overlay(alignment: .bottom) {
                     ZStack {
@@ -901,7 +972,116 @@ private struct AgentBottomAnchor: ViewModifier {
                     .animation(.easeOut(duration: 0.15), value: follows)
                 }
         } else {
-            content.onChange(of: last) { proxy.scrollTo(bottomID, anchor: .bottom) }
+            content
+                .defaultScrollAnchor(.bottom)
+                .onChange(of: last) { proxy.scrollTo(bottomID, anchor: .bottom) }
         }
+    }
+}
+
+/// Shows the transcript's scroller only while the user scrolls it with a trackpad or mouse wheel, and for a moment after, as the system scroller fades. AppKit flashes overlay scrollers at each programmatic scroll, so a transcript that follows a streamed reply flashed its scroller at every new row. With the scroller hidden, scrolls the transcript makes for itself show nothing; `hidden` still shows a scroller where the system keeps scrollers visible, as with a mouse connected or Show Scroll Bars set to Always.
+private struct AgentUserScrollIndicators: ViewModifier {
+    @State private var isUserScrolling = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollIndicators(isUserScrolling ? .automatic : .hidden, axes: .vertical)
+            .background(AgentScrollWheelWatcher { isUserScrolling = $0 })
+    }
+}
+
+/// Reports scroll-wheel and trackpad scrolling over its frame, which only the user makes: true at the first event, false a moment after the last. It takes no clicks.
+private struct AgentScrollWheelWatcher: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    func makeNSView(context: Context) -> WatcherView {
+        let view = WatcherView()
+        view.changed = changed
+        return view
+    }
+
+    func updateNSView(_ view: WatcherView, context: Context) { view.changed = changed }
+
+    static func dismantleNSView(_ view: WatcherView, coordinator: ()) { view.stop() }
+
+    final class WatcherView: NSView {
+        var changed: ((Bool) -> Void)?
+        private var monitor: Any?
+        private var endTimer: Timer?
+        private var isScrolling = false
+        /// How long the scroller stays after the last scroll event, about as long as the system takes to fade it.
+        private static let linger: TimeInterval = 1.2
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return stop() }
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.saw(event)
+                return event
+            }
+        }
+
+        private func saw(_ event: NSEvent) {
+            guard let window, event.window === window, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            if !isScrolling {
+                isScrolling = true
+                changed?(true)
+            }
+            endTimer?.invalidate()
+            endTimer = Timer.scheduledTimer(withTimeInterval: Self.linger, repeats: false) { [weak self] _ in
+                guard let self, self.isScrolling else { return }
+                self.isScrolling = false
+                self.changed?(false)
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            endTimer?.invalidate()
+            endTimer = nil
+            if isScrolling {
+                isScrolling = false
+                changed?(false)
+            }
+        }
+    }
+}
+
+/// A row of the newest turn that its fold hides or shows: its height scales to nothing or back with the transaction's animation, clipping it from the bottom, so the fold is a layout change and never a fade in place. Reduce Motion animates nothing, so it changes at once. A hidden row takes no clicks and is hidden from assistive apps.
+struct AgentFoldRow: ViewModifier {
+    let isShown: Bool
+
+    func body(content: Content) -> some View {
+        AgentCollapse(scale: isShown ? 1 : 0) {
+            content
+        }
+        // A clip that reaches past the sides, so a wide table that bleeds into the transcript's padding keeps its edges.
+        .mask { Rectangle().padding(.horizontal, -200) }
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+    }
+}
+
+/// Lays out its one view at the top with its height scaled by `scale`, which animates.
+struct AgentCollapse: Layout {
+    var scale: CGFloat
+
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: size.width, height: size.height * max(0, scale))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }

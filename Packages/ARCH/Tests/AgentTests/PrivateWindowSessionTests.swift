@@ -39,6 +39,24 @@ import Testing
         return (session, service.sessionTools(for: session))
     }
 
+    @Test func aPrivateWindowsSessionTakesNoNotificationReplyAndDonatesNoSender() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let setup = Setup(harness.host)
+        let (session, _) = try await start(service, harness, privateID: setup.privateID, range: .space)
+        #expect(service.notificationReplyTarget(for: session.id, ended: true) == nil)
+        #expect(service.notificationSender(for: session.id) == nil)
+        let card = AgentApproval(ownerID: session.id, clientName: "Fixture", isOutsideClient: false, kind: .question([]), isSensitive: false,
+                                 offers: [.cancel("")], action: "The agent asks you a question", agentSays: "Which?",
+                                 createdAt: Date(), deadline: Date().addingTimeInterval(30))
+        service.approvals.open(card) { _ in }
+        #expect(service.notificationReplyTarget(for: session.id, ended: false) == nil)
+        #expect(await !service.takeNotificationReply(.init(ownerID: session.id, target: .question(card.id), text: "This one")))
+        #expect(service.approvals.isPending(card.id) && session.messageDraft.isEmpty)
+        #expect(await service.approvals.answer(card.id, with: .cancel("")))
+    }
+
     @Test func aPrivateWindowsTaskRunsInItsPrivateSessionAndReachesOnlyItsTabs() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }

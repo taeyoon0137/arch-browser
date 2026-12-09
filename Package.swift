@@ -101,7 +101,7 @@ let package = Package(
         .target(name: "Events", dependencies: ["ARCHEngine", "AI", "AgentControl"], path: "Packages/ARCH/Sources/Events"),
         // `Agent` gives the agent run's values and the sealed file, `AgentControl` the JSON values that keep a later build's members of `hooks.json`, and `Plugins` the script runtime that JavaScript hooks run in.
         .target(name: "Hooks", dependencies: ["Events", "AI", "Plugins", "Agent", "AgentControl"], path: "Packages/ARCH/Sources/Hooks", resources: [.process("Resources")]),
-        .target(name: "Preferences", dependencies: ["ARCHEngine", "Browsing", "AI", "Plugins", "Extensions", "Agent", "AgentControl", "Events", "Hooks", "Sync", "Controls"], path: "Packages/ARCH/Sources/Preferences", resources: [.process("Resources")]),
+        .target(name: "Preferences", dependencies: ["ARCHEngine", "Browsing", "AI", "Plugins", "Extensions", "Agent", "AgentControl", "Events", "Hooks", "Sync", "Controls", "Onboarding"], path: "Packages/ARCH/Sources/Preferences", resources: [.process("Resources")]),
         .target(name: "Import", dependencies: ["Browsing", "History", "Extensions", "AI"], path: "Packages/ARCH/Sources/Import", resources: [.process("Resources")], linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "Onboarding", dependencies: ["Browsing", "Import", "Agent", "AI", "Controls"], path: "Packages/ARCH/Sources/Onboarding", resources: [.process("Resources")]),
         // `scripts/bundle_app.sh` copies the scripting definition into the bundle and embeds Sparkle's framework.
@@ -123,7 +123,7 @@ let package = Package(
         .testTarget(name: "ARCHTestSupportTests", dependencies: ["ARCHTestSupport"], path: "Packages/ARCHKit/Tests/ARCHTestSupportTests"),
         .testTarget(name: "AgentControlTests", dependencies: ["AgentControl"], path: "Packages/ARCH/Tests/AgentControlTests"),
         // `Fixtures` holds the pages the snapshot and action scripts run on in WebKit.
-        .testTarget(name: "AgentTests", dependencies: ["Agent", "ARCHEngineWebKit", "Events"], path: "Packages/ARCH/Tests/AgentTests", resources: [.copy("Fixtures")]),
+        .testTarget(name: "AgentTests", dependencies: ["Agent", "ARCHEngineWebKit", "Events", "Controls", "ARCHTestSupport"], path: "Packages/ARCH/Tests/AgentTests", resources: [.copy("Fixtures")]),
         // Reads store pages from hosts that stand in for the Web Store's through `Extensions`.
         .testTarget(name: "BrowsingTests", dependencies: ["Browsing", "Extensions", "Import", "Controls", "ARCHTestSupport"], path: "Packages/ARCH/Tests/BrowsingTests"),
         .testTarget(name: "EventsTests", dependencies: ["Events"], path: "Packages/ARCH/Tests/EventsTests"),

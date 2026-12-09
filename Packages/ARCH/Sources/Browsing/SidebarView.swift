@@ -593,11 +593,26 @@ struct SidebarResizeHandle: NSViewRepresentable {
             addCursorRect(bounds, cursor: .resizeLeftRight)
         }
 
+        // A page's engine sets the pointer itself as it moves, which can win over a cursor rect, so the handle sets the resize pointer whenever the pointer is over it or drags it.
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        }
+
+        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+        override func mouseExited(with event: NSEvent) { if dragStart == nil { NSCursor.arrow.set() } }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
         override func mouseDown(with event: NSEvent) {
+            NSCursor.resizeLeftRight.set()
             dragStart = (event.locationInWindow.x, width)
         }
 
         override func mouseDragged(with event: NSEvent) {
+            NSCursor.resizeLeftRight.set()
             guard let dragStart else { return }
             let travel = event.locationInWindow.x - dragStart.x
             onResize?(dragStart.width + (edge == .trailing ? travel : -travel))
@@ -605,6 +620,7 @@ struct SidebarResizeHandle: NSViewRepresentable {
 
         override func mouseUp(with event: NSEvent) {
             dragStart = nil
+            if !visibleRect.contains(convert(event.locationInWindow, from: nil)) { NSCursor.arrow.set() }
         }
     }
 }

@@ -35,6 +35,15 @@ import Testing
 
     // MARK: Rules
 
+    /// A session row's second line: place, then the stage or else the state, then the turn's running time, which gains hours after an hour.
+    @Test func aSessionRowNamesItsStageAndRunningTime() {
+        #expect(AgentActivityIndicatorModel.sessionDetail(place: "Work / Research", status: "Working", stage: "탭 정리 확인", elapsed: 84) == "Work / Research \u{00B7} 탭 정리 확인 \u{00B7} 1:24")
+        #expect(AgentActivityIndicatorModel.sessionDetail(place: "Work / Research", status: "Working", stage: nil, elapsed: 5) == "Work / Research \u{00B7} Working \u{00B7} 0:05")
+        #expect(AgentActivityIndicatorModel.sessionDetail(place: "Work / Research", status: "Starting", stage: "", elapsed: nil) == "Work / Research \u{00B7} Starting")
+        #expect(AgentActivityIndicatorModel.elapsedText(3725) == "1:02:05")
+        #expect(AgentActivityIndicatorModel.elapsedText(-3) == "0:00")
+    }
+
     @Test func showsWhileAnAgentActsUnlessThePanelIsOpenOrThePageAreaIsCovered() {
         #expect(AgentActivityIndicatorModel.isShown(isAgentPanelOpen: false, isSuppressed: false))
         #expect(!AgentActivityIndicatorModel.isShown(isAgentPanelOpen: true, isSuppressed: false))

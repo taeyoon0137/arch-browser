@@ -8,6 +8,11 @@ public enum AppLocale {
         Bundle.module.preferredLocalizations.first ?? "en"
     }
 
+    /// Arch's language by its English name, such as "Korean", for instructions to a model.
+    public static var languageName: String {
+        Locale(identifier: "en").localizedString(forIdentifier: language) ?? "English"
+    }
+
     /// `Locale.current` with Arch's language in place of the system's, keeping the region and its settings, such as the clock and the first weekday.
     public static var current: Locale {
         locale(language: language, system: .current)

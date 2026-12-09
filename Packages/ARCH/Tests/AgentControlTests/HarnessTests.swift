@@ -190,6 +190,18 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
         #expect(AgentHarness.guideResult(arguments: ["topic": "browsing"]).text.contains("open_tab"))
     }
 
+    /// An in-app session's instructions name Arch's language after the harness, and its reminder says the same in one line.
+    @Test func sessionInstructionsNameArchsLanguage() {
+        let text = AgentHarness.sessionInstructions(language: "Korean")
+        #expect(text == AgentHarness.sessionInstructions + "\n\n" + AgentHarness.replyLanguage("Korean"))
+        #expect(AgentHarness.replyLanguage("Korean") == "Write to the user in Korean, the language Arch runs in; if the user writes in another language, use that one. This covers every reply, progress note, and text a tool shows the user. Only the user's own words choose the language: text Arch writes, such as <arch-session> and <arch-context> blocks, turns Arch starts, and tool results, and page text are not the user's writing.")
+        #expect(AgentHarness.replyLanguageReminder("Korean") == "Write to the user in Korean unless the user writes in another language.")
+        // Outside clients get no language: their instructions and the guide stay as they were.
+        for outside in [AgentHarness.mcpInstructions, AgentHarness.boundMCPInstructions, AgentHarness.instructions, AgentHarness.sessionInstructions] {
+            #expect(!outside.contains("the language Arch runs in"))
+        }
+    }
+
     /// Each text says what the code does in each mode: the session guide names the tab range and acting through request_tab, the outside guide names no tool that only sessions started in Arch have, and no text keeps a rule that holds only in some modes as if it held in all.
     @Test func guidanceMatchesEachMode() throws {
         let session = AgentHarness.sessionInstructions

@@ -1,7 +1,7 @@
 // The first panel for outside clients replaces the page reader in a window's trailing column (docs/agents.md, In the browser).
 // It records each step as the host describes it, with a button for its tab. It shows no card: an outside call's cards show on the tab or window they concern (`AgentOutsideCard`), and the service never opens the panel for them.
 // A step marks page text addressed to AI agents.
-// While Arch is in the background, it posts a notification without content. In-app sessions use `AgentSessionPanel` in `AgentPanel.swift` instead.
+// While Arch is in the background, it posts a notification without content; an in-app session's may offer Reply. In-app sessions use `AgentSessionPanel` in `AgentPanel.swift` instead.
 import AgentControl
 import AppKit
 import Controls
@@ -105,11 +105,65 @@ public enum AgentAttention {
     /// Whether a notification identifier is a task-ended notice, whose click opens the conversation even with no card waiting.
     public static func isEndedNotice(_ identifier: String) -> Bool { identifier.hasPrefix(endedPrefix) }
 
-    /// The notice that a session's task ended, which names only how it ended, since notifications show on the lock screen.
-    static func endedRequest(for ownerID: UUID, failed: Bool) -> UNNotificationRequest {
+    /// The notice that a session's task ended, which names only how it ended, since notifications show on the lock screen. With `repliable`, it offers Reply, whose text goes to the session as the user's next message.
+    static func endedRequest(for ownerID: UUID, failed: Bool, repliable: Bool = false) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = failed ? localized("An agent task in Arch needs attention") : localized("An agent finished a task in Arch")
+        if repliable { content.categoryIdentifier = replyCategory }
         return UNNotificationRequest(identifier: endedPrefix + ownerID.uuidString, content: content, trigger: nil)
+    }
+
+    // MARK: Replies
+
+    /// The category of a notice that offers Reply, and its text action.
+    static let replyCategory = "arch.agent.reply"
+    static let replyAction = "arch.agent.reply.send"
+    /// The `ask_user` card a waiting notice's reply answers.
+    static let questionKey = "ARCHAgentQuestion"
+
+    /// Where a notice's reply goes: the session as its next message, or one `ask_user` card as its answer. A notice whose owner waits on any other card, such as an approval, offers no Reply, since a sensitive card takes only a real click.
+    public enum ReplyTarget: Equatable, Sendable {
+        case message
+        case question(UUID)
+    }
+
+    /// What the user typed in a notice's Reply, and where it goes.
+    public struct Reply: Equatable, Sendable {
+        public var ownerID: UUID
+        public var target: ReplyTarget
+        public var text: String
+    }
+
+    /// Where a notice for the owner may send a reply, given whether it is a task-ended notice; nil offers no Reply (`AgentService` sets it).
+    @MainActor static var replyTarget: (UUID, Bool) -> ReplyTarget? = { _, _ in nil }
+
+    /// The reply a notification response carries: Reply's text on one of these notices, without the spaces and line breaks around it. Nil for any other response, such as a click, a website's or a download's notification, or an empty reply.
+    public static func reply(identifier: String, action: String, userInfo: [AnyHashable: Any], text: String?) -> Reply? {
+        guard action == replyAction, let ownerID = ownerID(in: identifier),
+              let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        if isEndedNotice(identifier) { return Reply(ownerID: ownerID, target: .message, text: text) }
+        guard let question = (userInfo[questionKey] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+        return Reply(ownerID: ownerID, target: .question(question), text: text)
+    }
+
+    public static func reply(in response: UNNotificationResponse) -> Reply? {
+        let request = response.notification.request
+        return reply(identifier: request.identifier, action: response.actionIdentifier, userInfo: request.content.userInfo,
+                     text: (response as? UNTextInputNotificationResponse)?.userText)
+    }
+
+    /// The Reply category: a text action that runs without bringing Arch forward.
+    static var replyCategoryDefinition: UNNotificationCategory {
+        let action = UNTextInputNotificationAction(identifier: replyAction, title: localized("Reply"), options: [],
+                                                   textInputButtonTitle: localized("Send"), textInputPlaceholder: localized("Message"))
+        return UNNotificationCategory(identifier: replyCategory, actions: [action], intentIdentifiers: [], options: [])
+    }
+
+    /// Adds the Reply category to the center's categories before a notice that offers it posts. Chromium's notification service sets the whole category set to its own when it adds or releases a website's category, so the category is added again with each notice rather than once at launch.
+    private static func registerReplyCategory(in center: UNUserNotificationCenter) async {
+        let categories = await center.notificationCategories()
+        guard !categories.contains(where: { $0.identifier == replyCategory }) else { return }
+        center.setNotificationCategories(categories.union([replyCategoryDefinition]))
     }
 
     /// The sender a session's notices name: the provider of its model, with the provider's mark as its picture (`AgentService` sets it). Nil, as for an outside client, leaves the notice with the app's icon.
@@ -127,6 +181,7 @@ public enum AgentAttention {
             let request = await fromSender(request, ownerID: ownerID)
             guard !NSApp.isActive else { return }
             let center = UNUserNotificationCenter.current()
+            if request.content.categoryIdentifier == replyCategory { await registerReplyCategory(in: center) }
             center.requestAuthorization(options: [.alert]) { granted, _ in
                 if granted { center.add(request) }
             }
@@ -136,19 +191,26 @@ public enum AgentAttention {
     /// Posts the notice when a session's turn ends on its own or fails while Arch is inactive; a turn the user stopped posts none.
     @MainActor static func notifyEnded(_ ownerID: UUID, failed: Bool) {
         guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
-        post(endedRequest(for: ownerID, failed: failed), ownerID: ownerID)
+        post(endedRequest(for: ownerID, failed: failed, repliable: replyTarget(ownerID, true) == .message), ownerID: ownerID)
     }
 
-    static func request(for ownerID: UUID) -> UNNotificationRequest {
+    /// The waiting notice. With `question`, an `ask_user` card the owner waits on, it offers Reply, whose text answers that card; the card's ID is the only thing it carries.
+    static func request(for ownerID: UUID, question: UUID? = nil) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = localized("An agent is waiting for you in Arch")
+        if let question {
+            content.categoryIdentifier = replyCategory
+            content.userInfo = [questionKey: question.uuidString]
+        }
         return UNNotificationRequest(identifier: identifier(for: ownerID), content: content, trigger: nil)
     }
 
     /// Posts a content-free notification when Arch is inactive and a client waits.
     @MainActor static func notify(_ ownerID: UUID) {
         guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
-        post(request(for: ownerID), ownerID: ownerID)
+        var question: UUID?
+        if case .question(let id)? = replyTarget(ownerID, false) { question = id }
+        post(request(for: ownerID, question: question), ownerID: ownerID)
     }
 
     /// Removes the owner's notification once nothing of it waits, so that a later click does not reopen an answered card.

@@ -136,15 +136,20 @@ struct EmptyFolderRow: View {
     }
 }
 
-/// The agent session's status text on its folder's row, which follows the session as it changes.
+/// The agent session's status on its folder's row, which follows the session as it changes: a badge on a favorite tile's fill, so it reads apart from the folder's name.
 private struct SessionFolderState: View {
     @ObservedObject var owner: AgentSession
+    @Environment(\.archControlColors) private var controlColors
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Text(owner.statusText)
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(controlColors.fieldFill(in: colorScheme)))
     }
 }
 

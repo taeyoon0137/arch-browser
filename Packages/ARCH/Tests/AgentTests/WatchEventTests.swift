@@ -64,4 +64,21 @@ import Testing
         service.stopWatch("w1", of: session)
         #expect(service.watchTasks.isEmpty)
     }
+    /// The sidebar marks a watched tab with the session that watches it and what the watch waits for, and the mark goes when the watch ends.
+    @Test func aWatchMarksItsTabUntilItEnds() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        service.watchSecond = .seconds(60)
+        let page = URL(string: "https://status.example/deploy")!
+        harness.host.pages[page] = ("Deploy", "Deploy running")
+        let (session, _, tools) = try await start(service, harness)
+        let handle = try #require(await call(tools, "open_tab", ["url": .string(page.absoluteString)]).structured?["tab"]?.stringValue)
+        #expect(await call(tools, "watch_tab", ["tab": .string(handle), "text": "done"]).status == .ok)
+        let tabID = try #require(service.tabWatches[session.id]?.first?.tabID)
+        #expect(service.watchMarks(onTab: tabID) == [AgentTabWatchMark(sessionID: session.id, sessionTitle: session.title, watchID: "w1", condition: "Until \u{201C}done\u{201D} appears")])
+        #expect(service.watchMarks(onTab: UUID()).isEmpty)
+        service.stopWatch("w1", of: session)
+        #expect(service.watchMarks(onTab: tabID).isEmpty)
+    }
 }

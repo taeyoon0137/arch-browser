@@ -1575,6 +1575,29 @@ public enum BrowserWindowKind {
         }
     }
 
+    /// Ask Agent beside the find bar's Not found (docs/agents.md, In the browser ▸ Starting a session): the palette's Ask Agent offer for a task that asks for what the search names on this page, with the selected tab attached. Nil while the search finds something or nothing is typed, while no connected model can run a session or the window cannot start one (`canStartAgentTask`), and while the page cannot be shared with an agent or AI is off for its site.
+    func findAskAgentOffer(settings: AISettingsStore? = nil) -> AskAgentOffer? {
+        guard let url = selectedTab?.url,
+              let task = Self.findAgentTask(isFindBarVisible: isFindBarVisible, numberOfMatches: findResult?.numberOfMatches, search: findText,
+                                            pageAllowsAI: (settings ?? AIService.shared.settings).allowsAI(on: url)) else { return nil }
+        let context = agentComposerContext()
+        guard context.attachableTab != nil else { return nil }
+        return AskAgentOffer(text: task, canRunSession: canStartAgentTask, context: context)
+    }
+
+    /// The task Ask Agent in the find bar starts with: find what the search names on this page. Nil unless the open bar's search found nothing, for a search of only spaces, and on a site where AI is off.
+    static func findAgentTask(isFindBarVisible: Bool, numberOfMatches: Int?, search: String, pageAllowsAI: Bool) -> String? {
+        let search = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isFindBarVisible, numberOfMatches == 0, pageAllowsAI, !search.isEmpty else { return nil }
+        return localized("Find content related to \u{201C}\(search)\u{201D} on this page.")
+    }
+
+    /// Starts the find bar's Ask Agent at once, as the palette's does, and closes the bar, whose search the agent now carries.
+    func askAgentFromFindBar(_ offer: AskAgentOffer) {
+        hideFindBar()
+        askAgent(offer)
+    }
+
     /// Continue as Agent Task in the page reader and the question popover, whose questions are about the selected tab's page: the composer with the question and that tab.
     func continueAsAgentTask(_ question: String, from source: AgentHandoffSource, excerpt: AgentReaderExcerpt?, settings: AISettingsStore? = nil) {
         let settings = settings ?? AIService.shared.settings
@@ -1855,8 +1878,12 @@ public enum BrowserWindowKind {
 
     /// Opens the bar and searches the current text. While the bar is open, this only returns focus to its field without moving the match. The bar does not open under the preview panel, whose page it would not search, or while the page waits for the answer to its tab's prompt.
     public func showFindBar() {
-        // Find again, as a second ⌘F, closes the bar it opened.
-        if isFindBarVisible { return hideFindBar() }
+        // Find again, with the bar open, takes the keyboard back to its field with its text selected, as Find does in Mac apps; Escape and the close button close it.
+        if isFindBarVisible {
+            nsWindow?.makeFirstResponder(nil)
+            findBarFocusRequests += 1
+            return
+        }
         guard selectedTab != nil, preview == nil, !hasPromptOnSelectedTab else { return }
         // The page's engine view keeps the keyboard unless it lets go first, and the bar's field could not take it.
         nsWindow?.makeFirstResponder(nil)

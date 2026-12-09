@@ -1,5 +1,5 @@
 // Settings sections for General, Sidebar, and Appearance.
-// General controls the default browser, links from other apps, new pages, downloads, the app's language, and update checks. Sidebar controls tab archiving. Appearance controls the app's appearance.
+// General controls the default browser, links from other apps, sound effects, new pages, downloads, the app's language, and update checks. Sidebar controls tab archiving. Appearance controls the app's appearance.
 import AI
 import AppKit
 import ARCHEngine
@@ -20,7 +20,7 @@ func formFootnote(_ text: String) -> some View {
         .frame(maxWidth: .infinity, alignment: .leading)
 }
 
-/// The default browser, whether links from other apps open in small windows, the engine and search engine for new pages, where downloads go, the language Arch uses from its next launch, and, with an updater, its update checks.
+/// The default browser, whether links from other apps open in small windows, whether Arch plays sound effects, the engine and search engine for new pages, where downloads go, the language Arch uses from its next launch, and, with an updater, its update checks.
 struct GeneralSection: View {
     let updates: AppUpdateControls?
     @State private var isDefaultBrowser = DefaultBrowser.isDefault
@@ -31,6 +31,7 @@ struct GeneralSection: View {
     @AppStorage(SearchEngine.defaultsKey) private var searchEngine = SearchEngine.google
     @AppStorage(BrowserSession.downloadsFolderKey) private var downloadsFolderPath: String?
     @AppStorage(BrowserSession.asksWhereToSaveDownloadsKey) private var asksWhereToSaveDownloads = false
+    @AppStorage(SoundEffects.defaultsKey) private var playsSoundEffects = SoundEffects.enabledByDefault
     /// The language choice, nil for the system's, and the one the window opened with, which the running app still uses.
     @State private var language = LanguageSetting().chosen
     @State private var languageAtOpen = LanguageSetting().chosen
@@ -50,6 +51,7 @@ struct GeneralSection: View {
                 }
                 Toggle(localized("Open links from other apps in a small window when Arch is in the background"), isOn: $opensLinksInSmallWindow)
                 Toggle(AutomaticPictureInPictureSetting.title, isOn: $automaticPictureInPicture)
+                Toggle(localized("Play sound effects"), isOn: $playsSoundEffects)
                 Picker(localized("Engine for new tabs"), selection: defaultEngine) {
                     ForEach(EngineRegistry.shared.registeredKinds, id: \.self) { kind in
                         Text(kind.displayName)

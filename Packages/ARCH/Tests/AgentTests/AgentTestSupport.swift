@@ -642,6 +642,9 @@ final class Shared<Value>: @unchecked Sendable {
     var titleClient: (any AIClient)?
     var suggestsTasks: @MainActor (URL) -> Bool = { _ in true }
     private(set) var attentionOwners: [UUID] = []
+    /// The sound effects the service asked for, in order, instead of playing them.
+    private(set) var sounds: [AgentSoundMoment] = []
+    private(set) var soundOwners: [UUID] = []
     var services: [AgentService] = []
 
     init(keys: MemoryKeys = MemoryKeys()) throws {
@@ -696,6 +699,10 @@ final class Shared<Value>: @unchecked Sendable {
             subscriptionToolName: { ["codex": "Codex", "claude": "Claude Code"][$0.rawValue] })
         dependencies.providerMessage = providerMessage
         dependencies.attention = { [weak self] ownerID in self?.attentionOwners.append(ownerID) }
+        dependencies.sound = { [weak self] moment, ownerID in
+            self?.sounds.append(moment)
+            self?.soundOwners.append(ownerID)
+        }
         if let answerWait { dependencies.answerWait = answerWait }
         dependencies.titleClient = titleClient
         dependencies.suggestsTasks = suggestsTasks

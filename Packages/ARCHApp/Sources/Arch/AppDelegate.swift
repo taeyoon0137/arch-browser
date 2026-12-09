@@ -196,6 +196,7 @@ import Terminal
         let updates = AppUpdates(remoteNotifications: remoteNotifications) { session.readyUpdate = ReadyAppUpdate(version: $0, install: $1) }
         self.updates = updates
         PreferencesWindowController.updates = updates?.controls
+        PreferencesWindowController.showOnboarding = { [weak self] in self?.showOnboarding() }
         // Before the windows open. It checks the seal of `agent.json`, keeps the session's agent-only Persona in line with it, and listens only once Allow Outside Clients is on.
         let agents = AgentService(directory: supportDirectory, host: BrowserAgentHost(session: session),
                                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")
@@ -500,11 +501,9 @@ import Terminal
         return FileManager.default.fileExists(atPath: bundled) ? bundled : nil
     }
 
-    /// The standard About window, whose version line shows the build number, the build's time in UTC as YYYYMMDDHHMM, and its commit, which `scripts/bundle_app.sh` writes into Info.plist, as "Version 0.1.0 (202611231530 · abc1234)".
+    /// Settings ▸ About Arch in place of the standard About window: the version, the build number, the build's time in UTC as YYYYMMDDHHMM, and its commit, which `scripts/bundle_app.sh` writes into Info.plist, with the engines, dates, and links.
     @objc private func showAbout() {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let build = [info["CFBundleVersion"], info["ArchBuildCommit"]].compactMap { $0 as? String }.filter { !$0.isEmpty }
-        NSApp.orderFrontStandardAboutPanel(options: build.isEmpty ? [:] : [.applicationVersion: build.joined(separator: " \u{00B7} ")])
+        PreferencesWindowController.shared.showAbout()
     }
 
     private func makeMainMenu() -> NSMenu {

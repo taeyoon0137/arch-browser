@@ -134,7 +134,7 @@ struct AgentActivityIndicator: View {
                 }
             }
             .frame(width: contentWidth, height: PageBar.height)
-            AgentIndicatorList(agents: agents, approvals: approvals, sessions: sessions, maxRowsHeight: maxRowsHeight, close: model.closeList)
+            AgentIndicatorList(agents: agents, approvals: approvals, sessions: sessions, maxRowsHeight: maxRowsHeight, isOpen: isOpen, close: model.closeList)
                 .frame(width: Self.cardWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                 .opacity(isOpen ? 1 : 0)
@@ -295,12 +295,14 @@ private struct AgentBurstLabel: View {
     }
 }
 
-/// The card's rows: each session the window lists, by its provider's mark, title, place, and state, which opens its conversation; each outside client, which shows its card where it waits or its panel; and Stop All Agents.
+/// The card's rows: each session the window lists, by its provider's mark, title, place, stage or state, and its turn's running time, which opens its conversation; each outside client, which shows its card where it waits or its panel; and Stop All Agents.
 private struct AgentIndicatorList: View {
     @ObservedObject var agents: AgentService
     @ObservedObject var approvals: AgentApprovals
     let sessions: [AgentSession]
     let maxRowsHeight: CGFloat
+    /// Whether the card shows, the only time its sessions' running times count each second.
+    let isOpen: Bool
     let close: () -> Void
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
@@ -313,7 +315,7 @@ private struct AgentIndicatorList: View {
                             close()
                             windowModel.showAgentSession(session.id)
                         } label: {
-                            AgentIndicatorSessionRow(session: session, place: agents.place(of: session))
+                            AgentIndicatorSessionRow(session: session, place: agents.place(of: session), isLive: isOpen)
                         }
                         .buttonStyle(PageBarRowStyle())
                     }
@@ -364,15 +366,29 @@ private struct AgentIndicatorList: View {
     }
 }
 
-/// A session's row, which follows the session's title and state.
+/// A session's row, which follows the session's title, its current stage or state, and how long its turn has run, counted each second while the card shows.
 private struct AgentIndicatorSessionRow: View {
     @ObservedObject var session: AgentSession
     let place: String
+    /// Whether the card shows; a hidden card's row keeps the time it last read.
+    let isLive: Bool
 
     var body: some View {
+        if isLive, let start = session.turnStartedAt {
+            TimelineView(.periodic(from: start, by: 1)) { context in
+                row(now: context.date)
+            }
+        } else {
+            row(now: Date())
+        }
+    }
+
+    private func row(now: Date) -> some View {
         let isWaiting = session.state == .waitingForUser
-        AgentIndicatorRow(provider: provider, title: session.title,
-                          detail: "\(place) \u{00B7} \(isWaiting ? localized("Waiting for You") : session.statusText)", isWaiting: isWaiting)
+        let detail = AgentActivityIndicatorModel.sessionDetail(place: place, status: isWaiting ? localized("Waiting for You") : session.statusText,
+                                                               stage: isWaiting ? nil : session.currentStageTitle,
+                                                               elapsed: session.turnStartedAt.map { now.timeIntervalSince($0) })
+        return AgentIndicatorRow(provider: provider, title: session.title, detail: detail, isWaiting: isWaiting)
     }
 
     private var provider: AIProviderConfiguration? {
@@ -423,6 +439,8 @@ private struct AgentIndicatorRow: View {
                     .truncationMode(.tail)
                 Text(detail)
                     .font(.system(size: 11))
+                    // A running time keeps its width as it counts.
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)

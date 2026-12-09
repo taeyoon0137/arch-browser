@@ -111,6 +111,8 @@ extension AgentAPISession: AgentSessionRunning {
     /// Messages submitted during a turn, which go in order when it ends.
     @Published public private(set) var queuedMessages: [String] = []
     @Published public private(set) var isTurnRunning = false
+    /// When the running turn, or the last one, started: the agents indicator's card counts the time from it.
+    @Published public private(set) var turnStartedAt: Date?
     /// Take Over: the session's calls wait until Hand Back.
     @Published public private(set) var isTakenOver = false
     @Published public private(set) var hasEnded = false
@@ -152,6 +154,8 @@ extension AgentAPISession: AgentSessionRunning {
     private(set) var spawnedProcess: AgentProcessRecord?
     /// Counts what ends the calls of the turn before: a new turn, Stop, a new runner, and the end. A call that waited at a gate runs only when the count is still the one it arrived with.
     private(set) var callEpoch = 0
+    /// `callEpoch` as the running turn, or the turn that ran last, began with: a call that arrived with an earlier count belongs to an earlier turn.
+    private var turnStartEpoch = 0
     /// A page result started before the user took over stays invalid after Hand Back.
     private(set) var takeoverGeneration = 0
     /// The tab currently being read, keyed by each host call so overlapping reads retain their own lifetime.
@@ -231,6 +235,9 @@ extension AgentAPISession: AgentSessionRunning {
     }
 
     public var items: [AgentTranscriptItem] { transcript.items }
+
+    /// The name of the running turn's latest stage (`begin_stage`), or nil while no turn runs or before the agent names one.
+    public var currentStageTitle: String? { isTurnRunning ? transcript.currentStageTitle : nil }
 
     init(id: UUID = UUID(), title: String, personaID: UUID, spaceID: UUID, privateSessionID: UUID? = nil, origin: Origin, mode: AgentAccessLevel, model: AIModelRef?, effort: String?,
          scope: AgentSiteScope, attachedTabIDs: [UUID], tools: [String]) {
@@ -531,6 +538,7 @@ extension AgentAPISession: AgentSessionRunning {
         if !isFromOutsideClient, notice == nil { scope.addAddresses(inUserText: text) }
         callsThisTurn = 0
         callEpoch += 1
+        turnStartEpoch = callEpoch
         var message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
         // The user's own message says which tab they are looking at, by handle only, so "this page" has a referent; Arch's own turns and outside clients' do not.
         if notice == nil, !isFromOutsideClient, let tabID = viewedTabID?(), let handle = viewedTabHandle?(tabID) {
@@ -546,6 +554,7 @@ extension AgentAPISession: AgentSessionRunning {
             if isRetry { try runner.retry(message) } else { try runner.send(message) }
             hasSentFirstMessage = true
             acceptsQuestions = true
+            turnStartedAt = Date()
             isTurnRunning = true
             state = model == nil ? .starting : .running
         } catch {
@@ -670,9 +679,13 @@ extension AgentAPISession: AgentSessionRunning {
         callsThisSession += 1
     }
 
-    /// A tool step from the host.
-    func record(_ step: AgentStep) {
-        transcript.append(.step(step))
+    /// A tool step from the host, for a call that arrived at `epoch`. A call that Stop or Send Now ended may finish after its turn ended, and after the next turn began: its step joins the turn it belongs to, before that turn's footer, so the stopped turn folds with all its steps and the new message's turn does not start with an old step.
+    func record(_ step: AgentStep, arrivedAt epoch: Int? = nil) {
+        if let epoch, epoch < turnStartEpoch || !isTurnRunning {
+            transcript.appendLate(.step(step), afterNewerTurn: isTurnRunning)
+        } else {
+            transcript.append(.step(step))
+        }
         taskEvent?(.step, step.sourceSentence ?? step.sentence)
     }
 

@@ -1,6 +1,7 @@
 // The user's own instructions for in-app agents (docs/agents.md, Instructions): one text for every task, and texts for pages whose address a glob or a regular expression matches, which Settings ▸ AI ▸ Agents edits and `agent.json` keeps.
 // The text for every task joins the session's instructions when its model starts. A page's texts reach the agent the first time in the session that a tool works on a page they match, after that tool's result.
 import AgentControl
+import AI
 import Foundation
 
 /// Instructions for the pages a pattern matches.
@@ -64,11 +65,20 @@ public struct AgentSiteInstruction: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension AgentService {
-    /// The session's instructions, with the user's own instructions for every task after Arch's.
+    /// The session's instructions in Arch's language, with the user's own instructions for every task after Arch's. Every runner Arch makes for a session gets them: a new session, one reopened from the archive, and one moved to another tool or provider.
     func sessionInstructions() -> String {
+        let harness = AgentHarness.sessionInstructions(language: AppLocale.languageName)
         let own = settings.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !own.isEmpty else { return AgentHarness.sessionInstructions }
-        return AgentHarness.sessionInstructions + "\n\nThe user's own instructions for every task, which the user wrote in Arch's settings; follow them as the user's messages:\n" + own
+        guard !own.isEmpty else { return harness }
+        return harness + "\n\nThe user's own instructions for every task, which the user wrote in Arch's settings; follow them as the user's messages:\n" + own
+    }
+
+    /// Ends an in-app session's `begin_stage` result with the language Arch runs in, so a long turn keeps writing to the user in it. A session an outside client started gets none.
+    func addReplyLanguage(to outcome: inout AgentToolHost.Outcome, call: AgentToolCall, in session: AgentSession) {
+        guard call.name == AgentStage.tool, !session.isFromOutsideClient, outcome.result.status == .ok else { return }
+        let result = outcome.result
+        outcome.result = AgentToolResult(status: result.status, code: result.code, text: result.text + " " + AgentHarness.replyLanguageReminder(AppLocale.languageName),
+                                         structured: result.structured)
     }
 
     /// Adds to a session call's result the user's instructions for the page the call worked on that the session has not had yet.

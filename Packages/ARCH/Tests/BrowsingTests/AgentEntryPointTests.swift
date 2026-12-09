@@ -182,6 +182,23 @@ import Testing
         #expect(!PageAssistant.matchesMenuSelection("One", "Other"))
     }
 
+    /// Ask Agent in the find bar: only while the open bar's search finds nothing on a page where AI is allowed; its task names the search and, from one word, is long enough for the palette's offer, which attaches the tab.
+    @Test func findBarAsksAgentOnlyWhenTheSearchFindsNothing() throws {
+        let task = try #require(BrowserWindowModel.findAgentTask(isFindBarVisible: true, numberOfMatches: 0, search: "  refunds ", pageAllowsAI: true))
+        #expect(task.contains("refunds") && task != "refunds")
+        #expect(BrowserWindowModel.findAgentTask(isFindBarVisible: true, numberOfMatches: 3, search: "refunds", pageAllowsAI: true) == nil)
+        #expect(BrowserWindowModel.findAgentTask(isFindBarVisible: true, numberOfMatches: nil, search: "refunds", pageAllowsAI: true) == nil)
+        #expect(BrowserWindowModel.findAgentTask(isFindBarVisible: false, numberOfMatches: 0, search: "refunds", pageAllowsAI: true) == nil)
+        #expect(BrowserWindowModel.findAgentTask(isFindBarVisible: true, numberOfMatches: 0, search: "   ", pageAllowsAI: true) == nil)
+        #expect(BrowserWindowModel.findAgentTask(isFindBarVisible: true, numberOfMatches: 0, search: "refunds", pageAllowsAI: false) == nil)
+        let tab = Self.tab(url: Self.page)
+        let context = Self.context(tab: tab)
+        let offer = try #require(AskAgentOffer(text: task, canRunSession: true, context: context))
+        #expect(offer.matches(context))
+        #expect(context.sessionStart(task: offer.task, mode: .askBeforeActing).attachedTabIDs == [tab.id])
+        #expect(AskAgentOffer(text: task, canRunSession: false, context: context) == nil)
+    }
+
     private static func offer(text: String, canRunSession: Bool) -> AskAgentOffer? {
         AskAgentOffer(text: text, canRunSession: canRunSession, context: context(tab: nil))
     }

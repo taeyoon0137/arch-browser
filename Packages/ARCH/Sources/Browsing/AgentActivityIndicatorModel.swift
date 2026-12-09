@@ -52,6 +52,20 @@ import Foundation
         isTurnRunning && sessionPrivateID == windowPrivateID
     }
 
+    /// A session row's second line in the card: its place, then its current stage (`begin_stage`) or else its state, then how long its turn has run, as "Persona / Space · Check which tabs can close · 1:24". A session that waits for the user says so instead of its stage.
+    nonisolated static func sessionDetail(place: String, status: String, stage: String?, elapsed: TimeInterval?) -> String {
+        var parts = [place, stage.flatMap { $0.isEmpty ? nil : $0 } ?? status]
+        if let elapsed { parts.append(elapsedText(elapsed)) }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// A turn's running time as minutes and seconds, "1:24", with hours in front once it passes an hour, "1:02:05".
+    nonisolated static func elapsedText(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let hours = total / 3600, minutes = total % 3600 / 60, rest = total % 60
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+
     // MARK: Turns
 
     /// The sessions this window lists whose turn runs now, in the sessions' order. A session that joins them started a turn and bursts the indicator while it shows; the first report only records them, so a window that opens or an indicator that comes back while turns run stays a circle.
