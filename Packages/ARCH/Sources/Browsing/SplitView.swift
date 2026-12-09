@@ -285,8 +285,11 @@ private struct PagePaneView: View {
                 if isSelected {
                     let hidesPanels = isCapturingRegion || showsCard
                     VStack(alignment: .trailing, spacing: 8) {
-                        if windowModel.isFindBarVisible {
-                            FindBarView()
+                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar.
+                        if windowModel.isFindBarVisible || windowModel.isFindPending {
+                            FindBarView(isCollapsed: !windowModel.isFindBarVisible)
+                                // It grows out of the corner rather than fading in, and leaves at once, as before, so a magnifier that New Agent Task takes over leaves no trace over the panel.
+                                .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .topTrailing), removal: .identity))
                         }
                         PageZoomIndicatorView(indicator: windowModel.zoomIndicator)
                         PageQuestionLayer(session: session)
@@ -300,6 +303,8 @@ private struct PagePaneView: View {
                     .disabled(isCapturingRegion)
                     .accessibilityHidden(hidesPanels)
                     .animation(PromptMotion.scrim(reduceMotion: reduceMotion), value: showsCard)
+                    .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindBarVisible)
+                    .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindPending)
                 }
             }
             .overlay {

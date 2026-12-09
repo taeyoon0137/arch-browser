@@ -1,7 +1,8 @@
-// The service's side of watch_tab, list_watches, and unwatch (docs/agents.md, Watches): each watch is a task that checks its tab every interval while its session or outside client's grant lasts.
+// The service's side of watch_tab, list_watches, and unwatch (docs/agents.md, Watches): each watch is a task that checks its tab each time the tab's page may have changed, as the host and the page report it (`AgentPageSignal`), while its session or outside client's grant lasts.
 // When a session's watch fires during a turn, the session's next tool result carries the event; once the turn has ended, Arch starts a turn whose notice names the watch, so that the agent goes on without the user. An outside client's watch fires as an event of its next call.
 // A watch the user ends, by closing its tab, taking the tab out of the session or the grant, or Stop, ends quietly: the transcript shows a notice and no turn starts.
 import AgentControl
+import Combine
 import Foundation
 
 /// Whose watches: an in-app session's, an outside client's grant's, or a plugin's grant's.
@@ -87,7 +88,8 @@ extension AgentService {
             }
         }
         startWatching(watch, of: owner, from: page)
-        let text = "Watching \(handle) every \(interval) seconds until \(condition.sentence)\(repeats ? ", each time" : ""). The watch is \(watch.id)."
+        let pace = repeats ? ", each time, at most once every \(interval) seconds" : ""
+        let text = "Watching \(handle) until \(condition.sentence)\(pace). Arch checks when the page changes. The watch is \(watch.id)."
         return AgentToolHost.Outcome(result: AgentToolResult(status: .ok, text: text, structured: watch.row), step: "Watch \(handle)", shownStep: localized("Watch \(name)"))
     }
 
@@ -98,7 +100,7 @@ extension AgentService {
 
     func listWatches(of owner: AgentWatchOwner) -> AgentToolResult {
         let watches = tabWatches[owner.id] ?? []
-        let lines = watches.map { "\($0.id): \($0.handle), until \($0.condition.sentence), every \($0.interval) seconds\($0.repeats ? ", repeating" : "")" }
+        let lines = watches.map { "\($0.id): \($0.handle), until \($0.condition.sentence)\($0.repeats ? ", repeating at most once every \($0.interval) seconds" : "")" }
         return AgentToolResult(status: .ok, text: watches.isEmpty ? "This \(owner.noun) has no watches." : lines.joined(separator: "\n"), structured: ["watches": .array(watches.map(\.row))])
     }
 
@@ -182,7 +184,7 @@ extension AgentService {
         toolHost().host.tabs(withIDs: [watch.tabID]).first.map(AgentTabWatch.name(of:)) ?? watch.tabName
     }
 
-    /// Checks the tab every interval until the watch fires and does not repeat, the user ends it, or the session or grant ends. A check while the user holds the session waits for the next interval, and so does one that fails for a moment.
+    /// Checks the tab each time its page may have changed (`AgentPageSignal`), until the watch fires and does not repeat, the user ends it, or the session or grant ends. A repeating watch that fired checks again no sooner than its interval later. A change while the user holds the session waits for Hand Back, and a check that fails for a moment is tried again an interval later, or sooner at the page's next change.
     private func startWatching(_ watch: AgentTabWatch, of owner: AgentWatchOwner, from first: AgentWatchPage) {
         let ownerID = owner.id
         let pause = watchSecond * watch.interval
@@ -190,10 +192,36 @@ extension AgentService {
         var owningSession: AgentSession?
         if case .session(let session) = owner { owningSession = session }
         let lasting: AgentWatchOwner? = owningSession == nil ? owner : nil
+        let signal = AgentPageSignal(host: toolHost().host, tabID: watch.tabID)
+        if let owningSession {
+            // Hand Back checks for what changed while the user held the session, and an ended session ends the check.
+            signal.follow(owningSession.$isTakenOver.dropFirst()) { !$0 }
+            signal.follow(owningSession.$hasEnded.dropFirst()) { $0 }
+        }
+        // A change of what the owner may read, as when the user takes the tab out of the session or changes the grant, wakes the check once the tab is out of reach, so that the watch ends; it reads no page.
+        let reach = owningSession.map { Publishers.Merge(objectWillChange, $0.objectWillChange).eraseToAnyPublisher() } ?? objectWillChange.eraseToAnyPublisher()
+        signal.follow(reach.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)) { [weak self, weak owningSession] _ in
+            guard let self, self.tabWatches[ownerID]?.contains(where: { $0.id == watch.id }) == true else { return false }
+            let current: AgentWatchOwner
+            if let lasting {
+                current = lasting
+            } else {
+                guard let owningSession, !owningSession.hasEnded else { return true }
+                if owningSession.isTakenOver { return false }
+                current = .session(owningSession)
+            }
+            guard let access = self.watchAccess(of: current) else { return true }
+            let tools = self.toolHost()
+            guard let tab = tools.host.tabs(withIDs: [watch.tabID]).first else { return true }
+            return !tools.mayStillRead(tab, access.client, state: access.state)
+        }
+        // The first check finds a change that came between the watch's first read and its reports.
+        signal.wake()
         watchTasks[Self.watchKey(watch.id, ownerID)] = Task { [weak self, weak owningSession] in
+            defer { signal.end() }
             var previous = first
-            while !Task.isCancelled {
-                try? await Task.sleep(for: pause)
+            for await _ in signal.wakes {
+                await signal.settleBeforeCheck()
                 guard !Task.isCancelled, let self, self.tabWatches[ownerID]?.contains(where: { $0.id == watch.id }) == true else { return }
                 let current: AgentWatchOwner
                 if let lasting {
@@ -214,6 +242,7 @@ extension AgentService {
                     guard !Task.isCancelled, self.watchAccess(of: current) != nil else { return }
                     switch AgentWatchFailure(code: failure.result.code, isCurrent: client.isCurrent) {
                     case .retry:
+                        signal.wake(after: pause)
                         continue
                     case .tabClosed:
                         self.endQuietly(watch, of: current, notice: localized("Watch \(watch.id) on \(watch.tabName) ended: the tab closed."),
@@ -229,6 +258,10 @@ extension AgentService {
                     if let what = watch.condition.fired(page, previous: previous) {
                         self.fire(watch, what: what, ends: !watch.repeats, of: current, state: state)
                         if !watch.repeats { return }
+                        previous = page
+                        // A repeating watch fires at most once an interval; the changes meanwhile wake one check after it.
+                        try? await Task.sleep(for: pause)
+                        continue
                     }
                     previous = page
                 }

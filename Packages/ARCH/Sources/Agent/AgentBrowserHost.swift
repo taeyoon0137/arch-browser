@@ -1,6 +1,7 @@
 // What the agents' service needs from the browser (docs/agents.md, Parts and modules): Personas, spaces, tabs in sidebar order, the Agents Persona, a window for the grant sheet, the agent tabs with what happens in them, the page script, captures, and trusted input that snapshots, actions, and screenshots use, the user's tabs that `request_tab` offers, the downloads and file choosers of agent tabs, and the agent panel's place in the windows. `Browsing` implements it as `BrowserAgentHost`, so that `Agent` depends on neither `Browsing` nor `Plugins`.
 import AppKit
 import ARCHEngine
+import Combine
 import Foundation
 
 /// The ID and display name of a Persona available to an agent.
@@ -375,9 +376,13 @@ public struct AgentHistoryPage: Equatable, Sendable {
     var agentTabChoosesFiles: ((_ ownerID: UUID, _ tabID: UUID, _ chooser: AgentFileChooser) -> Void)? { get set }
     /// Set by the service; the host asks it what the session's mode decides about a permission request or a dialog of a page in an agent tab (P8, P9). Without it, the request is denied and the dialog waits for the user.
     var agentTabDecides: ((_ ownerID: UUID, _ tabID: UUID, _ step: AgentPolicyStep) -> AgentDecision)? { get set }
+    /// Calls `changed` each time the tab's page may have changed, for as long as the returned value lasts: its address, load, document, title, or web contents changed, it moved, it closed, or its page reported a change of its text (`AgentPageScripts.armChangesSource`). Watches check the page then instead of at intervals (docs/agents.md, Watches). The calls come in bursts while a page loads or redraws, so the caller lets them settle.
+    func observePage(of tabID: UUID, _ changed: @escaping @MainActor () -> Void) -> AnyCancellable
 }
 
 public extension AgentBrowserHost {
+    /// A host that reports no changes: a watch on it checks only when it starts and when a failed check is tried again.
+    func observePage(of tabID: UUID, _ changed: @escaping @MainActor () -> Void) -> AnyCancellable { AnyCancellable {} }
     func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool { false }
     func closePluginTab(_ tabID: UUID) -> Bool { false }
     func makeAgentSpace(in personaID: UUID, named name: String) -> AgentSpaceInfo? { nil }

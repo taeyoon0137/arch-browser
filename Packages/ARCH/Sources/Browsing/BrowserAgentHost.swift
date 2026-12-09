@@ -31,6 +31,8 @@ import Foundation
     private var followed: [UUID: (owner: UUID, observer: AnyCancellable)] = [:]
     /// The tab `closeAgentTab(_:)` is closing, whose close the agent asked for and so hears nothing of.
     private var closingTabID: UUID?
+    /// The tabs whose pages watches follow, each with its watchers and its subscriptions (`BrowserAgentHost+PageChanges.swift`).
+    var pageObservations: [UUID: PageObservation] = [:]
 
     public init(session: BrowserSession) {
         self.session = session
@@ -69,7 +71,7 @@ import Foundation
     }
 
     /// The tabs of the Personas in sidebar order, then the tabs of the private windows. The tool service lets a session reach a private window's tab only as its own agent tab or, for a session started in that private window, as one of that window's tabs (`userTabs(in:)`).
-    private var agentVisibleTabs: [Tab] {
+    var agentVisibleTabs: [Tab] {
         session.tabsInSidebarOrder.filter { !$0.isPrivate } + session.allTabs.filter(\.isPrivate)
     }
 

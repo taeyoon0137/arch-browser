@@ -62,6 +62,7 @@ PLIST
 APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
 	<key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
 	<key>NSAppleScriptEnabled</key><true/>
+	<key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
 	<key>OSAScriptingDefinition</key><string>Arch.sdef</string>
 	<key>NSCameraUsageDescription</key><string>Web pages can use the camera after you allow them.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Web pages can use the microphone after you allow them.</string>
@@ -170,7 +171,7 @@ print(best[1] if best else "")
 IDENTITY="${ARCH_SIGN_IDENTITY:-$(individual_identity)}"
 IDENTITY="${IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1)}"
 
-# iCloud (CloudKit) and push need entitlements that only a provisioning profile grants (`docs/sync.md`, Requirements); `scripts/provision_app.sh` gets the profiles. A profile suits the signing identity when it is for `xyz.taeyoon.arch` on macOS, has not expired, lists the identity's certificate, and matches its kind: a Developer ID profile for a Developer ID Application identity, and a development profile that lists this Mac for an Apple Development identity. The newest suitable profile in Xcode's profile folder is used, or the one at `ARCH_PROVISIONING_PROFILE`, which must suit. The script embeds it as `Contents/embedded.provisionprofile` and signs the app with entitlements written to `build/Arch.entitlements` from the ones the profile grants: the application and team identifiers, the iCloud containers with CloudKit and their environment (Production for Developer ID, as Xcode's export chooses, and Development otherwise) when the profile grants a container and CloudKit, and the push environment when it grants push. The script says which of these the app got and warns when the profile grants no iCloud container. The bundle has no other entitlements. Without a suitable profile, the app is signed as before, with none.
+# iCloud (CloudKit) and push need entitlements that only a provisioning profile grants (`docs/sync.md`, Requirements); `scripts/provision_app.sh` gets the profiles. A profile suits the signing identity when it is for `xyz.taeyoon.arch` on macOS, has not expired, lists the identity's certificate, and matches its kind: a Developer ID profile for a Developer ID Application identity, and a development profile that lists this Mac for an Apple Development identity. The newest suitable profile in Xcode's profile folder is used, or the one at `ARCH_PROVISIONING_PROFILE`, which must suit. The script embeds it as `Contents/embedded.provisionprofile` and signs the app with entitlements written to `build/Arch.entitlements` from the ones the profile grants: the application and team identifiers, the iCloud containers with CloudKit and their environment (Production for Developer ID, as Xcode's export chooses, and Development otherwise) when the profile grants a container and CloudKit, the push environment when it grants push, and communication notifications when it grants them, which let a notification show its sender's picture, as a website's icon or an agent's provider mark, with the app's icon as a badge (`docs/agents.md`). The script says which of these the app got and warns when the profile grants no iCloud container. The bundle has no other entitlements. Without a suitable profile, the app is signed as before, with none.
 PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 ENTITLEMENTS="$ROOT/build/Arch.entitlements"
 
@@ -233,10 +234,12 @@ if containers and (services == "*" or "CloudKit" in services):
         entitlements["com.apple.developer.icloud-container-environment"] = wanted if wanted in environments else environments[0]
 if "com.apple.developer.aps-environment" in granted:
     entitlements["com.apple.developer.aps-environment"] = granted["com.apple.developer.aps-environment"]
+if granted.get("com.apple.developer.usernotifications.communication") is True:
+    entitlements["com.apple.developer.usernotifications.communication"] = True
 with open(path, "wb") as file:
     plistlib.dump(entitlements, file)
 container = "iCloud.xyz.taeyoon.arch" in entitlements.get("com.apple.developer.icloud-container-identifiers", [])
-print("iCloud container: " + ("yes" if container else "no") + ", CloudKit environment: " + entitlements.get("com.apple.developer.icloud-container-environment", "not set") + ", push: " + entitlements.get("com.apple.developer.aps-environment", "no"))
+print("iCloud container: " + ("yes" if container else "no") + ", CloudKit environment: " + entitlements.get("com.apple.developer.icloud-container-environment", "not set") + ", push: " + entitlements.get("com.apple.developer.aps-environment", "no") + ", communication notifications: " + ("yes" if entitlements.get("com.apple.developer.usernotifications.communication") else "no"))
 ' "$2" "$3"
 }
 

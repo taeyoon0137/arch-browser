@@ -321,13 +321,13 @@ public enum AgentToolCatalog {
             AgentToolParameter("path", .string, required: true, "The plugin's folder; ~ stands for the home folder."),
             AgentToolParameter("persona", .string, "The Persona to install it in, by name, among those the session's tab range reaches; the session's own when left out."),
         ]),
-        AgentTool("watch_tab", .reads, [], "Watches a tab you may read and wakes you when its page changes as you name: a text appears or disappears, its address comes to contain a text, or its text changes at all. Arch checks every interval_seconds. While you work, the result of your next call carries the event; once your turn has ended, Arch starts a new turn that says which watch fired. A watch ends when it fires, unless repeat is true, and when its tab closes or the session ends.", [
+        AgentTool("watch_tab", .reads, [], "Watches a tab you may read and wakes you when its page changes as you name: a text appears or disappears, its address comes to contain a text, or its text changes at all. Arch checks the page each time it changes, as the page and the browser report it, not at intervals. While you work, the result of your next call carries the event; once your turn has ended, Arch starts a new turn that says which watch fired. A watch ends when it fires, unless repeat is true, and when its tab closes or the session ends.", [
             tab(),
             AgentToolParameter("text", .string, "Fire when this text appears in the page. Give one of text, text_gone, url, or changes."),
             AgentToolParameter("text_gone", .string, "Fire when this text is no longer in the page."),
             AgentToolParameter("url", .string, "Fire when the tab's address contains this text."),
             AgentToolParameter("changes", .boolean, "Fire when the page's text changes in any way."),
-            AgentToolParameter("interval_seconds", .integer, "How often Arch checks, in positive seconds; \(AgentLimits.watchDefaultIntervalSeconds) by default.", minimum: 1),
+            AgentToolParameter("interval_seconds", .integer, "With repeat, the fewest seconds between two firings; also how long Arch waits before it tries a failed check again. Positive; \(AgentLimits.watchDefaultIntervalSeconds) by default.", minimum: 1),
             AgentToolParameter("repeat", .boolean, "Keep watching after it fires; with changes, each change fires."),
             AgentToolParameter("note", .string, "What to do when it fires; Arch repeats it to you then."),
         ]),
@@ -363,7 +363,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("kind", .choice(["submit", "purchase", "send", "delete", "download", "other"]), required: true, "What kind of step it is."),
             tab(required: false, "The tab the step is in."),
         ]),
-        AgentTool("hand_to_user", .reads, [.waitsForUser], "Hands a tab to the user for a step that needs something only the user has, such as a code sent to the user's phone, and returns the user's Done or Cancel with what the user wrote. With done_when_text, done_when_text_gone, or done_when_url, Arch also checks the tab every \(AgentLimits.watchDefaultIntervalSeconds) seconds, as watch_tab does, and ends the step as Done once the page meets any of them; the result then says which.", [
+        AgentTool("hand_to_user", .reads, [.waitsForUser], "Hands a tab to the user for a step that needs something only the user has, such as a code sent to the user's phone, and returns the user's Done or Cancel with what the user wrote. With done_when_text, done_when_text_gone, or done_when_url, Arch also checks the tab each time its page changes, as watch_tab does, and ends the step as Done once the page meets any of them; the result then says which. A sign-in or verification step that names none of them ends as Done once the user has signed in: after Arch sees the tab on a sign-in screen, the tab settles on another address that is no sign-in screen and shows no password or code field.", [
             tab(),
             AgentToolParameter("reason", .choice(["sign_in", "verification", "payment", "other"]), required: true, "What the user needs to do."),
             AgentToolParameter("message", .string, required: true, "What to tell the user, in the user's language."),

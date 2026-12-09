@@ -2,8 +2,10 @@
 import Controls
 import SwiftUI
 
-/// The find bar over the selected tab's page; `SplitView` shows it while the window model's find bar is open.
+/// The find bar over the selected tab's page; `SplitView` shows it while the window model's find bar is open, and collapsed to its magnifier while Find's first press waits for a second, growing from that corner into the bar.
 struct FindBarView: View {
+    /// Whether the bar shows only its magnifier, in a square as high as the bar.
+    var isCollapsed = false
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @FocusState private var isFocused: Bool
     @State private var minimumFieldWidth: CGFloat = 0
@@ -14,59 +16,80 @@ struct FindBarView: View {
     }
 
     var body: some View {
+        // One surface for both shapes. The whole bar is always there, laid out from the surface's leading edge: collapsed, the surface is a square that shows only the magnifier, and as it grows leftward the bar slides out with that edge and the surface uncovers it, with nothing fading in place.
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField(localized("Find in page"), text: $windowModel.findText)
-                .font(.system(size: ArchFieldSize.regular.fontSize))
-                .frame(minWidth: minimumFieldWidth)
-                .background {
-                    // Reserve the placeholder's natural width without duplicating the input field.
-                    Text(localized("Find in page"))
-                        .font(.system(size: 13))
-                        .fixedSize()
-                        .hidden()
-                        .accessibilityHidden(true)
-                        .allowsHitTesting(false)
-                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.width) } action: { minimumFieldWidth = $0 }
-                }
-                .focused($isFocused)
-                .reportsFocus(of: .find, isFocused: isFocused)
-                .onSubmit {
-                    if NSEvent.modifierFlags.contains(.shift) { windowModel.findPrevious() } else { windowModel.findNext() }
-                }
-                .onExitCommand { windowModel.hideFindBar() }
-                // Arch's field, drawn after the width the placeholder reserves.
-                .archField(isFocused: isFocused)
-            Text(resultLabel)
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                // A narrow pane shortens the field, not the count.
-                .fixedSize()
-            SidebarIconButton(symbol: "chevron.up", label: localized("Previous Match"), shortcut: windowModel.session.menuShortcut("findPrevious"), action: windowModel.findPrevious)
-            SidebarIconButton(symbol: "chevron.down", label: localized("Next Match"), shortcut: windowModel.session.menuShortcut("findNext"), action: windowModel.findNext)
-            SidebarIconButton(symbol: "xmark", label: localized("Close Find Bar"), action: windowModel.hideFindBar)
+            controls
         }
-        .padding(.horizontal, 12)
+        // The square's magnifier sits in its middle; the bar's keeps the bar's inset.
+        .padding(.leading, isCollapsed ? (40 - Self.magnifierWidth) / 2 : 12)
+        .padding(.trailing, 12)
         .background(GeometryReader { geometry in
-            Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(content: geometry.size.width))
+            Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(content: isCollapsed ? 0 : geometry.size.width))
         })
         // Accept the pane's proposed width even when the unchanged controls need more room.
-        .frame(minWidth: 0, maxWidth: 380)
+        .frame(minWidth: 0, maxWidth: 380, alignment: .leading)
         .background(GeometryReader { geometry in
-            Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(offered: geometry.size.width))
+            Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(offered: isCollapsed ? 0 : geometry.size.width))
         })
         .frame(height: 40)
+        // Collapsed, the bar keeps its own width behind the square rather than squeezing into it.
+        .fixedSize(horizontal: isCollapsed, vertical: false)
+        .frame(width: isCollapsed ? 40 : nil, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         // A solid background: a material over the engine's view cannot sample it, which leaves the label and buttons nearly invisible.
         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
         .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
-        .onAppear { DispatchQueue.main.async { isFocused = true } }
-        .onChange(of: windowModel.findBarFocusRequests) { isFocused = true }
+        // The square only shows that Find is coming; its hidden controls take no clicks and no keyboard.
+        .allowsHitTesting(!isCollapsed)
+        .accessibilityElement(children: isCollapsed ? .ignore : .contain)
+        .accessibilityLabel(isCollapsed ? localized("Find in page") : "")
+        // The field takes the keyboard once it shows: when the bar opens, and when it grows out of the square.
+        .onAppear { if !isCollapsed { DispatchQueue.main.async { isFocused = true } } }
+        .onChange(of: isCollapsed) { _, collapsed in if !collapsed { DispatchQueue.main.async { isFocused = true } } }
+        .onChange(of: windowModel.findBarFocusRequests) { if !isCollapsed { DispatchQueue.main.async { isFocused = true } } }
+    }
+
+    /// The magnifier symbol's width at the bar's size.
+    private static let magnifierWidth: CGFloat = 13
+
+    /// What the bar holds after its magnifier.
+    @ViewBuilder private var controls: some View {
+        TextField(localized("Find in page"), text: $windowModel.findText)
+            .font(.system(size: ArchFieldSize.regular.fontSize))
+            .frame(minWidth: minimumFieldWidth)
+            .background {
+                // Reserve the placeholder's natural width without duplicating the input field.
+                Text(localized("Find in page"))
+                    .font(.system(size: 13))
+                    .fixedSize()
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.width) } action: { minimumFieldWidth = $0 }
+            }
+            .focused($isFocused)
+            .reportsFocus(of: .find, isFocused: isFocused)
+            .onSubmit {
+                if NSEvent.modifierFlags.contains(.shift) { windowModel.findPrevious() } else { windowModel.findNext() }
+            }
+            .onExitCommand { windowModel.hideFindBar() }
+            // Arch's field, drawn after the width the placeholder reserves.
+            .archField(isFocused: isFocused)
+        Text(resultLabel)
+            .font(.system(size: 12))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            // A narrow pane shortens the field, not the count.
+            .fixedSize()
+        SidebarIconButton(symbol: "chevron.up", label: localized("Previous Match"), shortcut: windowModel.session.menuShortcut("findPrevious"), action: windowModel.findPrevious)
+        SidebarIconButton(symbol: "chevron.down", label: localized("Next Match"), shortcut: windowModel.session.menuShortcut("findNext"), action: windowModel.findNext)
+        SidebarIconButton(symbol: "xmark", label: localized("Close Find Bar"), action: windowModel.hideFindBar)
     }
 }
 

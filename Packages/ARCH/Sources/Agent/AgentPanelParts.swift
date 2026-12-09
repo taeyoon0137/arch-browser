@@ -6,8 +6,9 @@ import SwiftUI
 /// The agent panel's title row, shared by the new-task screen (`AgentPanelColumn`) and a session's header, so both rows are the same: 48 points high with toolbar icon buttons (`ArchButtonSize.regular`).
 public enum AgentPanelTitleBar {
     public static let height: CGFloat = 48
+    /// The insets put the sidebar symbol's and Close's marks the same distance from the panel's edges: Close's mark is narrower in its button, so its side takes less.
     public static let leading: CGFloat = 16
-    public static let trailing: CGFloat = 14
+    public static let trailing: CGFloat = 13
     /// The title's weight and font, which its rename field takes too, so the title does not change when editing starts.
     public static let titleWeight: Font.Weight = .semibold
     public static let titleFont: Font = .system(size: 13, weight: titleWeight)
@@ -228,7 +229,7 @@ struct AgentWatchStrip: View {
                         Text(watch.tabName)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                        Text(localized("\(watch.condition) \u{00B7} every \(watch.interval) seconds"))
+                        Text(watch.condition)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)

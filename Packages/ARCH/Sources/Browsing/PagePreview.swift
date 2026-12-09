@@ -415,12 +415,21 @@ enum PeekMotion {
         var offset: CGSize
     }
 
-    static func presentation(card: CGSize, source: CGRect?, isSettled: Bool) -> Presentation {
+    /// The card keeps its corners on its way, so that its page, edge, and shadow keep one shape; with `sourceCornerRadius`, the corners of the source it grows from and lands in, such as the agent panel's block, they meet the source's at its scale.
+    static func presentation(card: CGSize, source: CGRect?, isSettled: Bool, sourceCornerRadius: CGFloat? = nil) -> Presentation {
         let width = card.width, height = card.height
         guard !isSettled else { return Presentation(scale: 1, height: height, cornerRadius: cornerRadius, offset: .zero) }
         let presentationHeight = width * (source.map { $0.height / max(1, $0.width) } ?? height / max(1, width))
-        return Presentation(scale: (source?.width ?? width) / max(1, width), height: presentationHeight, cornerRadius: 0,
+        let scale = (source?.width ?? width) / max(1, width)
+        return Presentation(scale: scale, height: presentationHeight, cornerRadius: sourceCornerRadius.map { $0 / max(0.01, scale) } ?? cornerRadius,
                             offset: CGSize(width: (source?.midX ?? width / 2) - width / 2, height: (source?.midY ?? presentationHeight / 2) - presentationHeight / 2))
+    }
+
+    /// The fade of a source's image over the card: out early as the card grows, and back late as it closes, so that the card lands as its source looks.
+    static func sourceSnapshotMotion(closing: Bool, reduceMotion: Bool) -> Animation? {
+        guard !reduceMotion else { return nil }
+        return .spring(response: closing ? closingResponse * 0.65 : openingResponse * 0.5, dampingFraction: 0.95, blendDuration: 0)
+            .delay(closing ? closingResponse * 0.35 : 0)
     }
 
     /// The point the card and its rail scale about, on the card's center line, so that the card alone lands on its source.
@@ -431,6 +440,26 @@ enum PeekMotion {
     /// The press of a rail control.
     static func press(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.63, blendDuration: 0)
+    }
+}
+
+/// The surface of a card over the page area, as Peek's: the window's background behind the page, clipped to the card's corners, with the hairline edge and the shadow of Arch's other surfaces floating over a page, as the find bar's. The shadow and edge show while `isRaised` and follow the card's corners on its way. A hosted page takes the corners on its own layer (`WebContentsHostView`), since a clip shape does not reach into it.
+struct PeekCardSurface: ViewModifier {
+    let cornerRadius: CGFloat
+    let isRaised: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(shape.fill(Color(nsColor: .windowBackgroundColor)))
+            .clipShape(shape)
+            // The shadow stands behind the clipped card, which would otherwise cut it off.
+            .background(shape.fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(isRaised ? 0.2 : 0), radius: 12, y: 4))
+            .overlay {
+                shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                    .opacity(isRaised ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -465,7 +494,6 @@ struct PagePreviewPanel: View {
     static let cornerRadius = PeekMotion.cornerRadius
     private static let controlSize = PeekMotion.controlSize
     private static let controlGap = PeekMotion.controlGap
-    private static let closingResponse = PeekMotion.closingResponse
     /// Retain the live page until its presentation has settled.
     static let dismissalDuration = PeekMotion.dismissalDuration
 
@@ -487,11 +515,7 @@ struct PagePreviewPanel: View {
     }
 
     private var snapshotMotion: Animation? {
-        guard !reduceMotion else { return nil }
-        let closing = windowModel.isPreviewDismissing
-        return .spring(response: closing ? Self.closingResponse * 0.65 : PeekMotion.openingResponse * 0.5,
-                       dampingFraction: 0.95, blendDuration: 0)
-            .delay(closing ? Self.closingResponse * 0.35 : 0)
+        PeekMotion.sourceSnapshotMotion(closing: windowModel.isPreviewDismissing, reduceMotion: reduceMotion)
     }
 
     var body: some View {
@@ -513,7 +537,7 @@ struct PagePreviewPanel: View {
             let radius = presentation.cornerRadius
             let offset = presentation.offset
             HStack(alignment: .top, spacing: Self.controlGap) {
-                WebContentsHostView(contentView: preview.webContents.view, cornerRadius: 0,
+                WebContentsHostView(contentView: preview.webContents.view, cornerRadius: radius,
                                     hidesPageFromAccessibility: !preview.isPresentationReady || windowModel.isPreviewDismissing)
                     .frame(width: cardWidth, height: cardHeight)
                     .overlay(alignment: .topLeading) {
@@ -526,14 +550,7 @@ struct PagePreviewPanel: View {
                         }
                     }
                     .frame(height: presentationHeight, alignment: .top)
-                    .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)))
-                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(Color.black.opacity(isExpanded ? 0.25 : 0), lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: .black.opacity(isExpanded ? 0.3 : 0), radius: 4, y: 1)
+                    .modifier(PeekCardSurface(cornerRadius: radius, isRaised: isExpanded))
                     // A popup of a tab's page asks on a card over its own page, as a tab's page does over its pane.
                     .overlay {
                         if preview.isTabPopup {

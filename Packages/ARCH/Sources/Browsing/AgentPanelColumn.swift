@@ -74,15 +74,17 @@ struct AgentPanelColumn: View {
     }
 }
 
-/// `hand_to_user`'s page inside its hand-off card in the agent panel, as an output block: the live page while the panel shows it, at the panel's page zoom (`AgentPanelMetrics.handedPageZoom`), where it takes clicks, keys, and its own scrolling, the block's only scroller, as in a pane; or the placeholder with Bring Back once an explicit selection took it elsewhere (window rule 2). The card's note, Cancel, and Done stay below it. Expand Page grows the page from the block over the page area at its site's zoom, with Peek's interaction (`AgentPageExpansionOverlay`); the block keeps the page's last look meanwhile and takes the page back when the card returns.
+/// `hand_to_user`'s page inside its hand-off card in the agent panel, as an output block: the live page while the panel shows it, at the panel's page zoom (`AgentPanelMetrics.handedPageZoom`), where it takes clicks, keys, and its own scrolling, the block's only scroller, as in a pane; or the placeholder with Bring Back once an explicit selection took it elsewhere (window rule 2). The card's note, Cancel, and Done stay below it. Expand Page takes the block's look, then grows the page from the block over the page area at its site's zoom, with Peek's interaction (`AgentPageExpansionOverlay`); the block keeps that look meanwhile, dimmed with the panel, and takes the page back under it when the card returns.
 private struct AgentPanelPage: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @ObservedObject var tab: Tab
     let session: BrowserSession
     /// The block's frame in the window's content view, from its top leading corner, where the expanded page grows from.
     @State private var frameInWindow: CGRect = .zero
-    /// The page's last look, taken as the page expands, which stands in for it in the block while the expanded card shows it.
-    @State private var expandedImage: NSImage?
+    /// Whether Expand Page waits for the block's look.
+    @State private var isCapturing = false
+    /// The block's look over the page for the moment between its capture and the expansion, so that the page never shows blank or changed as it leaves the block.
+    @State private var leavingImage: NSImage?
 
     private var isExpanded: Bool { windowModel.agentPageExpansion?.tabID == tab.id }
 
@@ -92,9 +94,16 @@ private struct AgentPanelPage: View {
                 WebContentsHostView(contentView: tab.webContents.view, cornerRadius: AgentOutputBlock.cornerRadius,
                                     hidesPageFromAccessibility: session.prompts.current(for: tab.id) != nil)
                     .accessibilityLabel(tab.shownTitle)
-                    // Back from the expanded card, the page's last look covers it at the card's scale and fades once the page has taken the panel's zoom behind it.
+                    // Back from the expanded card, the block's look covers it as it showed before the page left, or without one the page's last look at the card's scale, and fades once the page has taken the panel's zoom behind it.
                     .overlay(alignment: .top) {
-                        if let image = windowModel.agentPageReturnImage {
+                        if let image = leavingImage ?? windowModel.agentPageBlockImage {
+                            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                                .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                                .transition(.opacity)
+                        } else if let image = windowModel.agentPageReturnImage {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                                 .background(Color(nsColor: .windowBackgroundColor))
@@ -124,15 +133,14 @@ private struct AgentPanelPage: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameInWindow = $0 }
-        .onChange(of: isExpanded) { if !isExpanded { expandedImage = nil } }
     }
 
-    /// The page's last look, filling the block from its top as the placeholder's image does, or the window's background before one is taken.
+    /// The block's look, filling the block from its top as the placeholder's image does, or the window's background without one.
     private var lastLookView: some View {
         Color(nsColor: .windowBackgroundColor)
             .overlay(alignment: .top) {
-                if let expandedImage {
-                    Image(nsImage: expandedImage)
+                if let image = windowModel.agentPageBlockImage {
+                    Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 }
@@ -142,13 +150,21 @@ private struct AgentPanelPage: View {
             .accessibilityHidden(true)
     }
 
-    /// Takes the page's last look for the block, then expands the page from the block's frame; the capture never holds the expansion back.
+    /// Takes the block's look from the window's own pixels while the page still shows there at the panel's zoom, then expands the page from the block's frame with it. The window's pixels leave the page as it is, where the engine's capture would redraw it without the panel's zoom for a moment; a look that does not come (`WindowSnapshot` answers within 0.3 seconds) leaves the block the window's background.
     private func expand() {
-        tab.webContents.captureViewport { image in
-            guard isExpanded else { return }
-            withAnimation(.easeOut(duration: 0.2)) { expandedImage = image }
+        guard !isCapturing else { return }
+        isCapturing = true
+        WindowSnapshot.capture(tab.webContents.view) { image in
+            DispatchQueue.main.async {
+                // The look covers the page first and has drawn before the page leaves under it: a page that left at once could show blank for a few frames.
+                leavingImage = image
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    isCapturing = false
+                    leavingImage = nil
+                    windowModel.expandAgentPage(tab, from: windowFrame, blockImage: image)
+                }
+            }
         }
-        windowModel.expandAgentPage(tab, from: windowFrame)
     }
 
     /// The block's frame in the window's coordinates, from its bottom left corner, or nil while it has none.

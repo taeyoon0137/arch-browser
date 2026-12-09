@@ -50,6 +50,7 @@ public final class ChromiumEngine: Engine {
         }
         // The engine starts on the main thread, where the flags live.
         MainActor.assumeIsolated { accessibility.start() }
+        ChromiumWebNotifications.start()
         return ChromiumApplication(configuration: configuration)
     }
 
@@ -115,7 +116,7 @@ public final class ChromiumEngine: Engine {
     }
 
     /// The profile of a context with a storage identifier is named by this prefix and the identifier. A removed one also has the extension until its deletion finishes.
-    private static let profileNamePrefix = "Persona-"
+    static let profileNamePrefix = "Persona-"
     private static let removedProfileExtension = "removed"
     /// Deletes removed profiles one at a time, so that two deletions never race over one directory.
     private static let profileDeletionQueue = DispatchQueue(label: "xyz.taeyoon.arch.chromium.profile-deletion", qos: .utility)

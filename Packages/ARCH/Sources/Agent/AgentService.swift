@@ -5,6 +5,7 @@
 // All but quit also cancel the outside client's running calls they concern. A call that answers `approvalPending` records its entry and step when it ends.
 // The service and tool host decide every call. `arch-cli` and `arch-mcp` make no access decision.
 import AgentControl
+import Controls
 import AI
 import AppKit
 import Combine
@@ -208,6 +209,15 @@ import Foundation
             providerMessage: { AIService.shared.settings.message(for: $0) }))
         AIService.shared.register(.agent)
         AIService.shared.register(.agentRun)
+        AgentAttention.sender = { [weak self] in self?.notificationSender(for: $0) }
+    }
+
+    /// The sender a session's notices name: its model's provider, by the provider's name, with the provider's mark as its picture. Nil for an outside client, for the automatic route, and for a provider without a mark of its own.
+    func notificationSender(for ownerID: UUID) -> SenderNotification.Sender? {
+        guard let session = session(withID: ownerID), let id = (session.model ?? session.requestedModel)?.provider,
+              let provider = AIService.shared.settings.providers.first(where: { $0.id == id }),
+              let mark = AgentModelPresentation.logo(for: AgentModelPresentation.providerBrand(for: provider)) else { return nil }
+        return SenderNotification.Sender(id: "arch.provider.\(id)", name: provider.name, picture: SenderNotification.picture(ofMark: mark))
     }
 
     init(directory: URL, host: any AgentBrowserHost, version: String, dependencies: Dependencies) {
