@@ -74,8 +74,6 @@ private struct RemoteTabsFolderView: View {
     private func toggleCollapsed() {
         guard !isDraggingTab else { return }
         withAnimation(.easeInOut(duration: 0.2)) { session.toggleRemoteTabsCollapsed(group) }
-        // As a folder's row, a click that opens or closes the group taps the trackpad.
-        ArchHaptics.disclose()
     }
 }
 

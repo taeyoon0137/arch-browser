@@ -78,7 +78,7 @@ struct TabFolderRowView: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill))
         .contentShape(Rectangle())
         .help(folder.name)
-        .onTapGesture { toggleCollapsed(tapsTrackpad: true) }
+        .onTapGesture { toggleCollapsed() }
         .onHover { isHovering = $0 }
         .contextMenu {
             if let owner = folder.agentSessionID.flatMap({ session.agents?.session(withID: $0) }) {
@@ -102,15 +102,14 @@ struct TabFolderRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(folder.isCollapsed ? localized("Collapsed") : localized("Expanded"))
-        // A tap gesture alone does not answer the accessibility press, which plays no tap.
-        .accessibilityAction { toggleCollapsed(tapsTrackpad: false) }
+        // A tap gesture alone does not answer the accessibility press.
+        .accessibilityAction { toggleCollapsed() }
     }
 
-    /// A click in the name field while renaming edits the name instead, and the release that ends a drag of the row leaves the folder as it was. A click that opens or closes the folder taps the trackpad; the accessibility press does not.
-    private func toggleCollapsed(tapsTrackpad: Bool) {
+    /// A click in the name field while renaming edits the name instead, and the release that ends a drag of the row leaves the folder as it was.
+    private func toggleCollapsed() {
         guard !isRenaming, sidebarDrag.item == nil else { return }
         withAnimation(SpaceTabsView.folderMotion) { session.toggleCollapsed(ofFolder: folder.id) }
-        if tapsTrackpad { ArchHaptics.disclose() }
     }
 }
 

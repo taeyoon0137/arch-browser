@@ -186,7 +186,7 @@ struct AgentActivityIndicator: View {
         }
         .onHover { inside in
             if inside {
-                if model.pointerDidEnter() { ArchHaptics.disclose() }
+                model.pointerDidEnter()
             } else {
                 model.pointerDidExit()
             }
@@ -199,9 +199,9 @@ struct AgentActivityIndicator: View {
         windowModel.toggleAgentPanel()
     }
 
-    /// A click on the circle keeps the card open, with a tap on the trackpad when it grows, or closes a card a click opened.
+    /// A click on the circle keeps the card open, or closes a card a click opened.
     private func toggleList() {
-        if model.toggleList() { ArchHaptics.disclose() }
+        model.toggleList()
     }
 
     /// The connection of the model a new task starts with, whose mark Open Agent shows: the saved new-task model, or the `agent` route's first, as the composer picks.
