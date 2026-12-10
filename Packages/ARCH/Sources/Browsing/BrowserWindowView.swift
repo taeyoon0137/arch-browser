@@ -59,6 +59,13 @@ public struct BrowserWindowView: View {
             ?? (windowModel.isLibraryVisible ? SidebarColumn.libraryWidening : 0)
     }
 
+    /// What the window leaves the trailing column: its width less the sidebar, the page's least width, and the page's and the column's margins.
+    private var trailingColumnRoom: CGFloat {
+        guard windowSize.width > 0 else { return .infinity }
+        let sidebar = windowModel.isSidebarVisible && !windowModel.isPageFullscreen ? SidebarView.clampedWidth(sidebarWidth) + 2 * SidebarColumn.dividerMargin : 0
+        return windowSize.width - sidebar - pageMargins.leading - pageMargins.trailing - PageReaderColumn.pageLeastWidth - Self.pageMargin
+    }
+
     public var body: some View {
         ZStack {
             HStack(spacing: 0) {
@@ -123,6 +130,7 @@ public struct BrowserWindowView: View {
         .environmentObject(windowModel)
         .environmentObject(windowModel.selectedTabChanges)
         .environment(\.addressPillPull, addressPillPull)
+        .environment(\.trailingColumnRoom, trailingColumnRoom)
         .onPreferenceChange(AddressPillFrameKey.self) { addressPillFrame = $0 }
         .background(GeometryReader { proxy in
             Color.clear

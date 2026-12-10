@@ -29,17 +29,43 @@ struct PageReaderColumn: View {
     }
 }
 
+/// The widest the trailing column may be in its window: what the window leaves after the sidebar, the page's least width, and the margins, so that a column dragged wide in a narrow window never pushes the page and the sidebar out of it. The window sets it; without a window it does not limit.
+struct TrailingColumnRoomKey: EnvironmentKey {
+    static let defaultValue: CGFloat = .infinity
+}
+
+extension EnvironmentValues {
+    var trailingColumnRoom: CGFloat {
+        get { self[TrailingColumnRoomKey.self] }
+        set { self[TrailingColumnRoomKey.self] = newValue }
+    }
+}
+
+extension PageReaderColumn {
+    /// The page's least width beside the trailing column.
+    static let pageLeastWidth: CGFloat = 320
+}
+
 /// Lays out the page reader or the agent panel at the trailing column's width, with a resize handle along its leading edge, in the page's margin beside it. Mirrors the sidebar's handle: the column's own content keeps every click.
 struct TrailingColumnWidth: ViewModifier {
     /// The width, set by dragging the column's leading edge, the same in every window.
     @AppStorage(PageReaderColumn.widthKey) private var storedWidth = Double(PageReaderColumn.defaultWidth)
+    @Environment(\.trailingColumnRoom) private var room
+
+    /// A drag narrower than the window's room sets the width; one past the room shows the column as wide as the room and keeps a wider stored width, so the column returns to it when the window widens.
+    private func resize(to requested: CGFloat) {
+        let shown = max(PageReaderColumn.minWidth, room)
+        guard requested > shown else { return storedWidth = Double(PageReaderColumn.clampedWidth(requested)) }
+        if PageReaderColumn.clampedWidth(storedWidth) < shown { storedWidth = Double(PageReaderColumn.clampedWidth(shown)) }
+    }
 
     func body(content: Content) -> some View {
-        let width = PageReaderColumn.clampedWidth(storedWidth)
+        // The stored width is kept as the user set it; a narrow window shows the column only as wide as it has room for, and never narrower than its least width.
+        let width = max(PageReaderColumn.minWidth, min(PageReaderColumn.clampedWidth(storedWidth), room))
         content
             .frame(width: width)
             .overlay(alignment: .leading) {
-                SidebarResizeHandle(width: width, edge: .leading) { storedWidth = Double(PageReaderColumn.clampedWidth($0)) }
+                SidebarResizeHandle(width: width, edge: .leading) { resize(to: $0) }
                     .frame(width: BrowserWindowView.pageMargin)
                     .offset(x: -BrowserWindowView.pageMargin)
             }

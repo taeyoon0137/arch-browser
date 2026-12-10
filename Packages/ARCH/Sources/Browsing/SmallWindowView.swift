@@ -22,6 +22,9 @@ struct SmallWindowView: View {
         EdgeInsets(top: SidebarTopRow.topPadding(below: windowButtons), leading: BrowserWindowView.pageMargin, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin)
     }
 
+    /// The window's width, for the trailing column's room.
+    @State private var windowWidth: CGFloat = 0
+
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
@@ -50,6 +53,9 @@ struct SmallWindowView: View {
         .background(SpaceBackgroundView())
         .modifier(SpaceThemeModifier(tint: windowModel.isPrivate ? .gray : windowModel.currentSpace.tint, isPrivate: windowModel.isPrivate))
         .background(WindowButtonsReader { windowButtons = $0 })
+        // The trailing column takes no more than the window leaves beside the page's least width (`TrailingColumnRoomKey`).
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .environment(\.trailingColumnRoom, windowWidth > 0 ? windowWidth - 3 * BrowserWindowView.pageMargin - PageReaderColumn.pageLeastWidth : .infinity)
         .background(SmallWindowButtonsPlacement())
         .ignoresSafeArea()
         .frame(minWidth: BrowserWindowKind.small.minimumContentSize.width, minHeight: BrowserWindowKind.small.minimumContentSize.height)
