@@ -177,20 +177,16 @@ struct GoogleAccountTabLayer: View {
         }
         .onHover { inside in
             if inside {
-                // The pointer that grows the handle into the bar taps the trackpad; a bar already grown stays quiet.
-                let wasHandle = model.shape == .handle
                 model.pointerDidEnter()
-                if wasHandle, model.shape != .handle { ArchHaptics.disclose() }
             } else {
                 model.pointerDidExit()
             }
         }
     }
 
-    /// A click on the handle or the bar opens the list, with a tap on the trackpad, or closes it.
+    /// A click on the handle or the bar opens the list, or closes it.
     private func toggleList() {
         model.toggleList()
-        if model.shape == .list { ArchHaptics.disclose() }
     }
 
     /// How small the label is drawn while the surface is the handle: the scale at which the full bar fits inside the dash.
