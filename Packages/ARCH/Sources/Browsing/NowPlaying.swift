@@ -64,7 +64,7 @@ import MediaPlayer
                 webContents.mediaSession.delegate = self
                 self?.scheduleUpdate()
             }
-            let audible = tab.$isAudible.removeDuplicates().sink { [weak self, weak tab] isAudible in
+            let audible = tab.audio.$isAudible.removeDuplicates().sink { [weak self, weak tab] isAudible in
                 guard let self, let tab, isAudible || self.audibleChangedAt[tab.id] != nil else { return }
                 self.audibleChangedAt[tab.id] = Date()
                 self.scheduleUpdate()

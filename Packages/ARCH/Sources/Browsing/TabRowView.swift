@@ -38,6 +38,8 @@ struct TabRowView: View {
     @State private var isHovering = false
     @State private var audioButtonFrame = CGRect.zero
     @State private var watchButtonFrame = CGRect.zero
+    /// Mirrors the tab's muting for the accessibility action's name; only the user's mute or unmute changes it, so the row and its menu are not redrawn as the page's sound comes and goes.
+    @State private var isAudioMuted = false
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
     /// The row truncates long titles, so the tooltip has the whole title and the address.
@@ -61,18 +63,7 @@ struct TabRowView: View {
                 .frame(width: 18, height: 18)
                 .opacity(isDimmed ? SidebarDimming.unopened : 1)
                 .help(rowHelp)
-            if tab.isAudible || tab.isAudioMuted {
-                TabRowButton(symbol: tab.isAudioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                             label: tab.isAudioMuted ? localized("Unmute Tab") : localized("Mute Tab"),
-                             help: tab.isAudioMuted ? localized("Unmute Tab") : localized("Mute Tab")) {
-                    tab.setAudioMuted(!tab.isAudioMuted)
-                }
-                .disabled(!tab.canSetAudioMuted)
-                .background(GeometryReader { proxy in
-                    Color.clear.preference(key: TabAudioButtonFramesKey.self,
-                                           value: [tab.id: proxy.frame(in: .named(BrowserWindowView.coordinateSpace))])
-                })
-            }
+            TabAudioButton(tab: tab, audio: tab.audio)
             if windowModel.renamingTabID == tab.id {
                 SidebarNameField(placeholder: localized("Tab Name"), name: tab.shownTitle,
                                  onRename: { windowModel.renameTab(tab.id, to: $0) }, onEnd: { windowModel.endRenaming(tab.id) })
@@ -153,14 +144,15 @@ struct TabRowView: View {
         })
         .onPreferenceChange(TabAudioButtonFramesKey.self) { audioButtonFrame = $0[tab.id] ?? .zero }
         .onHover { isHovering = $0 }
+        .onReceive(tab.audio.$isMuted.removeDuplicates()) { isAudioMuted = $0 }
         .contextMenu { menuItems }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         // A tap gesture alone does not answer the accessibility press, so VoiceOver could not select the tab.
         .accessibilityAction { windowModel.selectTab(tab.id) }
         .accessibilityActions {
-            if (tab.isAudible || tab.isAudioMuted) && tab.canSetAudioMuted {
-                Button(tab.isAudioMuted ? localized("Unmute Tab") : localized("Mute Tab")) {
+            if tab.canSetAudioMuted {
+                Button(isAudioMuted ? localized("Unmute Tab") : localized("Mute Tab")) {
                     if tab.canSetAudioMuted { tab.setAudioMuted(!tab.isAudioMuted) }
                 }
             }
@@ -470,6 +462,27 @@ public final class CommandKeyState: ObservableObject {
 }
 
 /// A button at the end of a tab or folder row, such as Close Tab or the way back to a pinned tab's saved page: Arch's small icon button (`ArchIconButton`), the same as a Space's options button and the agent panel's row buttons.
+/// The row's speaker, which observes only the tab's sound (`TabAudio`): it shows while the page plays sound and for a moment after, or while the tab is muted, and a click mutes or unmutes the tab. Its measured frame keeps the row's clicks from selecting the tab.
+private struct TabAudioButton: View {
+    let tab: Tab
+    @ObservedObject var audio: TabAudio
+
+    var body: some View {
+        if audio.showsSound {
+            TabRowButton(symbol: audio.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                         label: audio.isMuted ? localized("Unmute Tab") : localized("Mute Tab"),
+                         help: audio.isMuted ? localized("Unmute Tab") : localized("Mute Tab")) {
+                tab.setAudioMuted(!audio.isMuted)
+            }
+            .disabled(!tab.canSetAudioMuted)
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: TabAudioButtonFramesKey.self,
+                                       value: [tab.id: proxy.frame(in: .named(BrowserWindowView.coordinateSpace))])
+            })
+        }
+    }
+}
+
 struct TabRowButton: View {
     let symbol: String
     let label: String

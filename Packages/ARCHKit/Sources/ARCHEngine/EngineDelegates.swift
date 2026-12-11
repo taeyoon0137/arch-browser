@@ -145,7 +145,7 @@ public protocol EngineWebContentsUIDelegate: AnyObject {
     /// The main frame finished loading a document, whose frames may still be loading. Navigations within the document report nothing.
     func webContentsDidFinishLoadingDocument(_ webContents: any EngineWebContents)
     func webContentsDidChangeFavicon(_ webContents: any EngineWebContents)
-    /// `isAudible` changed.
+    /// `isAudible`, `isAudioMuted`, or `isCapturingMedia` changed.
     func webContentsDidChangeAudibleState(_ webContents: any EngineWebContents)
     /// `isUserInitiatedLink` marks an engine-reported user-initiated link request. Chromium requires a gesture on its modified-link path and excludes native popup creation; CEF reports activation, not DOM event trust.
     func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool)

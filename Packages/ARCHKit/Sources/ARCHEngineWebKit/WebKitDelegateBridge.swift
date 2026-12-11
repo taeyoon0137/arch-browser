@@ -49,6 +49,9 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
                 owner?.loadingStateDidChange()
             },
             webView.observe(\.estimatedProgress) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeLoadingState($0) } },
+            // The camera and the microphone change `isCapturingMedia`, which a call's tab shows with its speaker.
+            webView.observe(\.cameraCaptureState) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeAudibleState($0) } },
+            webView.observe(\.microphoneCaptureState) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeAudibleState($0) } },
         ]
         // Observed where the flag allows it when the page is made; `isAudible` reads through the flag again, so switching it off falls back to the media script at the next change.
         if WKWebView.instancesRespond(to: NSSelectorFromString(WebKitAudibleStateAPI.key)),

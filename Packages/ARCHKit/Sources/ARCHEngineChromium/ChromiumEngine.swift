@@ -1505,6 +1505,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     }
     public func cefBrowserDidChangeMediaAccess(video: Bool, audio: Bool) {
         isCapturingMedia = video || audio
+        uiDelegate?.webContentsDidChangeAudibleState(self)
     }
 
     /// CEF's source rectangle can be relative to a subframe. The page measurement identifies the
@@ -1584,6 +1585,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         // The page's frames never report their media again, and its capture streams ended with its process.
         chromiumMediaSession.removeAllDocuments()
         isCapturingMedia = false
+        uiDelegate?.webContentsDidChangeAudibleState(self)
         isLoading = false
         uiDelegate?.webContentsDidChangeLoadingState(self)
         uiDelegate?.webContentsProcessDidTerminate(self)
