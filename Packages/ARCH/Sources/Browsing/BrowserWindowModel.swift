@@ -1762,6 +1762,30 @@ public enum BrowserWindowKind {
         withAnimation(SidebarView.pageSpring) { agentPanel = nil }
     }
 
+    /// Raised to put the keyboard in the agent panel's field again (`agentFieldFocusRequest`).
+    @Published private(set) var agentFieldFocusRequests = 0
+    /// The agent panel's frame in the window, which `AgentPanelFocusAnchor` keeps, for whether the keyboard is in the panel.
+    weak var agentPanelAnchor: NSView?
+
+    /// Whether the window's first responder lies in the open agent panel, as its task or message field, a card's answer field, or the title being renamed.
+    var isAgentPanelFocused: Bool {
+        guard agentPanel != nil, let window = nsWindow, let anchor = agentPanelAnchor, anchor.window === window,
+              let responder = window.firstResponder as? NSView, responder.window === window else { return false }
+        let panel = anchor.convert(anchor.bounds, to: nil)
+        let field = responder.convert(responder.visibleRect, to: nil)
+        return panel.contains(CGPoint(x: field.midX, y: field.midY))
+    }
+
+    /// Command-F pressed twice while the agent panel is open: a panel without the keyboard takes it back in its field, and a panel with it closes. An outside client's panel, which has no field, closes.
+    public func focusOrHideAgentPanel() {
+        guard let content = agentPanel else { return }
+        if case .client = content { return hideAgentPanel() }
+        guard !isAgentPanelFocused else { return hideAgentPanel() }
+        // Release the engine's keyboard focus before the field asks for it, as Find does.
+        nsWindow?.makeFirstResponder(nil)
+        agentFieldFocusRequests += 1
+    }
+
     /// Clears the submitted draft and shows its new agent session.
     func agentTaskDidStart(_ sessionID: UUID, from draft: AgentComposerContext) {
         if agentDrafts[draft.spaceID] === draft { agentDrafts[draft.spaceID] = nil }

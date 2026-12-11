@@ -35,6 +35,8 @@ struct AgentPanelColumn: View {
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
         } else if let content = windowModel.agentPanel, let agents = session.agents {
             AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
+                .environment(\.agentFieldFocusRequest, windowModel.agentFieldFocusRequests)
+                .background(AgentPanelFocusAnchor(windowModel: windowModel))
                 .modifier(TrailingColumnWidth())
                 .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
                 // The page's own margin separates it from the panel.
@@ -385,5 +387,20 @@ struct AgentWaitingDot: ViewModifier {
                 }
                 .accessibilityValue(isWaiting ? localized("An agent is waiting") : "")
         }
+    }
+}
+
+/// An empty view behind the agent panel that gives the window model the panel's frame, by which Command-F pressed twice tells whether the keyboard is in the panel (`BrowserWindowModel.isAgentPanelFocused`).
+private struct AgentPanelFocusAnchor: NSViewRepresentable {
+    let windowModel: BrowserWindowModel
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        windowModel.agentPanelAnchor = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        windowModel.agentPanelAnchor = view
     }
 }

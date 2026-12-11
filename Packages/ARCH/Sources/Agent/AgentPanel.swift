@@ -31,6 +31,7 @@ public struct AgentSessionPanel: View {
     @State private var editedTitle: String?
     @FocusState private var isTitleFocused: Bool
     @State private var isMessageFocused = false
+    @Environment(\.agentFieldFocusRequest) private var focusRequest
 
     public init(service: AgentService, session: AgentSession, actions: AgentPanelActions, keepTabs: (() -> Void)? = nil, accessNamespace: Namespace.ID? = nil,
                 close: (() -> Void)? = nil) {
@@ -579,6 +580,12 @@ public struct AgentSessionPanel: View {
                     }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon)
                     .disabled(session.hasEnded)
                     .onAppear { isMessageFocused = !session.hasEnded }
+                    // Set again on the next pass, so that a field whose state still said focused takes the keyboard back as well.
+                    .onChange(of: focusRequest) { _, _ in
+                        guard !session.hasEnded else { return }
+                        isMessageFocused = false
+                        DispatchQueue.main.async { isMessageFocused = true }
+                    }
                     // A question card answered while it held the focus gives it back here once no card waits.
                     .onChange(of: pendingCards.isEmpty) {
                         if pendingCards.isEmpty, approvals.takeFocusHandoff(for: session.id), !session.hasEnded { isMessageFocused = true }
