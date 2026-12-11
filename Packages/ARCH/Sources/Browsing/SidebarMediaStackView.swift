@@ -121,6 +121,7 @@ private enum SidebarMediaControl: Hashable {
 private struct SidebarMediaCard: View {
     let item: NowPlaying.Item
     @ObservedObject var tab: Tab
+    @ObservedObject private var audio: TabAudio
     @ObservedObject private var privateAPIFlags = PrivateAPIFlags.shared
     let expanded: Bool
     var focusedControl: FocusState<SidebarMediaControl?>.Binding
@@ -128,6 +129,15 @@ private struct SidebarMediaCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spaceTheme) private var theme
     @State private var artwork: NSImage?
+
+    init(item: NowPlaying.Item, tab: Tab, expanded: Bool, focusedControl: FocusState<SidebarMediaControl?>.Binding, action: @escaping (SidebarMediaControl) -> Void) {
+        self.item = item
+        self.tab = tab
+        _audio = ObservedObject(wrappedValue: tab.audio)
+        self.expanded = expanded
+        self.focusedControl = focusedControl
+        self.action = action
+    }
 
     var body: some View {
         ZStack {
@@ -186,8 +196,8 @@ private struct SidebarMediaCard: View {
                     Spacer(minLength: 8)
                     control("forward.end.fill", label: localized("Next Track"), command: .next(item.id), enabled: item.canGoToNextTrack)
                     Spacer(minLength: 8)
-                    control(tab.isAudioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                            label: tab.isAudioMuted ? localized("Unmute Tab") : localized("Mute Tab"),
+                    control(audio.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                            label: audio.isMuted ? localized("Unmute Tab") : localized("Mute Tab"),
                             command: .mute(item.id), enabled: tab.canSetAudioMuted)
                 }
                 .padding(.horizontal, 10)

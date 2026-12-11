@@ -6,15 +6,24 @@ import SwiftUI
 /// Size the view to the row or tile's backing; the notes stay inside its rounded corners.
 struct TabPlaybackNotes: View {
     @ObservedObject var tab: Tab
+    @ObservedObject private var audio: TabAudio
     var isEnabled = true
     /// The icon center's distance from the leading edge; nil centers it, as in a favorite tile.
     var iconCenterX: CGFloat?
     let cornerRadius: CGFloat
+
+    init(tab: Tab, isEnabled: Bool = true, iconCenterX: CGFloat? = nil, cornerRadius: CGFloat) {
+        self.tab = tab
+        _audio = ObservedObject(wrappedValue: tab.audio)
+        self.isEnabled = isEnabled
+        self.iconCenterX = iconCenterX
+        self.cornerRadius = cornerRadius
+    }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if isEnabled && tab.isAudible && tab.webContents.audioSpectrum == nil && !reduceMotion {
+        if isEnabled && audio.isAudible && tab.webContents.audioSpectrum == nil && !reduceMotion {
             NoteEmitter(isDark: colorScheme == .dark, iconCenterX: iconCenterX, cornerRadius: cornerRadius)
                 // A new emitter restarts the notes in the new appearance's color.
                 .id(colorScheme)

@@ -66,16 +66,17 @@ import Foundation
     @Published public private(set) var canGoBack: Bool
     @Published public private(set) var canGoForward: Bool
     @Published public private(set) var favicon: NSImage?
-    /// Whether the page plays sound, for a speaker badge on its row.
-    @Published public private(set) var isAudible = false
+    /// The page's sound, which views that show it observe on their own (`TabAudio`), so that a tab's row is not redrawn each time a call's sound starts or stops.
+    public let audio = TabAudio()
+    /// Whether the page plays sound.
+    public var isAudible: Bool { audio.isAudible }
     /// Output muting belongs to this tab's engine page, without changing site media settings.
-    @Published public private(set) var isAudioMuted = false
+    public var isAudioMuted: Bool { audio.isMuted }
     public var canSetAudioMuted: Bool { webContents.canSetAudioMuted }
 
     public func setAudioMuted(_ muted: Bool) {
         guard webContents.setAudioMuted(muted) else { return }
-        isAudioMuted = webContents.isAudioMuted
-        isAudible = webContents.isAudible
+        audio.update(isAudible: webContents.isAudible, isMuted: webContents.isAudioMuted, holdsAudio: webContents.isCapturingMedia)
     }
 
     public func toggleAudioMuted() { setAudioMuted(!isAudioMuted) }
@@ -217,8 +218,7 @@ import Foundation
         self.canGoBack = webContents.canGoBack
         self.canGoForward = webContents.canGoForward
         self.favicon = webContents.favicon
-        self.isAudible = webContents.isAudible
-        self.isAudioMuted = webContents.isAudioMuted
+        audio.update(isAudible: webContents.isAudible, isMuted: webContents.isAudioMuted, holdsAudio: webContents.isCapturingMedia)
         webContents.uiDelegate = self
         webContents.navigationDelegate = self
         webContents.pageScriptDelegate = self
@@ -428,8 +428,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         didChangeFavicon?()
     }
     public func webContentsDidChangeAudibleState(_ webContents: any EngineWebContents) {
-        isAudible = webContents.isAudible
-        isAudioMuted = webContents.isAudioMuted
+        audio.update(isAudible: webContents.isAudible, isMuted: webContents.isAudioMuted, holdsAudio: webContents.isCapturingMedia)
     }
     public func webContentsDidClose(_ webContents: any EngineWebContents) { didClose?() }
     /// A page's request to be shown, such as an opener's `focus()` on its popup. An agent's tab never takes focus or switches the window's space, so it asks for nothing; picture in picture's way back to the tab, which comes the same way, then does nothing either, and the user reaches the tab through its folder.
@@ -583,8 +582,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         isLoading = replacement.isLoading
         canGoBack = replacement.canGoBack
         canGoForward = replacement.canGoForward
-        isAudible = replacement.isAudible
-        isAudioMuted = replacement.isAudioMuted
+        audio.update(isAudible: replacement.isAudible, isMuted: replacement.isAudioMuted, holdsAudio: replacement.isCapturingMedia)
         hasTypedInput = false
         answersBeforeUnloadWithStay = false
         hasCrashed = false

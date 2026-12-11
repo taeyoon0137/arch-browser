@@ -140,13 +140,20 @@ struct SidebarTabDragPreview: View, Animatable {
 private struct SidebarTabDragDetails: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
+    @ObservedObject private var audio: TabAudio
+
+    init(session: BrowserSession, tab: Tab) {
+        self.session = session
+        self.tab = tab
+        _audio = ObservedObject(wrappedValue: tab.audio)
+    }
     @ObservedObject private var commandKey = CommandKeyState.shared
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
         let isDimmed = !tab.isLoaded && tab.id != windowModel.selectedTabID
         HStack(spacing: 8) {
-            if tab.isAudible || tab.isAudioMuted { TabAudioBadge(isMuted: tab.isAudioMuted) }
+            if audio.showsSound { TabAudioBadge(isMuted: audio.isMuted) }
             Text(tab.shownTitle)
                 .font(.system(size: 14))
                 .lineLimit(1)

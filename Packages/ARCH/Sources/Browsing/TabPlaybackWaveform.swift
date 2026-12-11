@@ -6,7 +6,14 @@ import SwiftUI
 /// Draw over the backing and below the icon, title and controls. The bars take the sidebar's tertiary text color, which `SidebarAppearance` resolves for the sidebar's appearance and the private palette. Like the text, it contrasts with the Space's wash and with every backing it lies on, selected or not, while staying below the icon and title in weight.
 struct TabPlaybackWaveform: View {
     @ObservedObject var tab: Tab
+    @ObservedObject private var audio: TabAudio
     var isEnabled = true
+
+    init(tab: Tab, isEnabled: Bool = true) {
+        self.tab = tab
+        _audio = ObservedObject(wrappedValue: tab.audio)
+        self.isEnabled = isEnabled
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bands = Data()
 
@@ -28,7 +35,7 @@ struct TabPlaybackWaveform: View {
         // The AppKit view observes visibility and measurements; it draws no content.
         .background {
             PlaybackSpectrumObserver(feed: tab.webContents.audioSpectrum,
-                                     isEnabled: isEnabled && !tab.isAudioMuted && !reduceMotion) {
+                                     isEnabled: isEnabled && !audio.isMuted && !reduceMotion) {
                 bands = $0
             }
         }
