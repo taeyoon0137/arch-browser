@@ -221,6 +221,7 @@ public struct AgentComposer: View {
     private let permissionNote: String?
     let didStart: (AgentSession) -> Void
     @State private var isTaskFocused = false
+    @Environment(\.agentFieldFocusRequest) private var focusRequest
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let accessNamespace: Namespace.ID?
     @State private var suggestionsVisible = false
@@ -287,6 +288,11 @@ public struct AgentComposer: View {
             isTaskFocused = true
             // Revealed on the next pass, so the rows are drawn hidden first and their staggered entrance plays.
             DispatchQueue.main.async { suggestionsVisible = true }
+        }
+        // Set again on the next pass, so that a field whose state still said focused takes the keyboard back as well.
+        .onChange(of: focusRequest) { _, _ in
+            isTaskFocused = false
+            DispatchQueue.main.async { isTaskFocused = true }
         }
         .onChange(of: service.canChangeSettings) { _, _ in context.applyDefaults(from: service) }
         .task(id: settings.agentModelSources) {

@@ -1378,7 +1378,12 @@ import Terminal
                 case .find:
                     findPendingWindow?.setFindPending(false)
                     findPendingWindow = nil
-                    newAgentTask()
+                    // With the agent panel open, the double press takes the keyboard to it, or closes a panel that has it.
+                    if let window = session.activeWindow, window.agentPanel != nil {
+                        window.focusOrHideAgentPanel()
+                    } else {
+                        newAgentTask()
+                    }
                 case .number(let number):
                     let window = numberPressWindow ?? frontSidebarTarget()
                     numberPressWindow = nil

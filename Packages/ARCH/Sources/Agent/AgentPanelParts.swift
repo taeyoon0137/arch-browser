@@ -514,3 +514,15 @@ struct AgentRoundButton: View {
             .disabled(!isEnabled)
     }
 }
+
+/// A count the window raises to put the keyboard in the agent panel's field again, as Command-F pressed twice does while the panel is open but not focused: the task field of a new task, or the message field of a session that has not ended.
+public struct AgentFieldFocusRequestKey: EnvironmentKey {
+    public static let defaultValue = 0
+}
+
+extension EnvironmentValues {
+    public var agentFieldFocusRequest: Int {
+        get { self[AgentFieldFocusRequestKey.self] }
+        set { self[AgentFieldFocusRequestKey.self] = newValue }
+    }
+}
