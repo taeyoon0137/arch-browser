@@ -929,7 +929,7 @@ import Terminal
         let personaID: Persona.ID
     }
 
-    /// Lists Move to Space for the sidebar target's selected tab, as its row's context menu does (`MoveToSpaceMenu`): each Persona's spaces under the Persona's name while there are several, the tab's own space checked and disabled, New Space at the end of each Persona's part, and the spaces of a Persona that refuses the tab disabled with the reason as their tooltip. Without a tab that a menu moves, such as a favorite's, it holds one disabled item.
+    /// Lists Move to Space for the sidebar target's selected tab, as its row's context menu does (`MoveToSpaceMenu`): each Persona's spaces with their symbols under the Persona's name while there are several, the tab's own space checked and disabled, New Space with a plus below a separator at the end of each Persona's part, and the spaces of a Persona that refuses the tab disabled with the reason as their tooltip. Without a tab that a menu moves, such as a favorite's, it holds one disabled item.
     private func fillSpaceMoves(_ menu: NSMenu) {
         menu.removeAllItems()
         let tab = session?.activeWindow?.isPrivate == true ? nil : session?.lastMainWindow?.selectedTab
@@ -944,6 +944,7 @@ import Terminal
                 let item = NSMenuItem(title: space.name, action: #selector(moveTabToSpace(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = SpaceMove(tabID: tab.id, spaceID: space.id)
+                item.image = NSImage(systemSymbolName: space.symbol, accessibilityDescription: nil)
                 if space.id == currentSpaceID {
                     item.state = .on
                     item.isEnabled = false
@@ -953,7 +954,9 @@ import Terminal
                 }
                 menu.addItem(item)
             }
+            menu.addItem(.separator())
             let newSpace = NSMenuItem(title: localized("New Space"), action: #selector(moveTabToNewSpace(_:)), keyEquivalent: "")
+            newSpace.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
             newSpace.target = self
             newSpace.representedObject = NewSpaceMove(tabID: tab.id, personaID: section.personaID)
             newSpace.isEnabled = section.refusalHelp == nil

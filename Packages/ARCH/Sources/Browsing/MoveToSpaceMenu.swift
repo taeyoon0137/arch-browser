@@ -29,7 +29,7 @@ extension BrowserSession {
     }
 }
 
-/// Move to Space: each Persona's spaces, under the Persona's name while there are several (Persona rule 7), with the item's own space checked and disabled, and New Space at the end of each Persona's section, which makes a space there and moves the item into it. A Persona whose spaces refuse the item shows them disabled, with the reason as their help.
+/// Move to Space: each Persona's spaces with their symbols, under the Persona's name while there are several (Persona rule 7), with the item's own space checked and disabled, and New Space with a plus below a divider at the end of each Persona's section, which makes a space there and moves the item into it, so it does not read as one of the spaces. A Persona whose spaces refuse the item shows them disabled, with the reason as their help.
 struct MoveToSpaceMenu: View {
     let sections: [SpaceMoveSection]
     let currentSpaceID: UUID
@@ -53,12 +53,13 @@ struct MoveToSpaceMenu: View {
         ForEach(section.spaces) { space in
             if space.id == currentSpaceID {
                 // A checked item marks where the item is, as a menu marks its current choice.
-                Toggle(space.name, isOn: .constant(true)).disabled(true)
+                Toggle(isOn: .constant(true)) { Label(space.name, systemImage: space.symbol) }.disabled(true)
             } else {
-                RefusableItem(title: space.name, help: section.refusalHelp) { move(space.id) }
+                RefusableItem(title: space.name, systemImage: space.symbol, help: section.refusalHelp) { move(space.id) }
             }
         }
-        RefusableItem(title: localized("New Space"), help: section.refusalHelp) { moveToNewSpace(section.personaID) }
+        Divider()
+        RefusableItem(title: localized("New Space"), systemImage: "plus", help: section.refusalHelp) { moveToNewSpace(section.personaID) }
     }
 }
 
@@ -88,14 +89,15 @@ extension BrowserSession {
 /// A menu item that `help`, when given, disables and explains.
 private struct RefusableItem: View {
     let title: String
+    let systemImage: String
     let help: String?
     let action: () -> Void
 
     var body: some View {
         if let help {
-            Button(title, action: action).disabled(true).help(help)
+            Button(title, systemImage: systemImage, action: action).disabled(true).help(help)
         } else {
-            Button(title, action: action)
+            Button(title, systemImage: systemImage, action: action)
         }
     }
 }
