@@ -3,6 +3,7 @@ import AppKit
 import Combine
 import Agent
 import ARCHEngine
+import Extensions
 import Foundation
 import Testing
 @testable import Browsing
@@ -210,7 +211,7 @@ import Testing
         let space = try #require(session.spaces.first)
         let info = try #require(host.openAgentTab(at: URL(string: "https://example.org/form")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
         let agentPage = try #require(session.tabs.first { $0.id == info.id }?.webContents as? PageDouble)
-        #expect(agentPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck])
+        #expect(agentPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck, WebStore.pageScript])
         #expect(host.trustedInput(of: info.id) == nil)
         agentPage.input = InputDouble()
         agentPage.zoomFactor = 1.5
@@ -219,10 +220,10 @@ import Testing
         let userTab = session.openTab(url: URL(string: "https://example.org/mine"), in: space.id, select: false)
         let userPage = try #require(userTab.webContents as? PageDouble)
         userPage.input = InputDouble()
-        #expect(userPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck] && host.trustedInput(of: userTab.id)?.input === userPage.input)
+        #expect(userPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck, WebStore.pageScript] && host.trustedInput(of: userTab.id)?.input === userPage.input)
         session.keepTabs(ofFolder: try #require(session.tabs.first { $0.id == info.id }?.folderID))
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
-        #expect(agentPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck] && host.trustedInput(of: info.id)?.input === agentPage.input)
+        #expect(agentPage.pageScripts == [TabUnloading.inputScript, AgentPageScripts.targetCheck, WebStore.pageScript] && host.trustedInput(of: info.id)?.input === agentPage.input)
     }
 
     /// P7 through the session: an agent tab's chooser queues no panel among the tab's prompts. It reaches the agents' service first through `BrowserAgentHost`, naming who asks as Arch's panel does. The page gets no file on the service's denial, a new document, quitting, an engine change, or the tab's close. It also gets no file in a session without the service's callback. The user's own tab still queues Arch's panel.

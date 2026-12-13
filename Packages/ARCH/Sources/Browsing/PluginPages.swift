@@ -92,6 +92,12 @@ final class PluginPages {
                     Task { reply(await plugins.receive(message, from: pluginTab)) }
                 }
             }
+            tab.installFromWebStore = { [weak session, weak tab] id in
+                MainActor.assumeIsolated {
+                    guard let session, let tab else { return }
+                    session.webExtensionHost.installFromWebStore(id, persona: tab.personaID, tab: tab.webContents)
+                }
+            }
             tab.addPluginMenuItems = { [weak self, weak tab] element, menu in
                 MainActor.assumeIsolated {
                     if let tab { self?.addMenuItems(for: element, in: tab, to: menu) }
