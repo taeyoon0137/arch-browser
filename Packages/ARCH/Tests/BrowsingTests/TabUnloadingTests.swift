@@ -3,6 +3,7 @@ import Agent
 import AppKit
 import ARCHEngine
 import ARCHTestSupport
+import Extensions
 import Foundation
 import Testing
 @testable import Browsing
@@ -335,10 +336,10 @@ import Testing
         #expect(script.world == "arch.unloading")
         #expect(script.injectionTime == .documentStart && !script.mainFrameOnly)
         let plugin = EnginePageScript(world: "ARCHPlugin.sample", source: "() => {}", injectionTime: .documentEnd, mainFrameOnly: true)
-        #expect(TabUnloading.pageScripts(withPluginScripts: [plugin]) == [script, AgentPageScripts.targetCheck, plugin])
-        #expect(TabUnloading.pageScripts(withPluginScripts: []) == [script, AgentPageScripts.targetCheck])
+        #expect(TabUnloading.pageScripts(withPluginScripts: [plugin]) == [script, AgentPageScripts.targetCheck, WebStore.pageScript, plugin])
+        #expect(TabUnloading.pageScripts(withPluginScripts: []) == [script, AgentPageScripts.targetCheck, WebStore.pageScript])
         // Agent tabs use the same dormant check as user tabs.
-        #expect(TabUnloading.pageScripts(withPluginScripts: [plugin], inAgentTab: true) == [script, AgentPageScripts.targetCheck, plugin])
+        #expect(TabUnloading.pageScripts(withPluginScripts: [plugin], inAgentTab: true) == [script, AgentPageScripts.targetCheck, WebStore.pageScript, plugin])
     }
 
     @Test func theInputScriptsMessagesReadAsEvents() {

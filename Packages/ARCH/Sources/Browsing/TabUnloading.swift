@@ -4,6 +4,7 @@
 import Agent
 import AppKit
 import ARCHEngine
+import Extensions
 import Foundation
 
 /// What closing a tab does, decided for every path that closes one (bookmark rule 4). Every close goes through `BrowserSession.closeTab(_:reason:)` or asks the page first through `requestCloseTab(_:)`, apart from `closeAgentTab(_:reason:)`, which forgets an agent's own tab, as `forget` does, and posts the `agent` reason; only Delete Tab chooses `close(remember: true)` itself.
@@ -142,9 +143,9 @@ public enum TabUnloading {
     }
     """, injectionTime: .documentStart, mainFrameOnly: false)
 
-    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too.
+    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too, and the store page script, which renames the Web Store's install button on its pages (`WebStore.pageScript`).
     static func pageScripts(withPluginScripts scripts: [EnginePageScript], inAgentTab: Bool = false) -> [EnginePageScript] {
-        [inputScript, AgentPageScripts.targetCheck] + scripts
+        [inputScript, AgentPageScripts.targetCheck, WebStore.pageScript] + scripts
     }
 
     /// What `inputScript` reports.

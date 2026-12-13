@@ -5,6 +5,7 @@ import AppKit
 import ARCHEngine
 import Combine
 import Events
+import Extensions
 import Foundation
 
 /// A tab's engine contents, sidebar state, page prompts, and navigation reports.
@@ -161,6 +162,8 @@ import Foundation
     var askAboutSelection: ((String, URL) -> Void)?
     /// The session's plugins set this callback to pass a value one of the page's scripts sent to the plugin it belongs to, with the reply. Without it, the script's promise settles with nothing.
     var receivePageScriptMessage: ((EnginePageScriptMessage, @escaping (String?) -> Void) -> Void)?
+    /// Starts Arch's store install for an extension identifier, which the session sets: the install button of a store page in a WebKit tab asks for it (`WebStore.pageScript`).
+    var installFromWebStore: ((String) -> Void)?
     /// The session's plugins set this callback to add their items for what the user clicked on to the end of the page's context menu.
     var addPluginMenuItems: ((EngineContextMenuElement, NSMenu) -> Void)?
     /// The session sets this callback to show a web link the user clicked with Shift in the preview panel instead of opening it.
@@ -1223,10 +1226,18 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 // MARK: Page scripts
 
 extension Tab: @preconcurrency EnginePageScriptDelegate {
-    /// `TabUnloading.inputScript`'s reports set `hasTypedInput`, and the main frame's change reports for agents' watches go to `agentPageChanges`; every other world's values go to the plugins.
+    /// `TabUnloading.inputScript`'s reports set `hasTypedInput`, a store page's install button in a WebKit tab starts Arch's store install, and the main frame's change reports for agents' watches go to `agentPageChanges`; every other world's values go to the plugins.
     public func webContents(_ webContents: any EngineWebContents, didReceive message: EnginePageScriptMessage, reply: @escaping (String?) -> Void) {
         if message.world == TabUnloading.inputWorld {
             if webContents === self.webContents, let event = TabUnloading.InputEvent(message) { hasTypedInput = event == .typed }
+            return reply(nil)
+        }
+        if message.world == WebStore.pageWorld {
+            // The identifier comes from the tab's own address, never from the page; Chromium's button reaches the runtime through its install prompt instead.
+            if webContents === self.webContents, message.isMainFrame, webContents.engineKind == .webKit, message.json == "\"\(WebStore.installMessage)\"",
+               let id = url.flatMap(WebStore.extensionID(in:)) {
+                installFromWebStore?(id)
+            }
             return reply(nil)
         }
         if message.world == AgentPageScripts.changesWorld {

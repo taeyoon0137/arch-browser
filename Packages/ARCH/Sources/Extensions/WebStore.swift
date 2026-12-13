@@ -1,4 +1,6 @@
 // The Web Store's addresses, which no other file names (`docs/web-store.md`): Google's public update endpoint, which Arch asks for an extension's current package, and the hosts of the store's extension pages, whose addresses name the extension to install, as does a pasted identifier.
+// The store's install button names another browser product, which `pageScript` renames here as well.
+import ARCHEngine
 import Foundation
 
 /// Recognizes extension identifiers in supported Web Store pages.
@@ -44,6 +46,85 @@ public enum WebStore {
         if let id = identifier(text) { return id }
         guard let url = URL(string: text.contains("://") ? text : "https://" + text) else { return nil }
         return extensionID(in: url, pageHosts: pageHosts)
+    }
+
+    // MARK: Store pages
+
+    /// The world of `pageScript`, apart from every plugin's (`ARCHPlugin.<id>`).
+    public static let pageWorld = "arch.webStore"
+    /// What `pageScript` sends when the user clicks the install button in a WebKit tab.
+    public static let installMessage = "install"
+
+    /// Runs in the main frame of every page and acts only on the store's pages (`pageHosts`). The store names its own browser product on its install button, in the page's language, as "Add to …" or "Remove from …"; the script puts Arch's name in its place.
+    /// It renames only buttons in the section that holds the page's title (`main h1`), so the store's other buttons that name that product, such as its download offer, keep their text. It renames again whenever the store's page rewrites the button.
+    /// It also hides the store's offers to switch to that product, on both engines: the notice above the item's section (a sibling before it whose text names the product), and the Google bar's callout (`#gb`, the frame named `callout`).
+    /// WebKit lacks the store's install interface, so the store shows the button disabled there. Where the browser has no `navigator.userAgentData`, as WebKit, the script enables it, and a click the user makes sends `installMessage` instead of reaching the store, which the tab answers with Arch's store install. Chromium keeps the store's own button, whose install prompt reaches Arch's runtime (`docs/web-store.md`, Chromium's store button).
+    public static let pageScript = EnginePageScript(world: pageWorld, source: """
+    (channel) => {
+      const hosts = \(jsonArray(pageHosts));
+      if (!hosts.includes(location.hostname.toLowerCase())) return;
+      const product = /\\b\(storeProduct)\\b/;
+      const products = /\\b\(storeProduct)\\b/g;
+      const enables = !("userAgentData" in navigator);
+      const renamed = new WeakSet();
+      const installButtons = () => {
+        const header = document.querySelector("main h1")?.closest("section");
+        if (!header) return [];
+        return [...header.querySelectorAll("button")].filter((button) => renamed.has(button) || product.test(button.textContent));
+      };
+      const rename = (button) => {
+        renamed.add(button);
+        const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (product.test(node.data)) node.data = node.data.replace(products, "Arch");
+        }
+        for (const name of ["aria-label", "title"]) {
+          const value = button.getAttribute(name);
+          if (value && product.test(value)) button.setAttribute(name, value.replace(products, "Arch"));
+        }
+        if (enables && (button.disabled || button.getAttribute("aria-disabled") === "true")) {
+          button.disabled = false;
+          button.removeAttribute("aria-disabled");
+        }
+      };
+      const hide = (element) => element.style.setProperty("display", "none", "important");
+      const offers = () => {
+        const header = document.querySelector("main h1")?.closest("section");
+        const before = [];
+        for (let sibling = header?.previousElementSibling; sibling; sibling = sibling.previousElementSibling) before.push(sibling);
+        return before.filter((element) => product.test(element.textContent));
+      };
+      const style = document.createElement("style");
+      style.textContent = "#gb div:has(> iframe[name=callout]) { display: none !important; }";
+      (document.head ?? document.documentElement).append(style);
+      let pending = false;
+      const update = () => {
+        pending = false;
+        installButtons().forEach(rename);
+        offers().forEach(hide);
+      };
+      new MutationObserver(() => {
+        if (pending) return;
+        pending = true;
+        queueMicrotask(update);
+      }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled", "aria-disabled"] });
+      update();
+      if (!enables) return;
+      addEventListener("click", (event) => {
+        const button = event.target instanceof Element ? event.target.closest("button") : null;
+        if (!event.isTrusted || !button || !installButtons().includes(button)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        channel.send("\(installMessage)");
+      }, true);
+    }
+    """, injectionTime: .documentEnd, mainFrameOnly: true)
+
+    /// The browser product that the store's install button names.
+    static let storeProduct = "Chrome"
+
+    private static func jsonArray(_ strings: [String]) -> String {
+        "[" + strings.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     }
 
     /// `text` in lowercase when it is an extension identifier: 32 letters from `a` to `p` in any case (`docs/plugins.md`, Identifier); otherwise nil.
