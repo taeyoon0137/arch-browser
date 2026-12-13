@@ -1,5 +1,5 @@
-// Settings ▸ AI ▸ Providers lists connected providers and includes the Claude Code and Codex presets.
-// Its sheet adds or edits an HTTP provider's format, base URL, key, headers, models, and limits.
+// Settings ▸ AI ▸ Providers lists connected providers and offers the Claude Code and Codex presets first, with an HTTP API or a command-line tool under Other Provider….
+// Its sheet adds or edits an HTTP provider's name, address, key, and models, with its format, headers, and limits under Advanced.
 // This file also holds parts shared with the command-line tool editor.
 import AI
 import Controls
@@ -7,49 +7,81 @@ import LocalAuthentication
 import Browsing
 import SwiftUI
 
-/// Settings ▸ AI ▸ Providers: the connected providers, each with Edit…, and the Add Provider menu.
+/// Settings ▸ AI ▸ Providers: the intro, the connected providers, each with Edit…, then the subscription presets and the Other Provider… menu. Without a provider, the presets follow the intro directly.
 struct AIProvidersPage: View {
     @ObservedObject var service: AIService
     @ObservedObject var settings: AISettingsStore
     @State private var editing: AIProviderSheet?
 
     var body: some View {
-        Section {
+        Group {
             if settings.providers.isEmpty {
-                Text("No providers yet", bundle: .module).foregroundStyle(.secondary)
-            }
-            ForEach(settings.providers) { provider in
-                LabeledContent {
-                    Button(localized("Edit\u{2026}")) { editing = AIProviderSheet(provider) }
-                } label: {
-                    Text(provider.name)
-                    Text(Self.detail(of: provider))
+                Section {
+                    addRows
+                } header: {
+                    intro
+                } footer: {
+                    formFootnote(localized("Keys stay in your Keychain."))
+                }
+            } else {
+                Section {
+                    ForEach(settings.providers) { provider in
+                        LabeledContent {
+                            Button(localized("Edit\u{2026}")) { editing = AIProviderSheet(provider) }
+                        } label: {
+                            Text(provider.name)
+                            Text(Self.detail(of: provider))
+                        }
+                    }
+                } header: {
+                    intro
+                }
+                Section {
+                    addRows
+                } header: {
+                    Text("Add a Provider", bundle: .module)
+                } footer: {
+                    formFootnote(localized("Keys stay in your Keychain."))
                 }
             }
-            HStack {
-                Spacer()
-                if let openTerminal = PreferencesWindowController.openTerminal {
-                    Button(localized("Open Terminal"), action: openTerminal)
-                }
-                Menu(localized("Add Provider")) {
-                    Button(localized("HTTP API\u{2026}")) { editing = .http(AIProviderDraft()) }
-                    Button(localized("Command-Line Tool\u{2026}")) { editing = .commandLine(AICommandLineDraft()) }
-                    Divider()
-                    Button(localized("Claude Code (Claude Subscription)\u{2026}")) { addPreset(.claudeCode) }
-                    Button(localized("Codex (ChatGPT Subscription)\u{2026}")) { addPreset(.codex) }
-                }
-                .fixedSize()
+        }
+        .sheet(item: $editing) { sheet in
+            switch sheet {
+            case .http(let draft): AIProviderEditor(draft: draft, service: service, settings: settings)
+            case .commandLine(let draft): AICommandLineEditor(draft: draft, service: service, settings: settings)
             }
-            .sheet(item: $editing) { sheet in
-                switch sheet {
-                case .http(let draft): AIProviderEditor(draft: draft, service: service, settings: settings)
-                case .commandLine(let draft): AICommandLineEditor(draft: draft, service: service, settings: settings)
-                }
+        }
+    }
+
+    private var intro: some View {
+        SettingsIntro(symbol: "sparkles", title: localized("Connect a model"), message: localized("Use a subscription you already have, or an API key."))
+    }
+
+    /// The subscription presets as rows of their own, then Open Terminal and the menu for an HTTP API or another command-line tool. Nothing is sent until a feature makes a request.
+    @ViewBuilder private var addRows: some View {
+        presetRow(.claudeCode, detail: localized("Use your Claude subscription"))
+        presetRow(.codex, detail: localized("Use your ChatGPT subscription"))
+        HStack {
+            if let openTerminal = PreferencesWindowController.openTerminal {
+                Button(localized("Open Terminal"), action: openTerminal)
+                    .help(localized("Install a command-line tool and sign in to it"))
             }
-        } header: {
-            Text("Providers", bundle: .module)
-        } footer: {
-            formFootnote(localized("Connect a service you subscribe to with its API key, a model server on this Mac, or a command-line tool you install and sign in to in the terminal. Keys stay in the Keychain and go only to their provider. Nothing is sent until a feature makes a request."))
+            Spacer()
+            Menu(localized("Other Provider\u{2026}")) {
+                Button(localized("HTTP API\u{2026}")) { editing = .http(AIProviderDraft()) }
+                Button(localized("Command-Line Tool\u{2026}")) { editing = .commandLine(AICommandLineDraft()) }
+            }
+            .fixedSize()
+        }
+    }
+
+    private func presetRow(_ kind: AIAgentKind, detail: String) -> some View {
+        LabeledContent {
+            Button(localized("Connect\u{2026}")) { addPreset(kind) }
+                .buttonStyle(.arch(.prominent, size: .small))
+        } label: {
+            Text(kind.title)
+            Text(detail)
         }
     }
 
@@ -58,17 +90,18 @@ struct AIProvidersPage: View {
         Task { editing = .commandLine(await AICommandLineDraft.preset(kind)) }
     }
 
+    /// What the provider's row says under its name: how it connects, in plain words, and how many models it has. The sign-in itself is read only in the editor, by the tool's status command.
     private static func detail(of provider: AIProviderConfiguration) -> String {
         let models = provider.models.count == 1 ? localized("1 model") : localized("\(provider.models.count) models")
         switch provider.kind {
         case .http(let http):
-            let key = http.hasKey ? localized("key saved") : localized("no key")
-            return [http.format.title, http.baseURL.host ?? http.baseURL.absoluteString, key, models].joined(separator: " \u{00B7} ")
+            let key = http.hasKey ? localized("API key saved") : (http.baseURL.host ?? http.baseURL.absoluteString)
+            return [key, models].joined(separator: " \u{00B7} ")
         case .commandLine(let tool) where tool.agent != nil:
-            return [localized("\(tool.agent?.title ?? "") on your subscription"), tool.executable.lastPathComponent, localized("agent sessions"), models].joined(separator: " \u{00B7} ")
+            return [localized("Uses your subscription"), models].joined(separator: " \u{00B7} ")
         case .commandLine(let tool):
             let data = tool.runsWithoutTools ? localized("may get page data") : localized("text only")
-            return [localized("Command-line tool"), tool.executable.lastPathComponent, data, models].joined(separator: " \u{00B7} ")
+            return [localized("Command-line tool"), data, models].joined(separator: " \u{00B7} ")
         }
     }
 }
@@ -182,22 +215,29 @@ private struct AIProviderEditor: View {
             Form {
                 Section {
                     TextField(localized("Name"), text: $draft.name)
-                    Picker(localized("Format"), selection: $draft.format) {
-                        ForEach(AIWireFormat.allCases, id: \.self) { Text($0.title) }
-                    }
-                    TextField(localized("Base URL"), text: $draft.baseURL, prompt: Text(verbatim: "https://api.example.com/v1"))
+                    TextField(localized("Address"), text: $draft.baseURL, prompt: Text(verbatim: "https://api.example.com/v1"))
                     if !draft.baseURL.isEmpty, draft.validBaseURL == nil {
                         Text("Use an https address, or http for a server on this Mac.", bundle: .module).font(.callout).foregroundStyle(.red)
                     }
-                } footer: {
-                    formFootnote(draft.format == .chatCompletions
-                                 ? localized("Requests go to the base URL followed by /chat/completions, with the key as a bearer token.")
-                                 : localized("Requests go to the base URL followed by /messages, with the key in an x-api-key header. Add the version header the server requires under Headers."))
+                    // How requests are built shows in the picker's help tag rather than under the section.
+                    Picker(localized("Compatible with"), selection: $draft.format) {
+                        ForEach(AIWireFormat.allCases, id: \.self) { Text($0.title) }
+                    }
+                    .help(draft.format == .chatCompletions
+                          ? localized("Requests go to the address followed by /chat/completions, with the key as a bearer token.")
+                          : localized("Requests go to the address followed by /messages, with the key in an x-api-key header. Add the version header the server requires under Advanced."))
+                    if draft.format != .chatCompletions {
+                        Text("Add the version header your server needs under Advanced.", bundle: .module)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 keySection
-                headersSection
                 modelsSection
-                AIProviderLimitsSection(limits: $draft.limits)
+                AdvancedSection {
+                    headersRows
+                    AIProviderLimitsRows(limits: $draft.limits)
+                }
             }
             .formStyle(.grouped)
             Divider()
@@ -229,24 +269,21 @@ private struct AIProviderEditor: View {
                 }
             } else {
                 SecureField(localized("Key"), text: $draft.newKey, prompt: Text(draft.hasKey ? localized("New API key") : localized("API key")))
+                    .help(localized("The key is entered once and never shown again."))
             }
         } header: {
             Text("API Key", bundle: .module)
         } footer: {
-            formFootnote(localized("A server on this Mac may need no key. The key is entered once and never shown again."))
+            formFootnote(localized("A server on this Mac may need no key."))
         }
     }
 
     // MARK: Headers
 
-    @ViewBuilder private var headersSection: some View {
-        Section {
-            AINameValueRows(rows: $draft.headers, addTitle: localized("Add Header"), removeTitle: localized("Remove Header"))
-        } header: {
-            Text("Headers", bundle: .module)
-        } footer: {
-            formFootnote(localized("Headers are saved in ai.json, so they must not hold secrets. The key goes under API Key."))
-        }
+    /// Under Advanced, a heading, the rows, and a line on where headers are kept.
+    @ViewBuilder private var headersRows: some View {
+        AISettingsHeading(title: localized("Headers"), note: localized("Headers aren\u{2019}t kept in the Keychain, so put no secrets here; the key goes under API Key."))
+        AINameValueRows(rows: $draft.headers, addTitle: localized("Add Header"), removeTitle: localized("Remove Header"))
     }
 
     // MARK: Models
@@ -256,7 +293,7 @@ private struct AIProviderEditor: View {
             AIModelList(models: $draft.models, defaultCapabilities: draft.format.capabilities) {
                 Button(localized("Refresh")) { Task { await refreshModels() } }
                     .disabled(isRefreshing || draft.configuration == nil)
-                    .help(localized("Add the models the provider lists"))
+                    .help(localized("Add the models the provider lists. This is the only request Settings sends on its own."))
             }
             // The button keeps its width while it runs, so the field beside it stays still.
             if isRefreshing {
@@ -267,7 +304,7 @@ private struct AIProviderEditor: View {
         } header: {
             Text("Models", bundle: .module)
         } footer: {
-            formFootnote(localized("Refresh asks the provider for its models; it is the only request Settings sends on its own."))
+            formFootnote(localized("Refresh asks the provider which models it offers."))
         }
     }
 
@@ -446,15 +483,30 @@ func rowBinding<Row: Identifiable>(_ rows: Binding<[Row]>, id: Row.ID, field: Wr
         })
 }
 
-/// A provider's concurrent request and per-minute limits, in the HTTP API sheet and the command-line editor.
-struct AIProviderLimitsSection: View {
+/// A bold row that starts a group of rows inside an Advanced section, with an optional line under it.
+struct AISettingsHeading: View {
+    let title: String
+    var note: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline)
+            if let note {
+                Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// A provider's concurrent request and per-minute limits, under Advanced in the HTTP API sheet and the command-line editor.
+struct AIProviderLimitsRows: View {
     @Binding var limits: AIProviderLimits
 
     var body: some View {
-        Section(localized("Limits")) {
-            Stepper(localized("Concurrent requests: \(limits.concurrentRequests)"), value: $limits.concurrentRequests, in: 1...16)
-            TextField(localized("Requests per minute"), value: $limits.requestsPerMinute, format: .number, prompt: Text("No limit", bundle: .module))
-        }
+        AISettingsHeading(title: localized("Limits"))
+        Stepper(localized("Concurrent requests: \(limits.concurrentRequests)"), value: $limits.concurrentRequests, in: 1...16)
+        TextField(localized("Requests per minute"), value: $limits.requestsPerMinute, format: .number, prompt: Text("No limit", bundle: .module))
     }
 }
 

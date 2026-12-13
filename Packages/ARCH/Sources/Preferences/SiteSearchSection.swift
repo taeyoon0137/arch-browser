@@ -2,7 +2,7 @@
 import Browsing
 import SwiftUI
 
-/// Lists the shortcuts by name, address, and keyword. Many shortcuts scroll within the section instead of making the window taller.
+/// Lists the shortcuts by name, site, and keyword. Many shortcuts scroll within the section instead of making the window taller.
 struct SiteSearchSection: View {
     /// The session's shortcuts.
     @ObservedObject var store: SiteSearchStore
@@ -25,7 +25,7 @@ struct SiteSearchSection: View {
                         }
                     } label: {
                         Text(shortcut.name)
-                        Text(shortcut.template)
+                        Text(Self.site(of: shortcut.template))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -34,6 +34,8 @@ struct SiteSearchSection: View {
                     Spacer()
                     Button(localized("Add Shortcut\u{2026}")) { editing = SiteSearchShortcut(keyword: "", name: "", template: "") }
                 }
+            } header: {
+                SettingsIntro(symbol: "magnifyingglass", title: localized("Site Search"), message: localized("Search a site straight from the command palette."))
             } footer: {
                 formFootnote(localized("Type a keyword and a space in the command palette to search its site."))
             }
@@ -44,6 +46,12 @@ struct SiteSearchSection: View {
         .sheet(item: $editing) { shortcut in
             SiteSearchEditor(store: store, shortcut: shortcut, isNew: !store.shortcuts.contains { $0.id == shortcut.id })
         }
+    }
+
+    /// The site a shortcut searches, as its host without www., or the address as typed when it has no host.
+    static func site(of template: String) -> String {
+        guard let host = URL(string: template.replacingOccurrences(of: "%s", with: "q"))?.host(), !host.isEmpty else { return template }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }
 
@@ -78,7 +86,7 @@ private struct SiteSearchEditor: View {
                     TextField(localized("Address"), text: $shortcut.template, prompt: Text(verbatim: "https://example.com/search?q=%s"))
                 } footer: {
                     // The footnote's text is verbatim, so `%s` stays as typed.
-                    formFootnote(localized("Put \("%s") in the address where the search text goes."))
+                    formFootnote(localized("In the address, write \("%s") where your search words go."))
                 }
             }
             .formStyle(.grouped)

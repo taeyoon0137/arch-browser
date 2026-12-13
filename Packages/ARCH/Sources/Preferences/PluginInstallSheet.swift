@@ -185,6 +185,8 @@ private struct PluginReviewView: View {
     @State private var siteAccess: SiteAccess
     /// Why the last install failed.
     @State private var failure: String?
+    /// Whether Details shows the full list of what the package asks for and its files, open at first only for a plugin that AI wrote.
+    @State private var showsDetails: Bool
 
     /// How the package installs: as the plugin's version for an engine, or as an update or a plugin of its own.
     private enum Choice: Hashable {
@@ -207,6 +209,7 @@ private struct PluginReviewView: View {
         _updateTarget = State(initialValue: review.package.updates)
         _sites = State(initialValue: Self.offeredSites(review: review, choice: choice, target: review.package.updates, in: plugins))
         _siteAccess = State(initialValue: Self.offeredGrant(review: review, choice: choice, target: review.package.updates, in: plugins).siteAccess)
+        if case .generated = review.package.origin { _showsDetails = State(initialValue: true) } else { _showsDetails = State(initialValue: false) }
     }
 
     private var package: PluginPackage { review.package }
@@ -248,22 +251,29 @@ private struct PluginReviewView: View {
         let manifest = package.manifest
         // The form runs edge to edge, so its sections line up with the header and the buttons, as in the AI and Site Search editors.
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                Text("Version \(manifest.version) \(origin). \(manifest.summary)", bundle: .module)
-                    .foregroundStyle(.secondary)
-                if let personaSentence {
-                    Text(personaSentence)
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                // As the onboarding window does: the plugin's icon, its name in large bold type, what it does in one plain sentence, and where it comes from in small type.
+                HStack(alignment: .center, spacing: 14) {
+                    PackageIcon(package: package)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: 20, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(metaLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if let note = package.kind.note {
-                    Text(note)
+                if !manifest.summary.isEmpty {
+                    Text(manifest.summary)
                         .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(plugins.engineNotes(of: package), id: \.self) { note in
-                    Text(note)
-                        .foregroundStyle(.secondary)
+                // Where it runs is worth a line only when it does not run on every engine's tabs.
+                ForEach(engineNotes, id: \.self) { note in
+                    WarningLabel(text: note)
                 }
                 if let match, let engine = choiceEngine ?? package.joinableEngines.first {
                     Text("This may be the package for \(engine.displayName) of \u{201C}\(name(of: match))\u{201D}, which runs on \(EngineKind.tabsList(match.engines)) tabs. Arch can show the two as one plugin.", bundle: .module)
@@ -326,6 +336,23 @@ private struct PluginReviewView: View {
                         }
                     }
                 }
+                Section(localized("It Can")) {
+                    ForEach(abilities, id: \.text) { ability in
+                        Label {
+                            RequestRow(text: ability.text, isNew: ability.isNew)
+                        } icon: {
+                            Image(systemName: ability.symbol)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                // A new plugin goes to other Personas, and a package for one engine to those whose copy of the plugin it can join; an update stays in this one.
+                if let reach, !reach.candidates.isEmpty {
+                    AlsoInstallSection(others: reach, manifestIDs: joined == nil ? [manifest.id.rawValue] : [], joinsPlugin: joined != nil, selection: $alsoIn)
+                }
+                // Everything else stays folded: each site with its switch, the extension's API names, and the package's files. A plugin that AI wrote shows them open, since its code is what the user reviews.
+                Section {
+                    DisclosureGroup(localized("Details"), isExpanded: $showsDetails) {
                 Section(localized("Access")) {
                     let permissions = PluginPermission.allCases.filter(manifest.permissions.contains)
                     if permissions.isEmpty && manifest.sites.isEmpty && manifest.extensionPermissions.isEmpty {
@@ -356,10 +383,6 @@ private struct PluginReviewView: View {
                         }
                     }
                 }
-                // A new plugin goes to other Personas, and a package for one engine to those whose copy of the plugin it can join; an update stays in this one.
-                if let reach, !reach.candidates.isEmpty {
-                    AlsoInstallSection(others: reach, manifestIDs: joined == nil ? [manifest.id.rawValue] : [], joinsPlugin: joined != nil, selection: $alsoIn)
-                }
                 Section(localized("Files")) {
                     ForEach(package.files, id: \.self) { path in
                         if composition == nil {
@@ -373,6 +396,8 @@ private struct PluginReviewView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
+                    }
+                }
                     }
                 }
             }
@@ -403,8 +428,8 @@ private struct PluginReviewView: View {
                         Button(localized("Update")) { install(isEnabled: target.isEnabled) }
                             .keyboardShortcut(.defaultAction)
                     } else {
-                        Button(localized("Install")) { install(isEnabled: false) }
-                        Button(localized("Install and Enable")) { install(isEnabled: true) }
+                        // A new plugin installs turned on: the user installs it to use it, and Settings ▸ Plugins turns it off.
+                        Button(localized("Install")) { install(isEnabled: true) }
                             .keyboardShortcut(.defaultAction)
                     }
                 }
@@ -428,7 +453,50 @@ private struct PluginReviewView: View {
             guard let engine = target.pairEngine else { return localized("Update \u{201C}\(name)\u{201D}?") }
             return localized("Update the Package for \(engine.displayName) of \u{201C}\(self.name(of: target))\u{201D}?")
         }
-        return localized("Install \u{201C}\(name)\u{201D}?")
+        return name
+    }
+
+    /// The version and where the package comes from, as one short line under the name, with the Persona it installs in while there are several.
+    private var metaLine: String {
+        let line = localized("Version \(package.manifest.version) \u{00B7} \(origin.prefix(1).uppercased() + origin.dropFirst())")
+        guard let personaSentence else { return line }
+        return line + "\n" + personaSentence
+    }
+
+    /// Where the package runs, only when some engine cannot run it: which engines run it and why the others cannot.
+    private var engineNotes: [String] {
+        let checks = package.engineChecks
+        guard package.kind == .webExtension, !EngineKind.allCases.allSatisfy({ checks[$0] == .runs }) else { return [] }
+        return plugins.engineNotes(of: package)
+    }
+
+    /// What the plugin can do, in a few plain lines: its sites in one sentence, then each permission it asks for, then AI. Extension API names and each site's switch stay in Details.
+    private var abilities: [Ability] {
+        let manifest = package.manifest
+        var lines: [Ability] = []
+        let granted = manifest.sites.filter(sites.contains)
+        if let brief = MatchPattern.briefAccessSummary(of: granted) {
+            lines.append(Ability(symbol: "globe", text: brief, isNew: target.map { installed in granted.contains { !installed.manifest.sites.contains($0) } } ?? false))
+        }
+        for permission in PluginPermission.allCases where manifest.permissions.contains(permission) {
+            let text = permission == .network ? localized("Send requests to \(manifest.network.map(\.description).joined(separator: ", "))") : permission.browserSummary
+            let isNew = target.map { !$0.manifest.permissions.contains(permission) || (permission == .network && $0.manifest.network != manifest.network) } ?? false
+            lines.append(Ability(symbol: permission.reviewSymbol, text: text, isNew: isNew))
+        }
+        if let summary = manifest.aiDataSummary {
+            lines.append(Ability(symbol: "sparkles", text: summary, isNew: target.map { !manifest.aiDataKinds.isSubset(of: $0.manifest.aiDataKinds) } ?? false))
+        }
+        if lines.isEmpty {
+            lines.append(Ability(symbol: "checkmark.circle", text: localized("Nothing beyond its own pages"), isNew: false))
+        }
+        return lines
+    }
+
+    /// One line of what the plugin can do.
+    private struct Ability {
+        let symbol: String
+        let text: String
+        let isNew: Bool
     }
 
     /// The name of the plugin, or of the pair it is a version of.
@@ -548,7 +616,7 @@ private struct VersionLastStep: View {
         VStack(alignment: .leading, spacing: 12) {
             if let installed = plugins.plugins.first(where: { $0.id == plugin }) {
                 Text("\u{201C}\(installed.manifest.name)\u{201D} is installed.", bundle: .module)
-                    .font(.headline)
+                    .font(.system(size: 17, weight: .bold))
                 Text(versionNote(for: installed, engine: engine))
                     .foregroundStyle(.secondary)
             }
@@ -682,5 +750,54 @@ private struct RequestRow: View {
                     .background(Capsule().fill(Color.accentColor.opacity(0.2)))
             }
         }
+    }
+}
+
+extension PluginPermission {
+    /// The symbol beside the permission in the review's It Can section.
+    fileprivate var reviewSymbol: String {
+        switch self {
+        case .tabs, .renameTabs, .manageTabs: "square.on.square"
+        case .clipboard: "doc.on.clipboard"
+        case .nativeMessaging: "app.connected.to.app.below.fill"
+        case .ai: "sparkles"
+        case .downloads, .renameDownloads: "arrow.down.circle"
+        case .notifications: "bell"
+        case .network: "network"
+        case .history: "clock"
+        case .agentBrowse: "cursorarrow.rays"
+        }
+    }
+}
+
+/// The package's own icon beside its name, the largest that a web extension's `manifest.json` lists under `icons`, or a puzzle piece on a box tile.
+private struct PackageIcon: View {
+    let package: PluginPackage
+
+    var body: some View {
+        if let image = Self.image(in: package.rootURL) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "puzzlepiece.extension")
+                .font(.system(size: 22, weight: .medium))
+                .frame(width: 48, height: 48)
+                .archBox(cornerRadius: 12)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private static func image(in root: URL) -> NSImage? {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("manifest.json")),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let icons = object["icons"] as? [String: String],
+              let path = icons.max(by: { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) })?.value else { return nil }
+        let url = root.appendingPathComponent(path).standardizedFileURL
+        // Only a file inside the package.
+        guard url.path.hasPrefix(root.standardizedFileURL.path + "/") else { return nil }
+        return NSImage(contentsOf: url)
     }
 }

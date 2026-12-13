@@ -47,15 +47,14 @@ struct WebStoreInstallSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.headline)
-                Text(start.update == nil
-                     ? localized("Arch downloads the extension\u{2019}s current package from the Web Store, and you review what it asks for before it installs.")
-                     : localized("Arch downloads the version that the last check found, without asking the Web Store for a newer one, and you review what it asks for before it installs."))
+                    .font(.system(size: 17, weight: .bold))
+                Text(message)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if start.update == nil {
-                TextField(localized("Web Store address or extension identifier"), text: $text)
+            // A start from a store page or the palette already knows the extension, so its identifier stays out of sight.
+            if start.update == nil, !start.startsAtOnce || failure != nil {
+                TextField(localized("Web Store link"), text: $text)
                     .focused($isTextFocused)
                     .archField(isFocused: isTextFocused)
                     .disabled(install != nil)
@@ -89,9 +88,12 @@ struct WebStoreInstallSheet: View {
                         close()
                     }
                     .keyboardShortcut(.cancelAction)
-                    Button(localized("Continue"), action: begin)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canBegin || install != nil)
+                    // A start from a page asks at once, so it has nothing to continue unless that failed.
+                    if !start.startsAtOnce || failure != nil {
+                        Button(localized("Continue"), action: begin)
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(!canBegin || install != nil)
+                    }
                 }
             }
         }
@@ -111,12 +113,19 @@ struct WebStoreInstallSheet: View {
         .onDisappear { install?.cancel() }
     }
 
+    /// One plain sentence under the title.
+    private var message: String {
+        if start.update != nil { return localized("Arch downloads the update, and you see what it can do before it installs.") }
+        if start.startsAtOnce { return localized("You see what it can do before it installs.") }
+        return localized("Paste the link of an extension\u{2019}s Web Store page.")
+    }
+
     private var title: String {
         if let update = start.update, let plugin = plugins.plugins.first(where: { $0.id == update }) {
             return localized("Update \u{201C}\(plugin.manifest.name)\u{201D} from the Web Store")
         }
-        guard let engine = start.engine, let plugin = start.versionOf.flatMap(plugins.leadVersion(of:)) else { return localized("Install from the Web Store") }
-        return localized("Install the Package for \(engine.displayName) of \u{201C}\(plugin.manifest.name)\u{201D} from the Web Store")
+        guard let engine = start.engine, let plugin = start.versionOf.flatMap(plugins.leadVersion(of:)) else { return localized("Add from the Web Store") }
+        return localized("Add \u{201C}\(plugin.manifest.name)\u{201D} for \(engine.displayName) Tabs")
     }
 
     /// Whether Continue has something to stage: the update, or the extension that the field names.

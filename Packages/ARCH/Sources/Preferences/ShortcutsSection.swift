@@ -1,4 +1,4 @@
-// Settings ▸ Shortcuts: the global shortcut and every menu bar command, plugin commands among them, each with a button that records a new shortcut and one that restores the default.
+// Settings ▸ Shortcuts: a search field, the global shortcut, and every menu bar command, plugin commands among them, each with a button that records a new shortcut and one that restores the default.
 import AppKit
 import Browsing
 import Controls
@@ -13,18 +13,28 @@ struct ShortcutsSection: View {
     @State private var recordingWindow: NSWindow?
     @State private var keyMonitor: Any?
     @State private var conflict: Conflict?
+    /// Text that narrows the list to commands whose title or menu contains it.
+    @State private var query = ""
 
     var body: some View {
         Form {
             Section {
-                row(ShortcutSettings.globalCommand)
-                if let error = shortcuts.globalShortcutError {
-                    Text(error)
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                }
+                TextField(localized("Search"), text: $query, prompt: Text("Search commands", bundle: .module))
+            } header: {
+                SettingsIntro(symbol: "keyboard", title: localized("Shortcuts"), message: localized("Change the keys for any command."))
             } footer: {
-                formFootnote(localized("Brings Arch forward and opens the new tab palette while another app is in front. To change a shortcut, click it and press the new keys; Escape cancels and Delete removes the shortcut."))
+                formFootnote(localized("Click a shortcut, then press new keys, or Delete to remove it."))
+            }
+            // A failed global shortcut stays in view whatever the search shows.
+            if matches(ShortcutSettings.globalCommand) || shortcuts.globalShortcutError != nil {
+                Section {
+                    row(ShortcutSettings.globalCommand, subtitle: localized("Brings Arch forward from any app and opens the new tab palette."))
+                    if let error = shortcuts.globalShortcutError {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                    }
+                }
             }
             ForEach(menuGroups) { group in
                 Section(group.title) {
@@ -48,8 +58,14 @@ struct ShortcutsSection: View {
         }
     }
 
-    /// A command whose shortcut another command has says so below its title.
-    private func row(_ command: ShortcutCommand) -> some View {
+    /// Whether the search text, if any, is in the command's title or its menu's.
+    private func matches(_ command: ShortcutCommand) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || command.title.localizedCaseInsensitiveContains(text) || command.menu.localizedCaseInsensitiveContains(text)
+    }
+
+    /// A command whose shortcut another command has says so below its title, as a subtitle does.
+    private func row(_ command: ShortcutCommand, subtitle: String? = nil) -> some View {
         LabeledContent {
             HStack(spacing: 4) {
                 if shortcuts.isChanged(command) {
@@ -71,6 +87,7 @@ struct ShortcutsSection: View {
             }
         } label: {
             Text(command.title)
+            if let subtitle { Text(subtitle) }
             if let owner = command.shortcutOwner, let shortcut = shortcuts.preferredShortcut(for: command) {
                 Text("\(shortcut.displayName) is used by \(owner).", bundle: .module)
             }
@@ -84,10 +101,10 @@ struct ShortcutsSection: View {
         return shortcuts.shortcut(for: command)?.displayName ?? localized("None")
     }
 
-    /// The menu commands under their top-level menus, in menu bar order.
+    /// The menu commands that match the search, under their top-level menus, in menu bar order.
     private var menuGroups: [MenuGroup] {
         var groups: [MenuGroup] = []
-        for command in shortcuts.commands {
+        for command in shortcuts.commands where matches(command) {
             if groups.last?.title == command.menu {
                 groups[groups.count - 1].commands.append(command)
             } else {

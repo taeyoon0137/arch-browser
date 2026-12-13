@@ -1,5 +1,5 @@
-// Settings ▸ AI ▸ Hooks controls Run Hooks, Allow Shell Scripts, and Confirm with Touch ID (`docs/hooks.md`).
-// It shows notices about `hooks.json`, New Script Hook…, hooks in run order, and Clear Activity.
+// Settings ▸ AI ▸ Hooks controls Run Hooks and, folded under Advanced, Allow Shell Scripts, Allow in Private Windows, and Confirm with Touch ID (`docs/hooks.md`).
+// It shows notices about `hooks.json`, one New Hook… menu (Tidy Tab Names, New Agent Hook…, New Script Hook…), hooks in run order, and, under Advanced, Clear Activity.
 // Each row shows its switch, name, situation, last run, and the program that added it. Agent hooks also show their model and record.
 // A paused row shows its reason with Resume or Review. Its menu offers Edit…, Run on Current Tab, Duplicate, and Delete.
 // Dragging reorders rows. Opening a row shows its last runs, including a shell script's standard error.
@@ -39,16 +39,6 @@ struct AgentHooksPage: View {
 
     var body: some View {
         Section {
-            Toggle(localized("Run Hooks"), isOn: $registry.runsHooks)
-                .disabled(!registry.isReady)
-            Toggle(localized("Allow Shell Scripts"), isOn: Binding(get: { registry.allowsShellScripts }, set: { registry.setAllowsShellScripts($0) }))
-                .disabled(!registry.isReady)
-            // The private windows' events reach the user's hooks only while this is on; their runs' records stay in memory.
-            Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { registry.allowsPrivateWindows }, set: { registry.setAllowsPrivateWindows($0) }))
-                .disabled(!registry.isReady)
-                .help(localized("Hooks also run in private sessions covered by their filters. They reach only that session, and their activity stays in memory."))
-            Toggle(localized("Confirm with Touch ID"), isOn: Binding(get: { registry.confirmsWithTouchID }, set: { registry.setConfirmsWithTouchID($0) }))
-                .disabled(!registry.isReady)
             if let notice = registry.notice {
                 HStack(alignment: .firstTextBaseline) {
                     Text(HookSummary.sentence(for: notice)).foregroundStyle(.secondary)
@@ -58,25 +48,20 @@ struct AgentHooksPage: View {
                     }
                 }
             }
-            HStack {
-                Spacer()
-                if aiSettings.providers.contains(where: { provider in provider.models.contains { provider.capabilities(of: $0).contains(.agent) } }) {
-                    Menu(localized("Presets")) {
-                        Button(localized("Tidy Tab Names")) {
-                            let hook = HookPresets.tidyTabNames
-                            sheet = ScriptHookDraft(editing: hook, script: AgentHookTemplate.script(for: hook.trigger.kind),
-                                                    places: registry.places, reviewing: false, isNew: true)
-                        }
-                    }
-                    .disabled(!registry.isReady)
-                    Button(localized("New Agent Hook…")) { sheet = ScriptHookDraft(new: registry.places, guided: true) }
-                        .disabled(!registry.isReady)
-                }
-                Button(localized("New Script Hook…")) { sheet = ScriptHookDraft(new: registry.places) }
-                    .disabled(!registry.isReady)
+            Toggle(localized("Run Hooks"), isOn: $registry.runsHooks)
+                .disabled(!registry.isReady)
+            // Labeled as Settings ▸ Plugins labels its Add Plugin menu.
+            LabeledContent {
+                newHookMenu
+                    .fixedSize()
+            } label: {
+                Text("Add a hook", bundle: .module)
+                Text("Start from Tidy Tab Names, or write your own.", bundle: .module)
             }
+        } header: {
+            SettingsIntro(symbol: "bolt", title: localized("Hooks"), message: localized("Run an action automatically when something happens in a tab."))
         } footer: {
-            formFootnote(localized("A hook runs a script when something happens in a tab, such as a new tab loading its first page. Hooks run one after another, in this list's order, after Arch's own AI features. While Run Hooks is off, no hook runs. A shell script runs outside Arch's sandbox with your rights, only while Allow Shell Scripts is on and after you trust its file. With Confirm with Touch ID on, trusting a shell script and adding a program's hook ask for Touch ID or your login password."))
+            formFootnote(localized("Hooks run one after another, in the list\u{2019}s order. While Run Hooks is off, none of them runs."))
         }
         Section {
             if registry.hooks.isEmpty {
@@ -91,18 +76,6 @@ struct AgentHooksPage: View {
                 // `onMove` counts the destination before the moved row leaves.
                 registry.move(hook.id, to: destination > from ? destination - 1 : destination)
             }
-            HStack {
-                Spacer()
-                Button(localized("Clear Activity")) {
-                    registry.clearActivity()
-                    shownSessions = []
-                }
-                .disabled(registry.lastRuns.isEmpty && registry.log.entries.isEmpty)
-            }
-        } header: {
-            Text("Hooks", bundle: .module)
-        } footer: {
-            formFootnote(localized("Arch keeps \(HookRunLog.keptDays) days of hook runs, without titles, page text, prompts, or replies. A hook that keeps nothing logs no run. A hook that keeps the session keeps its agent's transcript in memory until you choose Delete Session or Clear Activity, or quit Arch. With a model on an API key, the Activity page also keeps what each request sent until Arch quits."))
         }
         .sheet(item: $sheet) { draft in
             ScriptHookSheet(registry: registry, draft: draft, currentTab: currentTab) { sheet = nil }
@@ -129,6 +102,45 @@ struct AgentHooksPage: View {
         .windowCard(item: $message, card: { message in
             .notice(title: message, message: nil)
         }) { _, _ in }
+        AdvancedSection {
+            Toggle(localized("Allow Shell Scripts"), isOn: Binding(get: { registry.allowsShellScripts }, set: { registry.setAllowsShellScripts($0) }))
+                .disabled(!registry.isReady)
+            // The private windows' events reach the user's hooks only while this is on; their runs' records stay in memory.
+            Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { registry.allowsPrivateWindows }, set: { registry.setAllowsPrivateWindows($0) }))
+                .disabled(!registry.isReady)
+                .help(localized("Hooks also run in private sessions covered by their filters. They reach only that session, and their activity stays in memory."))
+            Toggle(localized("Confirm with Touch ID"), isOn: Binding(get: { registry.confirmsWithTouchID }, set: { registry.setConfirmsWithTouchID($0) }))
+                .disabled(!registry.isReady)
+            formFootnote(localized("A shell script runs outside Arch\u{2019}s sandbox with your rights, only while Allow Shell Scripts is on and after you trust its file. With Confirm with Touch ID on, trusting a shell script and adding a program\u{2019}s hook ask for Touch ID or your login password."))
+            AgentAdvancedHeading(localized("Activity"))
+            HStack {
+                Spacer()
+                Button(localized("Clear Activity")) {
+                    registry.clearActivity()
+                    shownSessions = []
+                }
+                .disabled(registry.lastRuns.isEmpty && registry.log.entries.isEmpty)
+            }
+            formFootnote(localized("Arch keeps \(HookRunLog.keptDays) days of hook runs, without titles, page text, prompts, or replies. A hook that keeps nothing logs no run. A hook that keeps the session keeps its agent's transcript in memory until you choose Delete Session or Clear Activity, or quit Arch. With a model on an API key, AI \u{25B8} Usage\u{2026} \u{25B8} Recent Requests also keeps what each request sent until Arch quits."))
+        }
+    }
+
+    /// The page's one way to add a hook: the Tidy Tab Names preset and a new agent hook while a connected model supports agent runs, and a new script hook.
+    private var newHookMenu: some View {
+        Menu(localized("New Hook\u{2026}")) {
+            if aiSettings.providers.contains(where: { provider in provider.models.contains { provider.capabilities(of: $0).contains(.agent) } }) {
+                Button(localized("Tidy Tab Names")) {
+                    let hook = HookPresets.tidyTabNames
+                    sheet = ScriptHookDraft(editing: hook, script: AgentHookTemplate.script(for: hook.trigger.kind),
+                                            places: registry.places, reviewing: false, isNew: true)
+                }
+                Divider()
+                Button(localized("New Agent Hook…")) { sheet = ScriptHookDraft(new: registry.places, guided: true) }
+            }
+            Button(localized("New Script Hook…")) { sheet = ScriptHookDraft(new: registry.places) }
+        }
+        .fixedSize()
+        .disabled(!registry.isReady)
     }
 
     private func row(for hook: Hook) -> some View {

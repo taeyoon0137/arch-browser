@@ -894,7 +894,7 @@ extension PluginAITests {
         let installed = try #require(manager.plugins.first { $0.id == id })
         #expect(installed.aiDataKinds == [.page, .selection])
         // Settings states the kinds right after the permissions and before the sites, as the install sheet does.
-        let site = "Run scripts on pages from example.org"
+        let site = "Read and change pages on example.org"
         #expect(installed.accessSummaries == [catalogText("Read the titles and addresses of your tabs"), catalogText("Send text to the AI models you connected"), sentence, site])
         // Without `ai` in the grant, the kinds do not come with it.
         var withoutAI = installed

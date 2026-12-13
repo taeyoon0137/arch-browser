@@ -570,6 +570,16 @@
           }
         }
       }
+    },
+    "Read and change pages on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 페이지를 읽고 변경"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

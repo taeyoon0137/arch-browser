@@ -1,4 +1,4 @@
-// Settings ▸ About Arch, the window's first section, which the app menu's About Arch opens: the app's version, build, and commit, its engines' versions, when Arch was first opened on this Mac and when this copy was installed, the repository, Welcome to Arch again, and Check for Updates.
+// Settings ▸ About Arch, the window's first section, which the app menu's About Arch opens: the app's version with Check for Updates, Welcome to Arch again, and the repository, then, folded under Details, the build and commit, its engines' versions, when Arch was first opened on this Mac, and when this copy was installed.
 import AI
 import AppKit
 import ARCHEngine
@@ -62,43 +62,40 @@ struct AboutSection: View {
                         .frame(width: 64, height: 64)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "Arch").font(.title2.weight(.semibold))
+                        Text(verbatim: "Arch").font(.system(size: 17, weight: .bold))
                         if !facts.version.isEmpty {
                             Text(localized("Version \(facts.version)")).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
+                    if let updates {
+                        AboutUpdateButton(controls: updates)
+                    }
                 }
                 .padding(.vertical, 4)
             }
             Section {
-                if let build = facts.build { row(localized("Build"), build) }
-                if let commit = facts.commit { row(localized("Commit"), commit) }
-                if let chromium = facts.chromium { row(localized("Chromium engine"), chromium) }
-                if let webKit = facts.webKit { row(localized("WebKit engine"), webKit) }
-            }
-            if facts.firstOpened != nil || facts.installed != nil {
-                Section {
-                    if let date = facts.firstOpened { row(localized("First opened on this Mac"), AppLocale.string(from: date, date: .long, time: .omitted)) }
-                    if let date = facts.installed { row(localized("This copy installed"), AppLocale.string(from: date, date: .long, time: .omitted)) }
-                } footer: {
-                    formFootnote(localized("First opened is when Arch made its data folder on this Mac. This copy installed is when this copy of Arch was added to its folder, which an update moves."))
+                if let showOnboarding {
+                    LabeledContent(localized("Welcome to Arch")) {
+                        Button(localized("Show Again")) { showOnboarding() }
+                    }
                 }
-            }
-            Section {
                 LabeledContent(localized("Source code")) {
                     Button(OnboardingLinks.repository.host().map { $0 + OnboardingLinks.repository.path() } ?? OnboardingLinks.repository.absoluteString) {
                         NSWorkspace.shared.open(OnboardingLinks.repository)
                     }
                     .buttonStyle(.arch(.link, size: .small))
                 }
-                if let showOnboarding {
-                    LabeledContent(localized("Welcome to Arch")) {
-                        Button(localized("Show Again")) { showOnboarding() }
-                    }
-                }
-                if let updates {
-                    AboutUpdateRow(controls: updates)
+            }
+            // The facts a report needs, folded: build, commit, engines, and dates.
+            Section {
+                DisclosureGroup(localized("Details")) {
+                    if let build = facts.build { row(localized("Build"), build) }
+                    if let commit = facts.commit { row(localized("Commit"), commit) }
+                    if let chromium = facts.chromium { row(localized("Chromium engine"), chromium) }
+                    if let webKit = facts.webKit { row(localized("WebKit engine"), webKit) }
+                    if let date = facts.firstOpened { row(localized("First opened on this Mac"), AppLocale.string(from: date, date: .long, time: .omitted)) }
+                    if let date = facts.installed { row(localized("This copy installed"), AppLocale.string(from: date, date: .long, time: .omitted)) }
                 }
             }
         }
@@ -115,14 +112,13 @@ struct AboutSection: View {
     }
 }
 
-/// Check Now, as Settings ▸ General ▸ Updates offers it, beside the version it would replace.
-private struct AboutUpdateRow: View {
+/// Check for Updates, the pane's one prominent action, beside the version it would replace.
+private struct AboutUpdateButton: View {
     @ObservedObject var controls: AppUpdateControls
 
     var body: some View {
-        LabeledContent(localized("Updates")) {
-            Button(localized("Check Now")) { controls.checkNow() }
-                .disabled(!controls.canCheckNow)
-        }
+        Button(localized("Check for Updates")) { controls.checkNow() }
+            .buttonStyle(.arch(.prominent, size: .small))
+            .disabled(!controls.canCheckNow)
     }
 }

@@ -1,9 +1,56 @@
-// Settings ▸ AI ▸ Usage and Activity: the month's totals by feature and by model with estimated costs, the spending and daily limits, and the requests made since launch.
+// Settings ▸ AI ▸ Usage…: a sheet with the month's total, the spending limit, totals by feature and by model with estimated costs, the daily limit under Advanced, and the requests made since launch.
 import AI
 import Controls
 import SwiftUI
 
-/// Settings ▸ AI ▸ Usage: a month's requests, errors, tokens, and costs by feature and by model.
+/// The sheet that Usage… opens from Settings ▸ AI, with the month's usage on one page and the recent requests on the other.
+struct AIUsageSheet: View {
+    enum Page: CaseIterable {
+        case usage
+        case activity
+
+        var title: String {
+            switch self {
+            case .usage: return localized("Usage")
+            case .activity: return localized("Recent Requests")
+            }
+        }
+    }
+
+    @ObservedObject var service: AIService
+    @ObservedObject var settings: AISettingsStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var page = Page.usage
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker(localized("Page"), selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.title) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel(localized("Page"))
+            .padding([.horizontal, .top], 20)
+            Form {
+                switch page {
+                case .usage: AIUsagePage(usage: service.usage, settings: settings)
+                case .activity: AIActivityPage(service: service, settings: settings)
+                }
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button(localized("Done")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(20)
+        }
+        .frame(width: 480, height: 500)
+    }
+}
+
+/// Usage…'s first page: the month's total, the spending limit, then requests, failures, and costs by feature and by model, with the daily limit for automatic features under Advanced. Token counts show in each row's help tag.
 struct AIUsagePage: View {
     @ObservedObject var usage: AIUsageStore
     @ObservedObject var settings: AISettingsStore
@@ -27,15 +74,13 @@ struct AIUsagePage: View {
                 Text("Last Month", bundle: .module).tag(1)
             }
             .pickerStyle(.segmented)
-        }
-        Section(localized("By Feature")) {
-            rows(Self.group(totals, by: { ($0.feature, $0.featureName) }))
-        }
-        Section(localized("By Model")) {
-            rows(Self.group(totals, by: { ("\($0.provider)/\($0.model)", "\($0.providerName) \u{2014} \(aiModelTitle($0.model))") }))
+            let total = Self.group(totals, by: { _ in ("total", localized("Total")) }).first ?? Row(id: "total", title: localized("Total"))
+            LabeledContent(localized("Total")) {
+                Text(Self.summary(of: total)).foregroundStyle(.secondary)
+            }
+            .help(Self.tokens(of: total))
         }
         Section {
-            Stepper(localized("Automatic requests per day: \(settings.limits.automaticRequestsPerDay)"), value: $settings.limits.automaticRequestsPerDay, in: 10...10_000, step: 10)
             Toggle(localized("Monthly spending limit"), isOn: Binding(
                 get: { settings.limits.monthlySpendingLimit != nil },
                 set: { settings.limits.monthlySpendingLimit = $0 ? AIMoney(currency: Locale.current.currency?.identifier ?? "USD", amount: 20) : nil }))
@@ -48,9 +93,19 @@ struct AIUsagePage: View {
                     set: { settings.limits.monthlySpendingLimit?.currency = $0.uppercased() }))
             }
         } header: {
-            Text("Limits", bundle: .module)
+            Text("Spending Limit", bundle: .module)
         } footer: {
-            formFootnote(localized("The daily limit applies to each feature that runs on its own. At the spending limit, every AI request stops until the next month or a higher limit. Costs are estimates from the prices entered for each model."))
+            formFootnote(localized("At the limit, AI requests stop until next month; costs are estimates from each model\u{2019}s prices."))
+        }
+        Section(localized("By Feature")) {
+            rows(Self.group(totals, by: { ($0.feature, $0.featureName) }))
+        }
+        Section(localized("By Model")) {
+            rows(Self.group(totals, by: { ("\($0.provider)/\($0.model)", "\($0.providerName) \u{2014} \(aiModelTitle($0.model))") }))
+        }
+        AdvancedSection {
+            Stepper(localized("Automatic requests per day: \(settings.limits.automaticRequestsPerDay)"), value: $settings.limits.automaticRequestsPerDay, in: 10...10_000, step: 10)
+            formFootnote(localized("Applies to each feature that runs on its own."))
         }
     }
 
@@ -62,7 +117,12 @@ struct AIUsagePage: View {
             LabeledContent(row.title) {
                 Text(Self.summary(of: row)).foregroundStyle(.secondary)
             }
+            .help(Self.tokens(of: row))
         }
+    }
+
+    private static func tokens(of row: Row) -> String {
+        localized("\(row.tokens.formatted()) tokens")
     }
 
     private static func group(_ totals: [AIUsageStore.Total], by key: (AIUsageStore.Total) -> (id: String, title: String)) -> [Row] {
@@ -82,7 +142,6 @@ struct AIUsagePage: View {
     private static func summary(of row: Row) -> String {
         var parts = [row.requests == 1 ? localized("1 request") : localized("\(row.requests) requests")]
         if row.errors > 0 { parts.append(localized("\(row.errors) failed")) }
-        parts.append(localized("\(row.tokens.formatted()) tokens"))
         // Single requests often cost a fraction of a cent.
         parts += row.costs.sorted { $0.key < $1.key }.map { localized("about \($0.value.formatted(.currency(code: $0.key).precision(.fractionLength(2...4)).locale(AppLocale.current)))") }
         return parts.joined(separator: " \u{00B7} ")

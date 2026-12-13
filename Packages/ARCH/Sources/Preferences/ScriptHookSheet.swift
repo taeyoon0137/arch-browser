@@ -3,6 +3,7 @@
 // Edits made in Arch save without Touch ID, except a shell script the user trusts while Confirm with Touch ID is on. When Allow Shell Scripts is on, Shell Script shows the file's text and resolved interpreter path.
 // It also shows what the script receives and what its commands may access. Trust and Save copies the bytes the sheet showed.
 // Update from File, a changed interpreter, and Let Agent Runs Read Pages show Trust and Save again.
+// Name, When, the agent's instructions and model, and Test stay in view; Where folds to a summary, and Advanced folds the script permissions, a guided hook's record and limits, and Arch's own script.
 import AppKit
 import Agent
 import AI
@@ -425,17 +426,26 @@ struct ScriptHookSheet: View {
                     if draft.guided { TabNamesWarning(settings: aiSettings, renames: draft.agentRenamesTabs, kind: draft.kind) }
                 }
                 whenSection
-                whereSection
-                if !draft.guided || !draft.generated {
-                    Section(localized("Script permissions")) {
-                        Toggle(localized("Read Tab Titles and Addresses"), isOn: $draft.readsTabs)
-                        Toggle(localized("Rename Tabs"), isOn: $draft.renamesTabs)
-                    }
-                }
                 agentSettings
                 // Bytes that another program wrote run only once the user has read and saved them (hook decision 8).
                 if draft.guided && draft.enablesAgent && !draft.isReview { testSection }
-                scriptSection
+                whereSection
+                // A hand-written script, a shell script, and a script under review are the hook itself, so they stay in view; Arch's own script folds under Advanced.
+                if showsScriptInView {
+                    Section(localized("Script")) { scriptRows }
+                }
+                AdvancedSection {
+                    if !draft.guided || !draft.generated {
+                        AgentAdvancedHeading(localized("Script permissions"))
+                        Toggle(localized("Read Tab Titles and Addresses"), isOn: $draft.readsTabs)
+                        Toggle(localized("Rename Tabs"), isOn: $draft.renamesTabs)
+                    }
+                    if draft.enablesAgent && draft.guided { agentRunRows }
+                    if !showsScriptInView {
+                        AgentAdvancedHeading(localized("Script"))
+                        scriptRows
+                    }
+                }
             }
             .formStyle(.grouped)
             HStack {
@@ -524,27 +534,32 @@ struct ScriptHookSheet: View {
             Section(localized("Allowed actions")) {
                 Toggle(draft.kind == .tabClosed ? localized("Rename the Tabs Left") : localized("Rename the Tab"), isOn: $draft.agentRenamesTabs)
             }
-            if draft.guided {
-                Section(localized("Record")) {
-                    Picker(localized("Keep"), selection: $draft.agentRecord) {
-                        Text("Nothing", bundle: .module).tag(AgentRunRecord.none)
-                        Text("Activity Only", bundle: .module).tag(AgentRunRecord.activity)
-                        Text("The Session", bundle: .module).tag(AgentRunRecord.session)
-                    }
-                    Text(recordDetail).font(.caption)
-                }
-                Section(localized("Limits")) {
-                    numberRow(localized("Time limit"), value: $draft.seconds, in: 1...Int.max, unit: localized("seconds"))
-                    numberRow(localized("Model rounds"), value: $draft.rounds, in: 1...Int.max, unit: nil)
-                    numberRow(localized("Tool calls"), value: $draft.toolCalls, in: 1...Int.max, unit: nil)
-                    Toggle(localized("Limit Runs a Day"), isOn: Binding(get: { draft.dailyLimit != nil }, set: { draft.dailyLimit = $0 ? draft.dailyLimit ?? 200 : nil }))
-                    if draft.dailyLimit != nil {
-                        numberRow(localized("Runs per day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), in: 1...Int.max, unit: nil)
-                    }
-                    Stepper(localized("Wait before running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...Double.greatestFiniteMagnitude, step: 0.5)
-                }
-            }
         }
+    }
+
+    /// A guided hook's record and limits, as rows of the sheet's Advanced section.
+    @ViewBuilder private var agentRunRows: some View {
+        AgentAdvancedHeading(localized("Record"))
+        Picker(localized("Keep"), selection: $draft.agentRecord) {
+            Text("Nothing", bundle: .module).tag(AgentRunRecord.none)
+            Text("Activity Only", bundle: .module).tag(AgentRunRecord.activity)
+            Text("The Session", bundle: .module).tag(AgentRunRecord.session)
+        }
+        Text(recordDetail).font(.caption)
+        AgentAdvancedHeading(localized("Limits"))
+        numberRow(localized("Time limit"), value: $draft.seconds, in: 1...Int.max, unit: localized("seconds"))
+        numberRow(localized("Steps"), value: $draft.rounds, in: 1...Int.max, unit: nil)
+        numberRow(localized("Actions"), value: $draft.toolCalls, in: 1...Int.max, unit: nil)
+        Toggle(localized("Limit Runs a Day"), isOn: Binding(get: { draft.dailyLimit != nil }, set: { draft.dailyLimit = $0 ? draft.dailyLimit ?? 200 : nil }))
+        if draft.dailyLimit != nil {
+            numberRow(localized("Runs per day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), in: 1...Int.max, unit: nil)
+        }
+        Stepper(localized("Wait before running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...Double.greatestFiniteMagnitude, step: 0.5)
+    }
+
+    /// Whether the script shows in its own section rather than under Advanced: a hand-written or shell script, which is the hook itself, and any script under review.
+    private var showsScriptInView: Bool {
+        !draft.guided || draft.isReview
     }
 
     /// A number the user can type or step, since the ranges are too wide to step through; Save refuses a typed value below the range.
@@ -572,21 +587,20 @@ struct ScriptHookSheet: View {
         }
     }
 
-    private var scriptSection: some View {
-        Section(localized("Script")) {
-            // Shell scripts are offered for new hand-written hooks while Allow Shell Scripts is on.
-            if draft.stored == nil, !draft.guided, registry.allowsShellScripts {
-                Picker(localized("Language"), selection: $draft.isShell) {
-                    Text("JavaScript", bundle: .module).tag(false)
-                    Text("Shell Script", bundle: .module).tag(true)
-                }
-                .pickerStyle(.segmented)
+    /// The script's rows, in its own section or under Advanced as `showsScriptInView` decides.
+    @ViewBuilder private var scriptRows: some View {
+        // Shell scripts are offered for new hand-written hooks while Allow Shell Scripts is on.
+        if draft.stored == nil, !draft.guided, registry.allowsShellScripts {
+            Picker(localized("Language"), selection: $draft.isShell) {
+                Text("JavaScript", bundle: .module).tag(false)
+                Text("Shell Script", bundle: .module).tag(true)
             }
-            if draft.isShell {
-                shellScript
-            } else {
-                javaScript
-            }
+            .pickerStyle(.segmented)
+        }
+        if draft.isShell {
+            shellScript
+        } else {
+            javaScript
         }
     }
 
@@ -799,8 +813,23 @@ struct ScriptHookSheet: View {
         }
     }
 
+    /// Where, folded to a summary of its places and sites until the user opens it.
     private var whereSection: some View {
-        Section(localized("Where")) {
+        Section {
+            DisclosureGroup {
+                whereRows
+            } label: {
+                LabeledContent(localized("Where")) {
+                    Text(verbatim: "\(HookSummary.scope(of: draft.filter.scope, places: draft.places)) \u{00B7} \(HookSummary.sites(of: draft.filter))")
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var whereRows: some View {
+        Group {
             Toggle(localized("Everywhere"), isOn: $draft.isEverywhere)
             if !draft.isEverywhere {
                 // Places read as Persona rule 7 names them; with one Persona, Where lists its spaces alone.
