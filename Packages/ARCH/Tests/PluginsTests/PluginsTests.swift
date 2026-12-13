@@ -149,7 +149,7 @@ import WebKit
     @Test func asksToConfirmEveryWebsiteOfATopLevelDomain() throws {
         let sites = try ["*://*.com/*", "*://*.org/*"].map(MatchPattern.init)
         #expect(sites.allSatisfy { $0.coversEverySite })
-        #expect(sites[0].accessSummary == "Run scripts on pages from every .com website")
+        #expect(sites[0].accessSummary == "Read and change pages on every .com website")
         #expect(PluginGrant(permissions: [], sites: sites).confirmationReason(for: "A") == "let \u{201C}A\u{201D} run scripts on every website")
         #expect(try !MatchPattern("https://example.com/*").coversEverySite && !MatchPattern("https://*.example.com/*").coversEverySite)
     }
@@ -167,12 +167,12 @@ import WebKit
         // Up to three sites, every sentence shows.
         #expect(try brief([]) == nil)
         #expect(try brief(["https://a.example/*", "https://b.example/*", "https://c.example/*"], permissions: [.clipboard, .nativeMessaging, .tabs]) == nil)
-        #expect(try brief(["https://a.example/*", "https://b.example/*", "https://c.example/*", "https://d.example/*"]) == ["Run scripts on pages from 4 websites"])
-        #expect(try brief(["https://example.com/*", "http://example.com/docs/*", "https://*.example.com/*", "https://www.example.com/*"]) == ["Run scripts on pages from example.com and its subdomains"])
-        #expect(try brief(["https://example.com/*", "https://*.example.com/*", "https://a.example/*", "https://b.example/*"]) == ["Run scripts on pages from 3 websites"])
+        #expect(try brief(["https://a.example/*", "https://b.example/*", "https://c.example/*", "https://d.example/*"]) == ["Read and change pages on 4 websites"])
+        #expect(try brief(["https://example.com/*", "http://example.com/docs/*", "https://*.example.com/*", "https://www.example.com/*"]) == ["Read and change pages on example.com and its subdomains"])
+        #expect(try brief(["https://example.com/*", "https://*.example.com/*", "https://a.example/*", "https://b.example/*"]) == ["Read and change pages on 3 websites"])
         #expect(try brief(["https://a.example/*", "<all_urls>", "https://b.example/*", "https://c.example/*"], permissions: [.nativeMessaging, .tabs], apis: ["storage"])
-            == ["Read the titles and addresses of your tabs", "Exchange messages with apps on this Mac", "Use the extension APIs storage", "Run scripts on pages from every website"])
-        #expect(try brief(["https://a.example/*", "*://*.com/*", "https://b.example/*", "https://shop.com/*"]) == ["Run scripts on pages from every .com website and 2 more"])
+            == ["Read the titles and addresses of your tabs", "Exchange messages with apps on this Mac", "Use the extension APIs storage", "Read and change pages on every website"])
+        #expect(try brief(["https://a.example/*", "*://*.com/*", "https://b.example/*", "https://shop.com/*"]) == ["Read and change pages on every .com website and 2 more"])
     }
 }
 

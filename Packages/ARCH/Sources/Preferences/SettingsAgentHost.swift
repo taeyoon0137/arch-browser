@@ -53,11 +53,11 @@ import Sync
 
     private func general() -> [AgentSetting] {
         [
-            Self.toggle("general.openLinksInSmallWindow", localized("Open links from other apps in a small window when Arch is in the background"), pane: "General",
+            Self.toggle("general.openLinksInSmallWindow", localized("Open links from other apps in a small window"), pane: "General ▸ Links",
                         defaultsKey: BrowserSession.opensLinksInSmallWindowKey, default: BrowserSession.opensLinksInSmallWindowByDefault),
-            Self.toggle("general.automaticPictureInPicture", AutomaticPictureInPictureSetting.title, pane: "General",
+            Self.toggle("general.automaticPictureInPicture", AutomaticPictureInPictureSetting.title, pane: "General ▸ Advanced",
                         defaultsKey: AutomaticPictureInPictureSetting.defaultsKey, default: AutomaticPictureInPictureSetting.enabledByDefault),
-            AgentSetting("general.defaultEngine", localized("Engine for new tabs"), pane: "General", kind: .choice,
+            AgentSetting("general.defaultEngine", localized("Engine for new tabs"), pane: "General ▸ Advanced", kind: .choice,
                          choices: { EngineRegistry.shared.registeredKinds.map { AgentSettingChoice($0.rawValue, $0.displayName) } },
                          read: { _ in .text(EngineRegistry.shared.defaultKind.rawValue) },
                          write: { value, _ in
@@ -76,12 +76,12 @@ import Sync
     /// Settings ▸ General's link settings, which Browsing's `LinkOpeningSettings` shows.
     private func linkOpening() -> [AgentSetting] {
         [
-            AgentSetting("general.automaticPeek", localized("Automatically open links from favorite tabs and pinned tabs in Peek"), pane: "General", kind: .toggle, canReset: true,
+            AgentSetting("general.automaticPeek", localized("Open links from pinned and favorite tabs in Peek"), pane: "General ▸ Links", kind: .toggle, canReset: true,
                          read: { _ in .bool(PeekPolicy.automaticallyPeeks) },
                          write: { value, _ in
                              if case .bool(let isOn) = value { UserDefaults.standard.set(isOn, forKey: PeekPolicy.automaticPeekKey) } else { UserDefaults.standard.removeObject(forKey: PeekPolicy.automaticPeekKey) }
                          }),
-            AgentSetting("general.regularWindowSites", localized("Open in a Regular Window"), pane: "General", kind: .list,
+            AgentSetting("general.regularWindowSites", localized("Sites That Open in a Regular Window"), pane: "General ▸ Links", kind: .list,
                          note: "Links from other apps open in a regular window for these sites; *. before a host includes its subdomains.",
                          read: { _ in .list(RegularWindowSites().hosts) },
                          write: { value, _ in
@@ -185,7 +185,7 @@ import Sync
                          write: { value, _ in
                              if case .text(let text) = value, let hours = Int(text) { UserDefaults.standard.set(hours, forKey: BrowserSession.archiveAfterHoursKey) } else { UserDefaults.standard.removeObject(forKey: BrowserSession.archiveAfterHoursKey) }
                          }),
-            AgentSetting("sidebar.unloadAfterHours", localized("Unload favorite tabs and pinned tabs"), pane: "Sidebar", kind: .choice,
+            AgentSetting("sidebar.unloadAfterHours", localized("Free memory from pinned and favorite tabs"), pane: "Sidebar", kind: .choice,
                          choices: { Self.hourChoices(current: max(UserDefaults.standard.object(forKey: TabUnloading.unloadAfterHoursKey) as? Int ?? TabUnloading.unloadAfterHoursByDefault, 0)) }, canReset: true,
                          note: "Hours before favorite and pinned tabs not shown close their pages; 0 never unloads.",
                          read: { _ in .text(String(max(UserDefaults.standard.object(forKey: TabUnloading.unloadAfterHoursKey) as? Int ?? TabUnloading.unloadAfterHoursByDefault, 0))) },
@@ -318,7 +318,7 @@ import Sync
     private func aiUsage() -> [AgentSetting] {
         let settings = ai.settings
         return [
-            AgentSetting("ai.automaticRequestsPerDay", "Automatic requests per day", pane: "AI ▸ Usage", kind: .number(10...10_000), canReset: true,
+            AgentSetting("ai.automaticRequestsPerDay", "Automatic requests per day", pane: "AI ▸ Usage…", kind: .number(10...10_000), canReset: true,
                          note: "For each feature that runs on its own; a multiple of 10.",
                          read: { _ in .number(settings.limits.automaticRequestsPerDay) },
                          write: { value, _ in
@@ -326,7 +326,7 @@ import Sync
                              guard count % 10 == 0 else { throw AgentSettingRefusal("Settings steps automatic requests per day by 10; give a multiple of 10 from 10 to 10,000.") }
                              settings.limits.automaticRequestsPerDay = count
                          }),
-            AgentSetting("ai.monthlySpendingLimit", localized("Monthly spending limit"), pane: "AI ▸ Usage", kind: .text, canReset: true,
+            AgentSetting("ai.monthlySpendingLimit", localized("Monthly spending limit"), pane: "AI ▸ Usage…", kind: .text, canReset: true,
                          note: "An amount and a currency code, such as 20 USD; none or no value for no limit.",
                          read: { _ in settings.limits.monthlySpendingLimit.map { .text("\($0.amount) \($0.currency)") } },
                          write: { value, _ in
@@ -337,7 +337,7 @@ import Sync
                              }
                              settings.limits.monthlySpendingLimit = AIMoney(currency: AIMoney.normalizedCurrency(String(parts[1])), amount: amount)
                          }),
-            AgentSetting("ai.excludedSites", localized("AI Is Off on These Sites"), pane: "AI ▸ Sites", kind: .list, canReset: true,
+            AgentSetting("ai.excludedSites", localized("Sites Where AI Is Off"), pane: "AI ▸ Features", kind: .list, canReset: true,
                          note: "Hosts, which include their subdomains, and file: for local files and local-network for this Mac and the local network. Nothing from these sites goes to any provider.",
                          read: { _ in .list(settings.excludedSites.map(\.value)) },
                          write: { value, _ in
@@ -418,7 +418,7 @@ import Sync
                       }
                       agents.setSiteInstructions(made)
                   }),
-            AgentSetting("agents.allowOutsideClients", localized("Allow Outside Clients (arch-cli and arch-mcp)"), pane: pane, kind: .toggle,
+            AgentSetting("agents.allowOutsideClients", localized("Allow Outside Clients"), pane: pane, kind: .toggle,
                          note: "Turning it off closes outside programs' connections and keeps their grants.",
                          read: { _ in .bool(agents.settings.allowsOutsideClients) },
                          write: { value, _ in
@@ -476,7 +476,7 @@ import Sync
             AgentSettingsAction(id: "setDefaultBrowser", title: localized("Set as Default\u{2026}"), pane: "General", isOffered: DefaultBrowser.canBecomeDefault && !DefaultBrowser.isDefault),
         ]
         if let updates {
-            actions.append(AgentSettingsAction(id: "checkForUpdates", title: localized("Check Now"), pane: "General ▸ Updates", isOffered: updates.canCheckNow))
+            actions.append(AgentSettingsAction(id: "checkForUpdates", title: localized("Check for Updates"), pane: "About Arch", isOffered: updates.canCheckNow))
         }
         actions.append(AgentSettingsAction(id: "resumeAIFeature", title: localized("Resume"), pane: "AI ▸ Features", isOffered: !ai.hooks.pausedFeatures.isEmpty))
         if let sync {

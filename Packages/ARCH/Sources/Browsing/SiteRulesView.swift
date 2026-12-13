@@ -3,7 +3,7 @@ import AppKit
 import Controls
 import SwiftUI
 
-/// Settings ▸ Websites places this group above its Persona-specific permissions.
+/// Settings ▸ Websites places this group below its Persona-specific permissions.
 public struct SiteRulesSection: View {
     @ObservedObject private var session: BrowserSession
     @ObservedObject private var store: SiteRuleStore
@@ -61,7 +61,7 @@ public struct SiteRulesSection: View {
         } footer: {
             Text(store.isReadOnly
                  ? localized("These site rules were saved by a newer version of Arch. Update Arch to edit them.")
-                 : localized("Links from other apps, links you open in new tabs, and addresses you type open here. Pages already open stay where they are."))
+                 : localized("New links and typed addresses for these sites open in the space you choose."))
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .sheet(item: $editing) { rule in SiteRuleEditor(session: session, rule: rule) }
@@ -106,7 +106,7 @@ private struct SiteRuleEditor: View {
                     Text("Enter a host and optional path, without a username or password.", bundle: .module)
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                Text("A host matches only itself, with or without www. Write *. before it, as in *.example.com, to include its subdomains.", bundle: .module)
+                Text("Add *. to include subdomains.", bundle: .module)
                     .font(.callout).foregroundStyle(.secondary)
                 if let duplicate {
                     Text("A rule already uses this site and path.", bundle: .module).font(.callout).foregroundStyle(.secondary)

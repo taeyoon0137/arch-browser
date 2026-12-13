@@ -374,8 +374,8 @@ private final class ListedPlugin: BuiltInPlugin {
     @Test func theGrantStatesItsSiteAccessAndAsksNoConfirmationForEveryWebsiteOneTabAtATime() throws {
         let sentence = "Only in a tab where you use one of its commands, until the tab leaves the website"
         let everySite = [try MatchPattern("<all_urls>")]
-        #expect(PluginGrant(permissions: [], sites: everySite, siteAccess: .whenInvoked).summaries == ["Run scripts on pages from every website", sentence])
-        #expect(PluginGrant(permissions: [], sites: everySite).summaries == ["Run scripts on pages from every website"])
+        #expect(PluginGrant(permissions: [], sites: everySite, siteAccess: .whenInvoked).summaries == ["Read and change pages on every website", sentence])
+        #expect(PluginGrant(permissions: [], sites: everySite).summaries == ["Read and change pages on every website"])
         #expect(PluginGrant(permissions: [.clipboard], sites: [], siteAccess: .whenInvoked).summaries == [catalogText("Write text to the clipboard")])
         #expect(PluginGrant(permissions: [], sites: everySite, siteAccess: .whenInvoked).confirmationReason(for: "A") == nil)
         #expect(PluginGrant(permissions: [.nativeMessaging], sites: everySite, siteAccess: .whenInvoked).confirmationReason(for: "A")
@@ -384,7 +384,7 @@ private final class ListedPlugin: BuiltInPlugin {
         let manifest = PluginManifest(id: try #require(PluginID(rawValue: "org.example.sentences")), name: "A", version: "1", summary: "", sites: everySite,
                                       contributions: PluginContributions())
         let installed = InstalledPlugin(kind: .script, manifest: manifest, grant: PluginGrant(permissions: [], sites: everySite, siteAccess: .whenInvoked), isEnabled: true)
-        #expect(installed.accessSummaries == ["Run scripts on pages from every website", sentence])
+        #expect(installed.accessSummaries == ["Read and change pages on every website", sentence])
     }
 
     private let manifest = #"{"id": "org.example.access", "name": "Access", "version": "1", "apiVersion": 1, "summary": "Reaches pages.", "sites": ["https://example.org/*"]"#

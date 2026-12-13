@@ -44,7 +44,7 @@ struct WebExtensionAccessPrompt {
     var sentences: [String] {
         let pages = Set(access.compactMap { if case let .page(url) = $0 { return url.host() } else { return nil } }).sorted()
         return permissions.map { name in WebExtensionManifest.mappedPermissions[name]?.summary ?? localized("Use the extension API \(name)") }
-            + sites.map(\.accessSummary) + pages.map { localized("Run scripts on pages from \($0)") }
+            + sites.map(\.accessSummary) + pages.map { localized("Read and change pages on \($0)") }
     }
 
     /// The question, which names the extension and the version of a pair that asks. What the user allows lasts while the extension stays loaded.

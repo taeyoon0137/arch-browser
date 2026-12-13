@@ -22,7 +22,7 @@ Terms: a "source folder" is the sidebar folder; a "source hook" fills it; an "it
 | Hook network | `Hooks`, on `Plugins` | Lets a hook script use `arch.net.fetch` for granted hosts | `HookPermission.network`, `HookGrant.network`, `PluginNetworkFetch` made public | Any hook that reads a public service |
 | GitHub search | `Hooks`, on `AI`'s `CommandLineProcess` and `LoginShell` | Runs `gh search` read-only and returns JSON | `HookPermission.githubSearch`, `arch.github.search(kind, query, options)` | Any hook that needs the user's GitHub view |
 | Folder items | `Hooks` (call), `Browsing` (store, rows) | Replaces one source folder's items | `HookPermission.folderItems`, `HookGrant.folder`, `arch.folder.items()`, `arch.folder.setItems(…)`, `arch.folder.unchanged()`, `arch-cli items set`, `SourceFolderWriting` | Any hook that keeps a list, such as one an agent picks |
-| Source templates | `Hooks` | Creates a hook and script from the New Source sheet's choices | `SourceHookTemplate`, `HookPresets.feed`, `HookPresets.githubSearch` | Settings ▸ AI ▸ Hooks presets |
+| Source templates | `Hooks` | Creates a hook and script from the New Source sheet's choices | `SourceHookTemplate`, `HookPresets.feed`, `HookPresets.githubSearch` | Settings ▸ AI ▸ Hooks ▸ New Hook… |
 | Agent pick (later) | `Agent` | Lets an agent run keep, order, or drop items | Run input `items`, run tool `choose_items` | Any list a hook wants filtered |
 
 ### Scheduled trigger

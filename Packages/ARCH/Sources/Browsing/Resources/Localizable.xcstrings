@@ -8100,6 +8100,106 @@
           }
         }
       }
+    },
+    "Add *. to include subdomains." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하위 도메인까지 포함하려면 앞에 *.을 붙이세요."
+          }
+        }
+      }
+    },
+    "Exceptions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예외"
+          }
+        }
+      }
+    },
+    "Google links open in the account each Persona last used." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 링크는 각 Persona가 마지막으로 사용한 계정으로 열립니다."
+          }
+        }
+      }
+    },
+    "History, website data, saved keys, and plugin storage stay on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "방문 기록, 웹사이트 데이터, 저장된 키, 플러그인 저장소는 이 Mac에만 남습니다."
+          }
+        }
+      }
+    },
+    "Links from other apps to these sites open in a regular window. Add *. to include subdomains." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱에서 이 사이트로 가는 링크는 일반 창에서 열립니다. 하위 도메인까지 포함하려면 앞에 *.을 붙이세요."
+          }
+        }
+      }
+    },
+    "New links and typed addresses for these sites open in the space you choose." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트로 가는 새 링크와 입력한 주소는 선택한 Space에서 열립니다."
+          }
+        }
+      }
+    },
+    "Open links from pinned and favorite tabs in Peek" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀과 즐겨찾기 탭의 링크를 Peek에서 열기"
+          }
+        }
+      }
+    },
+    "Where sites open" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트가 열리는 곳"
+          }
+        }
+      }
+    },
+    "Sites That Open in a Regular Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반 창에서 여는 사이트"
+          }
+        }
+      }
+    },
+    "Turning an item off keeps its data in iCloud, except this Mac’s open tabs. History, website data, saved keys, and plugin storage stay on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항목을 꺼도 iCloud의 데이터는 남습니다. 단, 이 Mac의 열린 탭은 예외입니다. 방문 기록, 웹사이트 데이터, 저장된 키, 플러그인 저장소는 이 Mac에만 남습니다."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -1,6 +1,6 @@
-// Settings ▸ AI ▸ Agents controls in-app session mode, history search, and Codex's copy of conversations (`docs/agents.md`).
-// It explains Allow Outside Clients and shows command-line tools with their PATH links and MCP configurations.
-// It also shows the entry skill for Claude Code and Codex, scoped grants, daily Start Agent Tasks limits, and revocation controls.
+// Settings ▸ AI ▸ Agents controls in-app session mode, the instructions for every task, and outside programs' access (`docs/agents.md`).
+// Under its intro it shows what most people change: where new sessions start and what they reach, the instructions, Allow Outside Clients, and the programs with access, each with Revoke and its access folded under the row.
+// Advanced folds the rest: where handed-off pages show, history search, Codex's copy of conversations, Claude Code's connected apps, the timeouts, Touch ID, page instructions, the command-line tools with their PATH links and MCP configurations, the entry skill for Claude Code and Codex, and the activity log.
 // The activity log groups entries by day and filters by client and site; Clear Activity removes them.
 // Notices explain when `agent.json` was set aside, its key could not be read, or the agent socket cannot listen.
 import Agent
@@ -24,29 +24,101 @@ struct AgentSettingsPage: View {
     private static let listedEntries = 300
 
     var body: some View {
-        if let notice = settingsNotice {
-            Section {
+        sessionsSection
+        AgentInstructionsSection(service: service)
+        outsideClientsSection
+        grantsSection
+        AdvancedSection {
+            advancedSessionRows
+            advancedTimingRows
+            AgentSiteInstructionsRows(service: service)
+            AgentCommandLineToolsSection()
+            AgentSkillsSection()
+            activityRows
+        }
+    }
+
+    // MARK: Sessions
+
+    /// The page's first section, under its intro: a notice about `agent.json` when there is one, and where new sessions start and what they reach.
+    private var sessionsSection: some View {
+        Section {
+            if let notice = settingsNotice {
                 Text(notice).foregroundStyle(.secondary)
                 if case .keyUnavailable = service.state {
                     Button(localized("Try Again")) { service.retryReadingSettings() }
                 }
             }
-        }
-        sessionsSection
-        AgentInstructionsSection(service: service)
-        Section {
-            Toggle(localized("Allow Outside Clients (arch-cli and arch-mcp)"), isOn: Binding(get: { service.settings.allowsOutsideClients }, set: setAllowsOutsideClients))
-                .disabled(!service.canChangeSettings || isChangingAccess)
             Group {
-                Toggle(localized("Ask for Touch ID When Allowing Programs"), isOn: Binding(get: { service.settings.grantsAskForTouchID }, set: service.setGrantsAskForTouchID))
-                Picker(localized("Cards and sheets wait for"), selection: Binding(get: { service.settings.outsideApprovalMinutes }, set: service.setOutsideApprovalMinutes)) {
-                    ForEach(Self.choices(AgentLimits.outsideApprovalMinuteChoices, including: service.settings.outsideApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
+                Picker(localized("New sessions start in"), selection: Binding(get: { service.newSessionMode }, set: service.setNewSessionMode)) {
+                    ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
                 }
-                Picker(localized("A waiting call answers after"), selection: Binding(get: { service.settings.callAnswerSeconds }, set: service.setCallAnswerSeconds)) {
-                    ForEach(Self.choices(AgentLimits.callAnswerSecondChoices, including: service.settings.callAnswerSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
+                Picker(localized("New sessions reach"), selection: Binding(get: { service.settings.newSessionTabRange }, set: service.setNewSessionTabRange)) {
+                    ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
                 }
             }
             .disabled(!service.canChangeSettings)
+        } header: {
+            SettingsIntro(symbol: "sparkles", title: localized("Agents"), message: localized("Choose how much agents can do on their own."))
+        } footer: {
+            formFootnote(localized("You can change a session\u{2019}s mode at any time while it runs."))
+        }
+    }
+
+    /// Where handed-off pages show, history search, Codex's copy, and Claude Code's connected apps, as rows of the Advanced section.
+    @ViewBuilder private var advancedSessionRows: some View {
+        AgentAdvancedHeading(localized("Agent Sessions"))
+        Group {
+            Picker(localized("Show pages handed to you in"), selection: Binding(get: { service.settings.handOffPlace }, set: service.setHandOffPlace)) {
+                ForEach(AgentHandOffPlace.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+            }
+            Toggle(localized("Let Agents Search Your History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
+            Toggle(localized("Keep a Copy of Agent Chats in Codex"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
+                .help(localized("Codex keeps its own copy of each agent chat, with the pages the agent read. Arch deletes it with the session unless this is on."))
+            Toggle(localized("Let Agents Use Claude Code\u{2019}s Connected Apps"), isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers))
+                .help(localized("Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on, and follow the session\u{2019}s mode."))
+        }
+        .disabled(!service.canChangeSettings)
+        formFootnote(localized("Sessions a program starts begin at the access you gave it. Claude Code\u{2019}s connected apps, and an agent installing a skill for Claude Code or Codex, follow the session\u{2019}s mode: Read Only refuses, Ask Before Acting asks first, and the other modes go ahead."))
+    }
+
+    /// How long cards, waiting calls, and Arch's tools wait, and Touch ID for programs, as rows of the Advanced section.
+    @ViewBuilder private var advancedTimingRows: some View {
+        AgentAdvancedHeading(localized("Waiting and Confirming"))
+        Group {
+            Picker(localized("Cards wait for"), selection: Binding(get: { service.settings.inAppApprovalMinutes }, set: service.setInAppApprovalMinutes)) {
+                ForEach(Self.choices(AgentLimits.inAppApprovalMinuteChoices, including: service.settings.inAppApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
+            }
+            Picker(localized("Arch\u{2019}s tools may take to start"), selection: Binding(get: { service.settings.toolServerStartSeconds }, set: service.setToolServerStartSeconds)) {
+                ForEach(Self.choices(AgentLimits.toolServerStartSecondChoices, including: service.settings.toolServerStartSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
+            }
+            Picker(localized("Program requests wait for"), selection: Binding(get: { service.settings.outsideApprovalMinutes }, set: service.setOutsideApprovalMinutes)) {
+                ForEach(Self.choices(AgentLimits.outsideApprovalMinuteChoices, including: service.settings.outsideApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
+            }
+            Picker(localized("A waiting call answers after"), selection: Binding(get: { service.settings.callAnswerSeconds }, set: service.setCallAnswerSeconds)) {
+                ForEach(Self.choices(AgentLimits.callAnswerSecondChoices, including: service.settings.callAnswerSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
+            }
+            Toggle(localized("Ask for Touch ID When Allowing Programs"), isOn: Binding(get: { service.settings.grantsAskForTouchID }, set: service.setGrantsAskForTouchID))
+        }
+        .disabled(!service.canChangeSettings)
+    }
+
+    private var settingsNotice: String? {
+        switch service.state {
+        case .ready: return nil
+        case .reading: return localized("Checking agent settings\u{2026}")
+        case .replacedUnreadable: return localized("Arch couldn\u{2019}t read its agent settings, so it set them aside and started over with outside access off and no programs allowed.")
+        case .keyUnavailable(let reason): return localized("Arch couldn\u{2019}t unlock its agent settings: \(reason) Until it can, outside access is off, no program has access, new sessions start in Read Only, and Codex keeps its copy of agent chats.")
+        }
+    }
+
+    // MARK: Outside clients
+
+    private var outsideClientsSection: some View {
+        Section {
+            Toggle(localized("Allow Outside Clients"), isOn: Binding(get: { service.settings.allowsOutsideClients }, set: setAllowsOutsideClients))
+                .disabled(!service.canChangeSettings || isChangingAccess)
+                .help(localized("Programs reach Arch through arch-cli and arch-mcp, which come with Arch."))
             if let accessError {
                 Text(accessError).font(.callout).foregroundStyle(.red)
             }
@@ -58,55 +130,13 @@ struct AgentSettingsPage: View {
                 }
             }
             if let problem = service.saveProblem {
-                Text("agent.json could not be written: \(problem)", bundle: .module).font(.callout).foregroundStyle(.red)
+                Text("Arch couldn\u{2019}t save agent settings.", bundle: .module).font(.callout).foregroundStyle(.red)
+                    .help(problem)
             }
         } header: {
-            Text("Outside Clients", bundle: .module)
+            Text("Outside Programs", bundle: .module)
         } footer: {
-            formFootnote(localized("Programs you run, such as Claude Code or Codex in a terminal, can then ask to use Arch through arch-cli and arch-mcp, which come with Arch. The first time each program asks, Arch shows which program it is and lets you choose its Persona, space, and access; the Agents Persona, with no sign-ins, and Read Only come first. Pages a program reads may contain text aimed at it. If it can run commands on your Mac, a page could try to make it do so, and Arch cannot prevent that. Programs that run as you can still start arch-cli, so Arch's checks make misuse harder but are not a wall against your own account."))
-        }
-        AgentCommandLineToolsSection()
-        AgentSkillsSection()
-        grantsSection
-        activitySection
-    }
-
-    // MARK: Sessions
-
-    private var sessionsSection: some View {
-        Section {
-            Picker(localized("New sessions start in"), selection: Binding(get: { service.newSessionMode }, set: service.setNewSessionMode)) {
-                ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-            }
-            Picker(localized("New sessions reach"), selection: Binding(get: { service.settings.newSessionTabRange }, set: service.setNewSessionTabRange)) {
-                ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-            }
-            Picker(localized("Show pages handed to you in"), selection: Binding(get: { service.settings.handOffPlace }, set: service.setHandOffPlace)) {
-                ForEach(AgentHandOffPlace.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-            }
-            Toggle(localized("Let In-App Agents Search History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
-            Toggle(localized("Keep Codex\u{2019}s Copy of Agent Conversations"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
-            Toggle(localized("Let In-App Agents Use Claude Code\u{2019}s Own MCP Servers"), isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers))
-            Picker(localized("Cards wait for"), selection: Binding(get: { service.settings.inAppApprovalMinutes }, set: service.setInAppApprovalMinutes)) {
-                ForEach(Self.choices(AgentLimits.inAppApprovalMinuteChoices, including: service.settings.inAppApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
-            }
-            Picker(localized("Arch\u{2019}s tools may take to start"), selection: Binding(get: { service.settings.toolServerStartSeconds }, set: service.setToolServerStartSeconds)) {
-                ForEach(Self.choices(AgentLimits.toolServerStartSecondChoices, including: service.settings.toolServerStartSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
-            }
-        } header: {
-            Text("Agent Sessions", bundle: .module)
-        } footer: {
-            formFootnote(localized("A session you start begins in this mode, and you can change its mode at any time. Sessions a program starts with arch-cli task begin at the access you granted the program. Codex keeps its own copy of each agent conversation, with the pages the agent read, until Arch deletes it with the session, unless you keep it here; a delete that fails or that quitting cuts off leaves the copy. Claude Code keeps none of Arch\u{2019}s sessions. Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on; their tools follow the session\u{2019}s mode: Read Only refuses them, Ask Before Acting asks before each call, and the other modes run them. Sessions on Claude Code and Codex also use your own skills, and an agent installs a skill by writing it to your skills folder: Read Only cannot, Ask Before Acting asks first, and the other modes write it."))
-        }
-        .disabled(!service.canChangeSettings)
-    }
-
-    private var settingsNotice: String? {
-        switch service.state {
-        case .ready: return nil
-        case .reading: return localized("Checking agent.json\u{2026}")
-        case .replacedUnreadable: return localized("agent.json could not be verified, so Arch renamed it agent.json.unreadable and started with outside access off and no grants.")
-        case .keyUnavailable(let reason): return localized("Arch could not read the key that protects its agent settings from the Keychain: \(reason) Until it can, outside access is off, no grant is used, new sessions start in Read Only, and Codex keeps its copy of agent conversations.")
+            formFootnote(localized("Programs you run, such as Claude Code or Codex in a terminal, can ask to use Arch, and you choose what each one may do. Pages a program reads can try to steer it, and Arch cannot stop a program that runs commands on your Mac."))
         }
     }
 
@@ -131,23 +161,29 @@ struct AgentSettingsPage: View {
                 Text("No program has access to Arch.", bundle: .module).foregroundStyle(.secondary)
             }
             ForEach(service.grants) { grant in
-                VStack(alignment: .leading, spacing: 4) {
+                // The row shows the program and its state; its access opens under it.
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(details(of: grant)).font(.caption).foregroundStyle(.secondary)
+                        if grant.client.reachedThroughShell {
+                            Text(AgentClientIdentity.shellNote).font(.caption).foregroundStyle(.secondary)
+                        }
+                        accessRows(of: grant)
+                        if grant.scopes.startTasks {
+                            runsPerDayRow(of: grant)
+                        }
+                    }
+                } label: {
                     HStack {
                         Text(grant.client.displayName).fontWeight(.medium)
+                            .help(grant.client.executablePath)
                         if service.connectedGrantIDs.contains(grant.id) {
                             Text("Connected", bundle: .module).font(.caption).foregroundStyle(.green)
+                        } else {
+                            Text(grant.level.localizedTitle).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(localized("Revoke")) { service.revoke(grant.id) }
-                    }
-                    Text(grant.client.executablePath).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                    Text(details(of: grant)).font(.caption).foregroundStyle(.secondary)
-                    if grant.client.reachedThroughShell {
-                        Text(AgentClientIdentity.shellNote).font(.caption).foregroundStyle(.secondary)
-                    }
-                    accessRows(of: grant)
-                    if grant.scopes.startTasks {
-                        runsPerDayRow(of: grant)
                     }
                 }
             }
@@ -158,9 +194,9 @@ struct AgentSettingsPage: View {
                 }
             }
         } header: {
-            Text("Grants", bundle: .module)
+            Text("Programs with Access", bundle: .module)
         } footer: {
-            formFootnote(localized("Revoking ends a program's access at once: its connections close, and its next command asks again."))
+            formFootnote(localized("Revoking ends a program\u{2019}s access at once, and it asks again next time."))
         }
     }
 
@@ -317,12 +353,14 @@ struct AgentSettingsPage: View {
 
     // MARK: Activity
 
-    @ViewBuilder private var activitySection: some View {
+    /// The activity log, as rows of the Advanced section.
+    @ViewBuilder private var activityRows: some View {
         let entries = activity.entries.reversed().filter { entry in
             (clientFilter == nil || entry.clientName == clientFilter) && (siteFilter == nil || entry.site == siteFilter)
         }
         let listed = Array(entries.prefix(Self.listedEntries))
-        Section {
+        AgentAdvancedHeading(localized("Activity"))
+        Group {
             Picker(localized("Client"), selection: $clientFilter) {
                 Text("All", bundle: .module).tag(String?.none)
                 ForEach(Array(Set(activity.entries.map(\.clientName))).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
@@ -354,9 +392,6 @@ struct AgentSettingsPage: View {
                 Button(localized("Clear Activity")) { activity.clear() }
                     .disabled(activity.entries.isEmpty)
             }
-        } header: {
-            Text("Activity", bundle: .module)
-        } footer: {
             formFootnote(localized("Arch keeps \(AgentActivityLog.keptDays) days of what agents did and what you decided, without page text, typed text, addresses' paths, or screenshots."))
         }
     }
@@ -510,7 +545,9 @@ struct AgentCommandLineToolsSection: View {
     private static let configurations: [AgentMCPConfigurationFormat] = [.claude, .codex]
 
     var body: some View {
-        Section {
+        // Rows of the page's Advanced section, under their own heading.
+        Group {
+            AgentAdvancedHeading(localized("Command-Line Tools"))
             if AgentCommandLineTools.hasTools(bundle) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("arch-cli and arch-mcp are in", bundle: .module)
@@ -534,9 +571,6 @@ struct AgentCommandLineToolsSection: View {
             } else {
                 Text("This copy of Arch does not run from an app bundle, so it has no arch-cli or arch-mcp to link or configure.", bundle: .module).foregroundStyle(.secondary)
             }
-        } header: {
-            Text("Command-Line Tools", bundle: .module)
-        } footer: {
             formFootnote(localized("Install links both tools into a folder on your PATH inside your home folder, ~/.local/bin first, so that terminals and agents run them by name; Arch replaces and removes only links into Arch. Arch never edits Claude Code's or Codex's settings: run the Claude Code command in a terminal, or add the table to Codex's config.toml. Either reaches Arch only while Allow Outside Clients is on."))
         }
     }
@@ -823,7 +857,9 @@ struct AgentSkillsSection: View {
     }
 
     var body: some View {
-        Section {
+        // Rows of the page's Advanced section, under their own heading.
+        Group {
+            AgentAdvancedHeading(localized("Skills"))
             if AgentCommandLineTools.hasTools(bundle) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("The arch-browser skill tells agents how to use Arch, with arch-cli at", bundle: .module)
@@ -854,9 +890,6 @@ struct AgentSkillsSection: View {
             } else {
                 Text("This copy of Arch does not run from an app bundle, so it has no arch-cli for a skill to name.", bundle: .module).foregroundStyle(.secondary)
             }
-        } header: {
-            Text("Skills", bundle: .module)
-        } footer: {
             formFootnote(localized("Install copies Arch's skill into the folder that Claude Code or Codex reads, so that their sessions in a terminal know how to use Arch; new sessions read it. Arch replaces and removes only its own copies that nobody changed. Codex also reads skills under CODEX_HOME, but lists a skill found in both folders twice, so Arch writes only to ~/.agents/skills, and not while a skill of that name is under CODEX_HOME."))
         }
     }
@@ -935,6 +968,23 @@ struct AgentSkillRow: View {
             }
             Text(row.sentence).font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// A group's title inside a folded Advanced section of Settings ▸ AI ▸ Agents and Hooks, where rows have no section header of their own.
+struct AgentAdvancedHeading: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

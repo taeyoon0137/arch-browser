@@ -169,7 +169,7 @@ struct WebExtensionRuntimeTests {
         #expect(await eventually { allowed != nil })
         // Native messaging, which only the install grants, and sites and pages other than web pages are never asked about.
         #expect(allowed == [.permission("cookies"), .site("https://example.com/*")])
-        #expect(host.questions.first == WebExtensionQuestion(kind: .access, extensionName: "Sample Extension", pluginID: installed.id, items: ["Use the extension API cookies", "Run scripts on pages from example.com"],
+        #expect(host.questions.first == WebExtensionQuestion(kind: .access, extensionName: "Sample Extension", pluginID: installed.id, items: ["Use the extension API cookies", "Read and change pages on example.com"],
                                                              keeps: "The extension keeps this access until you quit Arch or switch the extension off."))
         // Don't Allow, or a question that ended without the user, allows nothing.
         host.answer = false

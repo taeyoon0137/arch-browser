@@ -113,7 +113,7 @@ import Testing
         try manager.install(package, grant: PluginGrant(requestedBy: package.manifest), isEnabled: true)
         let installed = try #require(manager.plugins.first)
         #expect(installed.kind == .webExtension)
-        #expect(installed.accessSummaries == ["Read the titles and addresses of your tabs", "Use the extension APIs storage", "Run scripts on pages from example.org"])
+        #expect(installed.accessSummaries == ["Read the titles and addresses of your tabs", "Use the extension APIs storage", "Read and change pages on example.org"])
         let archive = folder.url.appendingPathComponent("Sample.zip")
         let ditto = try Process.run(URL(fileURLWithPath: "/usr/bin/ditto"), arguments: ["-c", "-k", "--keepParent", sampleExtensionFolder.path, archive.path])
         ditto.waitUntilExit()

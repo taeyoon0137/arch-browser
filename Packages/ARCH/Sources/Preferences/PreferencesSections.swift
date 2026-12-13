@@ -1,5 +1,5 @@
 // Settings sections for General, Sidebar, and Appearance.
-// General controls the default browser, links from other apps, sound effects, new pages, downloads, the app's language, and update checks. Sidebar controls tab archiving. Appearance controls the app's appearance.
+// General controls the default browser, the search engine, the app's language, links, downloads, and update checks, with the engine for new tabs, picture in picture, and sound effects under Advanced. Sidebar controls tab archiving, freeing pinned tabs' memory, and the pinned tab grid. Appearance controls the app's appearance.
 import AI
 import AppKit
 import ARCHEngine
@@ -20,7 +20,7 @@ func formFootnote(_ text: String) -> some View {
         .frame(maxWidth: .infinity, alignment: .leading)
 }
 
-/// The default browser, whether links from other apps open in small windows, whether Arch plays sound effects, the engine and search engine for new pages, where downloads go, the language Arch uses from its next launch, and, with an updater, its update checks.
+/// The default browser, the search engine, and the language Arch uses from its next launch first; then how links open, where downloads go, and, with an updater, its update checks. The engine for new tabs, picture in picture, and sound effects wait under Advanced.
 struct GeneralSection: View {
     let updates: AppUpdateControls?
     @State private var isDefaultBrowser = DefaultBrowser.isDefault
@@ -38,6 +38,7 @@ struct GeneralSection: View {
 
     var body: some View {
         Form {
+            // The choices most people make once: the default browser, the search engine, and the language.
             Section {
                 LabeledContent(localized("Default browser")) {
                     if isDefaultBrowser {
@@ -49,21 +50,38 @@ struct GeneralSection: View {
                         .disabled(!DefaultBrowser.canBecomeDefault)
                     }
                 }
-                Toggle(localized("Open links from other apps in a small window when Arch is in the background"), isOn: $opensLinksInSmallWindow)
-                Toggle(AutomaticPictureInPictureSetting.title, isOn: $automaticPictureInPicture)
-                Toggle(localized("Play sound effects"), isOn: $playsSoundEffects)
-                Picker(localized("Engine for new tabs"), selection: defaultEngine) {
-                    ForEach(EngineRegistry.shared.registeredKinds, id: \.self) { kind in
-                        Text(kind.displayName)
-                    }
-                }
                 Picker(localized("Search engine"), selection: $searchEngine) {
                     ForEach(SearchEngine.allCases, id: \.self) { engine in
                         Text(engine.title)
                     }
                 }
+                Picker(localized("Language"), selection: Binding(get: { language }, set: { language = $0; LanguageSetting().choose($0) })) {
+                    Text(localized("System (default)")).tag(String?.none)
+                    ForEach(LanguageSetting.languages, id: \.self) { code in
+                        Text(verbatim: LanguageSetting.name(of: code)).tag(Optional(code))
+                    }
+                }
+            } header: {
+                SettingsIntro(symbol: "gearshape", title: localized("General"), message: localized("Make Arch your browser and choose how it searches and which language it uses."))
+            } footer: {
+                // A choice applies from the next launch; only an app bundle can open itself again.
+                if language != languageAtOpen {
+                    HStack(alignment: .firstTextBaseline) {
+                        formFootnote(localized("Arch uses this language the next time it opens."))
+                        if DefaultBrowser.canBecomeDefault {
+                            Button(localized("Relaunch")) { LanguageSetting.relaunch() }
+                        }
+                    }
+                }
             }
-            LinkOpeningSettings()
+            // Links from other apps and from pinned tabs; Browsing's rows fold the sites that always take a regular window.
+            Section(localized("Links")) {
+                Toggle(isOn: $opensLinksInSmallWindow) {
+                    Text(localized("Open links from other apps in a small window"))
+                    Text(localized("When Arch is in the background."))
+                }
+                LinkOpeningSettings()
+            }
             Section(localized("Downloads")) {
                 LabeledContent(localized("Save downloads to")) {
                     HStack(spacing: 6) {
@@ -77,26 +95,17 @@ struct GeneralSection: View {
                 }
                 Toggle(localized("Ask where to save each download"), isOn: $asksWhereToSaveDownloads)
             }
-            Section {
-                Picker(localized("Language"), selection: Binding(get: { language }, set: { language = $0; LanguageSetting().choose($0) })) {
-                    Text(localized("System (default)")).tag(String?.none)
-                    ForEach(LanguageSetting.languages, id: \.self) { code in
-                        Text(verbatim: LanguageSetting.name(of: code)).tag(Optional(code))
-                    }
-                }
-            } footer: {
-                // A choice applies from the next launch; only an app bundle can open itself again.
-                if language != languageAtOpen {
-                    HStack(alignment: .firstTextBaseline) {
-                        formFootnote(localized("Arch uses this language the next time it opens."))
-                        if DefaultBrowser.canBecomeDefault {
-                            Button(localized("Relaunch")) { LanguageSetting.relaunch() }
-                        }
-                    }
-                }
-            }
             if let updates {
                 UpdatesSettings(controls: updates)
+            }
+            AdvancedSection {
+                Picker(localized("Engine for new tabs"), selection: defaultEngine) {
+                    ForEach(EngineRegistry.shared.registeredKinds, id: \.self) { kind in
+                        Text(kind.displayName)
+                    }
+                }
+                Toggle(AutomaticPictureInPictureSetting.title, isOn: $automaticPictureInPicture)
+                Toggle(localized("Play sound effects"), isOn: $playsSoundEffects)
             }
         }
         .formStyle(.grouped)
@@ -176,20 +185,13 @@ public enum UpdateCheckThrottle {
     }
 }
 
-/// Settings ▸ General's updates: automatic checks, the running version with Check Now, and when the last check was.
+/// Settings ▸ General's updates: automatic checks and when the last check was. Settings ▸ About Arch shows the running version with Check for Updates.
 private struct UpdatesSettings: View {
     @ObservedObject var controls: AppUpdateControls
 
     var body: some View {
         Section {
             Toggle(localized("Check for updates automatically"), isOn: Binding(get: { controls.automaticallyChecks }, set: { controls.setAutomaticallyChecks($0) }))
-            LabeledContent(localized("Version")) {
-                HStack(spacing: 6) {
-                    Text(verbatim: Self.version)
-                    Button(localized("Check Now")) { controls.checkNow() }
-                        .disabled(!controls.canCheckNow)
-                }
-            }
         } header: {
             Text("Updates", bundle: .module)
         } footer: {
@@ -200,14 +202,6 @@ private struct UpdatesSettings: View {
                     : localized("Last checked on \(AppLocale.string(from: lastCheck, date: .abbreviated, time: .shortened))."))
             }
         }
-    }
-
-    /// The short version and the build number, as "0.1.0 (202611231530)".
-    private static var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let short = info["CFBundleShortVersionString"] as? String ?? ""
-        let build = info["CFBundleVersion"] as? String ?? ""
-        return build.isEmpty ? short : "\(short) (\(build))"
     }
 }
 
@@ -227,69 +221,38 @@ struct SidebarSection: View {
     var body: some View {
         Form {
             Section {
-                if session.personas.count > 1 {
-                    Picker(localized("Persona"), selection: $personaID) {
-                        ForEach(session.personas) { Text($0.name).tag($0.id) }
-                    }
-                }
-                ForEach(favoriteRows.indices, id: \.self) { index in
-                    HStack {
-                        favoriteCountPicker(localized("Row \(index + 1)"), selection: Binding(
-                            get: { favoriteRows.indices.contains(index) ? favoriteRows[index] : favoriteColumns },
-                            set: { count in
-                                var rows = favoriteRows
-                                guard rows.indices.contains(index) else { return }
-                                rows[index] = count
-                                session.setFavoriteRows(FavoriteTileLayout.counts(for: session.favorites(in: shownPersonaID).count,
-                                                                                 rowSizes: rows, defaultColumns: favoriteColumns), in: shownPersonaID)
-                            }))
-                        Button {
-                            session.setFavoriteRows(rows(removing: index), in: shownPersonaID)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.arch(.icon(), size: .small))
-                        .disabled(rows(removing: index) == favoriteRows)
-                        .accessibilityLabel(localized("Remove row \(index + 1)"))
-                    }
-                }
-                // The default follows the rows it sets, as the grid lays them out.
-                favoriteCountPicker(favoriteRows.isEmpty ? localized("All rows") : localized("Other rows"), selection: Binding(
-                    get: { FavoriteTileLayout.columnCount(favoriteColumns) },
-                    set: { favoriteColumns = $0 }))
-                Button(localized("Add Row")) {
-                    var rows = favoriteRows
-                    guard let last = rows.lastIndex(where: { $0 > 1 }) else { return }
-                    rows[last] -= 1
-                    session.setFavoriteRows(rows + [1], in: shownPersonaID)
-                }
-                .disabled(!favoriteRows.contains { $0 > 1 })
-            } header: {
-                Text("Pinned tabs per row", bundle: .module)
-            }
-
-            Section {
                 // In both pickers a saved delay outside the choices, such as 5, stays listed and selected. 0 or less archives or unloads nothing.
                 Picker(localized("Archive open tabs"), selection: Binding(get: { max(archiveAfterHours, 0) }, set: { archiveAfterHours = $0 })) {
                     ForEach(Set([0, 1, 12, 24, 168, max(archiveAfterHours, 0)]).sorted(), id: \.self) { hours in
                         Text(Self.title(for: hours)).tag(hours)
                     }
                 }
+            } header: {
+                SettingsIntro(symbol: "sidebar.left", title: localized("Sidebar"), message: localized("Choose how long tabs stay open and how pinned tabs line up."))
             } footer: {
                 formFootnote(localized("Open tabs not selected for this long move to the closed list."))
             }
             Section {
-                Picker(localized("Unload favorite tabs and pinned tabs"), selection: Binding(get: { max(unloadAfterHours, 0) }, set: { unloadAfterHours = $0 })) {
+                Picker(localized("Free memory from pinned and favorite tabs"), selection: Binding(get: { max(unloadAfterHours, 0) }, set: { unloadAfterHours = $0 })) {
                     ForEach(Set([0, 1, 12, 24, 168, max(unloadAfterHours, 0)]).sorted(), id: \.self) { hours in
                         Text(Self.title(for: hours)).tag(hours)
                     }
                 }
             } footer: {
-                // The longer footer wraps through the shared footnote style. Never also keeps every page when the Mac runs low on memory (`TabUnloading.tabsToUnload`).
+                // Never also keeps every page when the Mac runs low on memory (`TabUnloading.tabsToUnload`).
                 if unloadAfterHours <= 0 {
                     formFootnote(localized("Tabs keep their pages until you close them, also when the Mac runs low on memory."))
                 } else {
-                    formFootnote(localized("Favorite tabs and pinned tabs not shown for this long close their pages and keep their places. When the Mac runs low on memory, every tab not shown does. Tabs that play audio or video with sound, show a video in picture in picture, use the camera or microphone, hold text you typed, or may post notifications stay loaded; sound that a page makes in other ways, as many games do, does not keep it loaded."))
+                    formFootnote(localized("Tabs keep their place and reload when you open them. When the Mac runs low on memory, every hidden tab does this. Tabs playing sound or video, using the camera or microphone, or holding text you typed stay loaded."))
+                }
+            }
+            Section {
+                // One simple choice for every row; the per-row counts of a Persona's grid fold under Customize Rows.
+                favoriteCountPicker(localized("Pinned tabs per row"), selection: Binding(
+                    get: { FavoriteTileLayout.columnCount(favoriteColumns) },
+                    set: { favoriteColumns = $0 }))
+                DisclosureGroup(localized("Customize Rows\u{2026}")) {
+                    customRows
                 }
             }
         }
@@ -299,6 +262,43 @@ struct SidebarSection: View {
         .onChange(of: session.personas.map(\.id)) {
             if !session.personas.contains(where: { $0.id == personaID }) { personaID = Persona.defaultID }
         }
+    }
+
+    /// The shown Persona's rows, each with its own count and a button to remove it, and Add Row. The default picker above sets every other row.
+    @ViewBuilder private var customRows: some View {
+        if session.personas.count > 1 {
+            Picker(localized("Persona"), selection: $personaID) {
+                ForEach(session.personas) { Text($0.name).tag($0.id) }
+            }
+        }
+        ForEach(favoriteRows.indices, id: \.self) { index in
+            HStack {
+                favoriteCountPicker(localized("Row \(index + 1)"), selection: Binding(
+                    get: { favoriteRows.indices.contains(index) ? favoriteRows[index] : favoriteColumns },
+                    set: { count in
+                        var rows = favoriteRows
+                        guard rows.indices.contains(index) else { return }
+                        rows[index] = count
+                        session.setFavoriteRows(FavoriteTileLayout.counts(for: session.favorites(in: shownPersonaID).count,
+                                                                         rowSizes: rows, defaultColumns: favoriteColumns), in: shownPersonaID)
+                    }))
+                Button {
+                    session.setFavoriteRows(rows(removing: index), in: shownPersonaID)
+                } label: {
+                    Image(systemName: "minus.circle")
+                }
+                .buttonStyle(.arch(.icon(), size: .small))
+                .disabled(rows(removing: index) == favoriteRows)
+                .accessibilityLabel(localized("Remove row \(index + 1)"))
+            }
+        }
+        Button(localized("Add Row")) {
+            var rows = favoriteRows
+            guard let last = rows.lastIndex(where: { $0 > 1 }) else { return }
+            rows[last] -= 1
+            session.setFavoriteRows(rows + [1], in: shownPersonaID)
+        }
+        .disabled(!favoriteRows.contains { $0 > 1 })
     }
 
     private func rows(removing index: Int) -> [Int] {

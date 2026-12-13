@@ -154,26 +154,29 @@ struct PluginsSection: View {
     var body: some View {
         ScrollViewReader { proxy in
             Form {
-                if personas.count > 1 {
-                    Section {
+                // The pane opens as the onboarding window does: what it is for in one sentence, then the Persona whose plugins it lists, then the list. Options most people never change stay folded at its foot.
+                Section {
+                    if personas.count > 1 {
                         Picker(localized("Persona"), selection: $personaID) {
                             ForEach(personas) { Text($0.name).tag($0.id) }
                         }
                     }
-                }
-                Section {
-                    Toggle(isOn: $asksForTouchID) {
-                        Text("Ask for Touch ID When Granting Broad Access", bundle: .module)
-                        Text("Installing a plugin that reaches every website or apps on this Mac asks for Touch ID or your login password first.", bundle: .module)
-                    }
-                    Stepper(value: $redirects, in: 0...1_000) {
-                        Text("Redirects to Follow: \(redirects == 0 ? localized("No limit") : String(redirects))", bundle: .module)
-                        Text("How many redirects a plugin's network request follows. 0 follows any number.", bundle: .module)
-                    }
+                } header: {
+                    SettingsIntro(symbol: "puzzlepiece.extension", title: localized("Plugins"), message: localized("Add features to Arch, or extensions from the Web Store."))
                 }
                 // Each Persona's list is a view of its own, so that a review sheet open while the user deletes its Persona closes instead of installing into the Persona shown next.
                 PluginList(session: session, plugins: session.plugins(in: shownPersonaID), personaID: shownPersonaID, proxy: proxy, listIsBusy: $listIsBusy)
                     .id(shownPersonaID)
+                AdvancedSection {
+                    Toggle(isOn: $asksForTouchID) {
+                        Text("Ask for Touch ID before giving a plugin every website", bundle: .module)
+                        Text("Also before it can talk to apps on this Mac.", bundle: .module)
+                    }
+                    Stepper(value: $redirects, in: 0...1_000) {
+                        Text("Redirects to Follow: \(redirects == 0 ? localized("No limit") : String(redirects))", bundle: .module)
+                        Text("For plugins' own network requests. 0 means no limit.", bundle: .module)
+                    }
+                }
             }
             .formStyle(.grouped)
         }
@@ -238,28 +241,26 @@ private struct PluginList: View {
 
     var body: some View {
         Section {
+            // One way in, with the Web Store first: most plugins come from there.
             LabeledContent {
-                HStack {
-                    Button(localized("Install Plugin…"), action: choosePackage)
-                    Button(localized("Install from the Web Store\u{2026}")) { showSheet(.webStore(WebStoreStart()), space: nil) }
+                Menu(localized("Add Plugin")) {
+                    Button(localized("From the Web Store\u{2026}")) { showSheet(.webStore(WebStoreStart()), space: nil) }
+                    Button(localized("From a File\u{2026}"), action: choosePackage)
+                    if AIService.shared.isAvailable(.pluginComposer) {
+                        Divider()
+                        Button(localized("Write One with AI\u{2026}")) { isComposing = true }
+                    }
                 }
+                .fixedSize()
             } label: {
-                Text("Plugins and web extensions", bundle: .module)
-                Text("Install one from a folder, a .zip archive, a .crx file, or the Web Store.", bundle: .module)
+                Text("Add a plugin", bundle: .module)
+                Text("From the Web Store, a file, or written by AI from your description.", bundle: .module)
+            }
+            .sheet(isPresented: $isComposing) {
+                PluginComposerSheet(plugins: plugins, personaSentence: PluginInstallSheet.personaSentence(persona: personaID, space: nil, among: session.personas))
             }
             if WebStoreInstaller.hasStoreInstalls(among: plugins.plugins) {
                 UpdateCheckRow(webStore: session.webStore, plugins: plugins)
-            }
-            if AIService.shared.isAvailable(.pluginComposer) {
-                LabeledContent {
-                    Button(localized("New Feature with AI\u{2026}")) { isComposing = true }
-                } label: {
-                    Text("Describe a feature, and AI writes a plugin for it", bundle: .module)
-                    Text("Uses the models chosen for Plugin Writer in Settings \u{25B8} AI.", bundle: .module)
-                }
-                .sheet(isPresented: $isComposing) {
-                    PluginComposerSheet(plugins: plugins, personaSentence: PluginInstallSheet.personaSentence(persona: personaID, space: nil, among: session.personas))
-                }
             }
         } footer: {
             if failure != nil || plugins.listWriteFailure != nil {
@@ -505,81 +506,93 @@ private struct PluginSection: View {
                 Text(plugin.manifest.name)
                 Text(plugin.manifest.summary)
             }
-            if isPair {
-                ForEach(versions) { version in
-                    VersionRow(plugins: plugins, version: version) { removingVersion = version }
-                    UpdateRow(webStore: session.webStore, plugins: plugins, plugin: version) { reviewUpdate(version.id) }
-                }
-            } else {
-                AccessRow(plugins: plugins, plugin: plugin)
-                UpdateRow(webStore: session.webStore, plugins: plugins, plugin: plugin) { reviewUpdate(plugin.id) }
-            }
-            // Off by default. A private window runs the plugin in its own session, with storage that lasts only until the window closes; a web extension runs there on WebKit tabs with its own storage and on Chromium tabs with the Persona's extension storage, unless its manifest keeps it out of private windows, which Chromium follows.
-            Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { plugins.privateWindowPlugins.contains(plugin.id) }, set: { plugins.setAllowsPrivateWindows($0, for: plugin.id) }))
-                .help(PluginPrivateWindowsHelp.text(kind: plugin.kind, refusedOnChromium: (versions.first { $0.pairEngine == .chromium } ?? plugin).manifest.refusesPrivateWindows))
-            if plugin.grant.permissions.contains(.agentBrowse), let agents = session.agents {
-                PluginAgentGrantSettings(agents: agents, session: session, plugin: plugin, personaID: personaID)
+            // What needs the user shows at once: an update. What the plugin may reach and where it runs stays folded under Details.
+            ForEach(versions) { version in
+                UpdateRow(webStore: session.webStore, plugins: plugins, plugin: version) { reviewUpdate(version.id) }
             }
             ForEach(plugin.manifest.contributions.settings) { setting in
                 PluginSettingRow(plugins: plugins, plugin: plugin.id, setting: setting) { failure = $0.localizedDescription }
             }
             .disabled(!plugin.isEnabled)
-            // The plugin's commands share one row at its trailing end, as the AI pages' commands do, each at its whole title, and those that do not fit continue on a line below. The row shows only with a command, since an empty one would still take a row in the form.
-            if reloadable || !versionEngines.isEmpty || canJoin || separable || removable || copyable || plugin.manifest.settingsPage != nil {
-                CommandRowLayout {
-                    if copyable {
-                        Button(localized("Install in Other Personas\u{2026}")) { installInOtherPersonas(plugin) }
+            DisclosureGroup(localized("Details")) {
+                if isPair {
+                    ForEach(versions) { version in
+                        VersionRow(plugins: plugins, version: version) { removingVersion = version }
                     }
-                    if plugin.kind == .script, plugin.manifest.settingsPage != nil {
-                        Button(localized("Open Settings…")) {
-                            isOpeningSettings = true
-                            Task {
-                                defer { isOpeningSettings = false }
-                                if let controller = await plugins.settingsPage(for: plugin.id) { settingsPage = SettingsPageSheet(controller: controller) }
+                } else {
+                    AccessRow(plugins: plugins, plugin: plugin)
+                }
+                // Off by default. A private window runs the plugin in its own session, with storage that lasts only until the window closes; a web extension runs there on WebKit tabs with its own storage and on Chromium tabs with the Persona's extension storage, unless its manifest keeps it out of private windows, which Chromium follows.
+                Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { plugins.privateWindowPlugins.contains(plugin.id) }, set: { plugins.setAllowsPrivateWindows($0, for: plugin.id) }))
+                    .help(PluginPrivateWindowsHelp.text(kind: plugin.kind, refusedOnChromium: (versions.first { $0.pairEngine == .chromium } ?? plugin).manifest.refusesPrivateWindows))
+                if plugin.grant.permissions.contains(.agentBrowse), let agents = session.agents {
+                    PluginAgentGrantSettings(agents: agents, session: session, plugin: plugin, personaID: personaID)
+                }
+                // A plugin's own settings page keeps its button; every other command waits in one menu at the end of Details, so the section shows only the switch and Details.
+                if reloadable || !versionEngines.isEmpty || canJoin || separable || removable || copyable || plugin.manifest.settingsPage != nil {
+                    HStack {
+                        if plugin.kind == .script, plugin.manifest.settingsPage != nil {
+                            Button(localized("Open Settings…")) {
+                                isOpeningSettings = true
+                                Task {
+                                    defer { isOpeningSettings = false }
+                                    if let controller = await plugins.settingsPage(for: plugin.id) { settingsPage = SettingsPageSheet(controller: controller) }
+                                }
                             }
+                            .disabled(!plugin.isEnabled || isOpeningSettings)
                         }
-                        .disabled(!plugin.isEnabled || isOpeningSettings)
-                    }
-                    if reloadable {
-                        Button(localized("Reload Matching Tabs")) { session.reloadTabs(coveredByPageScriptsOf: plugin.id, in: personaID) }
-                    }
-                    ForEach(versionEngines, id: \.self) { engine in
-                        InstallVersionMenu(engine: engine) { installVersion(plugin, engine, $0) }
-                    }
-                    if canJoin {
-                        Button(localized("Join With\u{2026}")) { isJoining = true }
-                            .sheet(isPresented: $isJoining) { JoinSheet(plugins: plugins, plugin: plugin, candidates: joinCandidates) }
-                    }
-                    if separable {
-                        Button(localized("Separate Packages")) {
-                            do {
-                                try plugins.separate(plugin.id)
-                            } catch {
-                                failure = error.localizedDescription
+                        Spacer()
+                        if reloadable || !versionEngines.isEmpty || canJoin || separable || removable || copyable {
+                            Menu {
+                                if copyable {
+                                    Button(localized("Install in Other Personas\u{2026}")) { installInOtherPersonas(plugin) }
+                                }
+                                if reloadable {
+                                    Button(localized("Reload Matching Tabs")) { session.reloadTabs(coveredByPageScriptsOf: plugin.id, in: personaID) }
+                                }
+                                ForEach(versionEngines, id: \.self) { engine in
+                                    InstallVersionMenu(engine: engine) { installVersion(plugin, engine, $0) }
+                                }
+                                if canJoin {
+                                    Button(localized("Join With\u{2026}")) { isJoining = true }
+                                }
+                                if separable {
+                                    Button(localized("Separate Packages")) {
+                                        do {
+                                            try plugins.separate(plugin.id)
+                                        } catch {
+                                            failure = error.localizedDescription
+                                        }
+                                    }
+                                }
+                                if removable {
+                                    Divider()
+                                    Button(localized("Remove\u{2026}"), role: .destructive) { isConfirmingRemoval = true }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
                             }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .accessibilityLabel(localized("More"))
                         }
                     }
-                    if removable {
-                        Button(localized("Remove\u{2026}"), role: .destructive) { isConfirmingRemoval = true }
-                            .windowCard(isPresented: $isConfirmingRemoval, card: {
-                                .confirm(title: localized("Remove \u{201C}\(plugin.manifest.name)\u{201D}?"),
-                                         message: isPair ? localized("Both packages\u{2019} files, storage, and saved secrets in this Persona are deleted.") : localized("Its files, storage, and saved secrets in this Persona are deleted."),
-                                         action: localized("Remove"), isDestructive: true, symbol: "trash")
-                            }, onAnswer: { answer in
-                                if answer?.isAction == true { remove() }
-                            })
-                    }
+                    .sheet(isPresented: $isJoining) { JoinSheet(plugins: plugins, plugin: plugin, candidates: joinCandidates) }
+                    .windowCard(isPresented: $isConfirmingRemoval, card: {
+                        .confirm(title: localized("Remove \u{201C}\(plugin.manifest.name)\u{201D}?"),
+                                 message: isPair ? localized("Both packages\u{2019} files, storage, and saved secrets in this Persona are deleted.") : localized("Its files, storage, and saved secrets in this Persona are deleted."),
+                                 action: localized("Remove"), isDestructive: true, symbol: "trash")
+                    }, onAnswer: { answer in
+                        if answer?.isAction == true { remove() }
+                    })
                 }
             }
         } footer: {
             // A grouped form's footer is trailing-aligned, primary, and sometimes cut to one line by default.
             VStack(alignment: .leading, spacing: 4) {
                 if !isPair {
-                    Text("Version \(plugin.manifest.version), \(origin(of: plugin)).", bundle: .module)
-                        .foregroundStyle(.secondary)
-                }
-                if let note = plugin.kind.note {
-                    Text(note)
+                    Text("Version \(plugin.manifest.version) \u{00B7} \(origin(of: plugin))", bundle: .module)
                         .foregroundStyle(.secondary)
                 }
                 if !aiSettings.providers.isEmpty,
@@ -587,7 +600,8 @@ private struct PluginSection: View {
                     Text(note)
                         .foregroundStyle(.secondary)
                 }
-                if !isPair, let note = plugin.enginesNote {
+                // Where it runs is worth a line only when it does not run on every engine's tabs.
+                if !isPair, plugin.engines.count < EngineKind.allCases.count, let note = plugin.enginesNote {
                     Text(note)
                         .foregroundStyle(.secondary)
                 }
@@ -746,7 +760,7 @@ private struct UpdateCheckRow: View {
             }
             .disabled(check == .checking)
         } label: {
-            Text("Check the Web Store for newer versions of the extensions installed from it", bundle: .module)
+            Text("Web Store updates", bundle: .module)
             switch check {
             case .checking:
                 Text("Checking for updates\u{2026}", bundle: .module)

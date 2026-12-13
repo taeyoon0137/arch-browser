@@ -1,7 +1,7 @@
 import Controls
 import SwiftUI
 
-/// Link-opening controls shared with Settings, using Browsing's string catalog.
+/// Link-opening rows shared with Settings ▸ General's Links group, using Browsing's string catalog: Peek for links from pinned tabs, and the sites whose links from other apps always open in a regular window, folded under Exceptions.
 public struct LinkOpeningSettings: View {
     @AppStorage(PeekPolicy.automaticPeekKey) private var automaticPeek = PeekPolicy.automaticPeekByDefault
     @State private var sites = RegularWindowSites()
@@ -10,10 +10,8 @@ public struct LinkOpeningSettings: View {
     public init() {}
 
     public var body: some View {
-        Section {
-            Toggle(localized("Automatically open links from favorite tabs and pinned tabs in Peek"), isOn: $automaticPeek)
-        }
-        Section {
+        Toggle(localized("Open links from pinned and favorite tabs in Peek"), isOn: $automaticPeek)
+        DisclosureGroup {
             ForEach(sites.hosts, id: \.self) { host in
                 HStack {
                     Text(verbatim: host)
@@ -35,14 +33,13 @@ public struct LinkOpeningSettings: View {
                 Button(localized("Add"), action: addSite)
                     .disabled(!canAdd)
             }
-        } header: {
-            Text(localized("Open in a Regular Window"))
-        } footer: {
-            Text(localized("Links from other apps open in a regular window for these sites. A site matches only its own host, with or without www.; write *. before it, as in *.example.com, to include its subdomains."))
+            Text(localized("Links from other apps to these sites open in a regular window. Add *. to include subdomains."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text(localized("Sites That Open in a Regular Window"))
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             sites = RegularWindowSites()

@@ -355,7 +355,7 @@ private struct GoogleAccountListRow: View {
     }
 }
 
-/// Settings ▸ Websites' Google Accounts group: the switch that keeps each Persona's Google account, and each Persona's accounts by index with its current one.
+/// Settings ▸ Websites' Google Accounts group, folded: the switch that keeps each Persona's Google account, and each Persona's accounts by index with its current one.
 public struct GoogleAccountsSettingsSection: View {
     @ObservedObject private var session: BrowserSession
     @ObservedObject private var accounts: GoogleAccounts
@@ -371,18 +371,20 @@ public struct GoogleAccountsSettingsSection: View {
     }
 
     public var body: some View {
+        // Folded at the pane's foot, since most people never change it.
         Section {
-            Toggle(localized("Keep the Google account you were using"), isOn: $isEnabled)
-            if isEnabled {
-                ForEach(personas) { persona in
-                    personaRows(persona)
+            DisclosureGroup {
+                Toggle(localized("Keep the Google account you were using"), isOn: $isEnabled)
+                if isEnabled {
+                    ForEach(personas) { persona in
+                        personaRows(persona)
+                    }
                 }
+                Text("Google links open in the account each Persona last used.", bundle: .module)
+                    .font(.footnote).foregroundStyle(.secondary)
+            } label: {
+                Label(localized("Google Accounts"), systemImage: "person.2.circle")
             }
-        } header: {
-            Label(localized("Google Accounts"), systemImage: "person.2.circle")
-        } footer: {
-            Text("Google links from other sites, other apps, and the address field open in the account each Persona last used, by its number in Google\u{2019}s account list. Each Persona has its own Google sign-ins.", bundle: .module)
-                .font(.footnote).foregroundStyle(.secondary)
         }
         // Personas that used a Google account read their lists as the section shows; another reads its list on Refresh.
         .onAppear {

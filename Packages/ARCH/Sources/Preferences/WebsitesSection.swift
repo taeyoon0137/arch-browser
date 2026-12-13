@@ -42,27 +42,24 @@ struct WebsitesSection: View {
         // macOS's permission is the app's, so any Persona's allowed site needs it.
         let hasAllowedSite = store.answers.values.contains { $0.decisions.values.contains { $0[.notifications] == .allow } }
         Form {
-            SiteRulesSection(session: session)
-            GoogleAccountsSettingsSection(session: session)
-            if personas.count > 1 {
-                Section {
+            // The notification notice first, then the shown Persona's permissions, where sites open, and Google accounts, folded.
+            Section {
+                if let notice = Self.notificationNotice(for: notifications.status, hasAllowedSite: hasAllowedSite) {
+                    noticeRow(notice)
+                }
+                if personas.count > 1 {
                     Picker(localized("Persona"), selection: $personaID) {
                         ForEach(personas) { Text($0.name).tag($0.id) }
                     }
                 }
-            }
-            if let notice = Self.notificationNotice(for: notifications.status, hasAllowedSite: hasAllowedSite) {
-                Section {
-                    noticeRow(notice)
-                }
-            }
-            if origins.isEmpty {
-                Section {
+                if origins.isEmpty {
                     Text("No remembered permissions", bundle: .module)
                         .foregroundStyle(.secondary)
-                } footer: {
-                    footer
                 }
+            } header: {
+                SettingsIntro(symbol: "globe", title: localized("Websites"), message: localized("See what each website may use, and choose where sites open."))
+            } footer: {
+                if origins.isEmpty { footer }
             }
             ForEach(origins, id: \.self) { origin in
                 Section {
@@ -75,6 +72,8 @@ struct WebsitesSection: View {
                     if origin == origins.last { footer }
                 }
             }
+            SiteRulesSection(session: session)
+            GoogleAccountsSettingsSection(session: session)
         }
         .formStyle(.grouped)
         // A fixed height keeps the window still while answers come and go; the list scrolls instead.
@@ -145,9 +144,7 @@ struct WebsitesSection: View {
     }
 
     private var footer: some View {
-        formFootnote(personas.count > 1
-            ? localized("Each Persona remembers its own answers when a website asks for a permission such as the camera. A website asks again once you remove its answer. Screen recording always asks. Websites can\u{2019}t show notifications in WebKit tabs.")
-            : localized("Arch remembers your answer when a website asks for a permission such as the camera. A website asks again once you remove its answer. Screen recording always asks. Websites can\u{2019}t show notifications in WebKit tabs."))
+        formFootnote(localized("Remove an answer and the site will ask again. Websites can\u{2019}t show notifications in WebKit tabs."))
     }
 
     /// The origin's permission types in the order of their titles.
