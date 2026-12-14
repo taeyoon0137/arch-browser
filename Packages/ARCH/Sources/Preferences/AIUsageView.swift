@@ -1,9 +1,10 @@
-// Settings ▸ AI ▸ Usage…: a sheet with the month's total, the spending limit, totals by feature and by model with estimated costs, the daily limit under Advanced, and the requests made since launch.
+// Settings ▸ AI ▸ Usage and Limits…: a sheet with the month's summary, the spending limit, totals by feature and by model with estimated costs, the daily limit for automatic features, and the requests made since launch.
 import AI
+import AppKit
 import Controls
 import SwiftUI
 
-/// The sheet that Usage… opens from Settings ▸ AI, with the month's usage on one page and the recent requests on the other.
+/// The sheet that Usage and Limits… opens from every Settings ▸ AI page, with the month's usage on one tab and the recent requests on the other.
 struct AIUsageSheet: View {
     enum Page: CaseIterable {
         case usage
@@ -24,12 +25,18 @@ struct AIUsageSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(localized("Page"), selection: $page) {
-                ForEach(Page.allCases, id: \.self) { Text($0.title) }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Usage and Limits", bundle: .module)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Picker(localized("Show"), selection: $page) {
+                    ForEach(Page.allCases, id: \.self) { Text($0.title) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel(localized("Show"))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel(localized("Page"))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding([.horizontal, .top], 20)
             Form {
                 switch page {
@@ -46,11 +53,12 @@ struct AIUsageSheet: View {
             }
             .padding(20)
         }
-        .frame(width: 480, height: 500)
+        .frame(width: 640)
+        .frame(minHeight: 280, idealHeight: 560, maxHeight: ((NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800) - 48)
     }
 }
 
-/// Usage…'s first page: the month's total, the spending limit, then requests, failures, and costs by feature and by model, with the daily limit for automatic features under Advanced. Token counts show in each row's help tag.
+/// The Usage tab: the month's summary, the spending limit, requests, failures, costs, and tokens by feature and by model, and the daily limit for automatic features.
 struct AIUsagePage: View {
     @ObservedObject var usage: AIUsageStore
     @ObservedObject var settings: AISettingsStore
@@ -75,13 +83,12 @@ struct AIUsagePage: View {
             }
             .pickerStyle(.segmented)
             let total = Self.group(totals, by: { _ in ("total", localized("Total")) }).first ?? Row(id: "total", title: localized("Total"))
-            LabeledContent(localized("Total")) {
-                Text(Self.summary(of: total)).foregroundStyle(.secondary)
-            }
-            .help(Self.tokens(of: total))
+            row(total)
+        } header: {
+            Text("Usage Summary", bundle: .module)
         }
         Section {
-            Toggle(localized("Monthly spending limit"), isOn: Binding(
+            Toggle(localized("Monthly Spending Limit"), isOn: Binding(
                 get: { settings.limits.monthlySpendingLimit != nil },
                 set: { settings.limits.monthlySpendingLimit = $0 ? AIMoney(currency: Locale.current.currency?.identifier ?? "USD", amount: 20) : nil }))
             if let limit = settings.limits.monthlySpendingLimit {
@@ -95,7 +102,7 @@ struct AIUsagePage: View {
         } header: {
             Text("Spending Limit", bundle: .module)
         } footer: {
-            formFootnote(localized("At the limit, AI requests stop until next month; costs are estimates from each model\u{2019}s prices."))
+            formFootnote(localized("At the limit, AI requests stop until next month. Costs are estimates based on the prices entered for each model."))
         }
         Section(localized("By Feature")) {
             rows(Self.group(totals, by: { ($0.feature, $0.featureName) }))
@@ -103,21 +110,31 @@ struct AIUsagePage: View {
         Section(localized("By Model")) {
             rows(Self.group(totals, by: { ("\($0.provider)/\($0.model)", "\($0.providerName) \u{2014} \(aiModelTitle($0.model))") }))
         }
-        AdvancedSection {
-            Stepper(localized("Automatic requests per day: \(settings.limits.automaticRequestsPerDay)"), value: $settings.limits.automaticRequestsPerDay, in: 10...10_000, step: 10)
-            formFootnote(localized("Applies to each feature that runs on its own."))
+        Section {
+            Stepper(localized("Automatic Requests per Day: \(settings.limits.automaticRequestsPerDay)"), value: $settings.limits.automaticRequestsPerDay, in: 10...10_000, step: 10)
+        } header: {
+            Text("Automatic Request Limit", bundle: .module)
+        } footer: {
+            formFootnote(localized("Applies separately to each feature that runs automatically."))
         }
     }
 
     @ViewBuilder private func rows(_ rows: [Row]) -> some View {
         if rows.isEmpty {
-            Text("No requests", bundle: .module).foregroundStyle(.secondary)
+            Text("No Requests", bundle: .module).foregroundStyle(.secondary)
         }
         ForEach(rows) { row in
-            LabeledContent(row.title) {
-                Text(Self.summary(of: row)).foregroundStyle(.secondary)
-            }
-            .help(Self.tokens(of: row))
+            self.row(row)
+        }
+    }
+
+    /// A total's requests, failures, and costs, with its tokens as a second line.
+    private func row(_ row: Row) -> some View {
+        LabeledContent {
+            Text(Self.summary(of: row)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        } label: {
+            Text(row.title)
+            Text(Self.tokens(of: row))
         }
     }
 
@@ -157,7 +174,7 @@ struct AIActivityPage: View {
     var body: some View {
         Section {
             if service.activity.isEmpty {
-                Text("No requests since Arch started", bundle: .module).foregroundStyle(.secondary)
+                Text("No requests since Arch started.", bundle: .module).foregroundStyle(.secondary)
             }
             ForEach(service.activity.reversed()) { entry in
                 VStack(alignment: .leading, spacing: 4) {
@@ -201,7 +218,7 @@ struct AIActivityPage: View {
     }
 
     private func details(of entry: AIActivityEntry) -> String {
-        var parts = [entry.model.map(settings.title(of:)) ?? localized("No model")]
+        var parts = [entry.model.map(settings.title(of:)) ?? localized("No Model")]
         parts += entry.parts.map { part in
             let kind = Self.partName(part.kind)
             return part.characters == 1 ? localized("\(kind) 1 character") : localized("\(kind) \(part.characters.formatted()) characters")
@@ -228,7 +245,7 @@ struct AIActivityPage: View {
 
     private static func result(of entry: AIActivityEntry) -> String {
         switch entry.result {
-        case .completed(.lengthLimit): return localized("Cut at the length limit")
+        case .completed(.lengthLimit): return localized("Cut at the Length Limit")
         case .completed: return localized("Answered")
         case .cancelled: return localized("Cancelled")
         // The reason shows on its own line under the row's first line.

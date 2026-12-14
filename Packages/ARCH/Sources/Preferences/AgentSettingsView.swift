@@ -1,8 +1,5 @@
-// Settings ▸ AI ▸ Agents controls in-app session mode, the instructions for every task, and outside programs' access (`docs/agents.md`).
-// Under its intro it shows what most people change: where new sessions start and what they reach, the instructions, Allow Outside Clients, and the programs with access, each with Revoke and its access folded under the row.
-// Advanced folds the rest: where handed-off pages show, history search, Codex's copy of conversations, Claude Code's connected apps, the timeouts, Touch ID, page instructions, the command-line tools with their PATH links and MCP configurations, the entry skill for Claude Code and Codex, and the activity log.
-// The activity log groups entries by day and filters by client and site; Clear Activity removes them.
-// Notices explain when `agent.json` was set aside, its key could not be read, or the agent socket cannot listen.
+// The parts of Settings ▸ Automation ▸ Other Programs that reach outside Arch (`docs/agents.md`): Command-Line Tools, which links arch-cli and arch-mcp on the login shell's PATH and shows the configurations for Claude Code and Codex, and Agent Skills, which installs the arch-browser skill where Claude Code and Codex read skills.
+// Each screen reads the login shell's PATH or environment when it shows, writes nothing before its confirmation card, and removes only Arch's own links and copies.
 import Agent
 import AgentControl
 import AI
@@ -10,438 +7,9 @@ import AppKit
 import Browsing
 import SwiftUI
 
-/// Settings ▸ AI ▸ Agents: the agent sessions, outside clients' access, the command-line tools and skills, the grants, and the activity log.
-struct AgentSettingsPage: View {
-    @ObservedObject var service: AgentService
-    @ObservedObject var activity: AgentActivityLog
-    var hookName: (UUID) -> String? = { _ in nil }
-    @State private var isChangingAccess = false
-    @State private var accessError: String?
-    @State private var clientFilter: String?
-    @State private var siteFilter: String?
-
-    /// The most entries the page lists at once, newest first, so that a busy log does not slow the window.
-    private static let listedEntries = 300
-
-    var body: some View {
-        sessionsSection
-        AgentInstructionsSection(service: service)
-        outsideClientsSection
-        grantsSection
-        AdvancedSection {
-            advancedSessionRows
-            advancedTimingRows
-            AgentSiteInstructionsRows(service: service)
-            AgentCommandLineToolsSection()
-            AgentSkillsSection()
-            activityRows
-        }
-    }
-
-    // MARK: Sessions
-
-    /// The page's first section, under its intro: a notice about `agent.json` when there is one, and where new sessions start and what they reach.
-    private var sessionsSection: some View {
-        Section {
-            if let notice = settingsNotice {
-                Text(notice).foregroundStyle(.secondary)
-                if case .keyUnavailable = service.state {
-                    Button(localized("Try Again")) { service.retryReadingSettings() }
-                }
-            }
-            Group {
-                Picker(localized("New sessions start in"), selection: Binding(get: { service.newSessionMode }, set: service.setNewSessionMode)) {
-                    ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-                }
-                Picker(localized("New sessions reach"), selection: Binding(get: { service.settings.newSessionTabRange }, set: service.setNewSessionTabRange)) {
-                    ForEach(AgentTabRange.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-                }
-            }
-            .disabled(!service.canChangeSettings)
-        } header: {
-            SettingsIntro(symbol: "sparkles", title: localized("Agents"), message: localized("Choose how much agents can do on their own."))
-        } footer: {
-            formFootnote(localized("You can change a session\u{2019}s mode at any time while it runs."))
-        }
-    }
-
-    /// Where handed-off pages show, history search, Codex's copy, and Claude Code's connected apps, as rows of the Advanced section.
-    @ViewBuilder private var advancedSessionRows: some View {
-        AgentAdvancedHeading(localized("Agent Sessions"))
-        Group {
-            Picker(localized("Show pages handed to you in"), selection: Binding(get: { service.settings.handOffPlace }, set: service.setHandOffPlace)) {
-                ForEach(AgentHandOffPlace.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-            }
-            Toggle(localized("Let Agents Search Your History"), isOn: Binding(get: { service.settings.inAppAgentsSearchHistory }, set: service.setInAppAgentsSearchHistory))
-            Toggle(localized("Keep a Copy of Agent Chats in Codex"), isOn: Binding(get: { service.keepsCodexCopy }, set: service.setKeepsCodexCopy))
-                .help(localized("Codex keeps its own copy of each agent chat, with the pages the agent read. Arch deletes it with the session unless this is on."))
-            Toggle(localized("Let Agents Use Claude Code\u{2019}s Connected Apps"), isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers))
-                .help(localized("Claude Code\u{2019}s own MCP servers, such as its claude.ai connectors, join sessions that start after you turn this on, and follow the session\u{2019}s mode."))
-        }
-        .disabled(!service.canChangeSettings)
-        formFootnote(localized("Sessions a program starts begin at the access you gave it. Claude Code\u{2019}s connected apps, and an agent installing a skill for Claude Code or Codex, follow the session\u{2019}s mode: Read Only refuses, Ask Before Acting asks first, and the other modes go ahead."))
-    }
-
-    /// How long cards, waiting calls, and Arch's tools wait, and Touch ID for programs, as rows of the Advanced section.
-    @ViewBuilder private var advancedTimingRows: some View {
-        AgentAdvancedHeading(localized("Waiting and Confirming"))
-        Group {
-            Picker(localized("Cards wait for"), selection: Binding(get: { service.settings.inAppApprovalMinutes }, set: service.setInAppApprovalMinutes)) {
-                ForEach(Self.choices(AgentLimits.inAppApprovalMinuteChoices, including: service.settings.inAppApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
-            }
-            Picker(localized("Arch\u{2019}s tools may take to start"), selection: Binding(get: { service.settings.toolServerStartSeconds }, set: service.setToolServerStartSeconds)) {
-                ForEach(Self.choices(AgentLimits.toolServerStartSecondChoices, including: service.settings.toolServerStartSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
-            }
-            Picker(localized("Program requests wait for"), selection: Binding(get: { service.settings.outsideApprovalMinutes }, set: service.setOutsideApprovalMinutes)) {
-                ForEach(Self.choices(AgentLimits.outsideApprovalMinuteChoices, including: service.settings.outsideApprovalMinutes), id: \.self) { Text(Self.minutes($0)).tag($0) }
-            }
-            Picker(localized("A waiting call answers after"), selection: Binding(get: { service.settings.callAnswerSeconds }, set: service.setCallAnswerSeconds)) {
-                ForEach(Self.choices(AgentLimits.callAnswerSecondChoices, including: service.settings.callAnswerSeconds), id: \.self) { Text(Self.seconds($0)).tag($0) }
-            }
-            Toggle(localized("Ask for Touch ID When Allowing Programs"), isOn: Binding(get: { service.settings.grantsAskForTouchID }, set: service.setGrantsAskForTouchID))
-        }
-        .disabled(!service.canChangeSettings)
-    }
-
-    private var settingsNotice: String? {
-        switch service.state {
-        case .ready: return nil
-        case .reading: return localized("Checking agent settings\u{2026}")
-        case .replacedUnreadable: return localized("Arch couldn\u{2019}t read its agent settings, so it set them aside and started over with outside access off and no programs allowed.")
-        case .keyUnavailable(let reason): return localized("Arch couldn\u{2019}t unlock its agent settings: \(reason) Until it can, outside access is off, no program has access, new sessions start in Read Only, and Codex keeps its copy of agent chats.")
-        }
-    }
-
-    // MARK: Outside clients
-
-    private var outsideClientsSection: some View {
-        Section {
-            Toggle(localized("Allow Outside Clients"), isOn: Binding(get: { service.settings.allowsOutsideClients }, set: setAllowsOutsideClients))
-                .disabled(!service.canChangeSettings || isChangingAccess)
-                .help(localized("Programs reach Arch through arch-cli and arch-mcp, which come with Arch."))
-            if let accessError {
-                Text(accessError).font(.callout).foregroundStyle(.red)
-            }
-            if let problem = service.channelProblem {
-                HStack {
-                    Text(problem).font(.callout).foregroundStyle(.red)
-                    Spacer()
-                    Button(localized("Try Again")) { service.retryChannel() }
-                }
-            }
-            if let problem = service.saveProblem {
-                Text("Arch couldn\u{2019}t save agent settings.", bundle: .module).font(.callout).foregroundStyle(.red)
-                    .help(problem)
-            }
-        } header: {
-            Text("Outside Programs", bundle: .module)
-        } footer: {
-            formFootnote(localized("Programs you run, such as Claude Code or Codex in a terminal, can ask to use Arch, and you choose what each one may do. Pages a program reads can try to steer it, and Arch cannot stop a program that runs commands on your Mac."))
-        }
-    }
-
-    private func setAllowsOutsideClients(_ isOn: Bool) {
-        isChangingAccess = true
-        Task {
-            do {
-                try await service.setAllowsOutsideClients(isOn)
-                accessError = nil
-            } catch {
-                accessError = error.localizedDescription
-            }
-            isChangingAccess = false
-        }
-    }
-
-    // MARK: Grants
-
-    private var grantsSection: some View {
-        Section {
-            if service.grants.isEmpty {
-                Text("No program has access to Arch.", bundle: .module).foregroundStyle(.secondary)
-            }
-            ForEach(service.grants) { grant in
-                // The row shows the program and its state; its access opens under it.
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(details(of: grant)).font(.caption).foregroundStyle(.secondary)
-                        if grant.client.reachedThroughShell {
-                            Text(AgentClientIdentity.shellNote).font(.caption).foregroundStyle(.secondary)
-                        }
-                        accessRows(of: grant)
-                        if grant.scopes.startTasks {
-                            runsPerDayRow(of: grant)
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Text(grant.client.displayName).fontWeight(.medium)
-                            .help(grant.client.executablePath)
-                        if service.connectedGrantIDs.contains(grant.id) {
-                            Text("Connected", bundle: .module).font(.caption).foregroundStyle(.green)
-                        } else {
-                            Text(grant.level.localizedTitle).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(localized("Revoke")) { service.revoke(grant.id) }
-                    }
-                }
-            }
-            if service.grants.count > 1 {
-                HStack {
-                    Spacer()
-                    Button(localized("Revoke All")) { service.revokeAll() }
-                }
-            }
-        } header: {
-            Text("Programs with Access", bundle: .module)
-        } footer: {
-            formFootnote(localized("Revoking ends a program\u{2019}s access at once, and it asks again next time."))
-        }
-    }
-
-    /// The grant's access and extra scopes, which the user changes here without revoking the program's access.
-    @ViewBuilder private func accessRows(of grant: AgentGrant) -> some View {
-        Picker(localized("Access"), selection: Binding(get: { grant.level }, set: { service.setAccess($0, scopes: grant.scopes, for: grant.id) })) {
-            ForEach(AgentAccessLevel.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-        }
-        .font(.caption)
-        LabeledContent {
-            Menu(personaSummary(of: grant)) {
-                Toggle(String(localized: "All Personas", bundle: service.host.grantLocalizationBundle), isOn: allPersonas(of: grant))
-                Divider()
-                ForEach(service.host.personas) { persona in
-                    Toggle(persona.name, isOn: personaBinding(persona.id, of: grant))
-                }
-            }
-            .fixedSize()
-        } label: {
-            Text("Personas", bundle: .module).font(.caption).foregroundStyle(.secondary)
-        }
-        LabeledContent {
-            Menu(spaceSummary(of: grant)) {
-                Toggle(String(localized: "All Spaces", bundle: service.host.grantLocalizationBundle), isOn: allSpaces(of: grant))
-                Divider()
-                ForEach(scopeSpaces(of: grant), id: \.space.id) { entry in
-                    // A Persona's place reads as "Persona / Space".
-                    Toggle("\(entry.persona) / \(entry.space.name)", isOn: spaceBinding(entry.space.id, of: grant))
-                }
-            }
-            .fixedSize()
-        } label: {
-            Text("Spaces", bundle: .module).font(.caption).foregroundStyle(.secondary)
-        }
-        Toggle(localized("Search history"), isOn: scope(\.searchHistory, of: grant)).font(.caption)
-        Toggle(localized("Start agent tasks"), isOn: scope(\.startTasks, of: grant)).font(.caption)
-        Toggle(localized("Watch browser events"), isOn: scope(\.watchEvents, of: grant)).font(.caption)
-    }
-
-    private func scope(_ path: WritableKeyPath<AgentGrantScopes, Bool>, of grant: AgentGrant) -> Binding<Bool> {
-        Binding(get: { grant.scopes[keyPath: path] }, set: { isOn in
-            var scopes = grant.scopes
-            scopes[keyPath: path] = isOn
-            service.setAccess(grant.level, scopes: scopes, for: grant.id)
-        })
-    }
-
-    // MARK: Grant scope
-
-    /// The grant's Personas as a set, nil for All Personas; a grant from before explicit scopes reaches its one Persona.
-    private func scopePersonas(of grant: AgentGrant) -> Set<UUID>? {
-        guard let scope = grant.scope else { return [grant.personaID] }
-        return scope.personaIDs
-    }
-
-    /// The spaces the grant's Personas hold, each with its Persona's name, which the Spaces menu offers.
-    private func scopeSpaces(of grant: AgentGrant) -> [(persona: String, space: AgentSpaceInfo)] {
-        grant.allowedPersonas(in: service.host).flatMap { persona in service.host.spaces(in: persona.id).map { (persona.name, $0) } }
-    }
-
-    private func personaSummary(of grant: AgentGrant) -> String {
-        guard scopePersonas(of: grant) != nil else { return String(localized: "All Personas", bundle: service.host.grantLocalizationBundle) }
-        return grant.allowedPersonas(in: service.host).map(\.name).joined(separator: ", ")
-    }
-
-    private func spaceSummary(of grant: AgentGrant) -> String {
-        guard grant.scope?.spaceIDs != nil else { return String(localized: "All Spaces", bundle: service.host.grantLocalizationBundle) }
-        return grant.allowedSpaces(in: service.host).map(\.name).joined(separator: ", ")
-    }
-
-    /// Applies a new scope at once; the service refuses one that leaves no space, and asks for Touch ID only while the user's setting is on.
-    private func applyScope(personaIDs: Set<UUID>?, spaceIDs: Set<UUID>?, for grant: AgentGrant) {
-        Task { await service.setScope(personaIDs: personaIDs, spaceIDs: spaceIDs, for: grant.id) }
-    }
-
-    private func allPersonas(of grant: AgentGrant) -> Binding<Bool> {
-        Binding(get: { scopePersonas(of: grant) == nil }, set: { isOn in
-            applyScope(personaIDs: isOn ? nil : Set(grant.allowedPersonas(in: service.host).prefix(1).map(\.id)), spaceIDs: grant.scope?.spaceIDs, for: grant)
-        })
-    }
-
-    private func personaBinding(_ id: UUID, of grant: AgentGrant) -> Binding<Bool> {
-        Binding(get: { scopePersonas(of: grant)?.contains(id) ?? true }, set: { isOn in
-            var ids = scopePersonas(of: grant) ?? Set(service.host.personas.map(\.id))
-            if isOn { ids.insert(id) } else { ids.remove(id) }
-            applyScope(personaIDs: ids, spaceIDs: grant.scope?.spaceIDs, for: grant)
-        })
-    }
-
-    private func allSpaces(of grant: AgentGrant) -> Binding<Bool> {
-        Binding(get: { grant.scope?.spaceIDs == nil }, set: { isOn in
-            applyScope(personaIDs: scopePersonas(of: grant), spaceIDs: isOn ? nil : Set(grant.allowedSpaces(in: service.host).prefix(1).map(\.id)), for: grant)
-        })
-    }
-
-    private func spaceBinding(_ id: UUID, of grant: AgentGrant) -> Binding<Bool> {
-        Binding(get: { grant.scope?.spaceIDs?.contains(id) ?? true }, set: { isOn in
-            var ids = grant.scope?.spaceIDs ?? Set(scopeSpaces(of: grant).map(\.space.id))
-            if isOn { ids.insert(id) } else { ids.remove(id) }
-            applyScope(personaIDs: scopePersonas(of: grant), spaceIDs: ids, for: grant)
-        })
-    }
-
-    /// The choices a picker offers, with a value a hand-written `agent.json` set among them in order.
-    static func choices(_ values: [Int], including value: Int) -> [Int] {
-        values.contains(value) ? values : (values + [value]).sorted()
-    }
-
-    static func minutes(_ value: Int) -> String {
-        value == 1 ? localized("1 minute") : localized("\(value) minutes")
-    }
-
-    static func seconds(_ value: Int) -> String {
-        localized("\(value) seconds")
-    }
-
-    /// The agent runs `arch-cli agent run` may start a day under the grant, which the user can type or step, labeled as the row's other details are.
-    private func runsPerDayRow(of grant: AgentGrant) -> some View {
-        let runs = Binding(get: { grant.runsPerDay }, set: { service.setRunsPerDay($0, for: grant.id) })
-        return LabeledContent {
-            HStack(spacing: 6) {
-                TextField(localized("Agent runs a day"), value: runs, format: .number)
-                    .labelsHidden()
-                    .accessibilityLabel(localized("Agent runs a day"))
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 64)
-                Stepper(localized("Agent runs a day"), value: runs, in: AgentGrant.runsPerDayRange)
-                    .labelsHidden()
-                    .accessibilityLabel(localized("Agent runs a day"))
-            }
-        } label: {
-            Text("Agent runs a day", bundle: .module).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func details(of grant: AgentGrant) -> String {
-        let persona = grant.scope != nil && grant.scope?.personaIDs == nil ? String(localized: "All Personas", bundle: service.host.grantLocalizationBundle) : grant.allowedPersonas(in: service.host).map(\.name).joined(separator: ", ")
-        let spaces = grant.allowedSpaces(in: service.host)
-        let space = grant.scope?.spaceIDs == nil ? String(localized: "All Spaces", bundle: service.host.grantLocalizationBundle) : spaces.map(\.name).joined(separator: ", ")
-        // A Persona's place reads as "Persona / Space".
-        var parts = [grant.level.localizedTitle, "\(persona) / \(space)"]
-        if grant.scopes.searchHistory { parts.append(localized("searches history")) }
-        if grant.scopes.startTasks { parts.append(localized("starts agent tasks")) }
-        if grant.scopes.watchEvents { parts.append(localized("watches browser events")) }
-        switch grant.expiry {
-        case .once: parts.append(String(localized: "Once", bundle: service.host.grantLocalizationBundle))
-        case .whenArchQuits: parts.append(localized("until Arch quits"))
-        case .whenRevoked: parts.append(String(localized: "Always", bundle: service.host.grantLocalizationBundle))
-        case .at(let date): parts.append(localized("until \(AppLocale.string(from: date, date: .abbreviated, time: .shortened))"))
-        }
-        parts.append(grant.lastUsedAt.map { localized("last used \(AppLocale.string(from: $0, date: .abbreviated, time: .shortened))") } ?? localized("not used yet"))
-        return parts.joined(separator: " \u{00B7} ")
-    }
-
-    // MARK: Activity
-
-    /// The activity log, as rows of the Advanced section.
-    @ViewBuilder private var activityRows: some View {
-        let entries = activity.entries.reversed().filter { entry in
-            (clientFilter == nil || entry.clientName == clientFilter) && (siteFilter == nil || entry.site == siteFilter)
-        }
-        let listed = Array(entries.prefix(Self.listedEntries))
-        AgentAdvancedHeading(localized("Activity"))
-        Group {
-            Picker(localized("Client"), selection: $clientFilter) {
-                Text("All", bundle: .module).tag(String?.none)
-                ForEach(Array(Set(activity.entries.map(\.clientName))).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            Picker(localized("Site"), selection: $siteFilter) {
-                Text("All", bundle: .module).tag(String?.none)
-                ForEach(Array(Set(activity.entries.compactMap(\.site))).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            if listed.isEmpty {
-                Text("No activity.", bundle: .module).foregroundStyle(.secondary)
-            }
-            ForEach(Self.days(of: listed), id: \.day) { day in
-                Text(AppLocale.string(from: day.day, date: .complete, time: .omitted)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(day.entries) { entry in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(AppLocale.string(from: entry.date, date: .omitted, time: .shortened)).monospacedDigit()
-                        Text(entry.hookID.flatMap(hookName) ?? entry.clientName)
-                        Spacer()
-                        Text(Self.summary(of: entry)).foregroundStyle(.secondary)
-                    }
-                    .font(.callout)
-                }
-            }
-            HStack {
-                if entries.count > listed.count {
-                    Text("Showing the latest \(listed.count) of \(entries.count).", bundle: .module).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(localized("Clear Activity")) { activity.clear() }
-                    .disabled(activity.entries.isEmpty)
-            }
-            formFootnote(localized("Arch keeps \(AgentActivityLog.keptDays) days of what agents did and what you decided, without page text, typed text, addresses' paths, or screenshots."))
-        }
-    }
-
-    /// One day's activity entries, a group of the activity list.
-    private struct Day {
-        var day: Date
-        var entries: [AgentActivityEntry]
-    }
-
-    /// The entries by day, in the order given.
-    private static func days(of entries: [AgentActivityEntry]) -> [Day] {
-        var days: [Day] = []
-        for entry in entries {
-            let day = Calendar.current.startOfDay(for: entry.date)
-            if days.last?.day == day {
-                days[days.count - 1].entries.append(entry)
-            } else {
-                days.append(Day(day: day, entries: [entry]))
-            }
-        }
-        return days
-    }
-
-    private static func summary(of entry: AgentActivityEntry) -> String {
-        switch entry.event {
-        case .toolCall:
-            var parts = [entry.tool ?? localized("unknown tool")]
-            if let site = entry.site { parts.append(site) }
-            if let rule = entry.rule { parts.append(localized("refused by \(rule)")) } else if let outcome = entry.outcome { parts.append(outcome) }
-            return parts.joined(separator: " \u{00B7} ")
-        case .granted: return entry.decision == .approvedWithTouchID ? localized("Allowed with Touch ID or password") : localized("Allowed")
-        case .firstUse: return localized("First use since Arch started")
-        case .revoked: return localized("Revoked")
-        case .released: return localized("Gave up its access")
-        case .expired: return localized("Access expired")
-        case .declined: return localized("Not allowed")
-        case .refusedPeer: return localized("Connection refused: \(entry.outcome ?? "")")
-        case .agentRun:
-            var parts = [localized("Agent run")]
-            if let model = entry.model { parts.append(model) }
-            if let rule = entry.rule { parts.append(localized("refused: \(rule)")) } else if let outcome = entry.outcome { parts.append(outcome) }
-            return parts.joined(separator: " \u{00B7} ")
-        }
-    }
-}
-
 // MARK: - Command-line tools
 
-/// The command-line tools part of Settings ▸ AI ▸ Agents apart from its view, for one bundle and one PATH: the links that Install Command-Line Tools… writes, the links into an Arch bundle that Remove removes, and the sentences that show them. `AgentLinkInstaller` makes every decision about folders and files.
+/// The Command-Line Tools screen of Settings ▸ Automation ▸ Other Programs apart from its view, for one bundle and one PATH: the links that Install Command-Line Tools… writes, the links into an Arch bundle that Remove removes, and the sentences that show them. `AgentLinkInstaller` makes every decision about folders and files.
 struct AgentCommandLineTools {
     let bundle: AgentBundleLayout
     let installer: AgentLinkInstaller
@@ -462,7 +30,7 @@ struct AgentCommandLineTools {
         bundle.bundleURL.pathComponents.contains("AppTranslocation")
     }
 
-    static var translocatedSentence: String { localized("macOS runs this copy of Arch from a temporary folder that changes at each launch, so Arch gives its path to no other tool. Move Arch to the Applications folder in Finder, then open it again.") }
+    static var translocatedSentence: String { localized("Move Arch to the Applications folder in Finder, then open it again. macOS is running this copy from a temporary location that changes at each launch.") }
 
     /// Both links in the folder that `AgentLinkInstaller` picks from PATH, `~/.local/bin` first.
     func plannedLinks() throws -> [AgentLinkInstaller.Link] {
@@ -508,7 +76,7 @@ struct AgentCommandLineTools {
         let folder = links.first?.location.deletingLastPathComponent().path ?? ""
         let shadows = links.compactMap(installer.shadow(of:)).map { shadow in
             shadow.isRemovable
-                ? localized("\(shadow.file.path) comes first on your PATH and runs instead; Remove, then Install again, to replace it.")
+                ? localized("\(shadow.file.path) comes first on your PATH and runs instead; Remove Links, then Install Command-Line Tools again, to replace it.")
                 : localized("\(shadow.file.path) comes first on your PATH and runs instead.")
         }
         return ([localized("Linked arch-cli and arch-mcp into \(folder).")] + shadows).joined(separator: " ")
@@ -529,7 +97,7 @@ struct AgentCommandLineTools {
     }
 }
 
-/// Settings ▸ AI ▸ Agents ▸ Command-Line Tools: where `arch-cli` and `arch-mcp` are, Install Command-Line Tools…, which shows both paths and then links both tools into a folder on the login shell's PATH, Remove, and the MCP configurations for Claude Code and Codex with Copy. Arch never edits another tool's configuration.
+/// Automation ▸ Other Programs ▸ Command-Line Tools: where `arch-cli` and `arch-mcp` are; the links on the login shell's PATH, with Install Command-Line Tools…, which shows both paths and then links both tools into a folder on it, and Remove Links; and the MCP configurations for Claude Code and Codex with Copy. Arch never edits another tool's configuration.
 struct AgentCommandLineToolsSection: View {
     var bundle = AgentBundleLayout(bundleURL: Bundle.main.bundleURL)
     /// nil until the login shell's PATH is read, and while it cannot be.
@@ -545,14 +113,13 @@ struct AgentCommandLineToolsSection: View {
     private static let configurations: [AgentMCPConfigurationFormat] = [.claude, .codex]
 
     var body: some View {
-        // Rows of the page's Advanced section, under their own heading.
-        Group {
-            AgentAdvancedHeading(localized("Command-Line Tools"))
+        SettingsGroup(localized("Tool Location")) {
             if AgentCommandLineTools.hasTools(bundle) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("arch-cli and arch-mcp are in", bundle: .module)
                     AgentPathText(bundle.helpersURL.path)
                 }
+                .settingsAnchor("commandLineTools.location")
                 .task { await readTools() }
                 .windowCard(isPresented: $isConfirmingInstall, card: {
                     .confirm(title: localized("Install Command-Line Tools?"), message: AgentCommandLineTools.confirmation(for: pendingLinks, bundle: bundle),
@@ -560,22 +127,27 @@ struct AgentCommandLineToolsSection: View {
                 }) { answer in
                     if answer?.isAction == true { install(pendingLinks) }
                 }
-                linksRow
-                if AgentCommandLineTools.isTranslocated(bundle) {
-                    Text(AgentCommandLineTools.translocatedSentence).foregroundStyle(.secondary)
-                } else {
+            } else {
+                Text("This copy of Arch does not run from an app bundle, so it has no arch-cli or arch-mcp to link or configure.", bundle: .module).foregroundStyle(.secondary)
+                    .settingsAnchor("commandLineTools.location")
+            }
+        }
+        if AgentCommandLineTools.hasTools(bundle) {
+            SettingsGroup(localized("Links on PATH"), footer: localized("Install links both tools into a folder on your PATH inside your home folder, ~/.local/bin first, so that terminals and agents run them by name. Arch replaces and removes only links into Arch.")) {
+                linksRows
+            }
+            // A translocated copy gives its path to no other tool, so the configurations stay hidden; the links' group says why.
+            if !AgentCommandLineTools.isTranslocated(bundle) {
+                SettingsGroup(localized("Connect an Agent Tool"), footer: localized("Arch never edits Claude Code\u{2019}s or Codex\u{2019}s settings: run the Claude Code command in a terminal, or add the table to Codex\u{2019}s config.toml. Either reaches Arch only while Allow Other Programs to Use Arch is on.")) {
                     ForEach(Self.configurations, id: \.self) { format in
                         configurationRow(format)
                     }
                 }
-            } else {
-                Text("This copy of Arch does not run from an app bundle, so it has no arch-cli or arch-mcp to link or configure.", bundle: .module).foregroundStyle(.secondary)
             }
-            formFootnote(localized("Install links both tools into a folder on your PATH inside your home folder, ~/.local/bin first, so that terminals and agents run them by name; Arch replaces and removes only links into Arch. Arch never edits Claude Code's or Codex's settings: run the Claude Code command in a terminal, or add the table to Codex's config.toml. Either reaches Arch only while Allow Outside Clients is on."))
         }
     }
 
-    @ViewBuilder private var linksRow: some View {
+    @ViewBuilder private var linksRows: some View {
         VStack(alignment: .leading, spacing: 4) {
             if isReadingPath {
                 Text("Reading PATH from your login shell\u{2026}", bundle: .module).foregroundStyle(.secondary)
@@ -588,18 +160,24 @@ struct AgentCommandLineToolsSection: View {
                 ForEach(installed, id: \.location.path) { AgentPathText(AgentCommandLineTools.line($0)) }
             }
             if let problem {
-                Text(problem).font(.callout).foregroundStyle(.red)
+                Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if let outcome {
-                Text(outcome).font(.callout).foregroundStyle(.secondary)
+                Text(outcome).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .settingsAnchor("commandLineTools.links")
+        if AgentCommandLineTools.isTranslocated(bundle) {
+            Text(AgentCommandLineTools.translocatedSentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         HStack {
             Spacer()
-            Button(localized("Remove")) { remove() }
+            Button(localized("Remove Links")) { remove() }
                 .disabled(isReadingPath || installed.isEmpty)
+                .settingsAnchor("commandLineTools.remove")
             if !AgentCommandLineTools.isTranslocated(bundle) {
                 Button(localized("Install Command-Line Tools\u{2026}")) { Task { await prepareInstall() } }
                     .disabled(isReadingPath)
+                    .settingsAnchor("commandLineTools.install")
             }
         }
     }
@@ -614,9 +192,11 @@ struct AgentCommandLineToolsSection: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                 }
+                .accessibilityLabel(localized("Copy \(format.title) Configuration"))
             }
             AgentPathText(text)
         }
+        .settingsAnchor(format == .claude ? "commandLineTools.connect" : "commandLineTools.codex")
     }
 
     /// Reads the login shell's PATH and the links already on it. A failed read leaves `tools` nil, and Install reads again.
@@ -682,7 +262,7 @@ struct AgentCommandLineToolsSection: View {
 
 // MARK: - Skills
 
-/// The skills part of Settings ▸ AI ▸ Agents apart from its view, for one bundle and the login shell's environment: where the entry skill goes for Claude Code and Codex, its state there, what each row offers, and the sentences the section shows. `AgentSkillInstaller` makes every decision about folders and files.
+/// The Agent Skills screen of Settings ▸ Automation ▸ Other Programs apart from its view, for one bundle and the login shell's environment: where the entry skill goes for Claude Code and Codex, its state there, what each row offers, and the sentences the section shows. `AgentSkillInstaller` makes every decision about folders and files.
 struct AgentSkillPlaces {
     /// The rows that offer Install: Claude Code's skill folder, and Codex's in `$HOME/.agents/skills` only, since Codex lists the skill twice when the folder under `CODEX_HOME` holds a copy too.
     static let targets: [AgentSkillInstaller.Target] = [.claude, .codex]
@@ -837,7 +417,7 @@ struct AgentSkillPlaces {
     }
 }
 
-/// Settings ▸ AI ▸ Agents ▸ Skills: for Claude Code and Codex, the entry skill's folder from the login shell's environment and the state there, with Install, which shows the file before writing it, Update for an outdated copy, and Remove, and the folder under `CODEX_HOME` with Remove while it holds a skill of that name. A folder Arch did not write, and Arch's copy changed since Arch wrote it, show that Arch leaves them alone, with no buttons; a translocated bundle offers only Remove.
+/// Automation ▸ Other Programs ▸ Agent Skills: for Claude Code and Codex, the entry skill's folder from the login shell's environment and the state there, with Install, which shows the file before writing it, Update for an outdated copy, and Remove, and the folder under `CODEX_HOME` with Remove while it holds a skill of that name. A folder Arch did not write, and Arch's copy changed since Arch wrote it, show that Arch leaves them alone, with no buttons; a translocated bundle offers only Remove.
 struct AgentSkillsSection: View {
     var bundle = AgentBundleLayout(bundleURL: Bundle.main.bundleURL)
     /// nil until the login shell's environment is read, and while it cannot be.
@@ -857,14 +437,13 @@ struct AgentSkillsSection: View {
     }
 
     var body: some View {
-        // Rows of the page's Advanced section, under their own heading.
-        Group {
-            AgentAdvancedHeading(localized("Skills"))
+        SettingsGroup {
             if AgentCommandLineTools.hasTools(bundle) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("The arch-browser skill tells agents how to use Arch, with arch-cli at", bundle: .module)
+                    Text(localized("The arch-browser skill names arch-cli at"))
                     AgentPathText(bundle.cliExecutableURL.path)
                 }
+                .settingsAnchor("agentSkills.cliPath")
                 .task { await read() }
                 .windowCard(item: Binding(get: { isConfirmingWrite ? pendingWrite : nil }, set: { if $0 == nil { isConfirmingWrite = false } }), card: { pending in
                     .confirm(title: pending.action == .update ? localized("Update the Skill for \(pending.target.title)?") : localized("Install the Skill for \(pending.target.title)?"),
@@ -873,24 +452,29 @@ struct AgentSkillsSection: View {
                 }) { pending, answer in
                     if answer?.isAction == true { write(pending) }
                 }
+                if AgentCommandLineTools.isTranslocated(bundle) {
+                    Text(AgentCommandLineTools.translocatedSentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text("This copy of Arch does not run from an app bundle, so it has no arch-cli for a skill to name.", bundle: .module).foregroundStyle(.secondary)
+                    .settingsAnchor("agentSkills.cliPath")
+            }
+        }
+        if AgentCommandLineTools.hasTools(bundle) {
+            SettingsGroup(footer: localized("Install copies Arch's skill into the folder that Claude Code or Codex reads, so that their sessions in a terminal know how to use Arch; new sessions read it. Arch replaces and removes only its own copies that nobody changed. Codex also reads skills under CODEX_HOME, but lists a skill found in both folders twice, so Arch writes only to ~/.agents/skills, and not while a skill of that name is under CODEX_HOME.")) {
                 if isReading {
                     Text("Reading your login shell's environment\u{2026}", bundle: .module).foregroundStyle(.secondary)
                 }
                 ForEach(rows, id: \.target) { row in
                     AgentSkillRow(row: row) { action, destination in perform(action, for: row.target, at: destination) }
-                }
-                if AgentCommandLineTools.isTranslocated(bundle) {
-                    Text(AgentCommandLineTools.translocatedSentence).foregroundStyle(.secondary)
+                        .settingsAnchor("agentSkills.\(row.target.rawValue)")
                 }
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 } else if let outcome {
-                    Text(outcome).font(.callout).foregroundStyle(.secondary)
+                    Text(outcome).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                Text("This copy of Arch does not run from an app bundle, so it has no arch-cli for a skill to name.", bundle: .module).foregroundStyle(.secondary)
             }
-            formFootnote(localized("Install copies Arch's skill into the folder that Claude Code or Codex reads, so that their sessions in a terminal know how to use Arch; new sessions read it. Arch replaces and removes only its own copies that nobody changed. Codex also reads skills under CODEX_HOME, but lists a skill found in both folders twice, so Arch writes only to ~/.agents/skills, and not while a skill of that name is under CODEX_HOME."))
         }
     }
 
@@ -947,7 +531,7 @@ struct AgentSkillsSection: View {
     }
 }
 
-/// One tool's row in the Skills section: the skill's folder, the row's sentence, and the buttons it offers.
+/// One tool’s row in Agent Skills: the skill's folder, the row's sentence, and the buttons it offers.
 struct AgentSkillRow: View {
     let row: AgentSkillPlaces.Row
     let perform: (AgentSkillPlaces.Action, AgentSkillInstaller.Destination) -> Void
@@ -960,35 +544,19 @@ struct AgentSkillRow: View {
                 if let destination = row.destination {
                     ForEach(row.actions, id: \.self) { action in
                         Button(action.buttonTitle) { perform(action, destination) }
+                            .accessibilityLabel("\(action.buttonTitle) \(row.target.title)")
                     }
                 }
             }
             if let destination = row.destination {
                 AgentPathText(destination.folder.path)
             }
-            Text(row.sentence).font(.caption).foregroundStyle(.secondary)
+            Text(row.sentence).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// A group's title inside a folded Advanced section of Settings ▸ AI ▸ Agents and Hooks, where rows have no section header of their own.
-struct AgentAdvancedHeading: View {
-    let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, 6)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A path or command in Settings ▸ AI ▸ Agents: small monospaced text that can be selected and copied.
+/// A path or command in Settings ▸ Automation ▸ Other Programs: small monospaced text that can be selected and copied.
 struct AgentPathText: View {
     let text: String
 

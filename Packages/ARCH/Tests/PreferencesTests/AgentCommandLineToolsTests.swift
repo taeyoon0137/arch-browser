@@ -1,4 +1,4 @@
-// Settings ▸ AI ▸ Agents ▸ Command-Line Tools without its view: the links Install Command-Line Tools… plans and its confirmation's text, the links on PATH that the section lists and Remove removes, and the sentences it shows, in a temporary home folder with a scratch app bundle.
+// Settings ▸ Automation ▸ Other Programs ▸ Command-Line Tools without its view: the links Install Command-Line Tools… plans and its confirmation's text, the links on PATH that the section lists and Remove removes, and the sentences it shows, in a temporary home folder with a scratch app bundle.
 import AgentControl
 import Darwin
 import Foundation
@@ -121,7 +121,7 @@ private final class ScratchHome {
         let tools = scratch.commandLineTools([scratch.outside, scratch.bin, scratch.local])
         let links = try tools.plannedLinks()
         try tools.install(links)
-        #expect(tools.installedSentence(for: links) == "Linked arch-cli and arch-mcp into \(scratch.local.path). \(scratch.bin.path)/arch-cli comes first on your PATH and runs instead; Remove, then Install again, to replace it. \(foreign.path) comes first on your PATH and runs instead.")
+        #expect(tools.installedSentence(for: links) == "Linked arch-cli and arch-mcp into \(scratch.local.path). \(scratch.bin.path)/arch-cli comes first on your PATH and runs instead; Remove Links, then Install Command-Line Tools again, to replace it. \(foreign.path) comes first on your PATH and runs instead.")
 
         // After Remove and Install, and with the file that is not Arch's gone, PATH reaches the bundle's tools; a link to this bundle earlier on PATH runs the same file.
         _ = try tools.removeLinks()

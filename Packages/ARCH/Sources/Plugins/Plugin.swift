@@ -396,7 +396,7 @@ public struct PluginTab: Identifiable, Hashable, Sendable {
 public enum PluginEvent: Sendable {
     /// A bus event as the receiver's grant lets it see it (`BrowserEvent.view(_:)`), with members that the sender adds to its JSON, such as a hook script's `hook`.
     case browser(BrowserEventScriptView, extra: [String: PluginValue] = [:])
-    /// The user changed the plugin's setting `key` in Settings ▸ Plugins, which reaches a plugin whose manifest asks for its setting changes (`PluginManifest.receivesSettingChanges`). The plugin reads the new value with `PluginContext.setting(_:)`, or a secret setting's with `secrets`.
+    /// The user changed the plugin's setting `key` in Settings ▸ Extensions, which reaches a plugin whose manifest asks for its setting changes (`PluginManifest.receivesSettingChanges`). The plugin reads the new value with `PluginContext.setting(_:)`, or a secret setting's with `secrets`.
     case settingChanged(key: String)
 
     /// The name of a setting change's kind, which `plugin.json`'s `events` lists and `arch.events.on` takes.
@@ -519,7 +519,7 @@ public enum PluginError: Error, Hashable, Sendable {
     case hostRefused
     /// The request reached no host or lost its connection: no network, a refused connection, a certificate that is not valid for the host, or a connection that broke before the response ended.
     case networkUnavailable
-    /// A redirect leaves the grant, uses another scheme, or goes past the redirects that Settings ▸ Plugins' Redirects to Follow allows.
+    /// A redirect leaves the grant, uses another scheme, or goes past the redirects that Settings ▸ Extensions' Redirects to Follow allows.
     case redirectRefused
     /// A network response has no HTTP status or is not UTF-8 text.
     case invalidResponse

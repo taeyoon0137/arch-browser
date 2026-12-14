@@ -1,7 +1,7 @@
 // The one `AIClient` the app uses. It resolves each request's route, checks budgets and page access, waits for the provider's rate limiter, moves to fallback models, and records usage and the in-memory activity list.
 import Foundation
 
-/// One finished request in Settings ▸ AI ▸ Activity, kept in memory only.
+/// One finished request in Settings ▸ AI ▸ Usage and Limits…, kept in memory only.
 public struct AIActivityEntry: Identifiable, Sendable {
     /// How a request ended for the in-memory activity list.
     public enum Result: Sendable {

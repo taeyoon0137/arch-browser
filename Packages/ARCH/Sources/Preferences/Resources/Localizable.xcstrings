@@ -1641,6 +1641,16 @@
         }
       }
     },
+    "Ask" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "물어보기"
+          }
+        }
+      }
+    },
     "Ask for Changes…" : {
       "localizations" : {
         "ko" : {
@@ -1667,6 +1677,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "넓은 접근 권한을 줄 때 Touch ID 요청"
+          }
+        }
+      }
+    },
+    "Ask holds windows the site opens without your click or key until you open them. Block opens none." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "물어보기는 클릭하거나 키를 누르지 않았는데 사이트가 연 창을 직접 열 때까지 보류합니다. 차단은 창을 열지 않습니다."
           }
         }
       }
@@ -8906,7 +8926,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀과 즐겨찾기 탭의 링크를 Peek에서 열기"
+            "value" : "핀과 즐겨찾기 탭의 링크를 피크에서 열기"
           }
         }
       }
@@ -9477,6 +9497,6646 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "그렇지 않으면 페이지의 텍스트가 도구를 조종할 수 있으므로, 그 전까지는 페이지, 선택 영역, 파일, 다운로드 데이터를 받지 않습니다. Arch는 이를 확인할 수 없으며, 도구를 빈 폴더와 최소한의 환경에서 실행할 뿐입니다."
+          }
+        }
+      }
+    },
+    "Find the Tool" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 찾기"
+          }
+        }
+      }
+    },
+    "Sign In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인"
+          }
+        }
+      }
+    },
+    "Models and Save" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 및 저장"
+          }
+        }
+      }
+    },
+    "Connect %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 연결"
+          }
+        }
+      }
+    },
+    "Edit %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 편집"
+          }
+        }
+      }
+    },
+    "Add Custom Command-Line Tool" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 명령줄 도구 추가"
+          }
+        }
+      }
+    },
+    "Edit Custom Command-Line Tool" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 명령줄 도구 편집"
+          }
+        }
+      }
+    },
+    "Features that used its models use their remaining models. The tool and its sign-in stay on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결의 모델을 쓰던 기능은 남은 모델을 사용합니다. 도구와 그 로그인은 이 Mac에 그대로 남습니다."
+          }
+        }
+      }
+    },
+    "Service" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서비스"
+          }
+        }
+      }
+    },
+    "Connection Name and Executable" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 이름 및 실행 파일"
+          }
+        }
+      }
+    },
+    "Refresh Status" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상태 새로 고침"
+          }
+        }
+      }
+    },
+    "Open Sign-In in Terminal…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에서 로그인 열기…"
+          }
+        }
+      }
+    },
+    "Arch types the sign-in command in Terminal. Press Return there, finish signing in, then return here and click Refresh Status." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 터미널에 로그인 명령을 입력합니다. 터미널에서 Return 키를 누르고 로그인을 마친 다음, 이곳으로 돌아와 상태 새로 고침을 클릭하세요."
+          }
+        }
+      }
+    },
+    "Arch reads the version and sign-in status from %@. It does not read the tool’s credentials." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 %@에서 버전과 로그인 상태를 읽습니다. 도구의 로그인 정보는 읽지 않습니다."
+          }
+        }
+      }
+    },
+    "Compatibility" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호환성"
+          }
+        }
+      }
+    },
+    "Check Compatibility runs the tool’s status command and Arch’s checks of the options it passes. It sends no model request. Arch configures this tool for AI features and agent tasks. Ordinary AI requests run with the tool’s own tools off. Agent sessions follow their mode and configured access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호환성 확인은 도구의 상태 명령을 실행하고, Arch가 전달하는 옵션을 검사합니다. 모델 요청은 보내지 않습니다. Arch는 AI 기능과 에이전트 작업을 위해 이 도구를 구성합니다. 일반 AI 요청은 도구 자체의 도구를 끈 채로 실행됩니다. 에이전트 세션은 모드와 구성된 접근 권한을 따릅니다."
+          }
+        }
+      }
+    },
+    "Environment Variables" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "환경 변수"
+          }
+        }
+      }
+    },
+    "Request Limits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 한도"
+          }
+        }
+      }
+    },
+    "Connection Test" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 테스트"
+          }
+        }
+      }
+    },
+    "Sends a short request to the first model in this connection." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 연결의 첫 번째 모델로 짧은 요청을 보냅니다."
+          }
+        }
+      }
+    },
+    "Runs Without Its Own Tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자체 도구 없이 실행"
+          }
+        }
+      }
+    },
+    "Turn this on only if the arguments prevent the tool from running commands or editing files. Until then, Arch sends it no page, selection, file, or download data. Arch cannot verify this. It runs the tool in an empty folder with a limited environment." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인수가 도구의 명령 실행이나 파일 편집을 막는 경우에만 켜세요. 그 전까지 Arch는 페이지, 선택 영역, 파일, 다운로드 데이터를 보내지 않습니다. Arch는 이를 확인할 수 없습니다. 도구를 빈 폴더와 제한된 환경에서 실행할 뿐입니다."
+          }
+        }
+      }
+    },
+    "Response Format" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 형식"
+          }
+        }
+      }
+    },
+    "Environment variables are saved outside the Keychain. Do not put secrets here." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "환경 변수는 키체인 밖에 저장됩니다. 비밀 정보를 넣지 마세요."
+          }
+        }
+      }
+    },
+    "Environment variables are saved outside the Keychain. Do not put secrets here. API key variables are not passed; the tool uses its own sign-in." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "환경 변수는 키체인 밖에 저장됩니다. 비밀 정보를 넣지 마세요. API 키 변수는 전달되지 않으며, 도구는 자체 로그인을 사용합니다."
+          }
+        }
+      }
+    },
+    "Environment Used by Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 사용하는 환경"
+          }
+        }
+      }
+    },
+    "Use model names accepted by Claude Code, such as sonnet or opus, or keep Default Model to use the tool’s choice." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sonnet이나 opus처럼 Claude Code가 받는 모델 이름을 쓰거나, 기본 모델을 그대로 두어 도구의 선택을 사용하세요."
+          }
+        }
+      }
+    },
+    "Use Codex model names, or keep Default Model to use the tool’s choice." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 모델 이름을 쓰거나, 기본 모델을 그대로 두어 도구의 선택을 사용하세요."
+          }
+        }
+      }
+    },
+    "Default Model leaves out the arguments that name a model, so the tool uses its own choice." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 모델은 모델을 지정하는 인수를 빼므로, 도구가 자체 선택을 사용합니다."
+          }
+        }
+      }
+    },
+    "Remove Argument %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인수 %@ 제거"
+          }
+        }
+      }
+    },
+    "Use one argument per row. Put the option and model together, such as --model=%@. The prompt is sent to standard input." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 줄에 인수 하나씩 쓰세요. 옵션과 모델은 --model=%@처럼 함께 쓰세요. 프롬프트는 표준 입력으로 보냅니다."
+          }
+        }
+      }
+    },
+    "Output Format" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 형식"
+          }
+        }
+      }
+    },
+    "Each line is a JSON object. Enter dotted paths; a number selects an array element. Non-JSON lines are skipped. Final Text is used if no text delta arrives." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 줄은 JSON 객체입니다. 점 경로를 입력하세요. 숫자는 배열 요소를 선택합니다. JSON이 아닌 줄은 건너뜁니다. 텍스트 델타가 오지 않으면 최종 텍스트를 사용합니다."
+          }
+        }
+      }
+    },
+    "Text Delta" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트 델타"
+          }
+        }
+      }
+    },
+    "Final Text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최종 텍스트"
+          }
+        }
+      }
+    },
+    "Input Tokens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 토큰"
+          }
+        }
+      }
+    },
+    "Output Tokens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 토큰"
+          }
+        }
+      }
+    },
+    "Check Connection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 확인"
+          }
+        }
+      }
+    },
+    "Check Compatibility" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호환성 확인"
+          }
+        }
+      }
+    },
+    "Connections" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결"
+          }
+        }
+      }
+    },
+    "Saved Connections" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 연결"
+          }
+        }
+      }
+    },
+    "This shows what is saved, not whether the connection works now." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 내용을 보여 줄 뿐, 지금 연결이 작동하는지는 보여 주지 않습니다."
+          }
+        }
+      }
+    },
+    "Add a Connection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 추가"
+          }
+        }
+      }
+    },
+    "API keys stay in your Keychain." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 키는 키체인에 보관됩니다."
+          }
+        }
+      }
+    },
+    "Connect Claude Code…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code 연결…"
+          }
+        }
+      }
+    },
+    "Use your Claude subscription." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude 구독을 사용합니다."
+          }
+        }
+      }
+    },
+    "Connect Codex…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 연결…"
+          }
+        }
+      }
+    },
+    "Use your ChatGPT subscription." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT 구독을 사용합니다."
+          }
+        }
+      }
+    },
+    "Connect with an API Key…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 키로 연결…"
+          }
+        }
+      }
+    },
+    "Connect a compatible service or a server on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호환 서비스나 이 Mac의 서버를 연결합니다."
+          }
+        }
+      }
+    },
+    "Add a Custom Command-Line Tool…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 명령줄 도구 추가…"
+          }
+        }
+      }
+    },
+    "Configure another installed tool." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치된 다른 도구를 구성합니다."
+          }
+        }
+      }
+    },
+    "Install a command-line tool and sign in to it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령줄 도구를 설치하고 로그인합니다."
+          }
+        }
+      }
+    },
+    "API Key Saved" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 키 저장됨"
+          }
+        }
+      }
+    },
+    "Subscription" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구독"
+          }
+        }
+      }
+    },
+    "May Receive Page Data" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 데이터를 받을 수 있음"
+          }
+        }
+      }
+    },
+    "Text Only" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트만"
+          }
+        }
+      }
+    },
+    "Command-Line Tool" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령줄 도구"
+          }
+        }
+      }
+    },
+    "1 Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 1개"
+          }
+        }
+      }
+    },
+    "%lld Models" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 %lld개"
+          }
+        }
+      }
+    },
+    "Connect with an API Key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 키로 연결"
+          }
+        }
+      }
+    },
+    "Its key is removed from the Keychain. Features that used its models use their remaining models." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키는 키체인에서 제거됩니다. 이 연결의 모델을 쓰던 기능은 남은 모델을 사용합니다."
+          }
+        }
+      }
+    },
+    "API Format" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 형식"
+          }
+        }
+      }
+    },
+    "Requests go to this address followed by /chat/completions. The key is sent as a bearer token." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청은 이 주소 뒤에 /chat/completions를 붙인 곳으로 갑니다. 키는 bearer 토큰으로 보냅니다."
+          }
+        }
+      }
+    },
+    "Requests go to this address followed by /messages. The key is sent in an x-api-key header." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청은 이 주소 뒤에 /messages를 붙인 곳으로 갑니다. 키는 x-api-key 헤더로 보냅니다."
+          }
+        }
+      }
+    },
+    "Add the version header your server requires in Request Headers." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버에 필요한 버전 헤더는 요청 헤더에 추가하세요."
+          }
+        }
+      }
+    },
+    "Request Headers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 헤더"
+          }
+        }
+      }
+    },
+    "Headers are saved outside the Keychain. Put API keys in API Key and do not put secrets here." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤더는 키체인 밖에 저장됩니다. API 키는 API 키 항목에 넣고, 여기에는 비밀 정보를 넣지 마세요."
+          }
+        }
+      }
+    },
+    "Removed When You Save" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장할 때 제거됨"
+          }
+        }
+      }
+    },
+    "Remove Key" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 제거"
+          }
+        }
+      }
+    },
+    "The key is entered once and never shown again. A server on this Mac may need no key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키는 한 번 입력하면 다시 표시되지 않습니다. 이 Mac의 서버라면 키가 필요 없을 수 있습니다."
+          }
+        }
+      }
+    },
+    "Refresh Models" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 새로 고침"
+          }
+        }
+      }
+    },
+    "Refresh Models asks the provider which models it offers and adds the new ones. It removes none." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 새로 고침은 제공자에게 어떤 모델을 제공하는지 물어 새 모델을 추가합니다. 모델을 제거하지는 않습니다."
+          }
+        }
+      }
+    },
+    "The connection was not changed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결이 변경되지 않았습니다."
+          }
+        }
+      }
+    },
+    "The connection was not removed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결이 제거되지 않았습니다."
+          }
+        }
+      }
+    },
+    "Step %lld of %lld: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld단계 중 %1$lld단계: %3$@"
+          }
+        }
+      }
+    },
+    "Model Name" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 이름"
+          }
+        }
+      }
+    },
+    "Add Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 추가"
+          }
+        }
+      }
+    },
+    "Add Default Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 모델 추가"
+          }
+        }
+      }
+    },
+    "Concurrent Requests: %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동시 요청: %lld"
+          }
+        }
+      }
+    },
+    "Requests per Minute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "분당 요청 수"
+          }
+        }
+      }
+    },
+    "No Limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제한 없음"
+          }
+        }
+      }
+    },
+    "Remove Connection…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 제거…"
+          }
+        }
+      }
+    },
+    "Back" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "뒤로"
+          }
+        }
+      }
+    },
+    "Add Connection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 추가"
+          }
+        }
+      }
+    },
+    "Save Connection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 저장"
+          }
+        }
+      }
+    },
+    "Remove Model %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 %@ 제거"
+          }
+        }
+      }
+    },
+    "Model Limits and Pricing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 한도 및 가격"
+          }
+        }
+      }
+    },
+    "Input Limit (Characters)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 한도(문자)"
+          }
+        }
+      }
+    },
+    "Specify Token Prices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "토큰 가격 지정"
+          }
+        }
+      }
+    },
+    "Input per Million Tokens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "100만 입력 토큰당"
+          }
+        }
+      }
+    },
+    "Output per Million Tokens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "100만 출력 토큰당"
+          }
+        }
+      }
+    },
+    "Cached Input per Million Tokens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "100만 캐시된 입력 토큰당"
+          }
+        }
+      }
+    },
+    "Same as Input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력과 같음"
+          }
+        }
+      }
+    },
+    "Use Provider Capabilities" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제공자 기능 사용"
+          }
+        }
+      }
+    },
+    "Model Limits and Pricing for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 모델 한도 및 가격"
+          }
+        }
+      }
+    },
+    "Tool Calls" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 호출"
+          }
+        }
+      }
+    },
+    "JSON Replies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JSON 응답"
+          }
+        }
+      }
+    },
+    "PDF Files" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF 파일"
+          }
+        }
+      }
+    },
+    "Use a subscription you already have, an API key, or a command-line tool." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 가진 구독, API 키, 또는 명령줄 도구를 사용합니다."
+          }
+        }
+      }
+    },
+    "Features you start use this model unless you choose another model for them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 시작하는 기능은 다른 모델을 고르지 않으면 이 모델을 사용합니다."
+          }
+        }
+      }
+    },
+    "Fallback Models" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대체 모델"
+          }
+        }
+      }
+    },
+    "Features You Start" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 시작하는 기능"
+          }
+        }
+      }
+    },
+    "Automatic Features" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 기능"
+          }
+        }
+      }
+    },
+    "Agent Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 작업"
+          }
+        }
+      }
+    },
+    "Agent Task Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 작업 설정"
+          }
+        }
+      }
+    },
+    "Permission mode, instructions, connected apps, and waiting times for new tasks." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 작업의 권한 모드, 지침, 연결된 앱, 대기 시간."
+          }
+        }
+      }
+    },
+    "Sites Excluded from AI Features" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 기능에서 제외할 사이트"
+          }
+        }
+      }
+    },
+    "These exclusions do not block Agent Tasks or agent runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 제외 목록은 에이전트 작업이나 에이전트 실행을 막지 않습니다."
+          }
+        }
+      }
+    },
+    "Model Tiers and Diagnostics" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 등급 및 진단"
+          }
+        }
+      }
+    },
+    "Models for requests that name a fast, standard, or deep tier." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빠름, 표준, 심층 등급을 지정하는 요청에 쓸 모델."
+          }
+        }
+      }
+    },
+    "Connection Diagnostics" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 진단"
+          }
+        }
+      }
+    },
+    "Send a test prompt through a model and its fallbacks." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델과 대체 모델로 테스트 프롬프트를 보냅니다."
+          }
+        }
+      }
+    },
+    "1 Connection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 1개"
+          }
+        }
+      }
+    },
+    "%lld Connections" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 %lld개"
+          }
+        }
+      }
+    },
+    "1 Site" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 1개"
+          }
+        }
+      }
+    },
+    "%lld Sites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 %lld개"
+          }
+        }
+      }
+    },
+    "Usage and Limits…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용량 및 한도…"
+          }
+        }
+      }
+    },
+    "Add a connection with at least one model to choose models here." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기에서 모델을 고르려면 모델이 하나 이상 있는 연결을 추가하세요."
+          }
+        }
+      }
+    },
+    "Summarizes the page in a side panel and answers follow-up questions." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "측면 패널에 페이지를 요약하고 이어지는 질문에 답합니다."
+          }
+        }
+      }
+    },
+    "Answers a question about the page or selected text in a popover." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지나 선택한 텍스트에 관한 질문에 팝오버로 답합니다."
+          }
+        }
+      }
+    },
+    "Runs browser tasks on your connected model using Arch’s tools." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 모델로 Arch의 도구를 사용해 브라우저 작업을 실행합니다."
+          }
+        }
+      }
+    },
+    "Writes a plugin from your description and Arch’s plugin reference. You review it before installing it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설명과 Arch의 플러그인 참고 자료로 플러그인을 작성합니다. 설치하기 전에 검토합니다."
+          }
+        }
+      }
+    },
+    "Names tabs from the page title, address, and first %@ characters. Tabs you named are unchanged." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 제목, 주소, 처음 %@자로 탭 이름을 붙입니다. 직접 이름을 붙인 탭은 바뀌지 않습니다."
+          }
+        }
+      }
+    },
+    "Names completed downloads from the file name, type, size, and file and page addresses. File contents are not sent." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 이름, 유형, 크기, 파일과 페이지 주소로 완료된 다운로드의 이름을 붙입니다. 파일 내용은 보내지 않습니다."
+          }
+        }
+      }
+    },
+    "Sends the page’s title, address, and text, the selected text, and your question." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지의 제목, 주소, 텍스트와 선택한 텍스트, 질문을 보냅니다."
+          }
+        }
+      }
+    },
+    "Can send page text, selected text, and files used by the task." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 텍스트, 선택한 텍스트, 작업에 쓰이는 파일을 보낼 수 있습니다."
+          }
+        }
+      }
+    },
+    "Sends text only." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트만 보냅니다."
+          }
+        }
+      }
+    },
+    "Sends the page title, address, and first %@ characters of page text." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 제목, 주소, 페이지 텍스트의 처음 %@자를 보냅니다."
+          }
+        }
+      }
+    },
+    "Sends the file name, type, size, and file and page addresses." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 이름, 유형, 크기, 파일과 페이지 주소를 보냅니다."
+          }
+        }
+      }
+    },
+    "Sends text and %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트와 %@을(를) 보냅니다."
+          }
+        }
+      }
+    },
+    "Use Default Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 모델 사용"
+          }
+        }
+      }
+    },
+    "Model: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델: %@"
+          }
+        }
+      }
+    },
+    "Model: Default Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델: 기본 모델"
+          }
+        }
+      }
+    },
+    "Model: None. Choose a model in this feature’s settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델: 없음. 이 기능의 설정에서 모델을 선택하세요."
+          }
+        }
+      }
+    },
+    "%@ Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 설정"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시 정지됨"
+          }
+        }
+      }
+    },
+    "Resume %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 재개"
+          }
+        }
+      }
+    },
+    "Usage and Limits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용량 및 한도"
+          }
+        }
+      }
+    },
+    "Show" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보기"
+          }
+        }
+      }
+    },
+    "Usage Summary" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용량 요약"
+          }
+        }
+      }
+    },
+    "Monthly Spending Limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "월 지출 한도"
+          }
+        }
+      }
+    },
+    "At the limit, AI requests stop until next month. Costs are estimates based on the prices entered for each model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한도에 이르면 다음 달까지 AI 요청이 멈춥니다. 비용은 각 모델에 입력한 가격으로 계산한 추정치입니다."
+          }
+        }
+      }
+    },
+    "Automatic Requests per Day: %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하루 자동 요청: %lld"
+          }
+        }
+      }
+    },
+    "Automatic Request Limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 요청 한도"
+          }
+        }
+      }
+    },
+    "Applies separately to each feature that runs automatically." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동으로 실행되는 각 기능에 따로 적용됩니다."
+          }
+        }
+      }
+    },
+    "No Requests" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 없음"
+          }
+        }
+      }
+    },
+    "No requests since Arch started." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch를 시작한 뒤 요청이 없습니다."
+          }
+        }
+      }
+    },
+    "No Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 없음"
+          }
+        }
+      }
+    },
+    "Cut at the Length Limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "길이 한도에서 잘림"
+          }
+        }
+      }
+    },
+    "Resources" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자료"
+          }
+        }
+      }
+    },
+    "Source Code" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소스 코드"
+          }
+        }
+      }
+    },
+    "Build, Engines, and Installation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빌드, 엔진, 설치"
+          }
+        }
+      }
+    },
+    "Chromium Engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 엔진"
+          }
+        }
+      }
+    },
+    "WebKit Engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 엔진"
+          }
+        }
+      }
+    },
+    "First Opened on This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 처음 연 날짜"
+          }
+        }
+      }
+    },
+    "This Copy Installed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사본을 설치한 날짜"
+          }
+        }
+      }
+    },
+    "Automatic Actions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 동작"
+          }
+        }
+      }
+    },
+    "Automations run one after another in this list’s order. Turning this off stops automatic runs. Manual tests remain available." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화는 이 목록의 순서대로 하나씩 실행됩니다. 이 설정을 끄면 자동 실행이 멈춥니다. 수동 테스트는 계속 쓸 수 있습니다."
+          }
+        }
+      }
+    },
+    "Run Automations Automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화 자동 실행"
+          }
+        }
+      }
+    },
+    "Add Automation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화 추가"
+          }
+        }
+      }
+    },
+    "Automations" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화"
+          }
+        }
+      }
+    },
+    "No Automations Yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 자동화 없음"
+          }
+        }
+      }
+    },
+    "Allow This Automation’s Provider Destinations?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화의 제공자 대상을 허용하겠습니까?"
+          }
+        }
+      }
+    },
+    "Arch deletes the automation and its script." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 자동화와 그 스크립트를 삭제합니다."
+          }
+        }
+      }
+    },
+    "Delete This Run’s Session?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 실행의 세션을 삭제하겠습니까?"
+          }
+        }
+      }
+    },
+    "Arch deletes the agent’s transcript of this run. The run stays in the automation’s recent runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 이 실행의 에이전트 대화 기록을 삭제합니다. 실행은 자동화의 최근 실행에 남습니다."
+          }
+        }
+      }
+    },
+    "Script and Private-Window Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트 및 개인정보 보호 창 접근"
+          }
+        }
+      }
+    },
+    "A shell script runs outside Arch’s sandbox with your rights, only while shell scripts are allowed and its file is trusted. When Touch ID confirmation is on, trusting a shell script and adding a program’s automation use Touch ID or your login password." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셸 스크립트는 셸 스크립트가 허용되어 있고 그 파일을 신뢰한 동안에만, Arch 샌드박스 밖에서 사용자 권한으로 실행됩니다. Touch ID 확인이 켜져 있으면 셸 스크립트를 신뢰하거나 프로그램의 자동화를 추가할 때 Touch ID나 로그인 암호를 사용합니다."
+          }
+        }
+      }
+    },
+    "Allow Automations in Private Windows" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창에서 자동화 허용"
+          }
+        }
+      }
+    },
+    "Automations also run in private sessions covered by their filters. They reach only that session, and their activity stays in memory." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화는 필터에 해당하는 개인정보 보호 세션에서도 실행됩니다. 그 세션에만 접근하며, 활동은 메모리에만 남습니다."
+          }
+        }
+      }
+    },
+    "Confirm Script Trust with Touch ID" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch ID로 스크립트 신뢰 확인"
+          }
+        }
+      }
+    },
+    "Automation Records" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화 기록"
+          }
+        }
+      }
+    },
+    "Arch keeps %lld days of automation runs. Run records contain no titles, page text, prompts, or replies. An automation set to keep nothing logs no run. Kept agent transcripts remain in memory until deleted, activity is cleared, or Arch quits. API-key requests may also appear in AI › Usage and Limits › Recent Requests until Arch quits." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 자동화 실행 기록을 %lld일 동안 보관합니다. 실행 기록에는 제목, 페이지 텍스트, 프롬프트, 응답이 들어 있지 않습니다. 아무것도 보관하지 않도록 설정한 자동화는 실행을 기록하지 않습니다. 보관한 에이전트 대화 기록은 삭제하거나, 활동을 지우거나, Arch를 종료할 때까지 메모리에 남습니다. API 키 요청은 Arch를 종료할 때까지 AI › 사용량 및 한도 › 최근 요청에도 표시될 수 있습니다."
+          }
+        }
+      }
+    },
+    "New Automation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 자동화"
+          }
+        }
+      }
+    },
+    "New Agent Automation…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 에이전트 자동화…"
+          }
+        }
+      }
+    },
+    "New Script Automation…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 스크립트 자동화…"
+          }
+        }
+      }
+    },
+    "Enabled" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜짐"
+          }
+        }
+      }
+    },
+    "%@ Enabled" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 켜짐"
+          }
+        }
+      }
+    },
+    "Recent Runs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 실행"
+          }
+        }
+      }
+    },
+    "Recent Runs of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 최근 실행"
+          }
+        }
+      }
+    },
+    "Actions for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 동작"
+          }
+        }
+      }
+    },
+    "Skipped: its own change or a chain of automations" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "건너뜀: 자체 변경 또는 자동화의 연쇄"
+          }
+        }
+      }
+    },
+    "Arch did not see these provider settings set up in AI › Connections, so another program may have changed them. The automation sends no request until you allow them. Allow only settings you recognize." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 AI › 연결에서 이 제공자 설정을 구성한 것을 확인하지 못했으므로, 다른 프로그램이 변경했을 수 있습니다. 허용하기 전까지 자동화는 요청을 보내지 않습니다. 알아보는 설정만 허용하세요."
+          }
+        }
+      }
+    },
+    "This automation ran too often, so Arch paused it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화가 너무 자주 실행되어 Arch가 일시 정지했습니다."
+          }
+        }
+      }
+    },
+    "This automation needs a newer version of Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화에는 최신 버전의 Arch가 필요합니다."
+          }
+        }
+      }
+    },
+    "hooks.json could not be opened, so Arch renamed it hooks.json.unreadable and started with no automations." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hooks.json을 열 수 없어 Arch가 이름을 hooks.json.unreadable로 바꾸고 자동화 없이 시작했습니다."
+          }
+        }
+      }
+    },
+    "The Keychain did not give the key of hooks.json, so no automation runs: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키체인이 hooks.json의 키를 제공하지 않아 자동화가 실행되지 않습니다: %@"
+          }
+        }
+      }
+    },
+    "hooks.json is from a newer version of Arch, version %lld. Arch lists the automations it cannot read without running them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hooks.json은 최신 버전 Arch(버전 %lld)에서 만들어졌습니다. Arch는 읽을 수 없는 자동화를 실행하지 않고 목록에만 표시합니다."
+          }
+        }
+      }
+    },
+    "Arch could not save the last change to the automations: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 자동화의 마지막 변경 사항을 저장하지 못했습니다: %@"
+          }
+        }
+      }
+    },
+    "These instructions are included at the start of new tasks." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 지침은 새 작업의 시작 부분에 포함됩니다."
+          }
+        }
+      }
+    },
+    "Instructions for Every Task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 작업에 대한 지침"
+          }
+        }
+      }
+    },
+    "For example: Answer in Korean." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예: 한국어로 답해 줘."
+          }
+        }
+      }
+    },
+    "Pattern Type" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패턴 유형"
+          }
+        }
+      }
+    },
+    "Instructions for These Pages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지들에 대한 지침"
+          }
+        }
+      }
+    },
+    "Remove Page Instructions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 지침 제거"
+          }
+        }
+      }
+    },
+    "Add Page Instructions…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 지침 추가…"
+          }
+        }
+      }
+    },
+    "A glob without a slash matches the host. With a slash, it matches the host and path. With ://, it matches the whole address. An asterisk matches any sequence of characters. A regular expression matches anywhere in the whole address." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "슬래시가 없는 글롭은 호스트와 맞춥니다. 슬래시가 있으면 호스트와 경로와, ://가 있으면 주소 전체와 맞춥니다. 별표는 임의의 문자열과 맞습니다. 정규 표현식은 주소 전체의 어느 부분과도 맞춥니다."
+          }
+        }
+      }
+    },
+    "Instructions are sent the first time a task works on a matching page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지침은 작업이 일치하는 페이지를 처음 다룰 때 전달됩니다."
+          }
+        }
+      }
+    },
+    "Move Arch to the Applications folder in Finder, then open it again. macOS is running this copy from a temporary location that changes at each launch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder에서 Arch를 응용 프로그램 폴더로 옮긴 다음 다시 여세요. macOS가 이 사본을 실행할 때마다 바뀌는 임시 위치에서 실행하고 있습니다."
+          }
+        }
+      }
+    },
+    "Tool Location" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 위치"
+          }
+        }
+      }
+    },
+    "Links on PATH" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PATH의 링크"
+          }
+        }
+      }
+    },
+    "Install links both tools into a folder on your PATH inside your home folder, ~/.local/bin first, so that terminals and agents run them by name. Arch replaces and removes only links into Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치를 누르면 두 도구를 홈 폴더 안 PATH의 폴더(~/.local/bin 우선)에 링크하므로, 터미널과 에이전트가 이름으로 실행할 수 있습니다. Arch는 Arch를 가리키는 링크만 교체하고 제거합니다."
+          }
+        }
+      }
+    },
+    "Connect an Agent Tool" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 도구 연결"
+          }
+        }
+      }
+    },
+    "Arch never edits Claude Code’s or Codex’s settings: run the Claude Code command in a terminal, or add the table to Codex’s config.toml. Either reaches Arch only while Allow Other Programs to Use Arch is on." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 Claude Code나 Codex의 설정을 편집하지 않습니다. 터미널에서 Claude Code 명령을 실행하거나, Codex의 config.toml에 테이블을 추가하세요. 어느 쪽이든 다른 프로그램이 Arch를 사용하도록 허용이 켜져 있을 때만 Arch에 접근합니다."
+          }
+        }
+      }
+    },
+    "Remove Links" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "링크 제거"
+          }
+        }
+      }
+    },
+    "Copy %@ Configuration" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 구성 복사"
+          }
+        }
+      }
+    },
+    "The arch-browser skill names arch-cli at" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arch-browser 스킬이 가리키는 arch-cli 위치:"
+          }
+        }
+      }
+    },
+    "The Agents Persona must be selected separately." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 Persona는 따로 선택해야 합니다."
+          }
+        }
+      }
+    },
+    "Installed Already" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 설치됨"
+          }
+        }
+      }
+    },
+    "Adds this package and its granted access to the matching extension in each selected Persona. Settings and website data stay separate." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 각 Persona의 해당 확장 프로그램에 이 패키지와 허용된 접근 권한을 추가합니다. 설정과 웹사이트 데이터는 따로 유지됩니다."
+          }
+        }
+      }
+    },
+    "Each selected Persona receives the same files and granted access. Settings and website data stay separate." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 각 Persona가 같은 파일과 허용된 접근 권한을 받습니다. 설정과 웹사이트 데이터는 따로 유지됩니다."
+          }
+        }
+      }
+    },
+    "Create a Feature with AI" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI로 기능 만들기"
+          }
+        }
+      }
+    },
+    "Describe the feature. AI writes a plugin, then you review its permissions and code before it runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기능을 설명하세요. AI가 플러그인을 작성하면, 실행하기 전에 권한과 코드를 검토합니다."
+          }
+        }
+      }
+    },
+    "Your Requests" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 내용"
+          }
+        }
+      }
+    },
+    "Permission Identifiers and Package Files" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권한 식별자 및 패키지 파일"
+          }
+        }
+      }
+    },
+    "Install As" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치 방식"
+          }
+        }
+      }
+    },
+    "Separate Extension" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "별도 확장 프로그램"
+          }
+        }
+      }
+    },
+    "Package to Update" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트할 패키지"
+          }
+        }
+      }
+    },
+    "Not granted by this installation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 설치에서 허용하지 않음."
+          }
+        }
+      }
+    },
+    "Only in a tab where you use one of its commands, until the tab leaves the website." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 중 하나를 사용한 탭에서만, 그 탭이 웹사이트를 떠날 때까지."
+          }
+        }
+      }
+    },
+    "Only When I Use a Command" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령을 사용할 때만"
+          }
+        }
+      }
+    },
+    "Access lasts in that tab until it leaves the website." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근 권한은 그 탭이 웹사이트를 떠날 때까지 유지됩니다."
+          }
+        }
+      }
+    },
+    "Website Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 접근"
+          }
+        }
+      }
+    },
+    "“%@” Is Installed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 설치됨"
+          }
+        }
+      }
+    },
+    "Install from File…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일에서 설치…"
+          }
+        }
+      }
+    },
+    "Install from Web Store Link…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어 링크로 설치…"
+          }
+        }
+      }
+    },
+    "These extensions and settings apply to every Space in this Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 확장 프로그램과 설정은 이 Persona의 모든 Space에 적용됩니다."
+          }
+        }
+      }
+    },
+    "Installation and Redirect Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치 및 리디렉션 접근"
+          }
+        }
+      }
+    },
+    "Ask for Touch ID Before Broad Plugin Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인에 넓은 접근 권한을 주기 전에 Touch ID 요청"
+          }
+        }
+      }
+    },
+    "Applies when manually installing a plugin that requests every website or messaging with apps on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 웹사이트 접근이나 이 Mac의 앱과 메시지 교환을 요청하는 플러그인을 직접 설치할 때 적용됩니다."
+          }
+        }
+      }
+    },
+    "Redirects for Plugin Network Requests" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 네트워크 요청의 리디렉션"
+          }
+        }
+      }
+    },
+    "Extensions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램"
+          }
+        }
+      }
+    },
+    "Add extensions and custom features to Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에 확장 프로그램과 사용자 기능을 추가합니다."
+          }
+        }
+      }
+    },
+    "Add Extensions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 추가"
+          }
+        }
+      }
+    },
+    "Add Extension" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 추가"
+          }
+        }
+      }
+    },
+    "Create a Feature with AI…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI로 기능 만들기…"
+          }
+        }
+      }
+    },
+    "Waiting to Install on This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에 설치 대기 중"
+          }
+        }
+      }
+    },
+    "Installed Extensions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치된 확장 프로그램"
+          }
+        }
+      }
+    },
+    "Opens the extension’s settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 설정을 엽니다"
+          }
+        }
+      }
+    },
+    "Enable “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 켜기"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔"
+          }
+        }
+      }
+    },
+    "Unavailable on This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 사용할 수 없음"
+          }
+        }
+      }
+    },
+    "Could Not Start" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작할 수 없음"
+          }
+        }
+      }
+    },
+    "Update Available" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트 있음"
+          }
+        }
+      }
+    },
+    "Installing synced extension…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화된 확장 프로그램 설치 중…"
+          }
+        }
+      }
+    },
+    "Install on This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에 설치"
+          }
+        }
+      }
+    },
+    "Retry Installation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 설치"
+          }
+        }
+      }
+    },
+    "Remove from Synced Extensions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화된 확장 프로그램에서 제거"
+          }
+        }
+      }
+    },
+    "Web Store Updates" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어 업데이트"
+          }
+        }
+      }
+    },
+    "Version %@ Is Available" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %@ 사용 가능"
+          }
+        }
+      }
+    },
+    "Join “%@” with Another Package" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”을(를) 다른 패키지와 합치기"
+          }
+        }
+      }
+    },
+    "Show two packages as one extension. Each engine runs its assigned package. Each package keeps its own access and storage." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 패키지를 하나의 확장 프로그램으로 표시합니다. 각 엔진은 지정된 패키지를 실행합니다. 각 패키지는 자체 접근 권한과 저장소를 유지합니다."
+          }
+        }
+      }
+    },
+    "Other Package" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 패키지"
+          }
+        }
+      }
+    },
+    "Not Set" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 안 됨"
+          }
+        }
+      }
+    },
+    "Its browser events reach it, and its AI requests go out, once Settings ▸ AI gives it a model of its own." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 ▸ AI에서 전용 모델을 지정하면 브라우저 이벤트를 받고 AI 요청을 보냅니다."
+          }
+        }
+      }
+    },
+    "Its AI requests go out once Settings ▸ AI gives it a model of its own." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 ▸ AI에서 전용 모델을 지정하면 AI 요청을 보냅니다."
+          }
+        }
+      }
+    },
+    "Its AI requests use the model that Settings ▸ AI gives it, or the default model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 요청은 설정 ▸ AI에서 지정한 모델이나 기본 모델을 사용합니다."
+          }
+        }
+      }
+    },
+    "Runs in private sessions opened from this Persona. It sees only that session’s tabs, and its storage is deleted when the session closes." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona에서 연 개인정보 보호 세션에서 실행됩니다. 그 세션의 탭만 볼 수 있으며, 세션이 닫히면 저장소가 삭제됩니다."
+          }
+        }
+      }
+    },
+    "Runs on WebKit tabs in private sessions. This package does not allow use on Chromium private tabs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 세션의 WebKit 탭에서 실행됩니다. 이 패키지는 Chromium 개인정보 보호 탭에서의 사용을 허용하지 않습니다."
+          }
+        }
+      }
+    },
+    "On WebKit tabs, extension storage lasts until the private session closes. On Chromium tabs, it shares this Persona’s extension storage." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭에서는 확장 프로그램 저장소가 개인정보 보호 세션이 닫힐 때까지 유지됩니다. Chromium 탭에서는 이 Persona의 확장 프로그램 저장소를 함께 씁니다."
+          }
+        }
+      }
+    },
+    "Browser and Language" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 및 언어"
+          }
+        }
+      }
+    },
+    "Default Browser" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 브라우저"
+          }
+        }
+      }
+    },
+    "Arch opens web links from other apps." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 다른 앱의 웹 링크를 엽니다."
+          }
+        }
+      }
+    },
+    "System (Default)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템(기본값)"
+          }
+        }
+      }
+    },
+    "Save Downloads To" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 저장 위치"
+          }
+        }
+      }
+    },
+    "Ask Where to Save Each Download" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드할 때마다 저장 위치 묻기"
+          }
+        }
+      }
+    },
+    "Sound" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사운드"
+          }
+        }
+      }
+    },
+    "Play Sound Effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "효과음 재생"
+          }
+        }
+      }
+    },
+    "Also follows macOS’s “Play user interface sound effects” setting." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS의 “사용자 인터페이스 사운드 효과 재생” 설정도 따릅니다."
+          }
+        }
+      }
+    },
+    "Sharing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유"
+          }
+        }
+      }
+    },
+    "Copy Page Address" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 주소 복사"
+          }
+        }
+      }
+    },
+    "Choose how Arch copies a page’s address." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 페이지 주소를 복사하는 방식을 고릅니다."
+          }
+        }
+      }
+    },
+    "Check for Updates Automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동으로 업데이트 확인"
+          }
+        }
+      }
+    },
+    "Last Checked" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 확인"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정"
+          }
+        }
+      }
+    },
+    "New Agent Automation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 에이전트 자동화"
+          }
+        }
+      }
+    },
+    "Choose where the automation runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화가 실행될 곳을 고르세요."
+          }
+        }
+      }
+    },
+    "Choose which title changes start the automation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화를 시작할 제목 변경을 고르세요."
+          }
+        }
+      }
+    },
+    "Name the automation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화의 이름을 정하세요."
+          }
+        }
+      }
+    },
+    "Choose the model for this automation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화에 쓸 모델을 고르세요."
+          }
+        }
+      }
+    },
+    "You Close It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 닫을 때"
+          }
+        }
+      }
+    },
+    "The Page Closes Itself" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지가 스스로 닫힐 때"
+          }
+        }
+      }
+    },
+    "Its Page Process Quits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 프로세스가 종료될 때"
+          }
+        }
+      }
+    },
+    "Arch Automatically Closes It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 자동으로 닫을 때"
+          }
+        }
+      }
+    },
+    "It Only Opened a Download" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드만 열었을 때"
+          }
+        }
+      }
+    },
+    "A Web Extension Closes It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 확장 프로그램이 닫을 때"
+          }
+        }
+      }
+    },
+    "A Plugin Closes It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인이 닫을 때"
+          }
+        }
+      }
+    },
+    "An Automation Closes It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화가 닫을 때"
+          }
+        }
+      }
+    },
+    "An Agent Closes It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 닫을 때"
+          }
+        }
+      }
+    },
+    "Its Persona Is Deleted" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona가 삭제될 때"
+          }
+        }
+      }
+    },
+    "Sync Removes It" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화가 제거할 때"
+          }
+        }
+      }
+    },
+    "Its script or its interpreter changed. Read both below; trusting them again lets the automation run." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트 또는 인터프리터가 변경되었습니다. 아래에서 둘 다 읽어 보세요. 다시 신뢰하면 자동화가 실행됩니다."
+          }
+        }
+      }
+    },
+    "Its script changed outside Arch. Read the script below; saving it lets the automation run it again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트가 Arch 밖에서 변경되었습니다. 아래에서 스크립트를 읽어 보세요. 저장하면 자동화가 다시 실행할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Script Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크립트 권한"
+          }
+        }
+      }
+    },
+    "Records and Run Limits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기록 및 실행 한도"
+          }
+        }
+      }
+    },
+    "Review “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 검토"
+          }
+        }
+      }
+    },
+    "Edit “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 편집"
+          }
+        }
+      }
+    },
+    "New Script Automation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 스크립트 자동화"
+          }
+        }
+      }
+    },
+    "The model may read pages on the tabs this automation can access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델이 이 자동화가 접근할 수 있는 탭의 페이지를 읽을 수 있습니다."
+          }
+        }
+      }
+    },
+    "Outlines include headings, labels, and links. Form values are hidden." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개요에는 제목, 레이블, 링크가 포함됩니다. 양식 값은 숨겨집니다."
+          }
+        }
+      }
+    },
+    "The model may read the selected kinds of page information on the tabs this automation can access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델이 이 자동화가 접근할 수 있는 탭에서 선택한 종류의 페이지 정보를 읽을 수 있습니다."
+          }
+        }
+      }
+    },
+    "Sites Excluded from AI Features does not block agent runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 기능에서 제외할 사이트는 에이전트 실행을 막지 않습니다."
+          }
+        }
+      }
+    },
+    "The closed tab provides its last title and address. Actions apply to tabs left in its Space." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫힌 탭은 마지막 제목과 주소를 제공합니다. 동작은 그 Space에 남은 탭에 적용됩니다."
+          }
+        }
+      }
+    },
+    "Choose a Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 선택"
+          }
+        }
+      }
+    },
+    "Allowed Actions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 동작"
+          }
+        }
+      }
+    },
+    "Time Limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간 제한"
+          }
+        }
+      }
+    },
+    "Limit Runs per Day" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하루 실행 횟수 제한"
+          }
+        }
+      }
+    },
+    "Runs per Day" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하루 실행 횟수"
+          }
+        }
+      }
+    },
+    "Wait Before Running · %@ seconds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 전 대기 · %@초"
+          }
+        }
+      }
+    },
+    "Generated Script" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생성된 스크립트"
+          }
+        }
+      }
+    },
+    "You can change the files in %@, which holds this interpreter. If it changes, Arch pauses the automation until you trust it again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 인터프리터가 있는 %@의 파일을 사용자가 변경할 수 있습니다. 변경되면 Arch는 다시 신뢰할 때까지 자동화를 일시 정지합니다."
+          }
+        }
+      }
+    },
+    "Choose the shell script this automation runs. Arch shows it before it trusts it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화가 실행할 셸 스크립트를 고르세요. Arch는 신뢰하기 전에 스크립트를 보여 줍니다."
+          }
+        }
+      }
+    },
+    "A New Tab Opens" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭이 열릴 때"
+          }
+        }
+      }
+    },
+    "A Tab Loads a Page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭이 페이지를 불러올 때"
+          }
+        }
+      }
+    },
+    "A Tab’s Address Changes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 주소가 변경될 때"
+          }
+        }
+      }
+    },
+    "A Tab’s Title Changes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 제목이 변경될 때"
+          }
+        }
+      }
+    },
+    "You Select a Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 선택할 때"
+          }
+        }
+      }
+    },
+    "A Tab Closes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭이 닫힐 때"
+          }
+        }
+      }
+    },
+    "A Download Finishes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드가 완료될 때"
+          }
+        }
+      }
+    },
+    "You Switch Spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space를 전환할 때"
+          }
+        }
+      }
+    },
+    "Only a New Tab’s First Page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭의 첫 페이지만"
+          }
+        }
+      }
+    },
+    "Each New Address" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 주소마다"
+          }
+        }
+      }
+    },
+    "Every Load" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "불러올 때마다"
+          }
+        }
+      }
+    },
+    "Only a New Site" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 사이트만"
+          }
+        }
+      }
+    },
+    "Any Change" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 변경"
+          }
+        }
+      }
+    },
+    "The Page’s Title" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 제목"
+          }
+        }
+      }
+    },
+    "Your Names" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자가 붙인 이름"
+          }
+        }
+      }
+    },
+    "Names from Automations and Agents" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화 및 에이전트가 붙인 이름"
+          }
+        }
+      }
+    },
+    "Only When You Close the Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 탭을 닫을 때만"
+          }
+        }
+      }
+    },
+    "Only When the Persona Changes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona가 바뀔 때만"
+          }
+        }
+      }
+    },
+    "Where It Runs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 위치"
+          }
+        }
+      }
+    },
+    "Open Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열린 탭"
+          }
+        }
+      }
+    },
+    "Favorite Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 탭"
+          }
+        }
+      }
+    },
+    "Pinned Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀"
+          }
+        }
+      }
+    },
+    "Small-Window Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 창 탭"
+          }
+        }
+      }
+    },
+    "Agent Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 탭"
+          }
+        }
+      }
+    },
+    "trust the shell script of the automation “%@”" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 자동화의 셸 스크립트를 신뢰"
+          }
+        }
+      }
+    },
+    "Open Links from Other Apps in a Small Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱의 링크를 작은 창에서 열기"
+          }
+        }
+      }
+    },
+    "Engine for New Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭 엔진"
+          }
+        }
+      }
+    },
+    "Search Engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 엔진"
+          }
+        }
+      }
+    },
+    "Preview Links from Pinned and Favorite Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀과 즐겨찾기 탭의 링크 미리 보기"
+          }
+        }
+      }
+    },
+    "Rows in a Persona" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona의 줄"
+          }
+        }
+      }
+    },
+    "Default Tabs per Row" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "줄당 기본 탭 수"
+          }
+        }
+      }
+    },
+    "Automatically Close Inactive Open Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비활성 열린 탭 자동으로 닫기"
+          }
+        }
+      }
+    },
+    "Free Memory from Pinned and Favorite Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀과 즐겨찾기 탭의 메모리 비우기"
+          }
+        }
+      }
+    },
+    "Space Tint" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 색조"
+          }
+        }
+      }
+    },
+    "Sync This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac 동기화"
+          }
+        }
+      }
+    },
+    "Show Pages Handed to You In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 넘긴 페이지 표시 위치"
+          }
+        }
+      }
+    },
+    "Task Approval Wait" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 승인 대기 시간"
+          }
+        }
+      }
+    },
+    "Arch Tool Startup Timeout" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 도구 시작 제한 시간"
+          }
+        }
+      }
+    },
+    "Allow Other Programs to Use Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 프로그램이 Arch를 사용하도록 허용"
+          }
+        }
+      }
+    },
+    "Program Approval Wait" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램 승인 대기 시간"
+          }
+        }
+      }
+    },
+    "Waiting Call Response Timeout" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기 중인 호출의 응답 제한 시간"
+          }
+        }
+      }
+    },
+    "Keyboard Shortcuts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키보드 단축키"
+          }
+        }
+      }
+    },
+    "Find a Command" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 찾기"
+          }
+        }
+      }
+    },
+    "Click a shortcut, then press new keys. Press Delete to remove it or Escape to cancel." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단축키를 클릭한 다음 새 키를 누르세요. 지우려면 Delete를, 취소하려면 Esc를 누르세요."
+          }
+        }
+      }
+    },
+    "Search Commands" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 검색"
+          }
+        }
+      }
+    },
+    "All Commands" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 명령"
+          }
+        }
+      }
+    },
+    "Changed Commands" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경한 명령"
+          }
+        }
+      }
+    },
+    "From Any App" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 앱에서"
+          }
+        }
+      }
+    },
+    "%@ Is Already Used by %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 단축키는 이미 %2$@에서 사용 중입니다."
+          }
+        }
+      }
+    },
+    "Restore Default Shortcut for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 기본 단축키 복원"
+          }
+        }
+      }
+    },
+    "Shortcut for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 단축키"
+          }
+        }
+      }
+    },
+    "Default Search" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 검색"
+          }
+        }
+      }
+    },
+    "Used when text in the command palette is not an address." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 팔레트의 텍스트가 주소가 아닐 때 사용합니다."
+          }
+        }
+      }
+    },
+    "Site Search Shortcuts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 검색 바로가기"
+          }
+        }
+      }
+    },
+    "For example, type “w moon” to use a shortcut whose keyword is “w”." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예를 들어 “w moon”을 입력하면 키워드가 “w”인 바로가기를 사용합니다."
+          }
+        }
+      }
+    },
+    "Type a keyword and a space in the command palette to search a site." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 팔레트에 키워드와 공백을 입력해 사이트를 검색합니다."
+          }
+        }
+      }
+    },
+    "No Site Search Shortcuts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 검색 바로가기 없음"
+          }
+        }
+      }
+    },
+    "Search URL" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 URL"
+          }
+        }
+      }
+    },
+    "What Syncs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화할 항목"
+          }
+        }
+      }
+    },
+    "iCloud Account" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 계정"
+          }
+        }
+      }
+    },
+    "Last Sync" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 동기화"
+          }
+        }
+      }
+    },
+    "Not Synced Yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 동기화하지 않음"
+          }
+        }
+      }
+    },
+    "iCloud Data" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 데이터"
+          }
+        }
+      }
+    },
+    "Remove Arch’s synced data from iCloud. Each Mac keeps its local sidebar and settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud에서 Arch의 동기화된 데이터를 제거합니다. 각 Mac은 자체 사이드바와 설정을 유지합니다."
+          }
+        }
+      }
+    },
+    "These choices take effect when sync is on." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 선택은 동기화가 켜져 있을 때 적용됩니다."
+          }
+        }
+      }
+    },
+    "Web Store Link or Extension ID" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어 링크 또는 확장 프로그램 ID"
+          }
+        }
+      }
+    },
+    "Arch downloads the update, and you review its access before it installs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 업데이트를 내려받으며, 설치하기 전에 접근 권한을 검토합니다."
+          }
+        }
+      }
+    },
+    "Arch downloads the package for you to review." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 검토할 패키지를 내려받습니다."
+          }
+        }
+      }
+    },
+    "Paste an extension’s Web Store link or extension ID. Arch downloads the package for you to review." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램의 웹 스토어 링크나 확장 프로그램 ID를 붙여 넣으세요. Arch가 검토할 패키지를 내려받습니다."
+          }
+        }
+      }
+    },
+    "Install from Web Store Link" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어 링크로 설치"
+          }
+        }
+      }
+    },
+    "Install “%@” for %@ Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ 탭용 “%1$@” 설치"
+          }
+        }
+      }
+    },
+    "Website Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 권한"
+          }
+        }
+      }
+    },
+    "Manage the permission choices saved in each Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 Persona에 저장된 권한 선택을 관리합니다."
+          }
+        }
+      }
+    },
+    "Google Accounts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 계정"
+          }
+        }
+      }
+    },
+    "Keep the account each Persona last used for Google links." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 링크에 각 Persona가 마지막으로 사용한 계정을 유지합니다."
+          }
+        }
+      }
+    },
+    "Information Sent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보내는 정보"
+          }
+        }
+      }
+    },
+    "AI Feature" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 기능"
+          }
+        }
+      }
+    },
+    "This feature is no longer available." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기능은 더 이상 사용할 수 없습니다."
+          }
+        }
+      }
+    },
+    "These exclusions apply to Page Reader, Page Questions, Tab Names, Download Names, automatic task suggestions, and the site data available to plugins that use AI. They do not block Agent Tasks or agent runs started by automations, plugins, or other programs. Those runs follow their session or grant access. Text you type or paste is not matched to this list." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 제외 목록은 페이지 읽기 도우미, 페이지 질문, 탭 이름, 다운로드 이름, 자동 작업 제안, AI를 사용하는 플러그인이 받을 수 있는 사이트 데이터에 적용됩니다. 에이전트 작업이나 자동화, 플러그인, 다른 프로그램이 시작한 에이전트 실행은 막지 않습니다. 그런 실행은 세션이나 허용된 접근 권한을 따릅니다. 직접 입력하거나 붙여 넣은 텍스트는 이 목록과 대조하지 않습니다."
+          }
+        }
+      }
+    },
+    "A site includes its subdomains. Internal pages are always excluded from the features that use this list." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트에는 하위 도메인도 포함됩니다. 이 목록을 쓰는 기능에서 내부 페이지는 항상 제외됩니다."
+          }
+        }
+      }
+    },
+    "Remove Exclusion" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제외 제거"
+          }
+        }
+      }
+    },
+    "Remove Exclusion for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 제외 제거"
+          }
+        }
+      }
+    },
+    "Add Exclusion" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제외 추가"
+          }
+        }
+      }
+    },
+    "Local Files" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 파일"
+          }
+        }
+      }
+    },
+    "Local Network and This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 네트워크 및 이 Mac"
+          }
+        }
+      }
+    },
+    "Requests that name a tier use its models. A tier without a model fails; it does not use another tier or Default Model." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "등급을 지정한 요청은 그 등급의 모델을 사용합니다. 모델이 없는 등급은 실패하며, 다른 등급이나 기본 모델을 사용하지 않습니다."
+          }
+        }
+      }
+    },
+    "Fast Tier" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빠름 등급"
+          }
+        }
+      }
+    },
+    "Standard Tier" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "표준 등급"
+          }
+        }
+      }
+    },
+    "Deep Tier" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "심층 등급"
+          }
+        }
+      }
+    },
+    "For quick, frequent tasks where speed and cost matter." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "속도와 비용이 중요한 빠르고 잦은 작업용입니다."
+          }
+        }
+      }
+    },
+    "For everyday tasks that need more care." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 신경 써야 하는 일상 작업용입니다."
+          }
+        }
+      }
+    },
+    "For tasks that need a more capable model and may take longer or cost more." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 뛰어난 모델이 필요하며 시간이나 비용이 더 들 수 있는 작업용입니다."
+          }
+        }
+      }
+    },
+    "New Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 작업"
+          }
+        }
+      }
+    },
+    "You can change a task’s mode while it runs. Read Only refuses changes. Ask Before Acting asks once on the task’s card. The acting modes run authorized steps without another confirmation. The session’s tab range still applies." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업이 실행되는 동안 모드를 바꿀 수 있습니다. 읽기 전용은 변경을 거부합니다. 작업 전에 묻기는 작업 카드에서 한 번 묻습니다. 실행 모드는 허용된 단계를 추가 확인 없이 실행합니다. 세션의 탭 범위는 계속 적용됩니다."
+          }
+        }
+      }
+    },
+    "Default Permission Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 권한 모드"
+          }
+        }
+      }
+    },
+    "Tabs New Tasks Can Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 작업이 접근할 수 있는 탭"
+          }
+        }
+      }
+    },
+    "Information and Connected Apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정보 및 연결된 앱"
+          }
+        }
+      }
+    },
+    "Codex’s copy includes pages the agent read. Arch deletes that copy with the session unless this is on." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex의 사본에는 에이전트가 읽은 페이지가 포함됩니다. 이 설정이 꺼져 있으면 Arch가 세션과 함께 그 사본을 삭제합니다."
+          }
+        }
+      }
+    },
+    "Connected apps become available when a new Claude Code session or process starts. Their calls follow the session’s mode." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 앱은 새 Claude Code 세션이나 프로세스가 시작될 때 사용할 수 있게 됩니다. 그 호출은 세션의 모드를 따릅니다."
+          }
+        }
+      }
+    },
+    "Pages Handed to You" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 넘긴 페이지"
+          }
+        }
+      }
+    },
+    "This applies to pages opened by the agent. Your own tabs appear in the main window." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 연 페이지에 적용됩니다. 직접 연 탭은 기본 윈도우에 표시됩니다."
+          }
+        }
+      }
+    },
+    "Page-Specific Instructions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지별 지침"
+          }
+        }
+      }
+    },
+    "Task Waiting Times" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 대기 시간"
+          }
+        }
+      }
+    },
+    "Automation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동화"
+          }
+        }
+      }
+    },
+    "Other Programs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 프로그램"
+          }
+        }
+      }
+    },
+    "Let programs such as Claude Code or Codex in a terminal use Arch through arch-cli or arch-mcp." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널의 Claude Code나 Codex 같은 프로그램이 arch-cli나 arch-mcp로 Arch를 사용하게 합니다."
+          }
+        }
+      }
+    },
+    "On" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켬"
+          }
+        }
+      }
+    },
+    "These choices apply to every Space in this Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 선택은 이 Persona의 모든 Space에 적용됩니다."
+          }
+        }
+      }
+    },
+    "Enable Copy Page Address" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 주소 복사 켜기"
+          }
+        }
+      }
+    },
+    "Runs only in the private session opened from this Persona. Its private storage is deleted when that session closes." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona에서 연 개인정보 보호 세션에서만 실행됩니다. 그 세션이 닫히면 개인 저장소가 삭제됩니다."
+          }
+        }
+      }
+    },
+    "Feature Access and Information" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기능 접근 및 정보"
+          }
+        }
+      }
+    },
+    "Source" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출처"
+          }
+        }
+      }
+    },
+    "Built into Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에 내장됨"
+          }
+        }
+      }
+    },
+    "Copy as a Markdown Link" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown 링크로 복사"
+          }
+        }
+      }
+    },
+    "Copies the page title with its address, such as [Arch](https://example.com/)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Arch](https://example.com/)처럼 페이지 제목을 주소와 함께 복사합니다."
+          }
+        }
+      }
+    },
+    "Extension" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램"
+          }
+        }
+      }
+    },
+    "Type" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "유형"
+          }
+        }
+      }
+    },
+    "Web Extension" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 확장 프로그램"
+          }
+        }
+      }
+    },
+    "Arch Plugin" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 플러그인"
+          }
+        }
+      }
+    },
+    "Installed From" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치 출처"
+          }
+        }
+      }
+    },
+    "Plugin Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 설정"
+          }
+        }
+      }
+    },
+    "Website and Browser Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 및 브라우저 접근"
+          }
+        }
+      }
+    },
+    "Each package has its own access, listed under Engine Packages." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 패키지는 엔진 패키지 아래에 표시된 자체 접근 권한을 가집니다."
+          }
+        }
+      }
+    },
+    "Private Windows" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창"
+          }
+        }
+      }
+    },
+    "Agent Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 접근"
+          }
+        }
+      }
+    },
+    "Apps on This Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 앱"
+          }
+        }
+      }
+    },
+    "Engine Packages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "엔진 패키지"
+          }
+        }
+      }
+    },
+    "Join Packages…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 합치기…"
+          }
+        }
+      }
+    },
+    "Manage Extension" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 관리"
+          }
+        }
+      }
+    },
+    "Remove Extension…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 제거…"
+          }
+        }
+      }
+    },
+    "Revoke: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소: %@"
+          }
+        }
+      }
+    },
+    "All Allowed Websites (%lld)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 모든 웹사이트(%lld)"
+          }
+        }
+      }
+    },
+    "These requests do not include this Persona’s website cookies." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 요청에는 이 Persona의 웹사이트 쿠키가 포함되지 않습니다."
+          }
+        }
+      }
+    },
+    "Read the titles and addresses of your tabs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 제목과 주소를 읽습니다."
+          }
+        }
+      }
+    },
+    "Suggest names for your tabs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 이름을 제안합니다."
+          }
+        }
+      }
+    },
+    "Open websites signed in as you; close, select, move, favorite, and rename tabs in this Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자로 로그인된 상태로 웹사이트를 열고, 이 Persona에서 탭을 닫고, 선택하고, 옮기고, 즐겨찾기에 추가하고, 이름을 바꿉니다."
+          }
+        }
+      }
+    },
+    "Write text to the clipboard." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클립보드에 텍스트를 씁니다."
+          }
+        }
+      }
+    },
+    "Exchange messages with apps on this Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 앱과 메시지를 주고받습니다."
+          }
+        }
+      }
+    },
+    "Send text to the AI models you connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 AI 모델에 텍스트를 보냅니다."
+          }
+        }
+      }
+    },
+    "Read download names, states, and sizes." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드의 이름, 상태, 크기를 읽습니다."
+          }
+        }
+      }
+    },
+    "Rename completed downloads in this Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona에서 완료된 다운로드의 이름을 바꿉니다."
+          }
+        }
+      }
+    },
+    "Show notifications under this plugin’s name." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 플러그인의 이름으로 알림을 표시합니다."
+          }
+        }
+      }
+    },
+    "Search browsing history in this Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona의 방문 기록을 검색합니다."
+          }
+        }
+      }
+    },
+    "Use browser agent tools with the access you choose in Settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에서 고른 접근 권한으로 브라우저 에이전트 도구를 사용합니다."
+          }
+        }
+      }
+    },
+    "Send page content to the AI models you connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 AI 모델에 페이지 내용을 보냅니다."
+          }
+        }
+      }
+    },
+    "Send selected text to the AI models you connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 AI 모델에 선택한 텍스트를 보냅니다."
+          }
+        }
+      }
+    },
+    "Send files to the AI models you connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 AI 모델에 파일을 보냅니다."
+          }
+        }
+      }
+    },
+    "Send download details to the AI models you connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결한 AI 모델에 다운로드 세부 정보를 보냅니다."
+          }
+        }
+      }
+    },
+    "Read tab titles and addresses." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 제목과 주소를 읽습니다."
+          }
+        }
+      }
+    },
+    "Access the current page temporarily when you use the extension." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램을 사용할 때 현재 페이지에 임시로 접근합니다."
+          }
+        }
+      }
+    },
+    "Read the clipboard." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클립보드를 읽습니다."
+          }
+        }
+      }
+    },
+    "Write to the clipboard." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클립보드에 씁니다."
+          }
+        }
+      }
+    },
+    "Read, add, and delete browsing history." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "방문 기록을 읽고, 추가하고, 삭제합니다."
+          }
+        }
+      }
+    },
+    "Start, inspect, manage, and delete downloads." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드를 시작하고, 살펴보고, 관리하고, 삭제합니다."
+          }
+        }
+      }
+    },
+    "Open downloaded files." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드한 파일을 엽니다."
+          }
+        }
+      }
+    },
+    "Control the download interface." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 인터페이스를 제어합니다."
+          }
+        }
+      }
+    },
+    "Save and read the extension’s data." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램의 데이터를 저장하고 읽습니다."
+          }
+        }
+      }
+    },
+    "Store extension data without the usual quota." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반적인 할당량 없이 확장 프로그램 데이터를 저장합니다."
+          }
+        }
+      }
+    },
+    "Read and change cookies on allowed websites." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 웹사이트의 쿠키를 읽고 변경합니다."
+          }
+        }
+      }
+    },
+    "Run code and change styles on allowed pages." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 페이지에서 코드를 실행하고 스타일을 변경합니다."
+          }
+        }
+      }
+    },
+    "Add commands to context menus." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨텍스트 메뉴에 명령을 추가합니다."
+          }
+        }
+      }
+    },
+    "Show notifications." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림을 표시합니다."
+          }
+        }
+      }
+    },
+    "Schedule the extension to run later." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램이 나중에 실행되도록 예약합니다."
+          }
+        }
+      }
+    },
+    "Read and change bookmarks." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "북마크를 읽고 변경합니다."
+          }
+        }
+      }
+    },
+    "Clear browsing data." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인터넷 사용 기록을 지웁니다."
+          }
+        }
+      }
+    },
+    "Observe page navigation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 탐색을 관찰합니다."
+          }
+        }
+      }
+    },
+    "Observe website network requests." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 네트워크 요청을 관찰합니다."
+          }
+        }
+      }
+    },
+    "Block or change website network requests." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 네트워크 요청을 차단하거나 변경합니다."
+          }
+        }
+      }
+    },
+    "Apply rules to block, redirect, upgrade, or change website requests, where its access allows." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근 권한이 허용하는 범위에서 웹사이트 요청을 차단, 리디렉션, 업그레이드, 변경하는 규칙을 적용합니다."
+          }
+        }
+      }
+    },
+    "Apply rules to block, redirect, upgrade, or change requests on allowed websites." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 웹사이트의 요청을 차단, 리디렉션, 업그레이드, 변경하는 규칙을 적용합니다."
+          }
+        }
+      }
+    },
+    "Read information about which request rules matched." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어떤 요청 규칙이 일치했는지에 관한 정보를 읽습니다."
+          }
+        }
+      }
+    },
+    "Read accessibility settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손쉬운 사용 설정을 읽습니다."
+          }
+        }
+      }
+    },
+    "Change accessibility settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손쉬운 사용 설정을 변경합니다."
+          }
+        }
+      }
+    },
+    "Control audio devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 기기를 제어합니다."
+          }
+        }
+      }
+    },
+    "Request startup and background operation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 시 실행과 백그라운드 동작을 요청합니다."
+          }
+        }
+      }
+    },
+    "Provide certificates for secure connections." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보안 연결용 인증서를 제공합니다."
+          }
+        }
+      }
+    },
+    "Change website content and permission settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 콘텐츠 및 권한 설정을 변경합니다."
+          }
+        }
+      }
+    },
+    "Resolve domain names." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도메인 이름을 확인합니다."
+          }
+        }
+      }
+    },
+    "Request screen, window, or tab capture." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면, 윈도우, 탭 캡처를 요청합니다."
+          }
+        }
+      }
+    },
+    "Scan documents." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문서를 스캔합니다."
+          }
+        }
+      }
+    },
+    "Read managed-device identifiers." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "관리 기기 식별자를 읽습니다."
+          }
+        }
+      }
+    },
+    "Read hardware-platform information." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하드웨어 플랫폼 정보를 읽습니다."
+          }
+        }
+      }
+    },
+    "Read managed-network information." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "관리 네트워크 정보를 읽습니다."
+          }
+        }
+      }
+    },
+    "Manage organization-provided certificates and keys." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "조직이 제공한 인증서와 키를 관리합니다."
+          }
+        }
+      }
+    },
+    "Read website icons." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 아이콘을 읽습니다."
+          }
+        }
+      }
+    },
+    "Handle files selected in a file manager." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 관리자에서 선택한 파일을 처리합니다."
+          }
+        }
+      }
+    },
+    "Provide virtual file systems." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가상 파일 시스템을 제공합니다."
+          }
+        }
+      }
+    },
+    "Read and change website fonts." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 글꼴을 읽고 변경합니다."
+          }
+        }
+      }
+    },
+    "Send and receive cloud messages." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클라우드 메시지를 보내고 받습니다."
+          }
+        }
+      }
+    },
+    "Access your location." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자의 위치에 접근합니다."
+          }
+        }
+      }
+    },
+    "Read sign-in state." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 상태를 읽습니다."
+          }
+        }
+      }
+    },
+    "Use device certificates and keys." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 인증서와 키를 사용합니다."
+          }
+        }
+      }
+    },
+    "Prevent sleep." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잠자기를 막습니다."
+          }
+        }
+      }
+    },
+    "Provide printing services." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프린트 서비스를 제공합니다."
+          }
+        }
+      }
+    },
+    "Submit and manage print jobs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프린트 작업을 제출하고 관리합니다."
+          }
+        }
+      }
+    },
+    "Read printing activity." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프린트 활동을 읽습니다."
+          }
+        }
+      }
+    },
+    "Change privacy settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 설정을 변경합니다."
+          }
+        }
+      }
+    },
+    "Inspect and manage browser processes." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 프로세스를 살펴보고 관리합니다."
+          }
+        }
+      }
+    },
+    "Change proxy settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프록시 설정을 변경합니다."
+          }
+        }
+      }
+    },
+    "Read and change reading-list entries." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 목록 항목을 읽고 변경합니다."
+          }
+        }
+      }
+    },
+    "Search using the configured search service." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구성된 검색 서비스로 검색합니다."
+          }
+        }
+      }
+    },
+    "Display extension content in a side panel." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "측면 패널에 확장 프로그램 콘텐츠를 표시합니다."
+          }
+        }
+      }
+    },
+    "Read processor information." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로세서 정보를 읽습니다."
+          }
+        }
+      }
+    },
+    "Read display information." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "디스플레이 정보를 읽습니다."
+          }
+        }
+      }
+    },
+    "Read memory information." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메모리 정보를 읽습니다."
+          }
+        }
+      }
+    },
+    "Capture audio and video from a tab." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 오디오와 비디오를 캡처합니다."
+          }
+        }
+      }
+    },
+    "Read and manage tab groups." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 그룹을 읽고 관리합니다."
+          }
+        }
+      }
+    },
+    "Read frequently visited websites." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자주 방문한 웹사이트를 읽습니다."
+          }
+        }
+      }
+    },
+    "Receive text to synthesize speech." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 합성을 위한 텍스트를 받습니다."
+          }
+        }
+      }
+    },
+    "Provide a VPN connection." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN 연결을 제공합니다."
+          }
+        }
+      }
+    },
+    "Inspect network activity and read or change pages through debugging tools." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "디버깅 도구로 네트워크 활동을 살펴보고 페이지를 읽거나 변경합니다."
+          }
+        }
+      }
+    },
+    "Request sign-in tokens for online services." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "온라인 서비스의 로그인 토큰을 요청합니다."
+          }
+        }
+      }
+    },
+    "Read the signed-in account’s email address." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인한 계정의 이메일 주소를 읽습니다."
+          }
+        }
+      }
+    },
+    "Inspect, enable, disable, and remove installed extensions and apps." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치된 확장 프로그램과 앱을 살펴보고, 켜고, 끄고, 제거합니다."
+          }
+        }
+      }
+    },
+    "Read and restore tabs and windows from browsing sessions." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우징 세션의 탭과 윈도우를 읽고 복원합니다."
+          }
+        }
+      }
+    },
+    "Detect whether the computer is active, idle, or locked." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터가 활성 상태인지, 유휴 상태인지, 잠겨 있는지 감지합니다."
+          }
+        }
+      }
+    },
+    "Run extension work in hidden documents." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "숨겨진 문서에서 확장 프로그램 작업을 실행합니다."
+          }
+        }
+      }
+    },
+    "Save a tab’s page and resources as an archive." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭의 페이지와 리소스를 아카이브로 저장합니다."
+          }
+        }
+      }
+    },
+    "Change the extension’s action when page conditions match." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 조건이 일치하면 확장 프로그램의 동작을 변경합니다."
+          }
+        }
+      }
+    },
+    "Read storage-device information and eject removable devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 기기 정보를 읽고 이동식 기기를 추출합니다."
+          }
+        }
+      }
+    },
+    "Read text aloud." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트를 소리 내어 읽습니다."
+          }
+        }
+      }
+    },
+    "Run user-provided scripts on allowed websites when enabled." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜져 있을 때 허용된 웹사이트에서 사용자가 제공한 스크립트를 실행합니다."
+          }
+        }
+      }
+    },
+    "Look up public domain suffixes." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공개 도메인 접미사를 조회합니다."
+          }
+        }
+      }
+    },
+    "Handle website authentication requests through a remote-desktop connection." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 데스크톱 연결을 통해 웹사이트 인증 요청을 처리합니다."
+          }
+        }
+      }
+    },
+    "Access USB devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB 기기에 접근합니다."
+          }
+        }
+      }
+    },
+    "Read and write files you choose." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 파일을 읽고 씁니다."
+          }
+        }
+      }
+    },
+    "Requests an additional permission that this version of Arch cannot describe: %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 버전의 Arch가 설명할 수 없는 추가 권한을 요청합니다: %@."
+          }
+        }
+      }
+    },
+    "Read and change matching pages on %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 일치하는 페이지를 읽고 변경합니다."
+          }
+        }
+      }
+    },
+    "Addresses matching %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@과(와) 일치하는 주소"
+          }
+        }
+      }
+    },
+    "This rule includes the address path and query, ignores the fragment, and includes every port. An asterisk matches any sequence of characters." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 규칙은 주소의 경로와 쿼리를 포함하고, 프래그먼트는 무시하며, 모든 포트를 포함합니다. 별표는 임의의 문자열과 맞습니다."
+          }
+        }
+      }
+    },
+    "Requested website pattern: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청한 웹사이트 패턴: %@"
+          }
+        }
+      }
+    },
+    "Requests access to local files. Arch does not grant extension access to file pages." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬 파일 접근을 요청합니다. Arch는 확장 프로그램에 파일 페이지 접근을 허용하지 않습니다."
+          }
+        }
+      }
+    },
+    "Requests access to FTP pages. Chromium does not load FTP pages." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FTP 페이지 접근을 요청합니다. Chromium은 FTP 페이지를 불러오지 않습니다."
+          }
+        }
+      }
+    },
+    "Requested website pattern not represented by an individual Arch site control: %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개별 Arch 사이트 설정으로 나타낼 수 없는 요청 웹사이트 패턴: %@."
+          }
+        }
+      }
+    },
+    "The engine determines whether another granted pattern covers this request." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용된 다른 패턴이 이 요청을 포함하는지는 엔진이 판단합니다."
+          }
+        }
+      }
+    },
+    "Except addresses matching %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@과(와) 일치하는 주소는 제외합니다."
+          }
+        }
+      }
+    },
+    "Only where the address also fits %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소가 %@에도 맞는 곳에서만."
+          }
+        }
+      }
+    },
+    "Not where the address fits %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소가 %@에 맞는 곳은 제외."
+          }
+        }
+      }
+    },
+    "Runs its page scripts automatically on addresses matching %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@과(와) 일치하는 주소에서 페이지 스크립트를 자동으로 실행합니다."
+          }
+        }
+      }
+    },
+    "Warning" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "경고"
+          }
+        }
+      }
+    },
+    "These are the permissions requested by this package. Availability depends on the engine." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 패키지가 요청하는 권한입니다. 사용 가능 여부는 엔진에 따라 다릅니다."
+          }
+        }
+      }
+    },
+    "No additional permissions are requested." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가로 요청하는 권한이 없습니다."
+          }
+        }
+      }
+    },
+    "These permissions are not granted by this installation." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 설치에서는 이 권한을 허용하지 않습니다."
+          }
+        }
+      }
+    },
+    "May Request Later" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나중에 요청할 수 있음"
+          }
+        }
+      }
+    },
+    "Program Approval and Response Times" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램 승인 및 응답 시간"
+          }
+        }
+      }
+    },
+    "Link arch-cli and arch-mcp on your PATH, and connect Claude Code or Codex." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PATH에 arch-cli와 arch-mcp를 링크하고 Claude Code나 Codex를 연결합니다."
+          }
+        }
+      }
+    },
+    "Agent Skills" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 스킬"
+          }
+        }
+      }
+    },
+    "The arch-browser skill tells agents how to use Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arch-browser 스킬은 에이전트에게 Arch 사용법을 알려 줍니다."
+          }
+        }
+      }
+    },
+    "Agent Activity" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 활동"
+          }
+        }
+      }
+    },
+    "What agents and programs did in Arch, and what you decided." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트와 프로그램이 Arch에서 한 일과 사용자가 내린 결정."
+          }
+        }
+      }
+    },
+    "Access from Other Programs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 프로그램의 접근"
+          }
+        }
+      }
+    },
+    "Pages a program reads can try to steer it. Arch cannot stop another program from running commands on your Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램이 읽는 페이지가 프로그램을 조종하려 할 수 있습니다. Arch는 다른 프로그램이 Mac에서 명령을 실행하는 것을 막을 수 없습니다."
+          }
+        }
+      }
+    },
+    "Programs can ask to use Arch through arch-cli or arch-mcp. You choose each program’s access." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램은 arch-cli나 arch-mcp로 Arch 사용을 요청할 수 있습니다. 각 프로그램의 접근 권한은 사용자가 정합니다."
+          }
+        }
+      }
+    },
+    "Arch asks for Touch ID or your login password before it gives a program wide access and before it runs a program’s sensitive steps." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 프로그램에 넓은 접근 권한을 주기 전과 프로그램의 민감한 단계를 실행하기 전에 Touch ID나 로그인 암호를 요청합니다."
+          }
+        }
+      }
+    },
+    "Revoking ends access immediately. The program asks again next time." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소하면 접근 권한이 즉시 끝납니다. 프로그램은 다음에 다시 요청합니다."
+          }
+        }
+      }
+    },
+    "Revoke %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 취소"
+          }
+        }
+      }
+    },
+    "Access for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 접근 권한"
+          }
+        }
+      }
+    },
+    "Program" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램"
+          }
+        }
+      }
+    },
+    "Duration" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기간"
+          }
+        }
+      }
+    },
+    "Last Used" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 사용"
+          }
+        }
+      }
+    },
+    "Not Used Yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 사용 안 함"
+          }
+        }
+      }
+    },
+    "Program Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램 접근"
+          }
+        }
+      }
+    },
+    "Permission Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권한 모드"
+          }
+        }
+      }
+    },
+    "All Spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 Space"
+          }
+        }
+      }
+    },
+    "Search History" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "방문 기록 검색"
+          }
+        }
+      }
+    },
+    "Start Agent Tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 작업 시작"
+          }
+        }
+      }
+    },
+    "Watch Browser Events" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저 이벤트 보기"
+          }
+        }
+      }
+    },
+    "Once" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번"
+          }
+        }
+      }
+    },
+    "Until Arch Quits" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 종료 시까지"
+          }
+        }
+      }
+    },
+    "Always" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상"
+          }
+        }
+      }
+    },
+    "Until %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@까지"
+          }
+        }
+      }
+    },
+    "Agent Runs per Day" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하루 에이전트 실행 횟수"
+          }
+        }
+      }
+    },
+    "No Activity" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "활동 없음"
+          }
+        }
+      }
+    },
+    "Arch keeps %lld days of agent actions and your decisions, without page text, typed text, address paths, or screenshots." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 에이전트의 동작과 사용자의 결정을 %lld일 동안 보관하며, 페이지 텍스트, 입력한 텍스트, 주소 경로, 스크린샷은 보관하지 않습니다."
+          }
+        }
+      }
+    },
+    "This month’s requests and costs, limits, and the requests made since Arch started." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 달의 요청과 비용, 한도, Arch를 시작한 뒤의 요청."
+          }
+        }
+      }
+    },
+    "Use Test Prompt" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 프롬프트 사용"
+          }
+        }
+      }
+    },
+    "A shell script runs outside Arch’s sandbox with your rights, only while shell scripts are allowed and its file is trusted." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셸 스크립트는 셸 스크립트가 허용되어 있고 그 파일을 신뢰한 동안에만, Arch 샌드박스 밖에서 사용자 권한으로 실행됩니다."
+          }
+        }
+      }
+    },
+    "Run records contain no titles, page text, prompts, or replies." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 기록에는 제목, 페이지 텍스트, 프롬프트, 응답이 들어 있지 않습니다."
+          }
+        }
+      }
+    },
+    "Without page text, typed text, address paths, or screenshots." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 텍스트, 입력한 텍스트, 주소 경로, 스크린샷은 제외합니다."
+          }
+        }
+      }
+    },
+    "You can change a task’s mode while it runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업이 실행되는 동안 모드를 바꿀 수 있습니다."
+          }
+        }
+      }
+    },
+    "On each extension’s screen under Installed Extensions." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치된 확장 프로그램 아래 각 확장 프로그램 화면에 있습니다."
+          }
+        }
+      }
+    },
+    "Redirects to Follow" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "따라갈 리디렉션"
+          }
+        }
+      }
+    },
+    "Tabs & Appearance" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 및 모양"
+          }
+        }
+      }
+    },
+    "Opening Links" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "링크 열기"
+          }
+        }
+      }
+    },
+    "Keeping Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 유지"
+          }
+        }
+      }
+    },
+    "Pinned Tab Layout" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핀 배치"
+          }
+        }
+      }
+    },
+    "Where Sites Open" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트를 여는 위치"
+          }
+        }
+      }
+    },
+    "Links to another site open in Peek, a temporary page preview." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사이트로 가는 링크는 임시 페이지 미리 보기인 피크에서 열립니다."
+          }
+        }
+      }
+    },
+    "Links from other apps to these sites open in a regular window. Add *. to include subdomains." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱에서 이 사이트로 가는 링크는 일반 윈도우에서 열립니다. 하위 도메인까지 포함하려면 앞에 *.을 붙이세요."
+          }
+        }
+      }
+    },
+    "Choose a Space and window for matching sites. Applies across Personas." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 사이트를 열 Space와 윈도우를 고릅니다. 모든 Persona에 적용됩니다."
+          }
+        }
+      }
+    },
+    "New links and typed addresses for these sites open in the Space you choose." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트로 가는 새 링크와 입력한 주소는 선택한 Space에서 열립니다."
+          }
+        }
+      }
+    },
+    "Move inactive open tabs to the closed list. Pinned tabs, favorite tabs, and agent tabs keep their places." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비활성 열린 탭을 닫은 탭 목록으로 옮깁니다. 핀, 즐겨찾기 탭, 에이전트 탭은 자리를 유지합니다."
+          }
+        }
+      }
+    },
+    "When Tabs Stay Open" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭을 열어 두는 기간"
+          }
+        }
+      }
+    },
+    "Tabs keep their place and reload when shown again. When memory is low, Arch may also unload other hidden tabs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭은 자리를 지키고, 다시 표시될 때 새로 불러옵니다. 메모리가 부족하면 Arch가 다른 숨겨진 탭도 언로드할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Tabs Arch Keeps Loaded" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 불러온 상태로 두는 탭"
+          }
+        }
+      }
+    },
+    "Used when Arch adds a row." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 줄을 추가할 때 사용합니다."
+          }
+        }
+      }
+    },
+    "This layout is shared by every Space in this Persona." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 배치는 이 Persona의 모든 Space가 함께 씁니다."
+          }
+        }
+      }
+    },
+    "Removing a row moves its tabs into the remaining rows." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "줄을 제거하면 그 줄의 탭은 남은 줄로 옮겨집니다."
+          }
+        }
+      }
+    },
+    "Video" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비디오"
+          }
+        }
+      }
+    },
+    "Keep an eligible playing video visible when you leave its page or window. It returns to the page when you return." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생 중인 비디오를 지원하는 경우, 페이지나 윈도우를 떠나도 계속 보이게 합니다. 돌아오면 비디오가 페이지로 돌아갑니다."
+          }
+        }
+      }
+    },
+    "Page Engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 엔진"
+          }
+        }
+      }
+    },
+    "Applies to the next new tab." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 새 탭부터 적용됩니다."
+          }
+        }
+      }
+    },
+    "Permissions in This Persona" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona의 권한"
+          }
+        }
+      }
+    },
+    "Saved Website Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 웹사이트 권한"
+          }
+        }
+      }
+    },
+    "Notifications for Arch Are Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 알림이 꺼져 있음"
+          }
+        }
+      }
+    },
+    "Notifications for Arch Aren’t Turned On" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 알림이 켜져 있지 않음"
+          }
+        }
+      }
+    },
+    "Search Websites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트 검색"
+          }
+        }
+      }
+    },
+    "Permission" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권한"
+          }
+        }
+      }
+    },
+    "All Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 권한"
+          }
+        }
+      }
+    },
+    "No Saved Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 권한 없음"
+          }
+        }
+      }
+    },
+    "No Matching Websites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 웹사이트 없음"
+          }
+        }
+      }
+    },
+    "Clear Search and Filter" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 및 필터 지우기"
+          }
+        }
+      }
+    },
+    "Ask Next Time" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음에 묻기"
+          }
+        }
+      }
+    },
+    "No Saved Answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 응답 없음"
+          }
+        }
+      }
+    },
+    "Remove the saved answer so Arch asks when this website requests permission again." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 응답을 제거하면, 이 웹사이트가 다시 권한을 요청할 때 Arch가 묻습니다."
+          }
+        }
+      }
+    },
+    "Keep the Google Account Each Persona Last Used" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 Persona가 마지막으로 사용한 Google 계정 유지"
+          }
+        }
+      }
+    },
+    "Google links open in the account each Persona last used." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 링크는 각 Persona가 마지막으로 사용한 계정으로 열립니다."
+          }
+        }
+      }
+    },
+    "Accounts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정"
+          }
+        }
+      }
+    },
+    "Not Read Yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 읽지 않음"
+          }
+        }
+      }
+    },
+    "Reading Accounts…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계정 읽는 중…"
+          }
+        }
+      }
+    },
+    "No Google Accounts Signed In" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인한 Google 계정 없음"
+          }
+        }
+      }
+    },
+    "Current" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재"
+          }
+        }
+      }
+    },
+    "Signed Out" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그아웃됨"
+          }
+        }
+      }
+    },
+    "Sign In Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 로그인"
+          }
+        }
+      }
+    },
+    "Arch couldn’t read the account list, so only the numbers your pages used show." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 계정 목록을 읽지 못해, 페이지가 사용한 계정 번호만 표시합니다."
+          }
+        }
+      }
+    },
+    "Persona: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona: %@"
+          }
+        }
+      }
+    },
+    "Search Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 검색"
+          }
+        }
+      }
+    },
+    "Back to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(으)로 돌아가기"
+          }
+        }
+      }
+    },
+    "Search Results" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 결과"
+          }
+        }
+      }
+    },
+    "No Settings Found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정을 찾을 수 없음"
+          }
+        }
+      }
+    },
+    "Try another word or a shorter phrase." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 단어나 더 짧은 문구로 검색해 보세요."
+          }
+        }
+      }
+    },
+    "Visible pages, including split-view panes, count as active. Typing, detected media playback, picture in picture, and camera or microphone use also keep an open tab active. Arch checks inactivity periodically." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "분할 보기 패널을 포함해 보이는 페이지는 활성 상태로 칩니다. 입력, 감지된 미디어 재생, 화면 속 화면, 카메라나 마이크 사용도 열린 탭을 활성 상태로 유지합니다. Arch는 비활성 상태를 주기적으로 확인합니다."
+          }
+        }
+      }
+    },
+    "Tabs keep their pages until you close them, including when the Mac runs low on memory." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭은 닫을 때까지 페이지를 유지합니다. Mac의 메모리가 부족할 때도 마찬가지입니다."
+          }
+        }
+      }
+    },
+    "Arch keeps visible pages, pages with detected playback or picture in picture, camera or microphone use, typed input, allowed notifications, unanswered prompts, page-dependent downloads, agent-owned tabs, small-window tabs, open developer tools, and pages with a visible child window or pending or open Peek popup loaded. A page that refuses to leave also stays loaded." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 보이는 페이지, 재생이나 화면 속 화면이 감지된 페이지, 카메라나 마이크 사용, 입력한 내용, 허용된 알림, 응답하지 않은 요청, 페이지에 의존하는 다운로드, 에이전트 소유 탭, 작은 창 탭, 열린 개발자 도구, 보이는 하위 윈도우나 대기 중이거나 열린 피크 팝업이 있는 페이지를 불러온 상태로 둡니다. 떠나기를 거부하는 페이지도 불러온 상태로 남습니다."
+          }
+        }
+      }
+    },
+    "When macOS warns that memory is low, Arch unloads hidden tabs that have not been shown for at least 30 minutes. When memory is critically low, it may unload them without that wait." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS가 메모리 부족을 경고하면, Arch는 30분 이상 표시되지 않은 숨겨진 탭을 언로드합니다. 메모리가 심각하게 부족하면 그 대기 없이 언로드할 수 있습니다."
+          }
+        }
+      }
+    },
+    "1 row" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1줄"
+          }
+        }
+      }
+    },
+    "%lld rows" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld줄"
+          }
+        }
+      }
+    },
+    "Remove Row %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld번째 줄 제거"
+          }
+        }
+      }
+    },
+    "Websites appear here after Arch remembers a permission choice." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 권한 선택을 기억하면 여기에 웹사이트가 표시됩니다."
+          }
+        }
+      }
+    },
+    "Websites can’t show notifications in WebKit tabs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭에서는 웹사이트가 알림을 표시할 수 없습니다."
+          }
+        }
+      }
+    },
+    "Screen Recording" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면 기록"
+          }
+        }
+      }
+    },
+    "MIDI Devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MIDI 기기"
+          }
+        }
+      }
+    },
+    "Saved Permissions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 권한"
+          }
+        }
+      }
+    },
+    "Ask Next Time for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 다음에 묻기"
+          }
+        }
+      }
+    },
+    "Send requests to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 요청을 보냅니다."
+          }
+        }
+      }
+    },
+    "Remove the Package for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 패키지 제거"
+          }
+        }
+      }
+    },
+    "Write %@ where the search words go." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색어가 들어갈 자리에 %@를 쓰세요."
+          }
+        }
+      }
+    },
+    "From the Web Store, a file, or AI" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 스토어, 파일 또는 AI로 추가"
+          }
+        }
+      }
+    },
+    "New links and typed addresses for these sites open in the Space you choose. Pages already open stay where they are." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트로 가는 새 링크와 입력한 주소는 선택한 Space에서 열립니다. 이미 열린 페이지는 그대로 둡니다."
+          }
+        }
+      }
+    },
+    "Each Persona keeps its own answers. Screen recording always asks." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona마다 응답을 따로 기억합니다. 화면 녹화는 항상 묻습니다."
+          }
+        }
+      }
+    },
+    "%@ comes first on your PATH and runs instead; Remove Links, then Install Command-Line Tools again, to replace it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PATH에서 %@ 항목이 먼저 발견되어 대신 실행됩니다. 교체하려면 링크 제거를 누른 다음 명령줄 도구를 다시 설치하세요."
           }
         }
       }

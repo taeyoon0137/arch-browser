@@ -141,7 +141,7 @@ public final class PluginManager: ObservableObject {
     public let privateSessionID: UUID?
     /// Whether the manager is a private window's copy, which writes nothing: it keeps no list, storage, or secret on disk.
     public var isPrivateWindowCopy: Bool { privateSessionID != nil }
-    /// The plugins the user allows in private windows (Settings ▸ Plugins ▸ Allow in Private Windows), off by default, which `plugins.json` keeps with their choices.
+    /// The plugins the user allows in private windows (Settings ▸ Extensions ▸ Allow in Private Windows), off by default, which `plugins.json` keeps with their choices.
     @Published public private(set) var privateWindowPlugins: Set<PluginID> = []
     /// A private window's copy follows the Persona's manager through it.
     private var originSubscription: AnyCancellable?
@@ -594,7 +594,7 @@ public final class PluginManager: ObservableObject {
         choices.append(PluginListFile.Choice(id: id.rawValue, isEnabled: isEnabled, allowsPrivateWindows: privateWindowPlugins.contains(id) ? true : nil))
     }
 
-    /// Settings ▸ Plugins ▸ Allow in Private Windows: whether the plugin, or a web extension, runs in the private windows opened from the Persona, in their isolated sessions (`init(privateWindow:of:runtimes:events:browserHost:)`). Off by default; `plugins.json` keeps it with the plugin's choice. Either version of a pair changes both. Turning it off stops the plugin in every private window at once.
+    /// Settings ▸ Extensions ▸ Allow in Private Windows: whether the plugin, or a web extension, runs in the private windows opened from the Persona, in their isolated sessions (`init(privateWindow:of:runtimes:events:browserHost:)`). Off by default; `plugins.json` keeps it with the plugin's choice. Either version of a pair changes both. Turning it off stops the plugin in every private window at once.
     public func setAllowsPrivateWindows(_ isAllowed: Bool, for id: PluginID) {
         guard !isClosed, !isPrivateWindowCopy, let installed = plugins.first(where: { $0.id == id }) else { return }
         let members = [id] + [installed.counterpart].compactMap { $0 }

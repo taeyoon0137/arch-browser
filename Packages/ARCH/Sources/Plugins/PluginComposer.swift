@@ -8,7 +8,7 @@ import JavaScriptCore
 extension AIFeature {
     /// The composer's feature, which Settings registers.
     public static let pluginComposer = AIFeature(id: .pluginComposer, name: localized("Plugin Writer"),
-                                                 summary: localized("Writes a plugin, which you review before it runs, from the feature you describe in Settings \u{25B8} Plugins and Arch\u{2019}s plugin reference."),
+                                                 summary: localized("Writes a plugin, which you review before it runs, from the feature you describe in Settings \u{25B8} Extensions and Arch\u{2019}s plugin reference."),
                                                  trigger: .user, data: .textOnly, requirements: [.jsonOutput])
 }
 

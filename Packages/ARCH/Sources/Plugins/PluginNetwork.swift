@@ -65,7 +65,7 @@ public struct PluginNetworkHost: Hashable, Codable, Sendable, CustomStringConver
     }
 }
 
-/// Settings ▸ Plugins' Redirects to Follow: how many redirects a plugin's network request follows, 20 by default, and 0 for no limit.
+/// Settings ▸ Extensions' Redirects to Follow: how many redirects a plugin's network request follows, 20 by default, and 0 for no limit.
 public enum PluginRedirectSetting {
     public static let key = "plugins.redirectsToFollow"
     public static let defaultValue = 20

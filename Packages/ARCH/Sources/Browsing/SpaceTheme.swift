@@ -228,6 +228,32 @@ public struct SpaceThemeModifier: ViewModifier {
     }
 }
 
+/// Themes a window of its own, such as Settings or the welcome window, with the space of the frontmost browser window, and again whenever that window moves to another space or the space's tint changes.
+public struct LastWindowSpaceTheme: ViewModifier {
+    @ObservedObject var session: BrowserSession
+
+    public init(session: BrowserSession) {
+        self.session = session
+    }
+
+    public func body(content: Content) -> some View {
+        if let window = session.lastMainWindow {
+            content.modifier(WindowSpaceTheme(window: window))
+        } else {
+            content.modifier(SpaceThemeModifier(tint: .automatic))
+        }
+    }
+
+    /// Watches the window itself, whose space change the session does not publish.
+    private struct WindowSpaceTheme: ViewModifier {
+        @ObservedObject var window: BrowserWindowModel
+
+        func body(content: Content) -> some View {
+            content.modifier(SpaceThemeModifier(tint: window.currentSpace.tint))
+        }
+    }
+}
+
 /// Draws text and icons in the appearance the current space's theme picks for the sidebar.
 public struct SidebarAppearance: ViewModifier {
     @Environment(\.spaceTheme) private var theme

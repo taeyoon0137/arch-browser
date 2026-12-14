@@ -1,4 +1,4 @@
-// A plugin folder that an in-app agent wrote and installs with install_plugin (docs/agents.md, Plugins from agents), once the session's mode allows it: Arch stages it as Settings ▸ Plugins stages a chosen folder, checks it the same way, grants what a new plugin's review offers at first, or what an update of the installed plugin keeps, and installs it enabled.
+// A plugin folder that an in-app agent wrote and installs with install_plugin (docs/agents.md, Plugins from agents), once the session's mode allows it: Arch stages it as Settings ▸ Extensions stages a chosen folder, checks it the same way, grants what a new plugin's review offers at first, or what an update of the installed plugin keeps, and installs it enabled.
 import Foundation
 
 extension PluginManager {

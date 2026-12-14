@@ -7,7 +7,7 @@ public struct PluginContributions: Hashable, Sendable {
     public var commands: [PluginCommand]
     public var menuItems: [PluginMenuItem]
     public var sidebarItems: [PluginSidebarItem]
-    /// The fields of the plugin's form in Settings ▸ Plugins.
+    /// The fields of the plugin's form in Settings ▸ Extensions.
     public var settings: [PluginSetting]
     public var pageScripts: [PluginPageScript]
 
@@ -59,7 +59,7 @@ public struct PluginCommand: Identifiable, Hashable, Sendable {
     public var symbol: String?
     /// Words the palette matches besides the title.
     public var keywords: [String]
-    /// The shortcut of the command's first item in the Plugins menu, which the index adds when the manifest lists none there. The user can change it in Settings ▸ Shortcuts.
+    /// The shortcut of the command's first item in the Plugins menu, which the index adds when the manifest lists none there. The user can change it in Settings ▸ Keyboard Shortcuts.
     public var shortcut: PluginShortcut?
     public var takesArgument: Bool
 
@@ -149,7 +149,7 @@ public struct PluginSidebarItem: Identifiable, Hashable, Sendable {
     }
 }
 
-/// A field of the plugin's form in Settings ▸ Plugins. The plugin reads the value through `PluginContext.setting(_:)`, or a secret through `PluginContext.secrets`, under the field's key.
+/// A field of the plugin's form in Settings ▸ Extensions. The plugin reads the value through `PluginContext.setting(_:)`, or a secret through `PluginContext.secrets`, under the field's key.
 public struct PluginSetting: Identifiable, Hashable, Sendable {
     /// The supported value and control kinds for a plugin setting.
     public enum Kind: Hashable, Sendable {
@@ -257,7 +257,7 @@ public struct PluginContributionIndex: Sendable {
         let entry: PluginMenuEntry
     }
 
-    /// The plugins that are enabled and that their runtimes can run contribute, a pair once: through its version installed first while that one contributes, otherwise through the other, whose runtime runs each command with the version for the invocation's tab. The contributing version also brings the commands of the other version that its own lacks while the other is enabled (`InstalledPlugin.commands(among:)`), as an action that only the other has. Menu items and sidebar items whose commands the plugin does not contribute are left out. A command with a shortcut and no item in the Plugins menu gets one there, after the plugin's own, so that the shortcut has an item to run and Settings ▸ Shortcuts lists it. Of a command's items in the Plugins menu, only the first has the shortcut, since Settings ▸ Shortcuts lists and changes only that one.
+    /// The plugins that are enabled and that their runtimes can run contribute, a pair once: through its version installed first while that one contributes, otherwise through the other, whose runtime runs each command with the version for the invocation's tab. The contributing version also brings the commands of the other version that its own lacks while the other is enabled (`InstalledPlugin.commands(among:)`), as an action that only the other has. Menu items and sidebar items whose commands the plugin does not contribute are left out. A command with a shortcut and no item in the Plugins menu gets one there, after the plugin's own, so that the shortcut has an item to run and Settings ▸ Keyboard Shortcuts lists it. Of a command's items in the Plugins menu, only the first has the shortcut, since Settings ▸ Keyboard Shortcuts lists and changes only that one.
     @MainActor
     init(_ plugins: [InstalledPlugin], disabledCommands: [PluginID: Set<String>] = [:]) {
         var enabled: [InstalledPlugin] = []

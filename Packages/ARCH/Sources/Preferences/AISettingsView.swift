@@ -1,213 +1,293 @@
-// Settings ▸ AI lists connected providers, the model for each registered feature, and the sites where AI is off, with fallbacks, tiers, and Test Prompt folded under Advanced.
-// A Usage… button opens the month's usage and the recent requests in a sheet. The section also shows outside agent access, grants, activity, and hooks.
-// Arch ships no model or provider account. Until the user connects one, this is the only section that mentions AI, apart from New Agent Task and Show Agent Panel, which open Settings ▸ AI ▸ Providers.
+// Settings ▸ AI is one page of groups: Connections, Default Model, Features You Start, Automatic Features, Agent Tasks, Sites Excluded from AI Features, and Model Tiers and Diagnostics. Rows open detail screens for the connections, each feature's models, the excluded sites, the tiers, and Test Prompt (`AISettingsDetails.swift`).
+// Usage and Limits… at the trailing edge of every AI page's title opens the month's usage and the recent requests in a sheet.
+// Arch ships no model or provider account. Until the user connects one, this is the only section that mentions AI, apart from New Agent Task and Show Agent Panel, which open Settings ▸ AI ▸ Connections.
 import Agent
 import AI
+import Browsing
 import Controls
 import Hooks
 import SwiftUI
 
 extension AIFeature {
-    /// Sends what the user types under Features ▸ Advanced ▸ Test Prompt, so a provider and its fallbacks can be tried before any browsing feature uses them.
+    /// Sends what the user types under Connection Diagnostics, so a connection and its fallbacks can be tried before any browsing feature uses them.
     static let testPrompt = AIFeature(id: AIFeatureID(rawValue: "testPrompt"), name: localized("Test Prompt"),
                                       summary: localized("Sends the prompt above and shows the reply, to try a provider and its fallbacks."),
                                       trigger: .user, data: .textOnly)
 }
 
-/// The AI section has more to show than the others, so it keeps one height and its pages scroll.
+/// The root page of Settings ▸ AI.
 struct AISettingsView: View {
-    /// The pages of Settings ▸ AI, in the order of its page picker. The sites where AI is off sit at the foot of Features, and Usage and Activity open in a sheet from Usage….
-    enum Page: String, CaseIterable {
-        case providers = "Providers"
-        case features = "Features"
-        case agents = "Agents"
-        case agentHooks = "Hooks"
 
-        var title: String {
-            switch self {
-            case .providers: return localized("Providers")
-            case .features: return localized("Features")
-            case .agents: return localized("Agents")
-            case .agentHooks: return localized("Hooks")
-            }
-        }
+    /// The anchors of the page's groups, which the window and the search point at.
+    enum Anchor {
+        static let connections = "ai.connections"
+        static let defaultModel = "ai.defaultModel"
+        static let fallbackModels = "ai.defaultModel.fallbacks"
+        static let featuresYouStart = "ai.featuresYouStart"
+        static let automaticFeatures = "ai.automaticFeatures"
+        static let agentTasks = "ai.agentTasks"
+        static let agentTaskSettings = "ai.agentTasks.settings"
+        static let excludedSites = "ai.excludedSites"
+        static let tiersAndDiagnostics = "ai.tiersAndDiagnostics"
+        static let modelTiers = "ai.modelTiers"
+        static let connectionDiagnostics = "ai.connectionDiagnostics"
+        static let usage = "ai.usage"
+
+        static func feature(_ id: AIFeatureID) -> String { "ai.feature.\(id.rawValue)" }
     }
 
-    /// The AI section's shown page, which the Settings window keeps so that the app can open the section at a given page.
-    final class Navigation: ObservableObject {
-        @Published var page = Page.providers
-    }
-
-    /// The agents' service, whose page shows only when the app shell set one.
+    /// The agents' service; Agent Task Settings shows only when the app shell set one.
     let agents: AgentService?
-    /// The hook registry. Its page shows only when the app shell set both it and the agents' service, whose runner keeps the hooks' agent runs.
     let hooks: HookRegistry?
     @ObservedObject private var service = AIService.shared
     @ObservedObject private var settings = AIService.shared.settings
-    @ObservedObject var navigation: Navigation
-    /// The Test Prompt request, kept here rather than in its rows, so that leaving the Features page or the section stops it: it then neither runs on unseen nor lets Send start a second one when the page shows again.
-    @State private var testPromptTask: Task<Void, Never>?
+
+    var body: some View {
+        let features = service.features.filter { $0.routing == .stored && $0.id != AIFeature.testPrompt.id }
+        let started = features.filter { $0.trigger == .user && $0.id != .agent }
+        let automatic = features.filter { $0.trigger == .automatic }
+        let agentFeature = features.first { $0.id == .agent }
+        let hasModels = settings.hasModels
+        AISettingsPage(title: localized("AI")) {
+            AIUnreadableNotice(settings: settings)
+            SettingsGroup {
+                SettingsNavigationRow(title: localized("Connections"),
+                                      detail: localized("Use a subscription you already have, an API key, or a command-line tool."),
+                                      value: Self.connectionCount(settings.providers.count), route: .aiConnections)
+                    .settingsAnchor(Anchor.connections)
+            }
+            SettingsGroup(localized("Default Model"), footer: hasModels ? localized("Features you start use this model unless you choose another model for them.") : nil) {
+                if hasModels {
+                    AIRoutePickers(settings: settings, feature: .defaultRoute, emptyChoice: nil, slots: .primary, title: localized("Default Model"))
+                        .settingsAnchor(Anchor.defaultModel)
+                    if !settings.route(for: .defaultRoute).models.isEmpty {
+                        SettingsDisclosure(id: Anchor.fallbackModels, title: localized("Fallback Models")) {
+                            AIRoutePickers(settings: settings, feature: .defaultRoute, emptyChoice: nil, slots: .fallbacks, title: localized("Default Model"))
+                        }
+                    }
+                } else {
+                    AINoModelsNotice()
+                        .settingsAnchor(Anchor.defaultModel)
+                }
+            }
+            if !started.isEmpty {
+                SettingsGroup(localized("Features You Start")) {
+                    ForEach(started) { AIFeatureRow(feature: $0, service: service, settings: settings, hooks: service.hooks) }
+                }
+            }
+            if !automatic.isEmpty {
+                SettingsGroup(localized("Automatic Features")) {
+                    ForEach(automatic) { AIFeatureRow(feature: $0, service: service, settings: settings, hooks: service.hooks) }
+                }
+            }
+            if agentFeature != nil || agents != nil {
+                SettingsGroup(localized("Agent Tasks")) {
+                    if let agentFeature {
+                        AIFeatureRow(feature: agentFeature, service: service, settings: settings, hooks: service.hooks)
+                    }
+                    if agents != nil {
+                        SettingsNavigationRow(title: localized("Agent Task Settings"),
+                                              detail: localized("Permission mode, instructions, connected apps, and waiting times for new tasks."),
+                                              route: .agentTasks)
+                            .settingsAnchor(Anchor.agentTaskSettings)
+                    }
+                }
+            }
+            SettingsGroup {
+                SettingsNavigationRow(title: localized("Sites Excluded from AI Features"),
+                                      detail: localized("These exclusions do not block Agent Tasks or agent runs."),
+                                      value: Self.siteCount(settings.excludedSites.count), route: .aiExcludedSites)
+                    .settingsAnchor(Anchor.excludedSites)
+            }
+            SettingsGroup(localized("Model Tiers and Diagnostics")) {
+                SettingsNavigationRow(title: localized("Model Tiers"),
+                                      detail: localized("Models for requests that name a fast, standard, or deep tier."),
+                                      route: .modelTiers)
+                    .settingsAnchor(Anchor.modelTiers)
+                SettingsNavigationRow(title: localized("Connection Diagnostics"),
+                                      detail: localized("Send a test prompt through a model and its fallbacks."),
+                                      route: .connectionDiagnostics)
+                    .settingsAnchor(Anchor.connectionDiagnostics)
+            }
+        }
+        // Test Prompt is registered with the page, so that Connection Diagnostics always finds it.
+        .onAppear { service.register(.testPrompt) }
+    }
+
+    static func connectionCount(_ count: Int) -> String {
+        switch count {
+        case 0: localized("None")
+        case 1: localized("1 Connection")
+        default: localized("\(count) Connections")
+        }
+    }
+
+    static func siteCount(_ count: Int) -> String {
+        count == 1 ? localized("1 Site") : localized("\(count) Sites")
+    }
+}
+
+/// An AI page or detail screen: a `SettingsPage` with Usage and Limits… at its title's trailing edge.
+struct AISettingsPage<Content: View>: View {
+    let title: String
+    var message: String?
+    @ViewBuilder let content: () -> Content
     @State private var showsUsage = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker(localized("Page"), selection: $navigation.page) {
-                    ForEach(Page.allCases.filter { ($0 != .agents || agents != nil) && ($0 != .agentHooks || (hooks != nil && agents != nil)) }, id: \.self) { Text($0.title) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel(localized("Page"))
-                Button(localized("Usage\u{2026}")) { showsUsage = true }
-                    .help(localized("This month\u{2019}s requests and costs, and the requests made since Arch started"))
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            Form {
-                if settings.replacedUnreadableFile {
-                    Section {
-                        // The store set the unreadable file aside under a new name; the notice says only what the user needs to know.
-                        Text("Arch couldn\u{2019}t read your AI settings and started fresh.", bundle: .module)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                switch navigation.page {
-                case .providers: AIProvidersPage(service: service, settings: settings)
-                case .features: AIFeaturesPage(service: service, settings: settings, hooks: service.hooks, testPromptTask: $testPromptTask)
-                case .agents:
-                    if let agents {
-                        AgentSettingsPage(service: agents, activity: agents.activity, hookName: { id in hooks?.hooks.first { $0.id == id }?.name })
-                    }
-                case .agentHooks:
-                    if let hooks, let agents {
-                        AgentHooksPage(registry: hooks, runner: agents.runs, currentTab: { PreferencesWindowController.session?.lastMainWindow?.selectedTabID })
-                    }
-                }
-            }
-            .formStyle(.grouped)
+        SettingsPage(title: title, message: message) {
+            Button(localized("Usage and Limits\u{2026}")) { showsUsage = true }
+                .buttonStyle(.arch(.secondary))
+                .settingsAnchor(AISettingsView.Anchor.usage)
+        } content: {
+            content()
         }
-        .frame(width: sectionWidth, height: 540)
-        .sheet(isPresented: $showsUsage) { AIUsageSheet(service: service, settings: settings) }
-        .onAppear { service.register(.testPrompt) }
-        .onChange(of: navigation.page) { testPromptTask?.cancel() }
-        .onDisappear { testPromptTask?.cancel() }
+        .sheet(isPresented: $showsUsage) { AIUsageSheet(service: AIService.shared, settings: AIService.shared.settings) }
     }
+}
+
+/// The store set the unreadable file aside under a new name; the notice says only what the user needs to know.
+struct AIUnreadableNotice: View {
+    @ObservedObject var settings: AISettingsStore
+
+    var body: some View {
+        if settings.replacedUnreadableFile {
+            SettingsGroup {
+                Text("Arch couldn\u{2019}t read your AI settings and started fresh.", bundle: .module)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// What a model menu shows before any connection has a model.
+struct AINoModelsNotice: View {
+    var body: some View {
+        Text("Add a connection with at least one model to choose models here.", bundle: .module)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension AISettingsStore {
+    /// Whether any connection has a model to choose.
+    var hasModels: Bool { providers.contains { !$0.models.isEmpty } }
 }
 
 // MARK: - Features
 
-/// The intro with the default model, then one row per registered feature with a stored route, with its model and switch, its last error, and for a feature whose hooks paused, a way to resume them, then the sites where AI is off. Fallbacks, the model tiers, and Test Prompt are under Advanced. A feature whose requests name their own routes has no models to choose here; Usage lists it by name.
-private struct AIFeaturesPage: View {
-    @ObservedObject var service: AIService
-    @ObservedObject var settings: AISettingsStore
-    @ObservedObject var hooks: AIHookCenter
-    @Binding var testPromptTask: Task<Void, Never>?
-
-    var body: some View {
-        let features = service.features.filter { $0.routing == .stored && $0.id != AIFeature.testPrompt.id }
-        let hasModels = settings.providers.contains { !$0.models.isEmpty }
-        Section {
-            if hasModels {
-                AIRoutePickers(settings: settings, feature: .defaultRoute, emptyChoice: nil, slots: .primary, title: localized("Default Model"))
-            } else {
-                Text("Add a provider with a model under Providers first.", bundle: .module).foregroundStyle(.secondary)
-            }
-        } header: {
-            SettingsIntro(symbol: "sparkles", title: localized("Features"), message: localized("Choose which model each feature uses."))
-        } footer: {
-            formFootnote(localized("Features you start use the default model unless they have their own."))
-        }
-        if !features.isEmpty {
-            Section {
-                ForEach(features) { feature in
-                    AIFeatureRow(feature: feature, settings: settings, hasModels: hasModels)
-                    if let error = lastError(of: feature) {
-                        Text(error).font(.callout).foregroundStyle(.red)
-                    }
-                    if hooks.pausedFeatures.contains(feature.id) {
-                        HStack {
-                            Text("Paused after \(AIHookCenter.failuresBeforePause) failed requests in a row.", bundle: .module).foregroundStyle(.secondary)
-                            Spacer()
-                            Button(localized("Resume")) { hooks.resume(feature.id) }
-                        }
-                    }
-                }
-            }
-        }
-        AISitesSection(settings: settings)
-        AdvancedSection {
-            if hasModels {
-                AIFallbackRows(title: localized("Default Model"), settings: settings, feature: .defaultRoute)
-                ForEach(features) { feature in
-                    AIFallbackRows(title: feature.name, settings: settings, feature: feature.id)
-                }
-            }
-            AIModelTierRows(settings: settings, hasModels: hasModels)
-        }
-        // Test Prompt stays unfolded: folding would drop its reply while the request still ran.
-        if let testPrompt = service.features.first(where: { $0.id == AIFeature.testPrompt.id }) {
-            Section {
-                AIFeatureSwitch(feature: testPrompt, settings: settings)
-                if hasModels {
-                    AIRoutePickers(settings: settings, feature: testPrompt.id, emptyChoice: AIFeatureRow.emptyChoice(for: testPrompt), slots: .all, title: localized("Model"))
-                }
-                AITestPromptRows(service: service, settings: settings, task: $testPromptTask)
-            } header: {
-                Text(testPrompt.name)
-            } footer: {
-                formFootnote(localized("Try a model and its fallbacks with a prompt of your own."))
-            }
+/// What Settings says a feature does and sends. The built-in features have their wording here; a plugin's or another feature's comes from its registration and its declared data kinds.
+enum AIFeatureText {
+    static func summary(of feature: AIFeature) -> String {
+        switch feature.id {
+        case .pageReader: localized("Summarizes the page in a side panel and answers follow-up questions.")
+        case .pageQuestion: localized("Answers a question about the page or selected text in a popover.")
+        case .agent: localized("Runs browser tasks on your connected model using Arch\u{2019}s tools.")
+        case .pluginComposer: localized("Writes a plugin from your description and Arch\u{2019}s plugin reference. You review it before installing it.")
+        case .tabNameHook: localized("Names tabs from the page title, address, and first \(BuiltInHooks.tabNamePageText.formatted()) characters. Tabs you named are unchanged.")
+        case .downloadNameHook: localized("Names completed downloads from the file name, type, size, and file and page addresses. File contents are not sent.")
+        default: feature.summary
         }
     }
 
+    /// The line that says what the feature's requests carry, for the row and Information Sent.
+    static func informationSent(by feature: AIFeature) -> String {
+        switch feature.id {
+        case .pageReader, .pageQuestion: return localized("Sends the page\u{2019}s title, address, and text, the selected text, and your question.")
+        case .agent: return localized("Can send page text, selected text, and files used by the task.")
+        case .pluginComposer: return localized("Sends text only.")
+        case .tabNameHook: return localized("Sends the page title, address, and first \(BuiltInHooks.tabNamePageText.formatted()) characters of page text.")
+        case .downloadNameHook: return localized("Sends the file name, type, size, and file and page addresses.")
+        default:
+            let kinds = AIDataKind.allCases.filter(feature.data.kinds.contains).map(\.sentenceName)
+            return kinds.isEmpty ? localized("Sends text only.") : localized("Sends text and \(AppLocale.list(kinds)).")
+        }
+    }
+
+    /// The primary's empty choice: a feature the user starts can use the default model; one that runs on its own never does.
+    static func emptyChoice(for feature: AIFeature) -> String {
+        feature.trigger == .user ? localized("Use Default Model") : localized("None")
+    }
+
+    /// The row's model line.
+    @MainActor static func modelSummary(of feature: AIFeature, in settings: AISettingsStore) -> String {
+        if let first = settings.route(for: feature.id).models.first { return localized("Model: \(settings.title(of: first))") }
+        return feature.trigger == .user ? localized("Model: Default Model") : localized("Model: None. Choose a model in this feature\u{2019}s settings.")
+    }
+
     /// An automatic feature's hooks can also stop before a request, as for a budget or a timeout, so its last error comes from the hook center. A plugin's feature runs no hooks there, so its last error is its last request's, as for a feature the user starts.
-    private func lastError(of feature: AIFeature) -> String? {
+    @MainActor static func lastError(of feature: AIFeature, service: AIService, settings: AISettingsStore, hooks: AIHookCenter) -> String? {
         if feature.trigger == .automatic, !feature.id.rawValue.hasPrefix(AIFeatureID.plugin("").rawValue) { return hooks.lastErrors[feature.id].map(settings.message(for:)) }
         guard case .failed(let error) = service.activity.last(where: { $0.feature == feature.id })?.result else { return nil }
         return settings.message(for: error)
     }
 }
 
-/// One feature on one row: its name and summary, its model, and its switch. What it sends shows in the row's help tag.
+/// One feature on the root page: its name, summary, what it sends, and its model, which open its detail screen, beside its switch; then its last error and, when its hooks paused, Paused with Resume.
 private struct AIFeatureRow: View {
     let feature: AIFeature
+    @ObservedObject var service: AIService
     @ObservedObject var settings: AISettingsStore
-    let hasModels: Bool
+    @ObservedObject var hooks: AIHookCenter
+    @EnvironmentObject private var model: SettingsModel
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 10) {
-                if hasModels {
-                    AIRoutePickers(settings: settings, feature: feature.id, emptyChoice: Self.emptyChoice(for: feature), slots: .primary, title: localized("Model for \(feature.name)"))
-                        .labelsHidden()
-                        .fixedSize()
+        HStack(alignment: .center, spacing: 12) {
+            Button { model.push(.aiFeature(feature.id.rawValue)) } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(feature.name).foregroundStyle(.primary)
+                        Text(AIFeatureText.summary(of: feature)).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(AIFeatureText.informationSent(by: feature)).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(AIFeatureText.modelSummary(of: feature, in: settings)).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
-                AIFeatureSwitch(feature: feature, settings: settings)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
+                .contentShape(Rectangle())
             }
-        } label: {
-            Text(feature.name)
-            Text(feature.summary)
+            .buttonStyle(.plain)
+            .accessibilityLabel(localized("\(feature.name) Settings"))
+            AIFeatureSwitch(feature: feature, settings: settings)
+                .labelsHidden()
+                .toggleStyle(.switch)
         }
-        .help(Self.sentence(for: feature))
+        .settingsAnchor(AISettingsView.Anchor.feature(feature.id))
+        AIFeatureStateRows(feature: feature, service: service, settings: settings, hooks: hooks)
     }
+}
 
-    /// A feature the user starts can use the default model; one that runs on its own never does.
-    static func emptyChoice(for feature: AIFeature) -> String {
-        feature.trigger == .user ? localized("Same as Default Model") : localized("None")
-    }
+/// A feature's last error, and Paused with Resume while its hooks are paused, on the root page and the feature's detail.
+struct AIFeatureStateRows: View {
+    let feature: AIFeature
+    @ObservedObject var service: AIService
+    @ObservedObject var settings: AISettingsStore
+    @ObservedObject var hooks: AIHookCenter
 
-    /// What the feature sends, in words.
-    private static func sentence(for feature: AIFeature) -> String {
-        let kinds = AIDataKind.allCases.filter(feature.data.kinds.contains).map(\.sentenceName)
-        let sends = kinds.isEmpty ? localized("It sends text only.") : localized("It sends \(AppLocale.list(kinds)) with its requests.")
-        return feature.trigger == .automatic ? localized("\(sends) It runs on its own.") : sends
+    var body: some View {
+        if let error = AIFeatureText.lastError(of: feature, service: service, settings: settings, hooks: hooks) {
+            Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if hooks.pausedFeatures.contains(feature.id) {
+            HStack {
+                Text("Paused", bundle: .module).foregroundStyle(.secondary)
+                Spacer()
+                Button(localized("Resume")) { hooks.resume(feature.id) }
+                    .accessibilityLabel(localized("Resume \(feature.name)"))
+            }
+        }
     }
 }
 
 /// A feature's switch, labeled Use \<Feature>.
-private struct AIFeatureSwitch: View {
+struct AIFeatureSwitch: View {
     let feature: AIFeature
     @ObservedObject var settings: AISettingsStore
 
@@ -222,22 +302,8 @@ private struct AIFeatureSwitch: View {
     }
 }
 
-/// A route's fallbacks under Advanced, shown once the route has a model.
-private struct AIFallbackRows: View {
-    let title: String
-    @ObservedObject var settings: AISettingsStore
-    let feature: AIFeatureID
-
-    var body: some View {
-        if !settings.route(for: feature).models.isEmpty {
-            AISettingsHeading(title: localized("Fallbacks for \(title)"))
-            AIRoutePickers(settings: settings, feature: feature, emptyChoice: nil, slots: .fallbacks, title: localized("Model"))
-        }
-    }
-}
-
-/// The primary model and up to two fallbacks of one route, or only its primary, or only its fallbacks. A fallback picker appears once the slot before it has a model. Without a connected model it shows nothing; the page says so once.
-private struct AIRoutePickers: View {
+/// The primary model and up to two fallbacks of one route, or only its primary, or only its fallbacks. A fallback menu appears once the slot before it has a model. Without a connected model it shows nothing; the page says so once.
+struct AIRoutePickers: View {
     enum Slots {
         case all
         case primary
@@ -249,7 +315,7 @@ private struct AIRoutePickers: View {
     /// The primary's empty choice; nil for the default route, which uses the first connected model while it has none of its own.
     let emptyChoice: String?
     let slots: Slots
-    /// The primary picker's label.
+    /// The primary menu's label.
     let title: String
 
     var body: some View {
@@ -294,159 +360,8 @@ private struct AIRoutePickers: View {
     }
 }
 
-private extension Array {
+extension Array {
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
-    }
-}
-
-/// Streams a reply to the typed text through the Test Prompt feature, showing the model that answered after any fallback, or the error.
-private struct AITestPromptRows: View {
-    @ObservedObject var service: AIService
-    @ObservedObject var settings: AISettingsStore
-    @State private var prompt = localized("Reply with one short sentence.")
-    @State private var reply = ""
-    @State private var status: String?
-    @State private var isError = false
-    @Binding var task: Task<Void, Never>?
-
-    var body: some View {
-        TextField(localized("Prompt"), text: $prompt, axis: .vertical)
-            .lineLimit(1...4)
-        HStack {
-            Spacer()
-            if task != nil {
-                Button(localized("Stop")) { task?.cancel() }
-            } else {
-                Button(localized("Send"), action: send)
-                    .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !service.isAvailable(AIFeature.testPrompt.id))
-            }
-        }
-        if !reply.isEmpty {
-            Text(reply).textSelection(.enabled)
-        }
-        if let status {
-            Text(status).font(.callout).foregroundStyle(isError ? .red : .secondary)
-        }
-    }
-
-    private func send() {
-        reply = ""
-        status = nil
-        isError = false
-        let request = AIRequest(feature: AIFeature.testPrompt.id, messages: [AIMessage(role: .user, parts: [.text(prompt)])], maxOutputTokens: 512)
-        task = Task {
-            var model: AIModelRef?
-            var tokens = ""
-            do {
-                for try await event in service.stream(request) {
-                    switch event {
-                    case .waiting(.queued):
-                        status = localized("Waiting for a free request slot\u{2026}")
-                    case .waiting(.rateLimited(let until)):
-                        status = localized("Waiting for the provider\u{2019}s rate limit until \(AppLocale.string(from: until, date: .omitted, time: .standard))\u{2026}")
-                    case .started(let ref):
-                        model = ref
-                        status = localized("Answering: \(settings.title(of: ref))")
-                    case .text(let text):
-                        reply += text
-                    case .usage(let usage):
-                        tokens = localized(" \u{00B7} \(usage.inputTokens + usage.cachedInputTokens) input and \(usage.outputTokens) output tokens")
-                    case .finished(let reason):
-                        let cut = reason == .lengthLimit ? localized(" The reply reached the length limit.") : ""
-                        let answerer = model.map(settings.title(of:)) ?? localized("the model")
-                        status = localized("Answered by \(answerer)\(tokens).\(cut)")
-                    case .toolCall:
-                        break
-                    }
-                }
-                if Task.isCancelled { status = localized("Stopped.") }
-            } catch AIError.cancelled {
-                status = localized("Stopped.")
-            } catch {
-                status = settings.message(for: error)
-                isError = true
-            }
-            task = nil
-        }
-    }
-}
-
-// MARK: - Model tiers
-
-/// Under Features ▸ Advanced: one group per tier with its model menus and a line on what the tier is for, which names no feature, since a feature uses the models chosen for it and only a request that names a tier uses one. A note before the tiers says how a tier serves. A tier starts empty and lists every connected model; a request that names the tier drops the models that cannot serve it.
-private struct AIModelTierRows: View {
-    @ObservedObject var settings: AISettingsStore
-    let hasModels: Bool
-
-    var body: some View {
-        AISettingsHeading(title: localized("Model Tiers"),
-                          note: localized("Requests that name a tier, such as an agent hook\u{2019}s, use its models; a tier without a model fails and never uses another tier or the default model."))
-        ForEach(AIModelTier.allCases, id: \.self) { tier in
-            if hasModels {
-                AIRoutePickers(settings: settings, feature: .tier(tier), emptyChoice: localized("None"), slots: .all, title: localized("\(tier.title) Tier"))
-                    .help(Self.purpose(of: tier))
-            }
-        }
-    }
-
-    private static func purpose(of tier: AIModelTier) -> String {
-        switch tier {
-        case .fast: return localized("For small, frequent tasks, where a quick, inexpensive model serves best.")
-        case .standard: return localized("For everyday tasks that need more care than a quick, inexpensive model gives.")
-        case .deep: return localized("For hard tasks that need the most capable model, at a higher cost and with slower replies.")
-        }
-    }
-}
-
-// MARK: - Sites
-
-/// The sites where AI is off for every feature, at the foot of Features.
-private struct AISitesSection: View {
-    @ObservedObject var settings: AISettingsStore
-    @State private var newSite = ""
-
-    var body: some View {
-        Section {
-            ForEach(settings.excludedSites, id: \.self) { site in
-                HStack {
-                    Text(Self.title(of: site))
-                    Spacer()
-                    Button {
-                        settings.excludedSites.removeAll { $0 == site }
-                    } label: {
-                        Image(systemName: "minus.circle")
-                    }
-                    .buttonStyle(.arch(.icon(), size: .small))
-                    .help(localized("Allow AI on this site"))
-                    .accessibilityLabel(localized("Allow AI on this site"))
-                }
-            }
-            HStack {
-                TextField(localized("Site"), text: $newSite, prompt: Text(verbatim: "example.org"))
-                    .onSubmit(add)
-                Button(localized("Add"), action: add)
-                    .disabled(AISitePattern(parsing: newSite) == nil)
-            }
-            .help(localized("A site includes its subdomains. Internal pages such as flags:// are always excluded."))
-        } header: {
-            Text("Sites Where AI Is Off", bundle: .module)
-        } footer: {
-            formFootnote(localized("Nothing from these sites goes to any provider."))
-        }
-    }
-
-    private func add() {
-        guard let pattern = AISitePattern(parsing: newSite) else { return }
-        if !settings.excludedSites.contains(pattern) { settings.excludedSites.append(pattern) }
-        newSite = ""
-    }
-
-    private static func title(of site: AISitePattern) -> String {
-        switch site {
-        case .fileScheme: return localized("Local files (file:)")
-        case .localNetwork: return localized("Local network and this Mac")
-        default: return site.value
-        }
     }
 }

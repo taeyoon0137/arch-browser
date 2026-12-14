@@ -1,4 +1,4 @@
-// The settings host's side of the AI provider tools (docs/agents.md, Tools ▸ Settings): Settings ▸ AI ▸ Providers' providers through `AISettingsStore`, with the checks its sheets make. The session's mode has already decided, so the sheets' Touch ID for a key does not ask again.
+// The settings host's side of the AI provider tools (docs/agents.md, Tools ▸ Settings): Settings ▸ AI ▸ Connections' providers through `AISettingsStore`, with the checks its sheets make. The session's mode has already decided, so the sheets' Touch ID for a key does not ask again.
 import Agent
 import AI
 import Foundation

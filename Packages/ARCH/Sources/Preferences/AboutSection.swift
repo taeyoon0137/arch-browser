@@ -1,4 +1,4 @@
-// Settings ▸ About Arch, the window's first section, which the app menu's About Arch opens: the app's version with Check for Updates, Welcome to Arch again, and the repository, then, folded under Details, the build and commit, its engines' versions, when Arch was first opened on this Mac, and when this copy was installed.
+// Settings ▸ About Arch, below the sidebar's sections, which the app menu's About Arch opens: the app's version with Check for Updates, then Welcome to Arch again and the repository, then, folded under Build, Engines, and Installation, the build and commit, its engines' versions, when Arch was first opened on this Mac, and when this copy was installed.
 import AI
 import AppKit
 import ARCHEngine
@@ -54,8 +54,8 @@ struct AboutSection: View {
     private let facts = AboutFacts.current()
 
     var body: some View {
-        Form {
-            Section {
+        SettingsPage(title: localized("About Arch")) {
+            SettingsGroup(localized("Arch")) {
                 HStack(spacing: 14) {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
@@ -64,51 +64,56 @@ struct AboutSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: "Arch").font(.system(size: 17, weight: .bold))
                         if !facts.version.isEmpty {
-                            Text(localized("Version \(facts.version)")).foregroundStyle(.secondary)
+                            Text(localized("Version \(facts.version)")).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                     }
                     Spacer()
                     if let updates {
                         AboutUpdateButton(controls: updates)
+                            .settingsAnchor("about.checkForUpdates")
                     }
                 }
                 .padding(.vertical, 4)
+                .settingsAnchor("about.version")
             }
-            Section {
+            SettingsGroup(localized("Resources")) {
                 if let showOnboarding {
                     LabeledContent(localized("Welcome to Arch")) {
                         Button(localized("Show Again")) { showOnboarding() }
                     }
+                    .settingsAnchor("about.welcome")
                 }
-                LabeledContent(localized("Source code")) {
+                LabeledContent(localized("Source Code")) {
                     Button(OnboardingLinks.repository.host().map { $0 + OnboardingLinks.repository.path() } ?? OnboardingLinks.repository.absoluteString) {
                         NSWorkspace.shared.open(OnboardingLinks.repository)
                     }
                     .buttonStyle(.arch(.link, size: .small))
                 }
+                .settingsAnchor("about.sourceCode")
             }
             // The facts a report needs, folded: build, commit, engines, and dates.
-            Section {
-                DisclosureGroup(localized("Details")) {
-                    if let build = facts.build { row(localized("Build"), build) }
-                    if let commit = facts.commit { row(localized("Commit"), commit) }
-                    if let chromium = facts.chromium { row(localized("Chromium engine"), chromium) }
-                    if let webKit = facts.webKit { row(localized("WebKit engine"), webKit) }
-                    if let date = facts.firstOpened { row(localized("First opened on this Mac"), AppLocale.string(from: date, date: .long, time: .omitted)) }
-                    if let date = facts.installed { row(localized("This copy installed"), AppLocale.string(from: date, date: .long, time: .omitted)) }
+            SettingsGroup {
+                SettingsDisclosure(id: "about.details", title: localized("Build, Engines, and Installation")) {
+                    if let build = facts.build { row("about.build", localized("Build"), build) }
+                    if let commit = facts.commit { row("about.commit", localized("Commit"), commit) }
+                    if let chromium = facts.chromium { row("about.chromium", localized("Chromium Engine"), chromium) }
+                    if let webKit = facts.webKit { row("about.webKit", localized("WebKit Engine"), webKit) }
+                    if let date = facts.firstOpened { row("about.firstOpened", localized("First Opened on This Mac"), AppLocale.string(from: date, date: .long, time: .omitted)) }
+                    if let date = facts.installed { row("about.installed", localized("This Copy Installed"), AppLocale.string(from: date, date: .long, time: .omitted)) }
+                    if facts.firstOpened != nil || facts.installed != nil {
+                        formFootnote(localized("First opened is when Arch made its data folder on this Mac. This copy installed is when this copy of Arch was added to its folder, which an update moves."))
+                    }
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: sectionWidth)
-        .frame(maxHeight: 600)
     }
 
     /// A label with a value the user can select and copy, as for a report.
-    private func row(_ title: String, _ value: String) -> some View {
+    private func row(_ anchor: String, _ title: String, _ value: String) -> some View {
         LabeledContent(title) {
             Text(verbatim: value).textSelection(.enabled).monospacedDigit()
         }
+        .settingsAnchor(anchor)
     }
 }
 

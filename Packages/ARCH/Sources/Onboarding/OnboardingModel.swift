@@ -104,7 +104,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
         return session.personasLacking(storeExtension: manager.storeID, besides: place.persona).count
     }
 
-    /// Install: the Web Store sheet with its review in Settings ▸ Plugins for the current Persona, or, once it is there, the copies to the other Personas.
+    /// Install: the Web Store sheet with its review in Settings ▸ Extensions for the current Persona, or, once it is there, the copies to the other Personas.
     func install(_ manager: OnboardingPasswordManager) {
         guard let place = installPlace else { return }
         guard session.hasStoreExtension(manager.storeID, in: place.persona) else {
@@ -174,7 +174,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
         session.agents?.agentModels().isEmpty == false
     }
 
-    /// Settings ▸ AI ▸ Providers, where the user adds an API key or signs in to a command-line tool in the built-in terminal.
+    /// Settings ▸ AI ▸ Connections, where the user adds an API key or signs in to a command-line tool in the built-in terminal.
     func connectProvider() {
         session.showAgentModelSettings?(.providers)
     }

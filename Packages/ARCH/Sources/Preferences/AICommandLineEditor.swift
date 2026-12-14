@@ -1,6 +1,6 @@
-// Settings ▸ AI ▸ Providers uses this sheet to add or edit a command-line tool.
-// It sets the executable, arguments, and models up front, with the environment, output format, tool use, and limits under Advanced. Open Terminal and Check help set it up.
-// For the Claude Code and Codex presets, Arch builds the arguments and reads the output. The sheet shows the version and sign-in status, with Sign In, and the models, and keeps the rest under Advanced (`docs/agents.md`, Connecting a subscription).
+// Settings ▸ AI ▸ Connections uses this sheet to add or edit a command-line tool.
+// For Claude Code and Codex, Arch builds the arguments and reads the output; the sheet walks through Find the Tool, Sign In, and Models and Save (`docs/agents.md`, Connecting a subscription). Back and Continue only change the step, and the draft lives across them.
+// A custom tool shows its tool, arguments, models, connection test, and page data, with its environment, response format, and request limits folded.
 import AI
 import AppKit
 import Controls
@@ -105,12 +105,14 @@ struct AICommandLineDraft: Identifiable {
     }
 }
 
-/// The sheet that adds or edits a command-line provider in Settings ▸ AI ▸ Providers, and saves the draft to `ai.json`.
+/// The sheet that adds or edits a command-line connection in Settings ▸ AI ▸ Connections, and saves the draft to `ai.json`.
 struct AICommandLineEditor: View {
     @State var draft: AICommandLineDraft
     let service: AIService
     @ObservedObject var settings: AISettingsStore
     @Environment(\.dismiss) private var dismiss
+    /// The preset sheet's step: Find the Tool, Sign In, then Models and Save.
+    @State private var step = 0
     @State private var isLocating = false
     /// Why the last Find did not find the tool, under the executable field until the field changes.
     @State private var locateFailure: String?
@@ -121,69 +123,132 @@ struct AICommandLineEditor: View {
     @State private var checkFailed = false
     @State private var status: AIAgentToolStatus?
     @State private var statusError: String?
-    /// Whether the tool's fields come before the models rather than under Advanced: always for a tool of the user's own, and for a preset whose tool was not found when the sheet opened.
-    @State private var showsToolFirst = true
+
+    private static let presetSteps = [localized("Find the Tool"), localized("Sign In"), localized("Models and Save")]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text(draft.isNew ? localized("Add Command-Line Tool") : localized("Edit Command-Line Tool"))
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding([.horizontal, .top], 20)
-            // A preset shows its status and models; its tool, environment, limits, and Check sit under Advanced, unless the tool was not found, when the tool comes first. Another tool shows its tool, arguments, models, and Check, with the rest under Advanced.
-            Form {
-                if let agent = draft.agent {
-                    statusSection(agent)
-                    if showsToolFirst { toolSection }
-                    modelsSection
-                    AdvancedSection {
-                        if !showsToolFirst {
-                            AISettingsHeading(title: localized("Tool"), note: localized("Arch builds every argument: the tool\u{2019}s own tools, settings, hooks, plugins, and other servers stay off, so its ordinary requests may get page data, and agent sessions get only Arch\u{2019}s tools."))
-                            toolRows
-                        }
-                        environmentRows
-                        AIProviderLimitsRows(limits: $draft.limits)
-                        AISettingsHeading(title: localized("Check"))
-                        checkRows
+        Group {
+            if let agent = draft.agent {
+                AIConnectionSheet(title: draft.isNew ? localized("Connect \(agent.title)") : localized("Edit \(draft.name.trimmingCharacters(in: .whitespaces))"),
+                                  steps: Self.presetSteps, step: $step) {
+                    switch step {
+                    case 0: findStep(agent)
+                    case 1: signInStep(agent)
+                    default: presetModelsStep(agent)
                     }
-                } else {
-                    toolSection
-                    argumentsSection
-                    modelsSection
-                    Section { checkRows }
-                    AdvancedSection {
-                        environmentRows
-                        outputRows
-                        AISettingsHeading(title: localized("Page Data"),
-                                          note: localized("Turn this on only if the arguments stop the tool from running commands or editing files; until then it gets no page data."))
-                        Toggle(localized("Runs without its own tools"), isOn: $draft.runsWithoutTools)
-                            .help(localized("Text in a page could otherwise steer the tool, so until then it gets no page, selection, file, or download data. Arch cannot check this; it only runs the tool in an empty folder with a small environment."))
-                        AIProviderLimitsRows(limits: $draft.limits)
-                    }
+                } footer: {
+                    footer(step: $step, stepCount: Self.presetSteps.count)
+                }
+                // The status is read when the sheet opens and when the executable changes, on any step.
+                .task(id: draft.executableURL) { await loadStatus() }
+            } else {
+                AIConnectionSheet(title: draft.isNew ? localized("Add Custom Command-Line Tool") : localized("Edit Custom Command-Line Tool")) {
+                    customGroups
+                } footer: {
+                    footer(step: nil, stepCount: 1)
                 }
             }
-            .formStyle(.grouped)
-            Divider()
-            AIProviderEditorButtons(name: draft.name, isNew: draft.isNew, canSave: draft.configuration != nil, failure: message,
-                                    removalNote: localized("Features that used its models fall back to their other models. The tool and its sign-in stay on this Mac."),
-                                    remove: remove, save: save)
         }
-        .frame(width: 480, height: 500)
-        // Decided once, so that a path typed into the tool's field does not move the field under Advanced mid-edit.
-        .onAppear { showsToolFirst = draft.agent == nil || draft.executableURL == nil }
         .onDisappear { checkTask?.cancel() }
+    }
+
+    private func footer(step: Binding<Int>?, stepCount: Int) -> AIConnectionSheetFooter {
+        AIConnectionSheetFooter(name: draft.name, isNew: draft.isNew, step: step, stepCount: stepCount, canSave: draft.configuration != nil, failure: message,
+                                removalNote: localized("Features that used its models use their remaining models. The tool and its sign-in stay on this Mac."),
+                                remove: remove, save: save)
+    }
+
+    // MARK: Preset steps
+
+    @ViewBuilder private func findStep(_ agent: AIAgentKind) -> some View {
+        Section {
+            LabeledContent(localized("Service"), value: agent.title)
+            // Folded once the tool is found, open while it is missing; decided when the sheet opens, so typing a path does not fold it mid-edit.
+            AIFold(title: localized("Connection Name and Executable"), isInitiallyOpen: draft.executableURL == nil) {
+                toolRows
+            }
+        } footer: {
+            formFootnote(localized("Install the tool and sign in to it in the terminal; Arch never reads its sign-in."))
+        }
+        toolStatusRows
+    }
+
+    @ViewBuilder private func signInStep(_ agent: AIAgentKind) -> some View {
+        Section {
+            LabeledContent(localized("Version"), value: status?.version ?? (statusError == nil && draft.executableURL != nil ? localized("Checking\u{2026}") : "\u{2014}"))
+            LabeledContent(localized("Sign-in"), value: signInText)
+            if let statusError {
+                Text(statusError).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button(localized("Refresh Status")) { Task { await loadStatus() } }
+                    .disabled(draft.executableURL == nil)
+                if status?.isSignedIn == false, PreferencesWindowController.openTerminalTyping != nil {
+                    Button(localized("Open Sign-In in Terminal\u{2026}")) { Task { await signIn(agent) } }
+                }
+            }
+            Text("Arch types the sign-in command in Terminal. Press Return there, finish signing in, then return here and click Refresh Status.", bundle: .module)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } footer: {
+            formFootnote(localized("Arch reads the version and sign-in status from \(agent.title). It does not read the tool\u{2019}s credentials."))
+        }
+    }
+
+    @ViewBuilder private func presetModelsStep(_ agent: AIAgentKind) -> some View {
+        modelsSection
+        Section {
+            checkRows
+        } header: {
+            Text("Compatibility", bundle: .module)
+        } footer: {
+            formFootnote(localized("Check Compatibility runs the tool\u{2019}s status command and Arch\u{2019}s checks of the options it passes. It sends no model request. Arch configures this tool for AI features and agent tasks. Ordinary AI requests run with the tool\u{2019}s own tools off. Agent sessions follow their mode and configured access."))
+        }
+        Section {
+            AIFold(title: localized("Environment Variables")) { environmentRows }
+            AIFold(title: localized("Request Limits")) { AIProviderLimitsRows(limits: $draft.limits) }
+        }
+    }
+
+    // MARK: Custom tool
+
+    @ViewBuilder private var customGroups: some View {
+        Section {
+            toolRows
+        } header: {
+            Text("Tool", bundle: .module)
+        } footer: {
+            formFootnote(localized("Install the tool and sign in to it in the terminal; Arch never reads its sign-in."))
+        }
+        argumentsSection
+        modelsSection
+        Section {
+            checkRows
+        } header: {
+            Text("Connection Test", bundle: .module)
+        } footer: {
+            formFootnote(localized("Sends a short request to the first model in this connection."))
+        }
+        Section {
+            Toggle(localized("Runs Without Its Own Tools"), isOn: $draft.runsWithoutTools)
+        } header: {
+            Text("Page Data", bundle: .module)
+        } footer: {
+            formFootnote(localized("Turn this on only if the arguments prevent the tool from running commands or editing files. Until then, Arch sends it no page, selection, file, or download data. Arch cannot verify this. It runs the tool in an empty folder with a limited environment."))
+        }
+        Section {
+            AIFold(title: localized("Environment Variables")) { environmentRows }
+            AIFold(title: localized("Response Format")) { outputRows }
+            AIFold(title: localized("Request Limits")) { AIProviderLimitsRows(limits: $draft.limits) }
+        }
     }
 
     // MARK: Models
 
     @ViewBuilder private var modelsSection: some View {
         Section {
-            AIModelList(models: $draft.models, defaultCapabilities: AICommandLineConfiguration.capabilities) {
-                if !draft.models.contains(where: { $0.name.isEmpty }) {
-                    Button(localized("Add Default")) { draft.models.insert(AIModelConfiguration(name: ""), at: 0) }
-                        .help(localized("Add the tool\u{2019}s own default model"))
-                }
-            }
+            AIModelList(models: $draft.models, defaultCapabilities: AICommandLineConfiguration.capabilities, offersDefaultModel: true)
         } header: {
             Text("Models", bundle: .module)
         } footer: {
@@ -193,29 +258,20 @@ struct AICommandLineEditor: View {
 
     // MARK: Environment
 
-    /// Under Advanced: the variables the tool gets besides its small environment, with the full list of what it gets in the heading's help tag.
+    /// The variables the tool gets besides its limited environment, with the full account of that environment folded under them.
     @ViewBuilder private var environmentRows: some View {
-        AISettingsHeading(title: localized("Environment"),
-                          note: draft.agent == nil
-                              ? localized("These variables aren\u{2019}t kept in the Keychain, so put no secrets here.")
-                              : localized("These variables aren\u{2019}t kept in the Keychain, so put no secrets here; API key variables are never passed, so the tool uses its own sign-in."))
-            .help(draft.agent == nil
-                  ? localized("The tool runs with only HOME, USER, LOGNAME, SHELL, PATH from your login shell, LANG, TMPDIR, and TERM, plus these variables. They are saved in ai.json, so they must not hold secrets.")
-                  : localized("The tool runs with only HOME, USER, LOGNAME, SHELL, and PATH, with CLAUDE_CONFIG_DIR or CODEX_HOME from your login shell, LANG, TMPDIR, and TERM, Arch's settings, and these variables, which take precedence. They are saved in ai.json, so they must not hold secrets. ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, and CODEX_API_KEY are never passed, so the tool uses its own sign-in."))
         AINameValueRows(rows: $draft.environment, addTitle: localized("Add Variable"), removeTitle: localized("Remove Variable"))
+        formFootnote(draft.agent == nil
+                     ? localized("Environment variables are saved outside the Keychain. Do not put secrets here.")
+                     : localized("Environment variables are saved outside the Keychain. Do not put secrets here. API key variables are not passed; the tool uses its own sign-in."))
+        AIFold(title: localized("Environment Used by Arch")) {
+            formFootnote(draft.agent == nil
+                         ? localized("The tool runs with only HOME, USER, LOGNAME, SHELL, PATH from your login shell, LANG, TMPDIR, and TERM, plus these variables. They are saved in ai.json, so they must not hold secrets.")
+                         : localized("The tool runs with only HOME, USER, LOGNAME, SHELL, and PATH, with CLAUDE_CONFIG_DIR or CODEX_HOME from your login shell, LANG, TMPDIR, and TERM, Arch's settings, and these variables, which take precedence. They are saved in ai.json, so they must not hold secrets. ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, and CODEX_API_KEY are never passed, so the tool uses its own sign-in."))
+        }
     }
 
     // MARK: Tool
-
-    @ViewBuilder private var toolSection: some View {
-        Section {
-            toolRows
-        } header: {
-            Text("Tool", bundle: .module)
-        } footer: {
-            formFootnote(localized("Install the tool and sign in to it in the terminal; Arch never reads its sign-in."))
-        }
-    }
 
     @ViewBuilder private var toolRows: some View {
         TextField(localized("Name"), text: $draft.name)
@@ -228,19 +284,23 @@ struct AICommandLineEditor: View {
                 .help(localized("Look the name up in your login shell\u{2019}s PATH"))
             Button(localized("Choose\u{2026}"), action: chooseExecutable)
         }
-        // The button keeps its width while it runs, so the field beside it stays still. Until Find fails, the line under the field is guidance, not an error.
-        if isLocating {
-            AIProgressRow(text: localized("Looking in your login shell\u{2019}s PATH\u{2026}"))
-        } else if let locateFailure {
-            Text(locateFailure).font(.callout).foregroundStyle(.red)
-        } else if !draft.executable.isEmpty, draft.executableURL == nil {
-            Text("Enter the tool\u{2019}s full path, or its name and click Find.", bundle: .module).font(.callout).foregroundStyle(.secondary)
-        }
+        if draft.agent == nil { toolStatusRows }
         if let openTerminal = PreferencesWindowController.openTerminal {
             HStack {
                 Spacer()
                 Button(localized("Open Terminal"), action: openTerminal)
             }
+        }
+    }
+
+    /// Find's progress and failure, or the guidance while the field names no runnable file. The button keeps its width while it runs, so the field beside it stays still.
+    @ViewBuilder private var toolStatusRows: some View {
+        if isLocating {
+            AIProgressRow(text: localized("Looking in your login shell\u{2019}s PATH\u{2026}"))
+        } else if let locateFailure {
+            Text(locateFailure).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        } else if draft.executableURL == nil {
+            Text("Enter the tool\u{2019}s full path, or its name and click Find.", bundle: .module).font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -280,31 +340,6 @@ struct AICommandLineEditor: View {
 
     // MARK: Status
 
-    /// The version and sign-in from the tool's own status commands, read again when the executable changes.
-    @ViewBuilder private func statusSection(_ agent: AIAgentKind) -> some View {
-        Section {
-            LabeledContent(localized("Version"), value: status?.version ?? (statusError == nil && draft.executableURL != nil ? localized("Checking\u{2026}") : "\u{2014}"))
-            LabeledContent(localized("Sign-in"), value: signInText)
-            if let statusError {
-                Text(statusError).font(.callout).foregroundStyle(.red)
-            }
-            HStack {
-                Spacer()
-                Button(localized("Refresh")) { Task { await loadStatus() } }
-                    .disabled(draft.executableURL == nil)
-                if status?.isSignedIn == false, PreferencesWindowController.openTerminalTyping != nil {
-                    Button(localized("Sign In\u{2026}")) { Task { await signIn(agent) } }
-                        .help(localized("Types the tool\u{2019}s sign-in command in the terminal; press Return there to run it."))
-                }
-            }
-        } header: {
-            Text("Status", bundle: .module)
-        } footer: {
-            formFootnote(localized("Arch reads this from \(agent.title) itself and never reads its credentials."))
-        }
-        .task(id: draft.executableURL) { await loadStatus() }
-    }
-
     private var signInText: String {
         switch status?.isSignedIn {
         case true?: return localized("Signed In")
@@ -315,9 +350,9 @@ struct AICommandLineEditor: View {
 
     private var modelsNote: String {
         switch draft.agent {
-        case .claudeCode?: return localized("Name models as Claude Code accepts them, such as sonnet or opus, or keep the default model, the tool's own choice.")
-        case .codex?: return localized("Name models by their Codex names, or keep the default model, the tool's own choice.")
-        case nil: return localized("The default model leaves out the arguments that name a model, so the tool uses its own choice.")
+        case .claudeCode?: return localized("Use model names accepted by Claude Code, such as sonnet or opus, or keep Default Model to use the tool\u{2019}s choice.")
+        case .codex?: return localized("Use Codex model names, or keep Default Model to use the tool\u{2019}s choice.")
+        case nil: return localized("Default Model leaves out the arguments that name a model, so the tool uses its own choice.")
         }
     }
 
@@ -344,7 +379,7 @@ struct AICommandLineEditor: View {
         type(Self.signInCommand(program: program, arguments: agent.signInArguments, environment: AINameValue.dictionary(draft.environment)))
     }
 
-    /// `NAME='value' … <program> <arguments>`, with each variable whose name the shell accepts, in name order. The variables are not secret (Environment's footnote).
+    /// `NAME='value' … <program> <arguments>`, with each variable whose name the shell accepts, in name order. The variables are not secret (Environment Variables' footnote).
     nonisolated static func signInCommand(program: String, arguments: [String], environment: [String: String]) -> String {
         let assignments = environment.keys.sorted()
             .filter { name in
@@ -374,41 +409,35 @@ struct AICommandLineEditor: View {
                     }
                     .buttonStyle(.arch(.icon(), size: .small))
                     .help(localized("Remove Argument"))
-                    .accessibilityLabel(localized("Remove Argument"))
+                    .accessibilityLabel(argument.value.isEmpty ? localized("Remove Argument") : localized("Remove Argument \(argument.value)"))
                 }
             }
             HStack {
                 Spacer()
                 Button(localized("Add Argument")) { draft.arguments.append(AICommandLineDraft.Argument(value: "")) }
-                    .help(localized("Each row is one argument. \(AICommandLineConfiguration.modelPlaceholder) becomes the model\u{2019}s name, and an argument that contains it is left out for the default model, so write an option and its model as one argument, such as --model=\(AICommandLineConfiguration.modelPlaceholder). The prompt goes to the tool\u{2019}s standard input, never into its arguments."))
             }
         } header: {
             Text("Arguments", bundle: .module)
         } footer: {
-            formFootnote(localized("One argument per row; write an option and its model as one, such as --model=\(AICommandLineConfiguration.modelPlaceholder)."))
+            formFootnote(localized("Use one argument per row. Put the option and model together, such as --model=\(AICommandLineConfiguration.modelPlaceholder). The prompt is sent to standard input."))
         }
     }
 
-    /// Under Advanced: how the tool prints its answer, and for JSON lines, the paths that read it.
+    /// How the tool prints its answer, and for JSON lines, the paths that read it. The paths stay while Plain Text is chosen.
     @ViewBuilder private var outputRows: some View {
-        AISettingsHeading(title: localized("Output"),
-                          note: draft.outputFormat == .text
-                              ? localized("The tool\u{2019}s standard output is the reply.")
-                              : localized("Each line is a JSON object; enter the dotted path of each field the tool prints."))
-        Picker(localized("Output"), selection: $draft.outputFormat) {
+        Picker(localized("Output Format"), selection: $draft.outputFormat) {
             Text("Plain Text", bundle: .module).tag(AICommandLineDraft.OutputFormat.text)
             Text("JSON Lines", bundle: .module).tag(AICommandLineDraft.OutputFormat.jsonLines)
         }
+        formFootnote(draft.outputFormat == .text
+                     ? localized("The tool\u{2019}s standard output is the reply.")
+                     : localized("Each line is a JSON object. Enter dotted paths; a number selects an array element. Non-JSON lines are skipped. Final Text is used if no text delta arrives."))
         if draft.outputFormat == .jsonLines {
-            // The rest of the old footnote, in the fields' help tags.
-            Group {
-                TextField(localized("Text delta"), text: pathBinding(\.textDelta), prompt: Text(verbatim: "delta.text"))
-                TextField(localized("Final text"), text: pathBinding(\.finalText), prompt: Text(verbatim: "result"))
-                TextField(localized("Input tokens"), text: pathBinding(\.inputTokens), prompt: Text(verbatim: "usage.input_tokens"))
-                TextField(localized("Output tokens"), text: pathBinding(\.outputTokens), prompt: Text(verbatim: "usage.output_tokens"))
-                TextField(localized("Error"), text: pathBinding(\.error), prompt: Text(verbatim: "error.message"))
-            }
-            .help(localized("Each line is a JSON object. Enter the dotted path of each field the tool prints; a number picks an array element. Lines that are not JSON are skipped, and the final text is used when no delta arrives."))
+            TextField(localized("Text Delta"), text: pathBinding(\.textDelta), prompt: Text(verbatim: "delta.text"))
+            TextField(localized("Final Text"), text: pathBinding(\.finalText), prompt: Text(verbatim: "result"))
+            TextField(localized("Input Tokens"), text: pathBinding(\.inputTokens), prompt: Text(verbatim: "usage.input_tokens"))
+            TextField(localized("Output Tokens"), text: pathBinding(\.outputTokens), prompt: Text(verbatim: "usage.output_tokens"))
+            TextField(localized("Error"), text: pathBinding(\.error), prompt: Text(verbatim: "error.message"))
         }
     }
 
@@ -421,22 +450,20 @@ struct AICommandLineEditor: View {
 
     // MARK: Check
 
-    /// Check and its result. What Check does shows in its help tag.
+    /// Check Compatibility for a preset, Check Connection for a custom tool, and the result.
     @ViewBuilder private var checkRows: some View {
         HStack {
             Spacer()
             if checkTask != nil {
                 Button(localized("Stop")) { checkTask?.cancel() }
             } else {
-                Button(localized("Check"), action: check)
+                Button(draft.agent == nil ? localized("Check Connection") : localized("Check Compatibility"), action: check)
                     .disabled(draft.configuration == nil)
-                    .help(draft.agent == nil
-                          ? localized("Check sends a short request to the first model and shows the reply or the error.")
-                          : localized("Check runs the tool's status command and Arch's checks of the flags, features, and settings it passes, never a model, so it uses none of your subscription."))
             }
         }
         if let checkResult {
             Text(checkResult).foregroundStyle(checkFailed ? .red : .secondary).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -460,7 +487,7 @@ struct AICommandLineEditor: View {
 
     // MARK: Saving
 
-    private func save() {
+    private func save() async {
         guard let configuration = draft.configuration else { return }
         settings.save(configuration)
         dismiss()

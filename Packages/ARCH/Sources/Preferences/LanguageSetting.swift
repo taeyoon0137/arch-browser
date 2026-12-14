@@ -1,5 +1,5 @@
-// Settings ▸ General ▸ Language: the system's language, the default, or one Arch is translated into, from the next launch (`docs/localization.md`).
-// The choice is `AppleLanguages` in Arch's own defaults domain, the key macOS reads for an app's language, as System Settings ▸ General ▸ Language & Region ▸ Applications writes it. System removes it.
+// Settings ▸ General ▸ Browser and Language: the system's language, the default, or one Arch is translated into, from the next launch (`docs/localization.md`).
+// The choice is `AppleLanguages` in Arch's own defaults domain, the key macOS reads for an app's language, as System Settings ▸ General ▸ Browser and Language & Region ▸ Applications writes it. System removes it.
 import AppKit
 import Foundation
 

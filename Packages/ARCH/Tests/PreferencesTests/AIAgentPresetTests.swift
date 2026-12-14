@@ -1,4 +1,4 @@
-// The Claude Code and Codex presets in Settings ▸ AI ▸ Providers: their fields from a login shell PATH that holds the tool, and the version and sign-in read from the tools' own status commands. Shell scripts in temporary folders stand in for `claude` and `codex`.
+// The Claude Code and Codex presets in Settings ▸ AI ▸ Connections: their fields from a login shell PATH that holds the tool, and the version and sign-in read from the tools' own status commands. Shell scripts in temporary folders stand in for `claude` and `codex`.
 import AI
 import Foundation
 import Testing

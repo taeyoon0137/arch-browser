@@ -34,7 +34,7 @@ public enum AITrigger: String, Codable, Sendable {
 
 /// Where a feature obtains the models for its requests.
 public enum AIFeatureRouting: String, Codable, Sendable {
-    /// The feature's route in `ai.json`, which Settings ▸ AI ▸ Features edits. The default.
+    /// The feature's route in `ai.json`, which Settings ▸ AI edits. The default.
     case stored
     /// Each request names its route, as an agent hook run does. The Features page does not list this feature; Usage lists it by name.
     case perRequest
@@ -60,7 +60,7 @@ public enum AIDataKind: String, Codable, Sendable, CaseIterable {
     case file
     case download
 
-    /// The kind as the sentences that say what requests send name it, such as "the text of pages": Settings ▸ AI's for each feature, and the install sheet's and Settings ▸ Plugins' for a plugin's `ai`.
+    /// The kind as the sentences that say what requests send name it, such as "the text of pages": Settings ▸ AI's for each feature, and the install sheet's and Settings ▸ Extensions' for a plugin's `ai`.
     public var sentenceName: String {
         switch self {
         case .page: return localized("the text of pages")

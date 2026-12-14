@@ -121,7 +121,7 @@ public actor LoginShell {
     }
 }
 
-/// The login shell's PATH and environment for modules outside `AI`, such as Settings ▸ AI ▸ Agents, which links `arch-cli` and `arch-mcp` into one of PATH's folders and writes the entry skill where Claude Code and Codex read it.
+/// The login shell's PATH and environment for modules outside `AI`, such as Settings ▸ Automation ▸ Other Programs ▸ Command-Line Tools, which links `arch-cli` and `arch-mcp` into one of PATH's folders and writes the entry skill where Claude Code and Codex read it.
 public enum AILoginShell {
     /// The PATH that `LoginShell` reads once per launch; nil when the shell could not tell, and the next call tries again.
     public static func path() async -> String? {

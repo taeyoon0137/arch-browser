@@ -1,14 +1,10 @@
-// Settings sections for General, Sidebar, and Appearance.
-// General controls the default browser, the search engine, the app's language, links, downloads, and update checks, with the engine for new tabs, picture in picture, and sound effects under Advanced. Sidebar controls tab archiving, freeing pinned tabs' memory, and the pinned tab grid. Appearance controls the app's appearance.
+// Settings ▸ General: the default browser, the app's language, downloads, sound effects, update checks, and the way into Copy Page Address (`CopyPageAddressPage.swift`). Tabs & Appearance has its own file (`TabsAndAppearancePage.swift`).
 import AI
 import AppKit
 import ARCHEngine
 import Browsing
 import Controls
 import SwiftUI
-
-/// Every section has the same width, so only the window's height changes between them.
-let sectionWidth: CGFloat = 540
 
 /// A grouped form's footer is trailing-aligned, primary, and sometimes cut to one line by default.
 func formFootnote(_ text: String) -> some View {
@@ -20,15 +16,12 @@ func formFootnote(_ text: String) -> some View {
         .frame(maxWidth: .infinity, alignment: .leading)
 }
 
-/// The default browser, the search engine, and the language Arch uses from its next launch first; then how links open, where downloads go, and, with an updater, its update checks. The engine for new tabs, picture in picture, and sound effects wait under Advanced.
-struct GeneralSection: View {
+/// Settings ▸ General: the default browser and the language Arch uses from its next launch, where downloads go, sound effects, update checks while there is an updater, and, with a session, the way into Copy Page Address.
+struct GeneralPage: View {
     let updates: AppUpdateControls?
+    /// Whether the session's plugins exist, without which Sharing has nothing to open.
+    let offersSharing: Bool
     @State private var isDefaultBrowser = DefaultBrowser.isDefault
-    @AppStorage(AutomaticPictureInPictureSetting.defaultsKey) private var automaticPictureInPicture = AutomaticPictureInPictureSetting.enabledByDefault
-    @AppStorage(BrowserSession.opensLinksInSmallWindowKey) private var opensLinksInSmallWindow = BrowserSession.opensLinksInSmallWindowByDefault
-    /// The registry keeps the default engine here. The site settings popover can change it while the window is open, and the picker then shows the change (`defaultEngine`).
-    @AppStorage(EngineRegistry.defaultEngineKey) private var storedDefaultEngine: String?
-    @AppStorage(SearchEngine.defaultsKey) private var searchEngine = SearchEngine.google
     @AppStorage(BrowserSession.downloadsFolderKey) private var downloadsFolderPath: String?
     @AppStorage(BrowserSession.asksWhereToSaveDownloadsKey) private var asksWhereToSaveDownloads = false
     @AppStorage(SoundEffects.defaultsKey) private var playsSoundEffects = SoundEffects.enabledByDefault
@@ -37,10 +30,9 @@ struct GeneralSection: View {
     @State private var languageAtOpen = LanguageSetting().chosen
 
     var body: some View {
-        Form {
-            // The choices most people make once: the default browser, the search engine, and the language.
-            Section {
-                LabeledContent(localized("Default browser")) {
+        SettingsPage(title: localized("General")) {
+            SettingsGroup(localized("Browser and Language")) {
+                LabeledContent {
                     if isDefaultBrowser {
                         Text("Arch", bundle: .module)
                     } else {
@@ -49,41 +41,32 @@ struct GeneralSection: View {
                         }
                         .disabled(!DefaultBrowser.canBecomeDefault)
                     }
+                } label: {
+                    Text(localized("Default Browser"))
+                    if isDefaultBrowser { Text(localized("Arch opens web links from other apps.")) }
                 }
-                Picker(localized("Search engine"), selection: $searchEngine) {
-                    ForEach(SearchEngine.allCases, id: \.self) { engine in
-                        Text(engine.title)
-                    }
-                }
-                Picker(localized("Language"), selection: Binding(get: { language }, set: { language = $0; LanguageSetting().choose($0) })) {
-                    Text(localized("System (default)")).tag(String?.none)
+                .settingsAnchor("general.defaultBrowser")
+                Picker(selection: Binding(get: { language }, set: { language = $0; LanguageSetting().choose($0) })) {
+                    Text(localized("System (Default)")).tag(String?.none)
                     ForEach(LanguageSetting.languages, id: \.self) { code in
                         Text(verbatim: LanguageSetting.name(of: code)).tag(Optional(code))
                     }
+                } label: {
+                    Text(localized("Language"))
+                    Text(localized("Arch uses this language the next time it opens."))
                 }
-            } header: {
-                SettingsIntro(symbol: "gearshape", title: localized("General"), message: localized("Make Arch your browser and choose how it searches and which language it uses."))
-            } footer: {
+                .settingsAnchor("general.language")
                 // A choice applies from the next launch; only an app bundle can open itself again.
-                if language != languageAtOpen {
-                    HStack(alignment: .firstTextBaseline) {
-                        formFootnote(localized("Arch uses this language the next time it opens."))
-                        if DefaultBrowser.canBecomeDefault {
-                            Button(localized("Relaunch")) { LanguageSetting.relaunch() }
-                        }
+                if language != languageAtOpen, DefaultBrowser.canBecomeDefault {
+                    HStack {
+                        Spacer()
+                        Button(localized("Relaunch")) { LanguageSetting.relaunch() }
                     }
+                    .settingsAnchor("general.relaunch")
                 }
             }
-            // Links from other apps and from pinned tabs; Browsing's rows fold the sites that always take a regular window.
-            Section(localized("Links")) {
-                Toggle(isOn: $opensLinksInSmallWindow) {
-                    Text(localized("Open links from other apps in a small window"))
-                    Text(localized("When Arch is in the background."))
-                }
-                LinkOpeningSettings()
-            }
-            Section(localized("Downloads")) {
-                LabeledContent(localized("Save downloads to")) {
+            SettingsGroup(localized("Downloads")) {
+                LabeledContent(localized("Save Downloads To")) {
                     HStack(spacing: 6) {
                         Image(nsImage: NSWorkspace.shared.icon(forFile: downloadsFolder.path))
                             .resizable()
@@ -93,24 +76,27 @@ struct GeneralSection: View {
                         Button(localized("Choose\u{2026}"), action: chooseDownloadsFolder)
                     }
                 }
-                Toggle(localized("Ask where to save each download"), isOn: $asksWhereToSaveDownloads)
+                .settingsAnchor("general.downloadsFolder")
+                Toggle(localized("Ask Where to Save Each Download"), isOn: $asksWhereToSaveDownloads)
+                    .settingsAnchor("general.askWhereToSave")
+            }
+            SettingsGroup(localized("Sound")) {
+                Toggle(isOn: $playsSoundEffects) {
+                    Text(localized("Play Sound Effects"))
+                    Text(localized("Also follows macOS\u{2019}s \u{201C}Play user interface sound effects\u{201D} setting."))
+                }
+                .settingsAnchor("general.soundEffects")
             }
             if let updates {
                 UpdatesSettings(controls: updates)
             }
-            AdvancedSection {
-                Picker(localized("Engine for new tabs"), selection: defaultEngine) {
-                    ForEach(EngineRegistry.shared.registeredKinds, id: \.self) { kind in
-                        Text(kind.displayName)
-                    }
+            if offersSharing {
+                SettingsGroup(localized("Sharing")) {
+                    SettingsNavigationRow(title: localized("Copy Page Address"), detail: localized("Choose how Arch copies a page\u{2019}s address."), route: .copyPageAddress)
+                        .settingsAnchor("general.copyPageAddress")
                 }
-                Toggle(AutomaticPictureInPictureSetting.title, isOn: $automaticPictureInPicture)
-                Toggle(localized("Play sound effects"), isOn: $playsSoundEffects)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: sectionWidth)
-        .frame(maxHeight: 600)
         // The system's confirmation and System Settings can change the default browser while the window is open.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             isDefaultBrowser = DefaultBrowser.isDefault
@@ -122,13 +108,7 @@ struct GeneralSection: View {
         }
     }
 
-    /// The engine new tabs use, as the registry reads it from the stored value, falling back to another engine when the stored one did not register. Reading the stored value here makes the section redraw when it changes.
-    private var defaultEngine: Binding<EngineKind> {
-        _ = storedDefaultEngine
-        return Binding { EngineRegistry.shared.defaultKind } set: { EngineRegistry.shared.defaultKind = $0 }
-    }
-
-    /// The saved folder, or the user's Downloads folder when none is saved or the saved one is gone, as the session reads it.
+    /// The saved folder, or the user's Downloads folder when none is saved or the saved one is gone, as the session reads it. The saved path stays as it is.
     private var downloadsFolder: URL {
         var isDirectory: ObjCBool = false
         if let path = downloadsFolderPath, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
@@ -190,167 +170,20 @@ private struct UpdatesSettings: View {
     @ObservedObject var controls: AppUpdateControls
 
     var body: some View {
-        Section {
-            Toggle(localized("Check for updates automatically"), isOn: Binding(get: { controls.automaticallyChecks }, set: { controls.setAutomaticallyChecks($0) }))
-        } header: {
-            Text("Updates", bundle: .module)
-        } footer: {
-            // As Settings ▸ Plugins words its checks: the time for a check today, and the date too for an earlier one.
+        SettingsGroup(localized("Updates")) {
+            Toggle(localized("Check for Updates Automatically"), isOn: Binding(get: { controls.automaticallyChecks }, set: { controls.setAutomaticallyChecks($0) }))
+                .settingsAnchor("general.automaticUpdates")
+            // The time for a check today, and the date too for an earlier one.
             if let lastCheck = controls.lastCheck {
-                formFootnote(Calendar.current.isDateInToday(lastCheck)
-                    ? localized("Last checked at \(AppLocale.string(from: lastCheck, date: .omitted, time: .shortened)).")
-                    : localized("Last checked on \(AppLocale.string(from: lastCheck, date: .abbreviated, time: .shortened))."))
-            }
-        }
-    }
-}
-
-/// How long an unpinned tab stays open without being selected, and how long pinned tabs and favorites keep their pages without being shown (bookmark rule 5).
-struct SidebarSection: View {
-    @ObservedObject var session: BrowserSession
-    @State private var personaID = Persona.defaultID
-    @AppStorage(FavoriteTileLayout.columnsKey) private var favoriteColumns = FavoriteTileLayout.defaultColumns
-
-    private var shownPersonaID: Persona.ID {
-        session.personas.contains { $0.id == personaID } ? personaID : Persona.defaultID
-    }
-    private var favoriteRows: [Int] { session.favoriteRows(in: shownPersonaID) }
-    @AppStorage(BrowserSession.archiveAfterHoursKey) private var archiveAfterHours = BrowserSession.archiveAfterHoursByDefault
-    @AppStorage(TabUnloading.unloadAfterHoursKey) private var unloadAfterHours = TabUnloading.unloadAfterHoursByDefault
-
-    var body: some View {
-        Form {
-            Section {
-                // In both pickers a saved delay outside the choices, such as 5, stays listed and selected. 0 or less archives or unloads nothing.
-                Picker(localized("Archive open tabs"), selection: Binding(get: { max(archiveAfterHours, 0) }, set: { archiveAfterHours = $0 })) {
-                    ForEach(Set([0, 1, 12, 24, 168, max(archiveAfterHours, 0)]).sorted(), id: \.self) { hours in
-                        Text(Self.title(for: hours)).tag(hours)
-                    }
+                LabeledContent(localized("Last Checked")) {
+                    Text(Calendar.current.isDateInToday(lastCheck)
+                         ? AppLocale.string(from: lastCheck, date: .omitted, time: .shortened)
+                         : AppLocale.string(from: lastCheck, date: .abbreviated, time: .shortened))
+                        .textSelection(.enabled)
                 }
-            } header: {
-                SettingsIntro(symbol: "sidebar.left", title: localized("Sidebar"), message: localized("Choose how long tabs stay open and how pinned tabs line up."))
-            } footer: {
-                formFootnote(localized("Open tabs not selected for this long move to the closed list."))
-            }
-            Section {
-                Picker(localized("Free memory from pinned and favorite tabs"), selection: Binding(get: { max(unloadAfterHours, 0) }, set: { unloadAfterHours = $0 })) {
-                    ForEach(Set([0, 1, 12, 24, 168, max(unloadAfterHours, 0)]).sorted(), id: \.self) { hours in
-                        Text(Self.title(for: hours)).tag(hours)
-                    }
-                }
-            } footer: {
-                // Never also keeps every page when the Mac runs low on memory (`TabUnloading.tabsToUnload`).
-                if unloadAfterHours <= 0 {
-                    formFootnote(localized("Tabs keep their pages until you close them, also when the Mac runs low on memory."))
-                } else {
-                    formFootnote(localized("Tabs keep their place and reload when you open them. When the Mac runs low on memory, every hidden tab does this. Tabs playing sound or video, using the camera or microphone, or holding text you typed stay loaded."))
-                }
-            }
-            Section {
-                // One simple choice for every row; the per-row counts of a Persona's grid fold under Customize Rows.
-                favoriteCountPicker(localized("Pinned tabs per row"), selection: Binding(
-                    get: { FavoriteTileLayout.columnCount(favoriteColumns) },
-                    set: { favoriteColumns = $0 }))
-                DisclosureGroup(localized("Customize Rows\u{2026}")) {
-                    customRows
-                }
+                .settingsAnchor("general.lastChecked")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: sectionWidth)
-        .onAppear { personaID = session.activeWindow?.personaID ?? Persona.defaultID }
-        .onChange(of: session.personas.map(\.id)) {
-            if !session.personas.contains(where: { $0.id == personaID }) { personaID = Persona.defaultID }
-        }
-    }
-
-    /// The shown Persona's rows, each with its own count and a button to remove it, and Add Row. The default picker above sets every other row.
-    @ViewBuilder private var customRows: some View {
-        if session.personas.count > 1 {
-            Picker(localized("Persona"), selection: $personaID) {
-                ForEach(session.personas) { Text($0.name).tag($0.id) }
-            }
-        }
-        ForEach(favoriteRows.indices, id: \.self) { index in
-            HStack {
-                favoriteCountPicker(localized("Row \(index + 1)"), selection: Binding(
-                    get: { favoriteRows.indices.contains(index) ? favoriteRows[index] : favoriteColumns },
-                    set: { count in
-                        var rows = favoriteRows
-                        guard rows.indices.contains(index) else { return }
-                        rows[index] = count
-                        session.setFavoriteRows(FavoriteTileLayout.counts(for: session.favorites(in: shownPersonaID).count,
-                                                                         rowSizes: rows, defaultColumns: favoriteColumns), in: shownPersonaID)
-                    }))
-                Button {
-                    session.setFavoriteRows(rows(removing: index), in: shownPersonaID)
-                } label: {
-                    Image(systemName: "minus.circle")
-                }
-                .buttonStyle(.arch(.icon(), size: .small))
-                .disabled(rows(removing: index) == favoriteRows)
-                .accessibilityLabel(localized("Remove row \(index + 1)"))
-            }
-        }
-        Button(localized("Add Row")) {
-            var rows = favoriteRows
-            guard let last = rows.lastIndex(where: { $0 > 1 }) else { return }
-            rows[last] -= 1
-            session.setFavoriteRows(rows + [1], in: shownPersonaID)
-        }
-        .disabled(!favoriteRows.contains { $0 > 1 })
-    }
-
-    private func rows(removing index: Int) -> [Int] {
-        var rows = favoriteRows
-        guard rows.indices.contains(index) else { return rows }
-        rows.remove(at: index)
-        return FavoriteTileLayout.normalizedRows(for: session.favorites(in: shownPersonaID).count,
-                                                 rowSizes: rows, defaultColumns: favoriteColumns)
-    }
-
-    private func favoriteCountPicker(_ title: String, selection: Binding<Int>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(FavoriteTileLayout.choices, id: \.self) { count in
-                Text(String(count)).tag(count)
-            }
-        }
-        .pickerStyle(.segmented)
-    }
-
-    /// "Never", "After 1 Hour", "After 1 Day", "After 1 Week", or "After 5 Hours".
-    static func title(for hours: Int) -> String {
-        switch hours {
-        case 0: return localized("Never")
-        case 1: return localized("After 1 Hour")
-        case 24: return localized("After 1 Day")
-        case 168: return localized("After 1 Week")
-        default: return localized("After \(hours) Hours")
-        }
-    }
-}
-
-/// The app's appearance (the system's, light, or dark) and how strongly the current space's tint washes the window.
-struct AppearanceSection: View {
-    @AppStorage(AppearanceSetting.defaultsKey) private var appearance = AppearanceSetting.system
-    @AppStorage(TintStrength.defaultsKey) private var tintStrength = TintStrength.subtle
-
-    var body: some View {
-        Form {
-            Picker(localized("Appearance"), selection: $appearance) {
-                ForEach(AppearanceSetting.allCases, id: \.self) { choice in
-                    Text(choice.title)
-                }
-            }
-            .onChange(of: appearance) { NSApp.appearance = $1.appearance }
-            Picker(localized("Space tint"), selection: $tintStrength) {
-                ForEach(TintStrength.allCases, id: \.self) { strength in
-                    Text(strength.title)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: sectionWidth)
     }
 }
 

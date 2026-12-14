@@ -1,9 +1,9 @@
-// Settings ▸ AI ▸ Hooks controls Run Hooks and, folded under Advanced, Allow Shell Scripts, Allow in Private Windows, and Confirm with Touch ID (`docs/hooks.md`).
-// It shows notices about `hooks.json`, one New Hook… menu (Tidy Tab Names, New Agent Hook…, New Script Hook…), hooks in run order, and, under Advanced, Clear Activity.
-// Each row shows its switch, name, situation, last run, and the program that added it. Agent hooks also show their model and record.
-// A paused row shows its reason with Resume or Review. Its menu offers Edit…, Run on Current Tab, Duplicate, and Delete.
-// Dragging reorders rows. Opening a row shows its last runs, including a shell script's standard error.
-// A run kept with Keep the Session offers Show Session and Delete Session…. An agent-capable model enables New Agent Hook….
+// Settings ▸ Automation (`docs/hooks.md`): Run Automations Automatically and Add Automation (Tidy Tab Names, New Agent Automation…, New Script Automation…); the automations in run order; Allow Shell Scripts, Allow Automations in Private Windows, and Confirm Script Trust with Touch ID; and the automation records with Clear Activity. Notices about `hooks.json` show above them.
+// Each automation shows its switch, name, situation, last run, and the program that added it; agent automations also show their model and record.
+// A paused automation shows its reason with Resume or Review. Its menu offers Edit…, Run on Current Tab, Duplicate, and Delete….
+// Dragging reorders automations. Recent Runs shows each run's outcome, its message, and a shell script's standard error.
+// A run kept with Keep the Session offers Show Session and Delete Session…. An agent-capable model enables Tidy Tab Names and New Agent Automation….
+// In code and in `hooks.json` an automation is a hook.
 import Agent
 import AI
 import Browsing
@@ -12,7 +12,7 @@ import Events
 import Hooks
 import SwiftUI
 
-/// Settings ▸ AI ▸ Hooks: the switches for hooks and shell scripts, and the list of hooks with their last runs.
+/// The hook groups of Settings ▸ Automation: the switches, the automations with their recent runs, the script and private-window access, and the records.
 struct AgentHooksPage: View {
     @ObservedObject var registry: HookRegistry
     /// The agents' runner, whose kept runs Show Session shows.
@@ -38,37 +38,40 @@ struct AgentHooksPage: View {
     @State private var providerReview: ProviderReview?
 
     var body: some View {
-        Section {
-            if let notice = registry.notice {
+        if let notice = registry.notice {
+            SettingsGroup {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(HookSummary.sentence(for: notice)).foregroundStyle(.secondary)
+                    Text(HookSummary.sentence(for: notice)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     if case .keyUnavailable = notice {
                         Spacer()
                         Button(localized("Try Again")) { registry.retryLoading() }
                     }
                 }
             }
-            Toggle(localized("Run Hooks"), isOn: $registry.runsHooks)
+        }
+        SettingsGroup(localized("Automatic Actions"), footer: localized("Automations run one after another in this list\u{2019}s order. Turning this off stops automatic runs. Manual tests remain available.")) {
+            Toggle(localized("Run Automations Automatically"), isOn: $registry.runsHooks)
                 .disabled(!registry.isReady)
-            // Labeled as Settings ▸ Plugins labels its Add Plugin menu.
+                .settingsAnchor("automation.runAutomatically")
             LabeledContent {
                 newHookMenu
                     .fixedSize()
             } label: {
-                Text("Add a hook", bundle: .module)
-                Text("Start from Tidy Tab Names, or write your own.", bundle: .module)
+                Text(localized("Add Automation"))
+                Text(localized("Start from Tidy Tab Names, or write your own."))
             }
-        } header: {
-            SettingsIntro(symbol: "bolt", title: localized("Hooks"), message: localized("Run an action automatically when something happens in a tab."))
-        } footer: {
-            formFootnote(localized("Hooks run one after another, in the list\u{2019}s order. While Run Hooks is off, none of them runs."))
+            .settingsAnchor("automation.add")
         }
-        Section {
+        SettingsGroup(localized("Automations")) {
             if registry.hooks.isEmpty {
-                Text("No hooks yet.", bundle: .module).foregroundStyle(.secondary)
+                Text(localized("No Automations Yet")).foregroundStyle(.secondary)
+                    .settingsAnchor("automation.list")
             }
             ForEach(registry.hooks) { hook in
                 row(for: hook)
+                    .settingsAnchor("automation.hook.\(hook.id.uuidString)")
+                    // The list's own search result points at its first row.
+                    .settingsAnchors(hook.id == registry.hooks.first?.id ? ["automation.list"] : [])
             }
             .onMove { source, destination in
                 guard let from = source.first else { return }
@@ -81,18 +84,18 @@ struct AgentHooksPage: View {
             ScriptHookSheet(registry: registry, draft: draft, currentTab: currentTab) { sheet = nil }
         }
         .windowCard(item: $providerReview, card: { review in
-            .confirm(title: localized("Allow this hook’s provider destinations?"), message: review.description, action: localized("Allow"), symbol: "network")
+            .confirm(title: localized("Allow This Automation\u{2019}s Provider Destinations?"), message: review.description, action: localized("Allow"), symbol: "network")
         }) { review, answer in
             if answer?.isAction == true { registry.approveProviders(review.providers, for: review.hook) }
         }
         .windowCard(item: $deleting, card: { hook in
-            .confirm(title: localized("Delete \u{201C}\(hook.name)\u{201D}?"), message: localized("Arch deletes the hook and its script."),
+            .confirm(title: localized("Delete \u{201C}\(hook.name)\u{201D}?"), message: localized("Arch deletes the automation and its script."),
                      action: localized("Delete"), isDestructive: true, symbol: "trash")
         }) { hook, answer in
             if answer?.isAction == true { registry.remove(hook.id) }
         }
         .windowCard(item: $deletingSession, card: { _ in
-            .confirm(title: localized("Delete this run\u{2019}s session?"), message: localized("Arch deletes the agent\u{2019}s transcript of this run. The run stays in the hook\u{2019}s last runs."),
+            .confirm(title: localized("Delete This Run\u{2019}s Session?"), message: localized("Arch deletes the agent\u{2019}s transcript of this run. The run stays in the automation\u{2019}s recent runs."),
                      action: localized("Delete Session"), isDestructive: true, symbol: "trash")
         }) { run, answer in
             guard answer?.isAction == true else { return }
@@ -102,17 +105,22 @@ struct AgentHooksPage: View {
         .windowCard(item: $message, card: { message in
             .notice(title: message, message: nil)
         }) { _, _ in }
-        AdvancedSection {
+        SettingsGroup(localized("Script and Private-Window Access"), footer: localized("A shell script runs outside Arch\u{2019}s sandbox with your rights, only while shell scripts are allowed and its file is trusted. When Touch ID confirmation is on, trusting a shell script and adding a program\u{2019}s automation use Touch ID or your login password.")) {
             Toggle(localized("Allow Shell Scripts"), isOn: Binding(get: { registry.allowsShellScripts }, set: { registry.setAllowsShellScripts($0) }))
                 .disabled(!registry.isReady)
+                .settingsAnchor("automation.shellScripts")
             // The private windows' events reach the user's hooks only while this is on; their runs' records stay in memory.
-            Toggle(localized("Allow in Private Windows"), isOn: Binding(get: { registry.allowsPrivateWindows }, set: { registry.setAllowsPrivateWindows($0) }))
+            Toggle(isOn: Binding(get: { registry.allowsPrivateWindows }, set: { registry.setAllowsPrivateWindows($0) })) {
+                Text(localized("Allow Automations in Private Windows"))
+                Text(localized("Automations also run in private sessions covered by their filters. They reach only that session, and their activity stays in memory."))
+            }
+            .disabled(!registry.isReady)
+            .settingsAnchor("automation.privateWindows")
+            Toggle(localized("Confirm Script Trust with Touch ID"), isOn: Binding(get: { registry.confirmsWithTouchID }, set: { registry.setConfirmsWithTouchID($0) }))
                 .disabled(!registry.isReady)
-                .help(localized("Hooks also run in private sessions covered by their filters. They reach only that session, and their activity stays in memory."))
-            Toggle(localized("Confirm with Touch ID"), isOn: Binding(get: { registry.confirmsWithTouchID }, set: { registry.setConfirmsWithTouchID($0) }))
-                .disabled(!registry.isReady)
-            formFootnote(localized("A shell script runs outside Arch\u{2019}s sandbox with your rights, only while Allow Shell Scripts is on and after you trust its file. With Confirm with Touch ID on, trusting a shell script and adding a program\u{2019}s hook ask for Touch ID or your login password."))
-            AgentAdvancedHeading(localized("Activity"))
+                .settingsAnchor("automation.touchID")
+        }
+        SettingsGroup(localized("Automation Records"), footer: localized("Arch keeps \(HookRunLog.keptDays) days of automation runs. Run records contain no titles, page text, prompts, or replies. An automation set to keep nothing logs no run. Kept agent transcripts remain in memory until deleted, activity is cleared, or Arch quits. API-key requests may also appear in AI \u{203A} Usage and Limits \u{203A} Recent Requests until Arch quits.")) {
             HStack {
                 Spacer()
                 Button(localized("Clear Activity")) {
@@ -121,13 +129,13 @@ struct AgentHooksPage: View {
                 }
                 .disabled(registry.lastRuns.isEmpty && registry.log.entries.isEmpty)
             }
-            formFootnote(localized("Arch keeps \(HookRunLog.keptDays) days of hook runs, without titles, page text, prompts, or replies. A hook that keeps nothing logs no run. A hook that keeps the session keeps its agent's transcript in memory until you choose Delete Session or Clear Activity, or quit Arch. With a model on an API key, AI \u{25B8} Usage\u{2026} \u{25B8} Recent Requests also keeps what each request sent until Arch quits."))
+            .settingsAnchor("automation.clearActivity")
         }
     }
 
-    /// The page's one way to add a hook: the Tidy Tab Names preset and a new agent hook while a connected model supports agent runs, and a new script hook.
+    /// The page's one way to add an automation: the Tidy Tab Names preset and a new agent automation while a connected model supports agent runs, and a new script automation.
     private var newHookMenu: some View {
-        Menu(localized("New Hook\u{2026}")) {
+        Menu(localized("New Automation")) {
             if aiSettings.providers.contains(where: { provider in provider.models.contains { provider.capabilities(of: $0).contains(.agent) } }) {
                 Button(localized("Tidy Tab Names")) {
                     let hook = HookPresets.tidyTabNames
@@ -135,32 +143,28 @@ struct AgentHooksPage: View {
                                             places: registry.places, reviewing: false, isNew: true)
                 }
                 Divider()
-                Button(localized("New Agent Hook…")) { sheet = ScriptHookDraft(new: registry.places, guided: true) }
+                Button(localized("New Agent Automation\u{2026}")) { sheet = ScriptHookDraft(new: registry.places, guided: true) }
             }
-            Button(localized("New Script Hook…")) { sheet = ScriptHookDraft(new: registry.places) }
+            Button(localized("New Script Automation\u{2026}")) { sheet = ScriptHookDraft(new: registry.places) }
         }
         .fixedSize()
         .disabled(!registry.isReady)
     }
 
     private func row(for hook: Hook) -> some View {
-        DisclosureGroup(isExpanded: Binding(get: { opened.contains(hook.id) }, set: { isOpen in
-            if isOpen { opened.insert(hook.id) } else { opened.remove(hook.id) }
-        })) {
-            lastRuns(of: hook)
-        } label: {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
-                Toggle(hook.name, isOn: Binding(get: { hook.state == .active }, set: { isOn in
+                Toggle(localized("Enabled"), isOn: Binding(get: { hook.state == .active }, set: { isOn in
                     if isOn { registry.resume(hook.id) } else { registry.pause(hook.id) }
                 }))
                 .labelsHidden()
-                .accessibilityLabel(hook.name)
+                .accessibilityLabel(localized("\(hook.name) Enabled"))
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(hook.name).fontWeight(.medium).lineLimit(1).truncationMode(.tail)
                     ForEach(HookSummary.lines(for: hook, places: registry.places, lastRun: registry.lastRuns[hook.id]?.last), id: \.self) { line in
-                        Text(line).font(.caption).foregroundStyle(.secondary)
+                        Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if hook.state == .active {
                         TabNamesWarning(settings: aiSettings, renames: hook.grant.permissions.contains(.tabsRename) || hook.grant.agent?.tools.contains("rename_tab") == true,
@@ -171,7 +175,7 @@ struct AgentHooksPage: View {
                     } else if registry.lastRuns[hook.id]?.last?.code == "unknownProvider" {
                         // The hook stays on; its runs wait for the review of the provider they would reach.
                         HStack {
-                            Text(HookSummary.sentence(for: .unknownProvider)).font(.caption).foregroundStyle(.orange)
+                            Text(HookSummary.sentence(for: .unknownProvider)).font(.callout).foregroundStyle(.orange)
                             reviewProvidersButton(for: hook)
                         }
                     }
@@ -179,12 +183,18 @@ struct AgentHooksPage: View {
                 Spacer()
                 menu(for: hook)
             }
+            DisclosureGroup(localized("Recent Runs"), isExpanded: Binding(get: { opened.contains(hook.id) }, set: { isOpen in
+                if isOpen { opened.insert(hook.id) } else { opened.remove(hook.id) }
+            })) {
+                lastRuns(of: hook)
+            }
+            .accessibilityLabel(localized("Recent Runs of \(hook.name)"))
         }
     }
 
     private func pauseRow(for hook: Hook, reason: HookPauseReason) -> some View {
         HStack {
-            Text(reason == .scriptChanged && hook.script.isShell ? localized("Its script or its interpreter changed.") : HookSummary.sentence(for: reason)).font(.caption).foregroundStyle(.orange)
+            Text(reason == .scriptChanged && hook.script.isShell ? localized("Its script or its interpreter changed.") : HookSummary.sentence(for: reason)).font(.callout).foregroundStyle(.orange)
             switch reason {
             case .scriptChanged:
                 Button(localized("Review")) { edit(hook, reviewing: true) }
@@ -226,8 +236,8 @@ struct AgentHooksPage: View {
             ArchMenuIcon(symbol: "ellipsis.circle", size: .small)
         }
         .archMenu(size: .small)
-        .accessibilityLabel(localized("Hook Actions"))
-        .help(localized("Hook Actions"))
+        .accessibilityLabel(localized("Actions for \(hook.name)"))
+        .help(localized("Actions for \(hook.name)"))
     }
 
     @ViewBuilder
@@ -238,9 +248,9 @@ struct AgentHooksPage: View {
         }
         ForEach(Array(runs)) { run in
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(AppLocale.string(from: run.date, date: .omitted, time: .standard)) · \(HookSummary.description(of: run))")
+                Text("\(AppLocale.string(from: run.date, date: .abbreviated, time: .standard)) · \(HookSummary.description(of: run))")
                 if let message = run.message {
-                    Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 // A shell script's standard error, kept in memory only, in the type and scroll view of Show Session.
                 if let output = run.errorOutput {
@@ -257,7 +267,7 @@ struct AgentHooksPage: View {
         }
     }
 
-    /// Show Session and Delete Session… for a run with kept agent runs, and their transcript while shown, in the type and scroll view of Activity's Show Content.
+    /// Show Session and Delete Session… for a run with kept agent runs, and their transcript while shown.
     @ViewBuilder
     private func keptSession(of run: HookRunSummary) -> some View {
         let kept = HookSummary.keptRuns(of: run.id, in: runner.keptRuns)
@@ -280,7 +290,7 @@ struct AgentHooksPage: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 160)
+                .frame(maxHeight: 240)
             }
         }
     }
@@ -338,7 +348,7 @@ struct TabNamesWarning: View {
     }
 }
 
-/// What Edit…, Review, and Duplicate make of a hook and its script file. A file changed outside Arch opens only for review, with its notice, and no copy takes it, so bytes that another program wrote run only once the user has read and saved them (hook decision 8).
+/// What Edit…, Review, and Duplicate make of an automation and its script file. A file changed outside Arch opens only for review, with its notice, and no copy takes it, so bytes that another program wrote run only once the user has read and saved them (hook decision 8).
 enum HookScriptActions {
     /// Why a hook's script cannot open for editing or copying, as a sentence for the page.
     struct Refusal: LocalizedError {
@@ -365,7 +375,7 @@ enum HookScriptActions {
 
 // MARK: - Texts
 
-/// The sentences Settings ▸ AI ▸ Hooks shows for hooks, their places, their runs, and the notices about `hooks.json`.
+/// The sentences Settings ▸ Automation shows for automations, their places, their runs, and the notices about `hooks.json`.
 @MainActor
 enum HookSummary {
     /// The row's lines under the name: the situation, the scope, and the sites; a shell hook's file; an agent hook's model and record; the last run; and the program that added the hook.
@@ -462,7 +472,7 @@ enum HookSummary {
         case .cancelled: return prefix + localized("Stopped")
         case .skipped:
             switch run.reason {
-            case .loop?: return localized("Skipped: its own change or a chain of hooks")
+            case .loop?: return localized("Skipped: its own change or a chain of automations")
             case .rateLimit?: return localized("Skipped: too many runs in a minute")
             case .dailyLimit?: return localized("Skipped: today's runs are used up")
             case .budget?: return localized("Skipped: an AI limit was reached")
@@ -536,8 +546,8 @@ enum HookSummary {
         }
     }
 
-    /// What the provider review says first: the settings came from outside Settings ▸ AI ▸ Providers.
-    static var reviewIntro: String { localized("Arch did not see these provider settings set up in Settings ▸ AI ▸ Providers, so another program may have changed them. The hook sends nothing until you allow them. Allow only settings you recognize.") }
+    /// What the provider review says first: the settings came from outside Settings ▸ AI ▸ Connections.
+    static var reviewIntro: String { localized("Arch did not see these provider settings set up in AI \u{203A} Connections, so another program may have changed them. The automation sends no request until you allow them. Allow only settings you recognize.") }
 
     /// A provider as its review shows it, from its settings now: an HTTP provider's base address, or a command-line tool's executable, arguments, and environment, which can send its requests elsewhere, with the values of variables whose names suggest a secret hidden. The digest that `hooks.json` records changes with any of them, so it would show nothing to compare.
     static func review(of provider: AIProviderConfiguration) -> String {
@@ -559,12 +569,12 @@ enum HookSummary {
         case .user: return localized("Paused.")
         case .failures: return localized("Paused after failed runs in a row.")
         case .providerErrors: return localized("Paused after repeated errors from its model's provider.")
-        case .ranTooOften: return localized("This hook ran too often, so Arch paused it.")
+        case .ranTooOften: return localized("This automation ran too often, so Arch paused it.")
         case .stopAllAgents: return localized("Paused by Stop All Agents.")
         case .placeDeleted: return localized("Paused: the Personas and spaces it ran in were deleted.")
         case .scriptChanged: return localized("Its script changed outside Arch.")
         case .shellScriptsOff: return localized("Shell scripts are off.")
-        case .needsNewerArch: return localized("This hook needs a newer version of Arch.")
+        case .needsNewerArch: return localized("This automation needs a newer version of Arch.")
         case .grantEnded: return localized("The program's access ended.")
         case .unknownProvider: return localized("Its run would reach a provider that was not set up in Arch.")
         }
@@ -572,10 +582,10 @@ enum HookSummary {
 
     static func sentence(for notice: HookStoreNotice) -> String {
         switch notice {
-        case .setAside: return localized("hooks.json could not be opened, so Arch renamed it hooks.json.unreadable and started with no hooks.")
-        case .keyUnavailable(let reason): return localized("The Keychain did not give the key of hooks.json, so no hook runs: \(reason)")
-        case .newerVersion(let version): return localized("hooks.json is from a newer version of Arch, version \(version). Arch lists the hooks it cannot read without running them.")
-        case .notSaved(let reason): return localized("Arch could not save the last change to the hooks: \(reason)")
+        case .setAside: return localized("hooks.json could not be opened, so Arch renamed it hooks.json.unreadable and started with no automations.")
+        case .keyUnavailable(let reason): return localized("The Keychain did not give the key of hooks.json, so no automation runs: \(reason)")
+        case .newerVersion(let version): return localized("hooks.json is from a newer version of Arch, version \(version). Arch lists the automations it cannot read without running them.")
+        case .notSaved(let reason): return localized("Arch could not save the last change to the automations: \(reason)")
         }
     }
 }

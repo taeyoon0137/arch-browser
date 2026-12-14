@@ -236,16 +236,16 @@ public final class HookRegistry: ObservableObject {
 
     /// In run order.
     @Published public private(set) var hooks: [Hook] = []
-    /// Settings ▸ AI ▸ Hooks ▸ Run Hooks. While it is off, no event reaches a hook; turning it off stops running runs without changing the hooks' states.
+    /// Settings ▸ Automation ▸ Run Hooks. While it is off, no event reaches a hook; turning it off stops running runs without changing the hooks' states.
     @Published public var runsHooks = true {
         didSet { runsHooksDidChange(from: oldValue) }
     }
-    /// Settings ▸ AI ▸ Hooks ▸ Allow Shell Scripts, off by default, which `setAllowsShellScripts(_:)` changes.
+    /// Settings ▸ Automation ▸ Allow Shell Scripts, off by default, which `setAllowsShellScripts(_:)` changes.
     @Published public private(set) var allowsShellScripts = false
-    /// Settings ▸ AI ▸ Hooks ▸ Allow in Private Windows, off by default, which `setAllowsPrivateWindows(_:)` changes: whether the events of the tabs in private windows that the user opened reach the user's hooks (`attachPrivateWindows(_:)`). Outside programs' hooks never get them, and their runs' records stay in memory.
+    /// Settings ▸ Automation ▸ Allow in Private Windows, off by default, which `setAllowsPrivateWindows(_:)` changes: whether the events of the tabs in private windows that the user opened reach the user's hooks (`attachPrivateWindows(_:)`). Outside programs' hooks never get them, and their runs' records stay in memory.
     @Published public private(set) var allowsPrivateWindows = false
     private var endedPrivateSessions: Set<UUID> = []
-    /// Settings ▸ AI ▸ Hooks ▸ Confirm with Touch ID, off by default, which `setConfirmsWithTouchID(_:)` changes: while it is on, a program's hook and a shell script the user trusts are added only after Touch ID or the login password.
+    /// Settings ▸ Automation ▸ Confirm with Touch ID, off by default, which `setConfirmsWithTouchID(_:)` changes: while it is on, a program's hook and a shell script the user trusts are added only after Touch ID or the login password.
     @Published public private(set) var confirmsWithTouchID = false
     /// The last runs of each hook, newest last, in memory (`docs/hooks.md`, Run log).
     @Published public private(set) var lastRuns: [UUID: [HookRunSummary]] = [:]
@@ -747,7 +747,7 @@ public final class HookRegistry: ObservableObject {
         if recordProviders(providers), store.hasFile { persist() }
     }
 
-    /// Records each provider whose destination differs from the one last seen: `ai.json` is read only at launch, so such a change is one the user made in Settings ▸ AI ▸ Providers.
+    /// Records each provider whose destination differs from the one last seen: `ai.json` is read only at launch, so such a change is one the user made in Settings ▸ AI ▸ Connections.
     private func recordProviders(_ providers: [AIProviderConfiguration]) -> Bool {
         var changed = false
         for provider in providers.map(HookKnownProvider.init) where seenProviders[provider.id] != provider.destination {

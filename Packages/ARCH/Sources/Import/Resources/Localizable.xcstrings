@@ -990,6 +990,26 @@
           }
         }
       }
+    },
+    "Extensions are not imported into the Agents Persona. Install them from its list in Settings ▸ Extensions." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents Persona에는 확장 프로그램을 가져오지 않습니다. 설정 ▸ 확장 프로그램의 Agents Persona 목록에서 설치하세요."
+          }
+        }
+      }
+    },
+    "Each extension opens its review in Settings ▸ Extensions." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램마다 설정 ▸ 확장 프로그램에서 검토가 열립니다."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

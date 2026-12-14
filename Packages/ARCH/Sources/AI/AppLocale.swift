@@ -1,7 +1,7 @@
 // The locale that dates, lists, sizes, and amounts inside Arch's text use, so that they are in the language of the sentence around them (`docs/localization.md`).
 import Foundation
 
-/// Arch's language with the system's region. `Locale.current`, which formatters and SwiftUI's `Text(_:style:)` use by default, follows the system's language, which can differ from Arch's own language chosen in Settings ▸ General ▸ Language; an English sentence would then show "2026년 12월 6일" or "WebKit 및 Chromium".
+/// Arch's language with the system's region. `Locale.current`, which formatters and SwiftUI's `Text(_:style:)` use by default, follows the system's language, which can differ from Arch's own language chosen in Settings ▸ General ▸ Browser and Language; an English sentence would then show "2026년 12월 6일" or "WebKit 및 Chromium".
 public enum AppLocale {
     /// The language Arch shows its text in: the first of the string catalogs' languages that the app's language list (`AppleLanguages`) prefers, as each module's `localized(_:)` finds it.
     public static var language: String {

@@ -1,47 +1,48 @@
-// Settings ▸ AI ▸ Providers lists connected providers and offers the Claude Code and Codex presets first, with an HTTP API or a command-line tool under Other Provider….
-// Its sheet adds or edits an HTTP provider's name, address, key, and models, with its format, headers, and limits under Advanced.
-// This file also holds parts shared with the command-line tool editor.
+// Settings ▸ AI ▸ Connections lists the saved connections, each with Edit…, then the ways to add one: Claude Code or Codex on a subscription, an API key, or a custom command-line tool.
+// Its API-key sheet walks through the service, the key, and the models; Back and Continue only change the step, and the draft lives across them.
+// This file also holds parts shared with the command-line tool sheets: the model editor, name and value rows, request limits, and the sheet's footer.
 import AI
+import AppKit
 import Controls
 import LocalAuthentication
 import Browsing
 import SwiftUI
 
-/// Settings ▸ AI ▸ Providers: the intro, the connected providers, each with Edit…, then the subscription presets and the Other Provider… menu. Without a provider, the presets follow the intro directly.
-struct AIProvidersPage: View {
-    @ObservedObject var service: AIService
-    @ObservedObject var settings: AISettingsStore
+/// Settings ▸ AI ▸ Connections: the saved connections, then the rows that add one.
+struct AIConnectionsPage: View {
+    @ObservedObject private var service = AIService.shared
+    @ObservedObject private var settings = AIService.shared.settings
     @State private var editing: AIProviderSheet?
 
     var body: some View {
-        Group {
-            if settings.providers.isEmpty {
-                Section {
-                    addRows
-                } header: {
-                    intro
-                } footer: {
-                    formFootnote(localized("Keys stay in your Keychain."))
-                }
-            } else {
-                Section {
+        AISettingsPage(title: localized("Connections")) {
+            AIUnreadableNotice(settings: settings)
+            if !settings.providers.isEmpty {
+                SettingsGroup(localized("Saved Connections"), footer: localized("This shows what is saved, not whether the connection works now.")) {
+                    // Every saved entry shows, also one that cannot be used yet or has no models.
                     ForEach(settings.providers) { provider in
                         LabeledContent {
                             Button(localized("Edit\u{2026}")) { editing = AIProviderSheet(provider) }
+                                .accessibilityLabel(localized("Edit \(provider.name)"))
                         } label: {
                             Text(provider.name)
                             Text(Self.detail(of: provider))
                         }
+                        .settingsAnchor("ai.connections.saved.\(provider.id.rawValue)")
                     }
-                } header: {
-                    intro
                 }
-                Section {
-                    addRows
-                } header: {
-                    Text("Add a Provider", bundle: .module)
-                } footer: {
-                    formFootnote(localized("Keys stay in your Keychain."))
+            }
+            SettingsGroup(localized("Add a Connection"), footer: localized("API keys stay in your Keychain.")) {
+                addRow(localized("Connect Claude Code\u{2026}"), detail: localized("Use your Claude subscription."), anchor: "ai.connections.claudeCode") { addPreset(.claudeCode) }
+                addRow(localized("Connect Codex\u{2026}"), detail: localized("Use your ChatGPT subscription."), anchor: "ai.connections.codex") { addPreset(.codex) }
+                addRow(localized("Connect with an API Key\u{2026}"), detail: localized("Connect a compatible service or a server on this Mac."), anchor: "ai.connections.apiKey") {
+                    editing = .http(AIProviderDraft())
+                }
+                addRow(localized("Add a Custom Command-Line Tool\u{2026}"), detail: localized("Configure another installed tool."), anchor: "ai.connections.custom") {
+                    editing = .commandLine(AICommandLineDraft())
+                }
+                if let openTerminal = PreferencesWindowController.openTerminal {
+                    addRow(localized("Open Terminal"), detail: localized("Install a command-line tool and sign in to it."), anchor: "ai.connections.terminal", action: openTerminal)
                 }
             }
         }
@@ -53,60 +54,49 @@ struct AIProvidersPage: View {
         }
     }
 
-    private var intro: some View {
-        SettingsIntro(symbol: "sparkles", title: localized("Connect a model"), message: localized("Use a subscription you already have, or an API key."))
-    }
-
-    /// The subscription presets as rows of their own, then Open Terminal and the menu for an HTTP API or another command-line tool. Nothing is sent until a feature makes a request.
-    @ViewBuilder private var addRows: some View {
-        presetRow(.claudeCode, detail: localized("Use your Claude subscription"))
-        presetRow(.codex, detail: localized("Use your ChatGPT subscription"))
-        HStack {
-            if let openTerminal = PreferencesWindowController.openTerminal {
-                Button(localized("Open Terminal"), action: openTerminal)
-                    .help(localized("Install a command-line tool and sign in to it"))
+    private func addRow(_ title: String, detail: String, anchor: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
             }
-            Spacer()
-            Menu(localized("Other Provider\u{2026}")) {
-                Button(localized("HTTP API\u{2026}")) { editing = .http(AIProviderDraft()) }
-                Button(localized("Command-Line Tool\u{2026}")) { editing = .commandLine(AICommandLineDraft()) }
-            }
-            .fixedSize()
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(detail)
+        .settingsAnchor(anchor)
     }
 
-    private func presetRow(_ kind: AIAgentKind, detail: String) -> some View {
-        LabeledContent {
-            Button(localized("Connect\u{2026}")) { addPreset(kind) }
-                .buttonStyle(.arch(.prominent, size: .small))
-        } label: {
-            Text(kind.title)
-            Text(detail)
-        }
-    }
-
-    /// A preset finds its tool in the login shell's PATH before the editor opens; the editor then reads its version and sign-in.
+    /// A preset finds its tool in the login shell's PATH before the sheet opens; the sheet then reads its version and sign-in.
     private func addPreset(_ kind: AIAgentKind) {
         Task { editing = .commandLine(await AICommandLineDraft.preset(kind)) }
     }
 
-    /// What the provider's row says under its name: how it connects, in plain words, and how many models it has. The sign-in itself is read only in the editor, by the tool's status command.
-    private static func detail(of provider: AIProviderConfiguration) -> String {
-        let models = provider.models.count == 1 ? localized("1 model") : localized("\(provider.models.count) models")
+    /// What the connection's row says under its name: what is saved, not whether it works, so the list runs no check.
+    static func detail(of provider: AIProviderConfiguration) -> String {
+        let models = modelCount(provider.models.count)
         switch provider.kind {
         case .http(let http):
-            let key = http.hasKey ? localized("API key saved") : (http.baseURL.host ?? http.baseURL.absoluteString)
+            let key = http.hasKey ? localized("API Key Saved") : (http.baseURL.host ?? http.baseURL.absoluteString)
             return [key, models].joined(separator: " \u{00B7} ")
         case .commandLine(let tool) where tool.agent != nil:
-            return [localized("Uses your subscription"), models].joined(separator: " \u{00B7} ")
+            return [localized("Subscription"), models].joined(separator: " \u{00B7} ")
         case .commandLine(let tool):
-            let data = tool.runsWithoutTools ? localized("may get page data") : localized("text only")
-            return [localized("Command-line tool"), data, models].joined(separator: " \u{00B7} ")
+            let data = tool.runsWithoutTools ? localized("May Receive Page Data") : localized("Text Only")
+            return [localized("Command-Line Tool"), data, models].joined(separator: " \u{00B7} ")
         }
+    }
+
+    static func modelCount(_ count: Int) -> String {
+        count == 1 ? localized("1 Model") : localized("\(count) Models")
     }
 }
 
-/// The provider being added or edited, in the editor for its kind.
+/// The connection being added or edited, in the sheet for its kind.
 private enum AIProviderSheet: Identifiable {
     case http(AIProviderDraft)
     case commandLine(AICommandLineDraft)
@@ -174,7 +164,7 @@ struct AIProviderDraft: Identifiable {
         limits = provider.limits
     }
 
-    /// The typed key without the spaces and line breaks a copy can carry. Refresh sends it and Save stores it, so both use the same key.
+    /// The typed key without the spaces and line breaks a copy can carry. Refresh Models sends it and saving stores it, so both use the same key.
     var enteredKey: String {
         newKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -192,71 +182,77 @@ struct AIProviderDraft: Identifiable {
     }
 }
 
-/// The sheet that adds or edits a provider. Replacing or removing a saved key asks for Touch ID or the login password first.
+/// The API-key sheet: Service, API Key, then Models and Save. Replacing or removing a saved key, or sending it to a new address, asks for Touch ID or the login password first.
 private struct AIProviderEditor: View {
     @State var draft: AIProviderDraft
     let service: AIService
     @ObservedObject var settings: AISettingsStore
     @Environment(\.dismiss) private var dismiss
+    @State private var step = 0
     @State private var isReplacingKey = false
     @State private var isRefreshing = false
-    /// What the last Refresh added, or why it failed, under the model list.
+    /// What the last Refresh Models added, or why it failed, under the model list.
     @State private var refreshResult: String?
     @State private var refreshFailed = false
     /// Why the last save or removal failed, over the buttons.
     @State private var message: String?
 
+    private static let steps = [localized("Service"), localized("API Key"), localized("Models and Save")]
+
     var body: some View {
-        VStack(spacing: 0) {
-            Text(draft.isNew ? localized("Add HTTP API Provider") : localized("Edit HTTP API Provider"))
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding([.horizontal, .top], 20)
-            Form {
-                Section {
-                    TextField(localized("Name"), text: $draft.name)
-                    TextField(localized("Address"), text: $draft.baseURL, prompt: Text(verbatim: "https://api.example.com/v1"))
-                    if !draft.baseURL.isEmpty, draft.validBaseURL == nil {
-                        Text("Use an https address, or http for a server on this Mac.", bundle: .module).font(.callout).foregroundStyle(.red)
-                    }
-                    // How requests are built shows in the picker's help tag rather than under the section.
-                    Picker(localized("Compatible with"), selection: $draft.format) {
-                        ForEach(AIWireFormat.allCases, id: \.self) { Text($0.title) }
-                    }
-                    .help(draft.format == .chatCompletions
-                          ? localized("Requests go to the address followed by /chat/completions, with the key as a bearer token.")
-                          : localized("Requests go to the address followed by /messages, with the key in an x-api-key header. Add the version header the server requires under Advanced."))
-                    if draft.format != .chatCompletions {
-                        Text("Add the version header your server needs under Advanced.", bundle: .module)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                keySection
-                modelsSection
-                AdvancedSection {
-                    headersRows
-                    AIProviderLimitsRows(limits: $draft.limits)
-                }
+        AIConnectionSheet(title: draft.isNew ? localized("Connect with an API Key") : localized("Edit \(draft.name.trimmingCharacters(in: .whitespaces))"),
+                          steps: Self.steps, step: $step) {
+            switch step {
+            case 0: serviceStep
+            case 1: keyStep
+            default: modelsStep
             }
-            .formStyle(.grouped)
-            Divider()
-            AIProviderEditorButtons(name: draft.name, isNew: draft.isNew,
+        } footer: {
+            AIConnectionSheetFooter(name: draft.name, isNew: draft.isNew, step: $step, stepCount: Self.steps.count,
                                     canSave: draft.configuration != nil && !draft.name.trimmingCharacters(in: .whitespaces).isEmpty,
                                     failure: message,
-                                    removalNote: localized("Its key leaves the Keychain, and features that used its models fall back to their other models."),
+                                    removalNote: localized("Its key is removed from the Keychain. Features that used its models use their remaining models."),
                                     remove: remove, save: save)
         }
-        .frame(width: 480, height: 500)
+    }
+
+    // MARK: Service
+
+    @ViewBuilder private var serviceStep: some View {
+        Section {
+            TextField(localized("Name"), text: $draft.name)
+            TextField(localized("Address"), text: $draft.baseURL, prompt: Text(verbatim: "https://api.example.com/v1"))
+            if !draft.baseURL.isEmpty, draft.validBaseURL == nil {
+                Text("Use an https address, or http for a server on this Mac.", bundle: .module).font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Picker(localized("API Format"), selection: $draft.format) {
+                ForEach(AIWireFormat.allCases, id: \.self) { Text($0.title) }
+            }
+            Text(draft.format == .chatCompletions
+                 ? localized("Requests go to this address followed by /chat/completions. The key is sent as a bearer token.")
+                 : localized("Requests go to this address followed by /messages. The key is sent in an x-api-key header."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if draft.format == .messages {
+                Text("Add the version header your server requires in Request Headers.", bundle: .module)
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        Section {
+            AIFold(title: localized("Request Headers")) {
+                AINameValueRows(rows: $draft.headers, addTitle: localized("Add Header"), removeTitle: localized("Remove Header"))
+                formFootnote(localized("Headers are saved outside the Keychain. Put API keys in API Key and do not put secrets here."))
+            }
+        }
     }
 
     // MARK: Key
 
-    @ViewBuilder private var keySection: some View {
+    @ViewBuilder private var keyStep: some View {
         Section {
             if draft.hasKey && !isReplacingKey {
                 LabeledContent(localized("Key")) {
-                    Text(draft.removesKey ? localized("Removed when you save") : localized("Saved in the Keychain")).foregroundStyle(.secondary)
+                    Text(draft.removesKey ? localized("Removed When You Save") : localized("Saved in the Keychain")).foregroundStyle(.secondary)
                 }
                 HStack {
                     Spacer()
@@ -264,47 +260,44 @@ private struct AIProviderEditor: View {
                         Button(localized("Keep Key")) { draft.removesKey = false }
                     } else {
                         Button(localized("Replace\u{2026}")) { isReplacingKey = true }
-                        Button(localized("Remove")) { draft.removesKey = true }
+                        Button(localized("Remove Key")) { draft.removesKey = true }
                     }
                 }
             } else {
                 SecureField(localized("Key"), text: $draft.newKey, prompt: Text(draft.hasKey ? localized("New API key") : localized("API key")))
-                    .help(localized("The key is entered once and never shown again."))
             }
         } header: {
             Text("API Key", bundle: .module)
         } footer: {
-            formFootnote(localized("A server on this Mac may need no key."))
+            formFootnote(localized("The key is entered once and never shown again. A server on this Mac may need no key."))
         }
-    }
-
-    // MARK: Headers
-
-    /// Under Advanced, a heading, the rows, and a line on where headers are kept.
-    @ViewBuilder private var headersRows: some View {
-        AISettingsHeading(title: localized("Headers"), note: localized("Headers aren\u{2019}t kept in the Keychain, so put no secrets here; the key goes under API Key."))
-        AINameValueRows(rows: $draft.headers, addTitle: localized("Add Header"), removeTitle: localized("Remove Header"))
     }
 
     // MARK: Models
 
-    @ViewBuilder private var modelsSection: some View {
+    @ViewBuilder private var modelsStep: some View {
         Section {
-            AIModelList(models: $draft.models, defaultCapabilities: draft.format.capabilities) {
-                Button(localized("Refresh")) { Task { await refreshModels() } }
+            AIModelList(models: $draft.models, defaultCapabilities: draft.format.capabilities, offersDefaultModel: false)
+            HStack {
+                Spacer()
+                Button(localized("Refresh Models")) { Task { await refreshModels() } }
                     .disabled(isRefreshing || draft.configuration == nil)
-                    .help(localized("Add the models the provider lists. This is the only request Settings sends on its own."))
             }
-            // The button keeps its width while it runs, so the field beside it stays still.
+            // The button keeps its width while it runs, so the row stays still.
             if isRefreshing {
                 AIProgressRow(text: localized("Asking the provider for its models\u{2026}"))
             } else if let refreshResult {
-                Text(refreshResult).font(.callout).foregroundStyle(refreshFailed ? .red : .secondary)
+                Text(refreshResult).font(.callout).foregroundStyle(refreshFailed ? .red : .secondary).textSelection(.enabled)
             }
         } header: {
             Text("Models", bundle: .module)
         } footer: {
-            formFootnote(localized("Refresh asks the provider which models it offers."))
+            formFootnote(localized("Refresh Models asks the provider which models it offers and adds the new ones. It removes none."))
+        }
+        Section {
+            AIFold(title: localized("Request Limits")) {
+                AIProviderLimitsRows(limits: $draft.limits)
+            }
         }
     }
 
@@ -342,7 +335,7 @@ private struct AIProviderEditor: View {
         } else if draft.hasKey, let saved = settings.providers.first(where: { $0.id == configuration.id }), !saved.keepsItsKey(in: configuration) {
             // The saved key would go to the new base URL from now on, which asks as much as replacing the key does.
             guard await Self.authorize(localized("send the API key for \(configuration.name) to a new base URL")) else {
-                message = localized("The provider was not changed.")
+                message = localized("The connection was not changed.")
                 return
             }
         }
@@ -361,7 +354,7 @@ private struct AIProviderEditor: View {
 
     private func remove() async {
         if draft.hasKey, !(await Self.authorize(localized("remove the API key for \(draft.name.trimmingCharacters(in: .whitespaces))"))) {
-            message = localized("The provider was not removed.")
+            message = localized("The connection was not removed.")
             return
         }
         do {
@@ -378,14 +371,83 @@ private struct AIProviderEditor: View {
     }
 }
 
-// MARK: - Shared editor parts
+// MARK: - Shared sheet parts
 
-/// A provider's models, each with its input limit, price, and capability overrides, and a field that adds one by name. `accessory` follows the Add button.
-struct AIModelList<Accessory: View>: View {
+/// A connection sheet: its title and, for a sheet in steps, where it is, fixed above a scrolling form, with the footer fixed below. Ordinary editors are 640 points wide and as tall as their content allows.
+struct AIConnectionSheet<Content: View, Footer: View>: View {
+    let title: String
+    /// The steps' names; empty for a sheet of one page.
+    var steps: [String] = []
+    var step: Binding<Int>?
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                if let step, !steps.isEmpty {
+                    HStack(spacing: 16) {
+                        ForEach(steps.indices, id: \.self) { index in
+                            Text(localized("\(index + 1). \(steps[index])"))
+                                .font(.callout)
+                                .fontWeight(index == step.wrappedValue ? .semibold : .regular)
+                                .foregroundStyle(index == step.wrappedValue ? .primary : .secondary)
+                                .accessibilityAddTraits(index == step.wrappedValue ? .isSelected : [])
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(localized("Step \(step.wrappedValue + 1) of \(steps.count): \(steps[step.wrappedValue])"))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding([.horizontal, .top], 20)
+            .padding(.bottom, 4)
+            Form {
+                content()
+            }
+            .formStyle(.grouped)
+            Divider()
+            footer()
+        }
+        .frame(width: 640)
+        .frame(minHeight: 280, idealHeight: 560, maxHeight: Self.maximumHeight)
+    }
+
+    /// The usable height of the screen that shows Settings, less room above and below the sheet.
+    private static var maximumHeight: CGFloat {
+        ((NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800) - 48
+    }
+}
+
+/// A fold whose title names what it holds, such as Request Limits. It starts folded unless `isInitiallyOpen`.
+struct AIFold<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @State private var isOpen: Bool
+
+    init(title: String, isInitiallyOpen: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+        _isOpen = State(initialValue: isInitiallyOpen)
+    }
+
+    var body: some View {
+        DisclosureGroup(title, isExpanded: $isOpen) {
+            content()
+        }
+    }
+}
+
+/// A connection's models, each with its limits, prices, and capability overrides, a field that adds one by name, and for a command-line tool, Add Default Model while its default model is missing.
+struct AIModelList: View {
     @Binding var models: [AIModelConfiguration]
     /// The capabilities of the provider's kind, which a model has unless it overrides them.
     let defaultCapabilities: Set<AIModelCapability>
-    @ViewBuilder let accessory: () -> Accessory
+    /// Whether the connection can use the tool's own default model, as a command-line tool can.
+    let offersDefaultModel: Bool
     @State private var newModel = ""
 
     var body: some View {
@@ -395,15 +457,19 @@ struct AIModelList<Accessory: View>: View {
             }
         }
         HStack {
-            TextField(localized("Model"), text: $newModel, prompt: Text("Model name", bundle: .module))
+            TextField(localized("Model Name"), text: $newModel, prompt: Text("Model Name", bundle: .module))
                 .labelsHidden()
-                .accessibilityLabel(localized("Model"))
+                .accessibilityLabel(localized("Model Name"))
                 .onSubmit(add)
-            Button(localized("Add"), action: add)
-                .disabled(newModel.trimmingCharacters(in: .whitespaces).isEmpty)
-            accessory()
+            Button(localized("Add Model"), action: add)
+                .disabled(trimmedNewModel.isEmpty || models.contains { $0.name == trimmedNewModel })
+            if offersDefaultModel, !models.contains(where: { $0.name.isEmpty }) {
+                Button(localized("Add Default Model")) { models.insert(AIModelConfiguration(name: ""), at: 0) }
+            }
         }
     }
+
+    private var trimmedNewModel: String { newModel.trimmingCharacters(in: .whitespaces) }
 
     private func binding(_ name: String) -> Binding<AIModelConfiguration> {
         Binding(
@@ -415,7 +481,7 @@ struct AIModelList<Accessory: View>: View {
     }
 
     private func add() {
-        let name = newModel.trimmingCharacters(in: .whitespaces)
+        let name = trimmedNewModel
         guard !name.isEmpty else { return }
         if !models.contains(where: { $0.name == name }) { models.append(AIModelConfiguration(name: name)) }
         newModel = ""
@@ -444,7 +510,7 @@ struct AINameValue: Identifiable {
 struct AINameValueRows: View {
     @Binding var rows: [AINameValue]
     let addTitle: String
-    /// The tooltip and accessibility label of each row's minus button, such as "Remove Header".
+    /// The action of each row's minus button, such as "Remove Header", which its label names with the row's name.
     let removeTitle: String
 
     var body: some View {
@@ -463,7 +529,7 @@ struct AINameValueRows: View {
                 }
                 .buttonStyle(.arch(.icon(), size: .small))
                 .help(removeTitle)
-                .accessibilityLabel(removeTitle)
+                .accessibilityLabel(row.name.isEmpty ? removeTitle : localized("\(removeTitle) \(row.name)"))
             }
         }
         HStack {
@@ -483,30 +549,13 @@ func rowBinding<Row: Identifiable>(_ rows: Binding<[Row]>, id: Row.ID, field: Wr
         })
 }
 
-/// A bold row that starts a group of rows inside an Advanced section, with an optional line under it.
-struct AISettingsHeading: View {
-    let title: String
-    var note: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.headline)
-            if let note {
-                Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.top, 4)
-    }
-}
-
-/// A provider's concurrent request and per-minute limits, under Advanced in the HTTP API sheet and the command-line editor.
+/// A connection's concurrent request and per-minute limits, inside Request Limits.
 struct AIProviderLimitsRows: View {
     @Binding var limits: AIProviderLimits
 
     var body: some View {
-        AISettingsHeading(title: localized("Limits"))
-        Stepper(localized("Concurrent requests: \(limits.concurrentRequests)"), value: $limits.concurrentRequests, in: 1...16)
-        TextField(localized("Requests per minute"), value: $limits.requestsPerMinute, format: .number, prompt: Text("No limit", bundle: .module))
+        Stepper(localized("Concurrent Requests: \(limits.concurrentRequests)"), value: $limits.concurrentRequests, in: 1...16)
+        TextField(localized("Requests per Minute"), value: $limits.requestsPerMinute, format: .number, prompt: Text("No Limit", bundle: .module))
     }
 }
 
@@ -522,14 +571,17 @@ struct AIProgressRow: View {
     }
 }
 
-/// The bar under a provider editor: why the last save or removal failed, in red over the buttons as the plugin sheets show a failure, then Remove Provider… for a saved provider, which asks first, Cancel, and Add or Save.
-struct AIProviderEditorButtons: View {
+/// The bar under a connection sheet: why the last save or removal failed, in red over the buttons, then Remove Connection… for a saved connection, which asks first, Back, Cancel, Continue, and Add Connection or Save Connection.
+/// A new connection's sheet in steps offers Add Connection on its last step and Continue before it; a saved connection's offers Save Connection on every step.
+struct AIConnectionSheetFooter: View {
     let name: String
     let isNew: Bool
+    var step: Binding<Int>?
+    var stepCount = 1
     let canSave: Bool
     /// Why the last save or removal failed.
     let failure: String?
-    /// What removing the provider changes, under the confirmation's title.
+    /// What removing the connection changes, under the confirmation's title.
     let removalNote: String
     let remove: () async -> Void
     let save: () async -> Void
@@ -537,22 +589,34 @@ struct AIProviderEditorButtons: View {
     @State private var confirmsRemoval = false
 
     var body: some View {
+        let current = step?.wrappedValue ?? 0
+        let isLast = current >= stepCount - 1
         VStack(alignment: .leading, spacing: 12) {
             if let failure {
                 Text(failure)
                     .foregroundStyle(.red)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 if !isNew {
-                    Button(localized("Remove Provider\u{2026}"), role: .destructive) { confirmsRemoval = true }
+                    Button(localized("Remove Connection\u{2026}"), role: .destructive) { confirmsRemoval = true }
                 }
                 Spacer()
+                if let step, current > 0 {
+                    Button(localized("Back")) { step.wrappedValue -= 1 }
+                }
                 Button(localized("Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(isNew ? localized("Add") : localized("Save")) { Task { await save() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
+                if let step, !isLast {
+                    // Continue is not the default button, so Return in a step's field does the field's own action, such as Find.
+                    Button(localized("Continue")) { step.wrappedValue += 1 }
+                }
+                if !isNew || isLast {
+                    Button(isNew ? localized("Add Connection") : localized("Save Connection")) { Task { await save() } }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canSave)
+                }
             }
         }
         .padding(20)
@@ -565,25 +629,33 @@ struct AIProviderEditorButtons: View {
     }
 }
 
-/// One model with its input limit, optional price, and capability overrides. A command-line tool's model without a name is the tool's own default model.
+/// One model: its name with Remove Model, and its input limit, optional price, and capability overrides under Model Limits and Pricing. A command-line tool's model without a name is the tool's own default model.
 private struct AIModelRow: View {
     @Binding var model: AIModelConfiguration
     let defaultCapabilities: Set<AIModelCapability>
     let remove: () -> Void
 
     var body: some View {
-        DisclosureGroup(model.name.isEmpty ? localized("Default model") : model.name) {
-            TextField(localized("Input limit (characters)"), value: $model.inputCharacterLimit, format: .number)
-            Toggle(localized("Price per million tokens"), isOn: Binding(
+        let title = model.name.isEmpty ? localized("Default Model") : model.name
+        HStack {
+            Text(title)
+            Spacer()
+            Button(localized("Remove Model"), role: .destructive, action: remove)
+                .accessibilityLabel(localized("Remove Model \(title)"))
+        }
+        AIFold(title: localized("Model Limits and Pricing")) {
+            TextField(localized("Input Limit (Characters)"), value: $model.inputCharacterLimit, format: .number)
+            Toggle(localized("Specify Token Prices"), isOn: Binding(
                 get: { model.price != nil },
                 set: { model.price = $0 ? AIPrice(currency: Locale.current.currency?.identifier ?? "USD", inputPerMillion: 0, outputPerMillion: 0) : nil }))
             if model.price != nil {
                 TextField(localized("Currency"), text: Binding(get: { model.price?.currency ?? "" }, set: { model.price?.currency = $0.uppercased() }))
-                TextField(localized("Input"), value: priceBinding(\.inputPerMillion, fallback: 0), format: .number)
-                TextField(localized("Output"), value: priceBinding(\.outputPerMillion, fallback: 0), format: .number)
-                TextField(localized("Cached input"), value: priceBinding(\.cachedInputPerMillion, fallback: nil), format: .number, prompt: Text("Same as input", bundle: .module))
+                TextField(localized("Input per Million Tokens"), value: priceBinding(\.inputPerMillion, fallback: 0), format: .number)
+                TextField(localized("Output per Million Tokens"), value: priceBinding(\.outputPerMillion, fallback: 0), format: .number)
+                TextField(localized("Cached Input per Million Tokens"), value: priceBinding(\.cachedInputPerMillion, fallback: nil), format: .number,
+                          prompt: Text("Same as Input", bundle: .module))
             }
-            Toggle(localized("Use the provider\u{2019}s capabilities"), isOn: Binding(
+            Toggle(localized("Use Provider Capabilities"), isOn: Binding(
                 get: { model.capabilities == nil },
                 set: { model.capabilities = $0 ? nil : defaultCapabilities }))
             if let capabilities = model.capabilities {
@@ -595,11 +667,8 @@ private struct AIModelRow: View {
                         }))
                 }
             }
-            HStack {
-                Spacer()
-                Button(localized("Remove Model"), role: .destructive, action: remove)
-            }
         }
+        .accessibilityLabel(localized("Model Limits and Pricing for \(title)"))
     }
 
     private func priceBinding<Value>(_ field: WritableKeyPath<AIPrice, Value>, fallback: Value) -> Binding<Value> {
@@ -612,11 +681,11 @@ private struct AIModelRow: View {
 extension AIModelCapability {
     var title: String {
         switch self {
-        case .tools: return localized("Tool calls")
-        case .jsonOutput: return localized("JSON replies")
+        case .tools: return localized("Tool Calls")
+        case .jsonOutput: return localized("JSON Replies")
         case .images: return localized("Images")
-        case .files: return localized("PDF files")
-        case .agent: return localized("Agent sessions")
+        case .files: return localized("PDF Files")
+        case .agent: return localized("Agent Sessions")
         }
     }
 }

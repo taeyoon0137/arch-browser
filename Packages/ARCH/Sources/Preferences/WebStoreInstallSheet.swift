@@ -1,11 +1,11 @@
-// The store sheet (`docs/web-store.md`, Entry points and Updates): a field for a Web Store address or an extension identifier, whose Continue asks the store for the extension's current package and stages it, with progress while it runs and the install flow's failures, after which the package's review takes the sheet's place. `PluginInstallSheet` shows it as its first step for Install from the Web Store… and From the Web Store… in Settings ▸ Plugins, for a start from a store page or the palette, which fills in the identifier and asks at once, and, without the field, for a plugin's Review Update…, which downloads the update at once. Cancel, closing the sheet, and deleting the Persona cancel the install, which then leaves nothing staged.
+// The store sheet (`docs/web-store.md`, Entry points and Updates): a field for a Web Store address or an extension identifier, whose Continue asks the store for the extension's current package and stages it, with progress while it runs and the install flow's failures, after which the package's review takes the sheet's place. `PluginInstallSheet` shows it as its first step for Install from Web Store Link… in Settings ▸ Extensions and in Install Package for <Engine>…, for a start from a store page or the palette, which fills in the identifier and asks at once, and, without the field, for a plugin's Review Update…, which downloads the update at once. Cancel, closing the sheet, and deleting the Persona cancel the install, which then leaves nothing staged.
 import ARCHEngine
 import Controls
 import Extensions
 import Plugins
 import SwiftUI
 
-/// What the store sheet starts with: the field's text, and, for From the Web Store… in Install Package for <Engine>…, the plugin and the engine whose version the package becomes.
+/// What the store sheet starts with: the field's text, and, for Install from Web Store Link… in Install Package for <Engine>…, the plugin and the engine whose version the package becomes.
 struct WebStoreStart {
     var text = ""
     var versionOf: PluginID?
@@ -47,14 +47,16 @@ struct WebStoreInstallSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text(message)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // A start from a store page or the palette already knows the extension, so its identifier stays out of sight.
             if start.update == nil, !start.startsAtOnce || failure != nil {
-                TextField(localized("Web Store link"), text: $text)
+                TextField(localized("Web Store Link or Extension ID"), text: $text)
+                    .accessibilityLabel(localized("Web Store Link or Extension ID"))
                     .focused($isTextFocused)
                     .archField(isFocused: isTextFocused)
                     .disabled(install != nil)
@@ -75,11 +77,13 @@ struct WebStoreInstallSheet: View {
             if let failure {
                 Text(failure)
                     .foregroundStyle(.red)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
                 if installedNote != nil {
+                    // The installed version is the store's current one, so nothing is left to cancel.
                     Button(localized("Done"), action: close)
                         .keyboardShortcut(.defaultAction)
                 } else {
@@ -115,17 +119,17 @@ struct WebStoreInstallSheet: View {
 
     /// One plain sentence under the title.
     private var message: String {
-        if start.update != nil { return localized("Arch downloads the update, and you see what it can do before it installs.") }
-        if start.startsAtOnce { return localized("You see what it can do before it installs.") }
-        return localized("Paste the link of an extension\u{2019}s Web Store page.")
+        if start.update != nil { return localized("Arch downloads the update, and you review its access before it installs.") }
+        if start.startsAtOnce { return localized("Arch downloads the package for you to review.") }
+        return localized("Paste an extension\u{2019}s Web Store link or extension ID. Arch downloads the package for you to review.")
     }
 
     private var title: String {
         if let update = start.update, let plugin = plugins.plugins.first(where: { $0.id == update }) {
             return localized("Update \u{201C}\(plugin.manifest.name)\u{201D} from the Web Store")
         }
-        guard let engine = start.engine, let plugin = start.versionOf.flatMap(plugins.leadVersion(of:)) else { return localized("Add from the Web Store") }
-        return localized("Add \u{201C}\(plugin.manifest.name)\u{201D} for \(engine.displayName) Tabs")
+        guard let engine = start.engine, let plugin = start.versionOf.flatMap(plugins.leadVersion(of:)) else { return localized("Install from Web Store Link") }
+        return localized("Install \u{201C}\(plugin.manifest.name)\u{201D} for \(engine.displayName) Tabs")
     }
 
     /// Whether Continue has something to stage: the update, or the extension that the field names.

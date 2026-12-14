@@ -1,4 +1,4 @@
-// The Settings window uses a system-style toolbar for About Arch, General, Sync, Site Search, Sidebar, Appearance, Shortcuts, Websites, Plugins, and AI.
+// The Settings window shows a sidebar of sections with Search Settings and the chosen section's page (`SettingsShell.swift`), opened by the app menu and by features that send the user to a setting.
 // Site Search saves shortcuts in its own file. Websites saves to `permissions.json`.
 // Plugins saves to each Persona's plugin files and the Keychain. AI saves to its own files and the Keychain. Other sections use `UserDefaults`.
 import Agent
@@ -42,19 +42,19 @@ public enum AppearanceSetting: String, CaseIterable {
     }
 }
 
-/// Owns the single Settings window, which stays in memory when closed. Its toolbar switches between sections, and the window takes each section's title and size.
+/// Owns the single Settings window, which stays in memory when closed, with its size and the section it shows.
 public final class PreferencesWindowController: NSWindowController {
     public static let shared = PreferencesWindowController()
     /// Opens the built-in terminal, where the user installs and signs in to command-line tools for Settings ▸ AI. The app shell sets it, so this module does not depend on the terminal's.
     public static var openTerminal: (() -> Void)?
     /// Opens the built-in terminal with a command typed at the prompt but not run, such as a tool's sign-in for Sign In in Settings ▸ AI. The app shell sets it beside `openTerminal`.
     public static var openTerminalTyping: ((String) -> Void)?
-    /// The session whose shortcuts Settings ▸ Site Search edits, whose remembered permissions Settings ▸ Websites shows, and whose Personas' plugins Settings ▸ Plugins shows. The app shell sets it at launch, before Settings first opens; without it those sections are left out.
+    /// The session whose shortcuts Settings ▸ Search ▸ Site Search Shortcuts edits, whose remembered permissions Settings ▸ Websites shows, and whose Personas' plugins Settings ▸ Extensions shows. The app shell sets it at launch, before Settings first opens; without it those sections are left out.
     public static var session: BrowserSession?
     public static var syncController: SyncController?
-    /// The agents' service whose outside access, grants, and activity Settings ▸ AI ▸ Agents shows. The app shell sets it at launch, before Settings first opens; without it the page is left out.
+    /// The agents' service whose outside access, grants, and activity Settings ▸ Automation ▸ Other Programs shows. The app shell sets it at launch, before Settings first opens; without it the page is left out.
     public static var agents: AgentService?
-    /// The hook registry whose hooks Settings ▸ AI ▸ Hooks lists. The app shell sets it at launch, before Settings first opens; without it the page is left out.
+    /// The hook registry whose hooks Settings ▸ Automation lists. The app shell sets it at launch, before Settings first opens; without it the page is left out.
     public static var hooks: HookRegistry?
     /// The updater's controls, which Settings ▸ General shows. The app shell sets them at launch, before Settings first opens, when it has an updater; without them the section leaves updates out.
     public static var updates: AppUpdateControls?
@@ -72,69 +72,45 @@ public final class PreferencesWindowController: NSWindowController {
         }
     }
 
-    private let aiNavigation: AISettingsView.Navigation
-    /// Settings ▸ About Arch, the first section, which the app menu's About Arch opens.
-    private let aboutSection: NSTabViewItem
-    /// Settings ▸ AI, where the errors of AI features about models, keys, and limits send the user.
-    private let aiSection: NSTabViewItem
-    /// Settings ▸ Plugins, while the app shell has set `session`.
-    private var pluginsSection: NSTabViewItem?
+    /// What the window shows: its section, detail screens, and search.
+    private let model: SettingsModel
     /// Drops the Plugins requests still waiting when the window closes.
     private var closeObserver: NSObjectProtocol?
 
     private init() {
-        let sections = NSTabViewController()
-        sections.tabStyle = .toolbar
         let session = Self.session
-        aboutSection = Self.section(localized("About Arch"), symbol: "info.circle", AboutSection(updates: Self.updates, showOnboarding: Self.showOnboarding))
-        sections.addTabViewItem(aboutSection)
-        sections.addTabViewItem(Self.section(localized("General"), symbol: "gearshape", GeneralSection(updates: Self.updates)))
-        if let sync = Self.syncController {
-            sections.addTabViewItem(Self.section(localized("Sync"), symbol: "icloud", SyncSection(controller: sync)))
-        }
-        if let session {
-            sections.addTabViewItem(Self.section(localized("Site Search"), symbol: "magnifyingglass", SiteSearchSection(store: session.siteSearch)))
-        }
-        if let session {
-            sections.addTabViewItem(Self.section(localized("Sidebar"), symbol: "sidebar.left", SidebarSection(session: session)))
-        }
-        sections.addTabViewItem(Self.section(localized("Appearance"), symbol: "paintpalette", AppearanceSection()))
-        sections.addTabViewItem(Self.section(localized("Shortcuts"), symbol: "keyboard", ShortcutsSection()))
-        if let session {
-            sections.addTabViewItem(Self.section(localized("Websites"), symbol: "globe", WebsitesSection(store: session.sitePermissions, notifications: session.notificationAuthorization, session: session)))
-            // AI writes plugins only from Settings ▸ Plugins, so its feature joins Settings ▸ AI with the section.
+        if session != nil {
+            // AI writes plugins only from Settings ▸ Extensions, so its feature joins Settings ▸ AI with the section.
             AIService.shared.register(.pluginComposer)
-            let plugins = Self.section(localized("Plugins"), symbol: "puzzlepiece.extension", PluginsSection(session: session))
-            pluginsSection = plugins
-            sections.addTabViewItem(plugins)
-            PluginsRequests.shared.follow(session.$personas)
         }
-        let navigation = AISettingsView.Navigation()
-        aiNavigation = navigation
-        aiSection = Self.section(localized("AI"), symbol: "sparkles", AISettingsView(agents: Self.agents, hooks: Self.hooks, navigation: navigation))
-        sections.addTabViewItem(aiSection)
-        // Settings… opens on General, as before About Arch came first; About Arch opens its own section.
-        sections.selectedTabViewItemIndex = 1
-        let window = NSWindow(contentViewController: sections)
-        window.styleMask = [.titled, .closable]
-        window.toolbarStyle = .preference
+        if let session { PluginsRequests.shared.follow(session.$personas) }
+        let model = SettingsModel()
+        self.model = model
+        let services = SettingsServices(session: session, sync: Self.syncController, agents: Self.agents, hooks: Self.hooks, updates: Self.updates,
+                                        showOnboarding: Self.showOnboarding)
+        let root = SettingsRootView(model: model, services: services) { section, route in
+            SettingsPages.page(section, route: route, services: services)
+        }
+        let controller = NSHostingController(rootView: root)
+        let window = NSWindow(contentViewController: controller)
+        window.title = localized("Settings")
+        window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
+        // As the browser windows do: the content reaches under a clear title bar, whose empty unified toolbar gives it the standard height and centers the traffic lights over the sidebar, and the title shows only in the Window menu.
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.toolbar = NSToolbar(identifier: "Settings")
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+        window.setContentSize(NSSize(width: 960, height: 720))
+        window.contentMinSize = NSSize(width: 800, height: 600)
+        // A grouped form centers its rows once the card is wider than they grow, and then the leading part of a row no longer takes clicks, so the window stops widening before that.
+        window.contentMaxSize = NSSize(width: 1100, height: CGFloat.greatestFiniteMagnitude)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         // A review sheet keeps the window from closing, so closing it ends the reviews that wait, as Skip Remaining does; the user starts them again from the Web Store.
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
             MainActor.assumeIsolated { PluginsRequests.shared.skipQueued() }
         }
-    }
-
-    /// A toolbar section whose hosting controller reports the form's size, so the window fits each section.
-    private static func section(_ title: String, symbol: String, _ form: some View) -> NSTabViewItem {
-        let controller = NSHostingController(rootView: form)
-        controller.sizingOptions = .preferredContentSize
-        controller.title = title
-        let item = NSTabViewItem(viewController: controller)
-        item.label = title
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        return item
     }
 
     @available(*, unavailable)
@@ -152,19 +128,24 @@ public final class PreferencesWindowController: NSWindowController {
 
     /// Brings the Settings window to the front on About Arch, for the app menu's About Arch.
     public func showAbout() {
-        aboutSection.tabView?.selectTabViewItem(aboutSection)
+        model.select(.about)
         show()
     }
 
-    /// Brings the Settings window to the front on the AI section. The tab view controller follows its tab view's selection.
+    /// Brings the Settings window to the front on the AI section.
     public func showAISection() {
-        aiSection.tabView?.selectTabViewItem(aiSection)
+        model.select(.ai)
         show()
     }
 
+    /// Brings the Settings window to the front on AI, at Connections for `.providers`, or with the features' models pointed at for `.features`, for the agent panel's model choices.
     public func showAgentModelSettings(_ page: AgentModelSettingsPage) {
-        aiNavigation.page = page == .features ? .features : .providers
-        showAISection()
+        model.select(.ai)
+        switch page {
+        case .providers: model.push(.aiConnections)
+        case .features: model.reveal(AISettingsView.Anchor.feature(.agent))
+        }
+        show()
     }
 
     /// Brings the Settings window to the front on Plugins at the plugin in the Persona, with the open panel for the plugin's version for the engine, for Install Package for <Engine>… in the site settings popover. The review names the Persona with `space`, the tab's.
@@ -181,13 +162,18 @@ public final class PreferencesWindowController: NSWindowController {
     public func showWebStoreInstalls(_ installs: [WebStoreInstall]) {
         guard !installs.isEmpty else { return }
         PluginsRequests.shared.enqueue(installs.map { PluginsRequest(persona: $0.persona, space: $0.space, action: .installFromWebStore($0.storeID), alsoIn: $0.alsoIn) })
-        if let pluginsSection { pluginsSection.tabView?.selectTabViewItem(pluginsSection) }
+        showExtensions()
         show()
+    }
+
+    /// Shows Extensions without leaving an extension's screen already open there, whose sheets would close with it; the request waits for them (`PluginList.isBusy`).
+    private func showExtensions() {
+        if model.section != .extensions || model.isSearching { model.select(.extensions) }
     }
 
     private func showPlugins(_ request: PluginsRequest) {
         PluginsRequests.shared.request(request)
-        if let pluginsSection { pluginsSection.tabView?.selectTabViewItem(pluginsSection) }
+        showExtensions()
         show()
     }
 }

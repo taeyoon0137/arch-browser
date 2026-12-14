@@ -1,4 +1,4 @@
-// How the review sheet names the Persona a package installs in (`docs/web-store.md`, Decision 7; Persona rule 7 in `docs/windows-personas.md`): with the space of the tab or the window for an install that starts there, as from a store page or the palette, alone for one that starts in Settings ▸ Plugins, and not at all with one Persona.
+// How the review sheet names the Persona a package installs in (`docs/web-store.md`, Decision 7; Persona rule 7 in `docs/windows-personas.md`): with the space of the tab or the window for an install that starts there, as from a store page or the palette, alone for one that starts in Settings ▸ Extensions, and not at all with one Persona.
 import Browsing
 import Foundation
 @testable import Preferences
