@@ -1,6 +1,6 @@
 # Localization
 
-Arch shows its interface in the system's language by default. English is the source language, and Korean is the first translation. Settings ▸ General ▸ Language picks another language for Arch alone (row 73 in `docs/features.md`).
+Arch shows its interface in the system's language by default. English is the source language, and Korean is the first translation. Settings ▸ General ▸ Browser and Language ▸ Language picks another language for Arch alone (row 73 in `docs/features.md`).
 
 ## How it works
 
@@ -11,7 +11,7 @@ Arch shows its interface in the system's language by default. English is the sou
 - `scripts/bundle_app.sh` copies every module's bundle into `Contents/Resources`, where `Bundle.module` finds it. It lists `en` and `ko` in `CFBundleLocalizations`, and the system picks the app's language from them. It also writes `ko.lproj/InfoPlist.strings` with the usage descriptions in Korean.
 - Text that does not reach the user stays in English and out of the catalogs. This covers log messages, identifiers, stored keys, protocol values, and what goes to AI models and to programs over the agent channel, including `arch-cli` output. Text that plugins, extensions, and pages provide is not translated either. Where one value serves both the interface and such a channel, the interface has a translated copy, such as `AgentAccessLevel.localizedTitle` beside `title`.
 
-## Settings ▸ General ▸ Language
+## Settings ▸ General ▸ Browser and Language ▸ Language
 
 - The picker offers System (default) and each language Arch is translated into, each by its own name: English, 한국어 (`LanguageSetting`).
 - A language writes `AppleLanguages` with that language in Arch's own defaults domain. This is the key macOS reads for an app's language, and System Settings ▸ General ▸ Language & Region ▸ Applications writes it too. System removes the key, so Arch again follows the system's languages. If the domain names a language Arch is not translated into, the picker shows System.
