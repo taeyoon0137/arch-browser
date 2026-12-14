@@ -93,7 +93,7 @@ struct UnloadCandidate {
 
 /// The settings, page script, and selection rules for unloading unseen tabs.
 public enum TabUnloading {
-    /// Settings ▸ Sidebar saves under this key the hours after which pinned tabs and favorites' tabs that no window shows unload; 0 turns automatic unloading off, under memory pressure too.
+    /// Settings ▸ Tabs & Appearance saves under this key the hours after which pinned tabs and favorites' tabs that no window shows unload; 0 turns automatic unloading off, under memory pressure too.
     public static let unloadAfterHoursKey = "ARCHUnloadAfterHours"
 
     /// The hours while nothing is saved under `unloadAfterHoursKey`.

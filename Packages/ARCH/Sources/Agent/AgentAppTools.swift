@@ -78,6 +78,19 @@ public struct AgentPluginCommandInfo: Equatable, Sendable {
     }
 }
 
+/// What the clipboard holds, as `read_clipboard` reads it and `write_clipboard` writes it.
+public struct AgentClipboard: Equatable, Sendable {
+    public var text: String?
+    public var html: String?
+    public var url: URL?
+
+    public init(text: String?, html: String? = nil, url: URL? = nil) {
+        self.text = text
+        self.html = html
+        self.url = url
+    }
+}
+
 /// What `saved_page` does.
 public enum AgentSavedPageAction: Equatable, Sendable {
     case goBack, useCurrentPage
@@ -125,6 +138,8 @@ public enum AgentAppCommand: Equatable, Sendable {
     case deletePinnedTab(UUID)
     case page(UUID, AgentPageCommand, zoomPercent: Int?)
     case savePage(UUID, to: URL, asPDF: Bool)
+    /// Prints the tab's page without the print panel: to the named printer, or the default one for nil, or into a PDF file for `pdf`.
+    case printPage(UUID, printer: String?, copies: Int?, pdf: URL?)
     case closeOtherTabs(UUID)
     case moveTabOutOfFolder(UUID)
     /// Keeps the tabs of the owner's agent folders in these spaces.
@@ -144,6 +159,8 @@ public enum AgentAppCommand: Equatable, Sendable {
     case setRemoteTabsShown(Bool)
     case openRemoteTab(spaceID: UUID, group: String, index: Int)
     case runPluginCommand(plugin: String, command: String, personaID: UUID, tab: UUID?, spaceID: UUID?, argument: String?)
+    /// Replaces what the clipboard holds.
+    case writeClipboard(AgentClipboard)
 }
 
 /// What a change came to: a reason it did not happen, or the window, tab, or Persona it made.
@@ -175,6 +192,8 @@ public struct AgentAppResult: Equatable, Sendable {
     func pluginCommands(inPersona personaID: UUID) -> [AgentPluginCommandInfo]
     /// The tab's Persona, or its private window's session for a private tab; nil when the tab is gone.
     func personaID(ofTab id: UUID) -> UUID?
+    /// What the clipboard holds now.
+    func clipboard() -> AgentClipboard
     func perform(_ command: AgentAppCommand) async -> AgentAppResult
 }
 
@@ -197,6 +216,7 @@ extension AgentToolHost {
         case "list_plugin_commands":
             guard case .value(let persona) = appPersona(arguments["persona"], client, required: false) else { return Self.personaNotReached(arguments["persona"]) }
             return Outcome(result: Self.pluginCommandList(app.pluginCommands(inPersona: persona.id), personaName: persona.name))
+        case "read_clipboard": return Outcome(result: Self.clipboardResult(app.clipboard()))
         default: break
         }
         let change: AppChange
@@ -326,7 +346,7 @@ extension AgentToolHost {
             return change(.mergeSpace(space.id, into: other.id), "Merge the space \u{201C}\(space.name)\u{201D} into \u{201C}\(other.name)\u{201D}",
                           localized("Merge the space \u{201C}\(space.name)\u{201D} into \u{201C}\(other.name)\u{201D}"), "Merged the space into \u{201C}\(other.name)\u{201D}; its tabs and folders moved there.")
         // Tabs
-        case "go_home", "duplicate_tab", "rename_user_tab", "delete_pinned_tab", "page_command", "save_page", "close_other_tabs", "move_tab_out_of_folder", "skip_media_track":
+        case "go_home", "duplicate_tab", "rename_user_tab", "delete_pinned_tab", "page_command", "save_page", "print_page", "close_other_tabs", "move_tab_out_of_folder", "skip_media_track":
             let tab: AgentTabInfo
             switch appTab(arguments["tab"], client, state: state) {
             case .outcome(let outcome): return .outcome(outcome)
@@ -356,6 +376,17 @@ extension AgentToolHost {
             case .outcome(let outcome): return .outcome(outcome)
             case .value(let tab): return change(.savedPage(tab: tab.id, favorite: nil, action), sentence, shown, "Done.")
             }
+        case "write_clipboard":
+            let given = arguments["text"]?.stringValue ?? ""
+            let html = arguments["html"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            var url: URL?
+            if let address = arguments["url"]?.stringValue.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }), !address.isEmpty {
+                guard let parsed = URL(string: address), parsed.scheme != nil else { return .outcome(Self.error("invalidArguments", "url must be a full web address.")) }
+                url = parsed
+            }
+            let preview = given.count > 60 ? String(given.prefix(60)) + "\u{2026}" : given
+            return change(.writeClipboard(AgentClipboard(text: given, html: html, url: url)), "Copy \u{201C}\(preview)\u{201D} to the clipboard",
+                          localized("Copy \u{201C}\(preview)\u{201D} to the clipboard"), "The clipboard holds the text\(html != nil ? ", its HTML," : "")\(url != nil ? " and the address" : "").")
         case "keep_agent_tabs":
             var ownerID = client.id
             if let given = arguments["session"]?.stringValue {
@@ -521,6 +552,20 @@ extension AgentToolHost {
             let isPDF = arguments["format"]?.stringValue == "pdf"
             return change(.savePage(tab.id, to: url, asPDF: isPDF), "Save \u{201C}\(page)\u{201D} to \(url.path)", localized("Save \u{201C}\(page)\u{201D} to \(url.path)"),
                           isPDF ? "Saved the page as a PDF at \(url.path)." : "The page is downloading to \(url.path); list_all_downloads shows it.")
+        case "print_page":
+            let printer = (arguments["printer"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let copies = arguments["copies"].flatMap(Self.integer)
+            guard let path = arguments["pdf"]?.stringValue else {
+                let shown = printer.isEmpty ? localized("Print \u{201C}\(page)\u{201D}") : localized("Print \u{201C}\(page)\u{201D} on \(printer)")
+                return change(.printPage(tab.id, printer: printer.isEmpty ? nil : printer, copies: copies, pdf: nil), printer.isEmpty ? "Print \u{201C}\(page)\u{201D}" : "Print \u{201C}\(page)\u{201D} on \(printer)", shown,
+                              printer.isEmpty ? "Sent the page to the default printer." : "Sent the page to \(printer).")
+            }
+            guard printer.isEmpty, copies == nil else { return .outcome(Self.error("invalidArguments", "print_page takes pdf, or printer and copies, not both.")) }
+            let expanded = (path.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
+            guard expanded.hasPrefix("/") else { return .outcome(Self.error("invalidArguments", "print_page needs an absolute pdf path or one starting with ~/.")) }
+            let url = URL(fileURLWithPath: expanded).standardizedFileURL
+            return change(.printPage(tab.id, printer: nil, copies: nil, pdf: url), "Print \u{201C}\(page)\u{201D} as a PDF to \(url.path)",
+                          localized("Print \u{201C}\(page)\u{201D} as a PDF to \(url.path)"), "Printed the page as a PDF at \(url.path).")
         case "close_other_tabs":
             guard tab.agentOwnerID == nil, tab.spaceID != nil else { return .outcome(Self.error("invalidArguments", "close_other_tabs needs one of the user's tabs of a space.")) }
             return change(.closeOtherTabs(tab.id), "Close the other tabs of the space", localized("Close the other tabs of the space"), "Closed the space's other open tabs; they joined the closed tabs.")
@@ -534,6 +579,25 @@ extension AgentToolHost {
     }
 
     // MARK: Lists
+
+    /// The clipboard's text, HTML, and address, within the result's limit, which the structured copy shares.
+    static func clipboardResult(_ clipboard: AgentClipboard) -> AgentToolResult {
+        let room = (AgentLimits.resultTextBytes - resultRoom) / 2
+        func bounded(_ text: String, _ share: Int) -> String {
+            text.utf8.count <= share ? text : String(decoding: Data(text.utf8.prefix(share)), as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\u{FFFD}")) + "\u{2026}"
+        }
+        guard clipboard.text != nil || clipboard.html != nil || clipboard.url != nil else {
+            return AgentToolResult(status: .ok, text: "The clipboard holds no text, HTML, or address.", structured: ["text": .null, "html": .null, "url": .null])
+        }
+        let text = clipboard.text.map { bounded($0, clipboard.html == nil ? room : room / 2) }
+        let html = clipboard.html.map { bounded($0, room / 2) }
+        var lines: [String] = []
+        if let url = clipboard.url { lines.append("Address: \(url.absoluteString)") }
+        if let text { lines.append("Text:\n\(text)") }
+        if let html { lines.append("HTML:\n\(html)") }
+        return AgentToolResult(status: .ok, text: lines.joined(separator: "\n"), structured: ["text": text.map(AgentJSON.string) ?? .null, "html": html.map(AgentJSON.string) ?? .null,
+                                                                                            "url": clipboard.url.map { .string($0.absoluteString) } ?? .null])
+    }
 
     private func listWindows(_ app: AgentAppHost, _ client: AgentToolClient, state: AgentGrantState) -> AgentToolResult {
         let windows = app.appWindows().filter { windowInRange($0, client) }

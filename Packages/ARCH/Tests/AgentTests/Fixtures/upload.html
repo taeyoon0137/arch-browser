@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Upload</title>
+<!-- The page of the file upload tests (docs/agents.md, Rules P7): "Attach" calls the click() of a file input the page hides, as a site's own upload button does, and "Photo" is a hidden file input of its own; each input logs the names of the files it receives. -->
+</head>
+<body>
+  <h1>Upload</h1>
+  <button id="attach" type="button">Attach</button>
+  <input id="document" type="file" style="display: none">
+  <label for="photo">Photo</label>
+  <input id="photo" type="file" aria-label="Photo" hidden>
+  <script>
+    window.log = [];
+    for (const input of document.querySelectorAll("input")) {
+      input.addEventListener("change", () => log.push(input.id + ":" + [...input.files].map((file) => file.name).join(",")));
+    }
+    document.getElementById("attach").addEventListener("click", () => document.getElementById("document").click());
+  </script>
+</body>
+</html>

@@ -193,8 +193,9 @@ extension BrowserAgentHost: AgentSidebarHost {
         return true
     }
 
+    /// On a user's tab, or on an agent's tab that the tool host checked is the caller's.
     public func controlUserMedia(_ tabID: UUID, _ action: String) -> Bool {
-        guard let tab = userSidebarTab(tabID) else { return false }
+        guard let tab = userSidebarTab(tabID) ?? session.allTabs.first(where: { $0.id == tabID && $0.agentOwnerID != nil }) else { return false }
         switch action {
         case "play": tab.webContents.mediaSession.play()
         case "pause": tab.webContents.mediaSession.pause()

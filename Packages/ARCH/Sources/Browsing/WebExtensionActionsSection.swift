@@ -31,7 +31,7 @@ struct WebExtensionActionsSection: View {
                     guard case .installed = row else { return row.note }
                     let space = session.spaces.first { $0.id == tabSpace }
                     let place = session.displayedPlace(ofPersona: tab.personaID, space: space) ?? space?.name ?? localized("this Persona")
-                    return localized("Manage it for \(place) in Settings ▸ Plugins.")
+                    return localized("Manage it for \(place) in Settings ▸ Extensions.")
                 }
                 : engineRunsExtensions
                 ? localized("Opens an extension\u{2019}s popup, or lets the extension act on this page.")
@@ -67,7 +67,7 @@ struct WebExtensionActionsSection: View {
         return plugins.leadVersion(of: installed.id)?.manifest.name ?? installed.manifest.name
     }
 
-    /// Install This Extension… closes the popover and opens the store sheet in Settings ▸ Plugins for the tab's Persona and space; an installed extension's row only names it, with Installed at its end.
+    /// Install This Extension… closes the popover and opens the store sheet in Settings ▸ Extensions for the tab's Persona and space; an installed extension's row only names it, with Installed at its end.
     @ViewBuilder private func row(for storeRow: WebStorePageRow) -> some View {
         switch storeRow {
         case let .install(id):
@@ -201,7 +201,7 @@ enum WebStorePageRow: Equatable {
     var note: String {
         switch self {
         case .install: return localized("Opens the extension\u{2019}s review in Settings before it installs.")
-        case .installed: return localized("Manage it for this Persona in Settings \u{25B8} Plugins.")
+        case .installed: return localized("Manage it for this Persona in Settings \u{25B8} Extensions.")
         }
     }
 }

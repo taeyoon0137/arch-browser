@@ -139,7 +139,11 @@ extension BrowserAgentHost: AgentAppHost {
                 : .failed("The pinned tab stays: its page asks before leaving, and the user answers it in the tab.")
         case let .page(id, command, percent):
             guard let tab = anyTab(id) else { return .failed("The tab is gone.") }
+            if command == .print { return await printWithoutPanel(tab, printer: nil, copies: nil, to: nil) }
             return pageCommand(command, on: tab, percent: percent)
+        case let .printPage(id, printer, copies, file):
+            guard let tab = anyTab(id) else { return .failed("The tab is gone.") }
+            return await printWithoutPanel(tab, printer: printer, copies: copies, to: file)
         case let .savePage(id, destination, asPDF):
             guard let tab = anyTab(id), tab.isLoaded else { return .failed("The tab has no page loaded.") }
             guard !FileManager.default.fileExists(atPath: destination.path) else { return .failed("A file is already at \(destination.path).") }
@@ -257,7 +261,19 @@ extension BrowserAgentHost: AgentAppHost {
                 window.runPluginCommand(ref, source: .palette, argument: argument)
             }
             return .done
+        case .writeClipboard(let clipboard):
+            let board = NSPasteboard.general
+            board.clearContents()
+            var wrote = board.setString(clipboard.text ?? "", forType: .string)
+            if let html = clipboard.html { wrote = board.setString(html, forType: .html) && wrote }
+            if let url = clipboard.url { wrote = board.setString(url.absoluteString, forType: .URL) && wrote }
+            return wrote ? .done : .failed("The clipboard did not take it.")
         }
+    }
+
+    public func clipboard() -> AgentClipboard {
+        let board = NSPasteboard.general
+        return AgentClipboard(text: board.string(forType: .string), html: board.string(forType: .html), url: board.string(forType: .URL).flatMap(URL.init(string:)))
     }
 
     // MARK: Helpers
@@ -316,12 +332,37 @@ extension BrowserAgentHost: AgentAppHost {
         case .toggleDeveloperTools:
             guard window.canShowDeveloperTools else { return .failed("The tab's engine offers no developer tools for it.") }
             window.toggleDeveloperTools()
-        case .print:
-            guard window.canPrint else { return .failed("The window cannot print now: a card, a prompt, or another PDF is in the way.") }
-            window.printPage()
         default: break
         }
         return .done
+    }
+
+    /// Prints the tab's page as the print panel's Print does, without the panel: rendered as PDF, as File ▸ Print renders it, then sent to the named printer or the default one, or saved as a PDF file, as the panel's Save as PDF does. No window needs to show the tab.
+    private func printWithoutPanel(_ tab: Tab, printer name: String?, copies: Int?, to file: URL?) async -> AgentAppResult {
+        guard tab.isLoaded else { return .failed("The tab has no page loaded.") }
+        guard let info = NSPrintInfo.shared.copy() as? NSPrintInfo else { return .failed("The print settings could not be read.") }
+        if let file {
+            guard !FileManager.default.fileExists(atPath: file.path) else { return .failed("A file is already at \(file.path).") }
+            info.jobDisposition = .save
+            info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL.rawValue] = file
+        } else if let name {
+            guard let printer = NSPrinter(name: name) else {
+                let names = NSPrinter.printerNames
+                return .failed(names.isEmpty ? "This Mac has no printer set up." : "No printer is named \(name); the printers are \(names.joined(separator: ", ")).")
+            }
+            info.printer = printer
+        } else if NSPrinter.printerNames.isEmpty {
+            return .failed("This Mac has no printer set up; print_page with pdf saves the page as a PDF instead.")
+        }
+        if let copies { info.dictionary()[NSPrintInfo.AttributeKey.copies.rawValue] = copies }
+        giveViewport(to: tab)
+        let rendered = await withCheckedContinuation { continuation in tab.webContents.createPDF { continuation.resume(returning: $0) } }
+        guard case .success(let data) = rendered, let document = PDFDocument(data: data),
+              let operation = document.printOperation(for: info, scalingMode: .pageScaleDownToFit, autoRotate: true) else { return .failed("The page could not be rendered for printing.") }
+        operation.jobTitle = tab.shownTitle
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        return operation.run() ? .done : .failed(file == nil ? "The printer did not take the job." : "The PDF could not be saved at \(file?.path ?? "").")
     }
 
     private func savedPage(tabID: UUID?, favoriteID: UUID?, _ action: AgentSavedPageAction) -> AgentAppResult {

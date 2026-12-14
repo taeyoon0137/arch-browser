@@ -1,4 +1,4 @@
-// Installs one Persona's installed plugin or web extension in other Personas from the same files, for a review's Also Install In and for Install in Other Personas… in Settings ▸ Plugins (`docs/web-store.md`, Several Personas).
+// Installs one Persona's installed plugin or web extension in other Personas from the same files, for a review's Also Install In and for Install in Other Personas… in Settings ▸ Extensions (`docs/web-store.md`, Several Personas).
 import ARCHEngine
 import Foundation
 import Plugins

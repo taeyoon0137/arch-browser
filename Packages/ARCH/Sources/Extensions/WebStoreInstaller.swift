@@ -1,9 +1,9 @@
-// Installs and updates extensions from the Web Store (`docs/web-store.md`, Install flow and Updates): asks the store for an extension's current package, downloads it into the Persona's staging folder unless the Persona has that version installed from the store, and stages it with the origin `webStore`, which checks the store's signature and the identifier, for the same review as any package. It also asks the store about a Persona's store installs when Settings ▸ Plugins asks, keeps the newer versions it finds for the run, and stages one of them as an update of its plugin. The session owns one installer for every Persona.
+// Installs and updates extensions from the Web Store (`docs/web-store.md`, Install flow and Updates): asks the store for an extension's current package, downloads it into the Persona's staging folder unless the Persona has that version installed from the store, and stages it with the origin `webStore`, which checks the store's signature and the identifier, for the same review as any package. It also asks the store about a Persona's store installs when Settings ▸ Extensions asks, keeps the newer versions it finds for the run, and stages one of them as an update of its plugin. The session owns one installer for every Persona.
 import Combine
 import Foundation
 import Plugins
 
-/// The last update check of a Persona's store installs in this run, as Settings ▸ Plugins shows it.
+/// The last update check of a Persona's store installs in this run, as Settings ▸ Extensions shows it.
 public enum WebStoreUpdateCheck: Equatable, Sendable {
     /// The store has not answered yet.
     case checking
@@ -95,7 +95,7 @@ public final class WebStoreInstaller: ObservableObject {
 
     // MARK: Updates
 
-    /// Asks the store about the store installs of the Persona of `plugins`, each with its installed version, at most 25 to a request, and keeps the versions that are newer, replacing the Persona's earlier results; file installs are not asked about, and without a store install nothing is asked or recorded. `onlyOncePerRun` skips a Persona already checked in the run, as Settings ▸ Plugins does when it shows the Persona, and a check under way for the Persona is never joined by another. `updateChecks` records the check, and its failure with the system's or `WebStoreError`'s message, which the call also throws; a failure keeps the versions found earlier. Throws `PluginError.closed` for a Persona that the session deleted, also during the check, and records nothing for it; a cancelled check throws `CancellationError` and leaves the Persona's last check as it was.
+    /// Asks the store about the store installs of the Persona of `plugins`, each with its installed version, at most 25 to a request, and keeps the versions that are newer, replacing the Persona's earlier results; file installs are not asked about, and without a store install nothing is asked or recorded. `onlyOncePerRun` skips a Persona already checked in the run, as Settings ▸ Extensions does when it shows the Persona, and a check under way for the Persona is never joined by another. `updateChecks` records the check, and its failure with the system's or `WebStoreError`'s message, which the call also throws; a failure keeps the versions found earlier. Throws `PluginError.closed` for a Persona that the session deleted, also during the check, and records nothing for it; a cancelled check throws `CancellationError` and leaves the Persona's last check as it was.
     public func checkForUpdates(in plugins: PluginManager, onlyOncePerRun: Bool) async throws {
         let persona = plugins.persona
         let previous = updateChecks[persona]

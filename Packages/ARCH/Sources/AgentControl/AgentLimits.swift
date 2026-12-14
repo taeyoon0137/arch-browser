@@ -10,6 +10,9 @@ public enum AgentLimits {
     public static let readTextCharactersPerCall = 20_000
     /// How often an in-app session's watch on a tab (`watch_tab`) checks its tab, in seconds.
     public static let watchDefaultIntervalSeconds = 15
+    /// The fewest minutes and the most days between two runs of a scheduled ping that repeats (`schedule_ping`).
+    public static let pingMinimumIntervalMinutes = 5
+    public static let pingMaximumIntervalDays = 365
     /// The default command timeout, which a call may replace with any positive whole number of seconds, and the output retained per command.
     public static let commandDefaultSeconds = 60
     public static let commandOutputBytes = 1 << 20
@@ -30,7 +33,7 @@ public enum AgentLimits {
     /// `search_history`'s results per call.
     public static let historyResults = 20
 
-    /// How long an in-app session's approval stays open, how long the outside clients' cards and the grant and hook sheets stay open, and how soon an outside call that waits for the user answers, with `approvalPending` if the user has not: each the user's choice in Settings ▸ AI ▸ Agents among these, with its default.
+    /// How long an in-app session's approval stays open, how long the outside clients' cards and the grant and hook sheets stay open, and how soon an outside call that waits for the user answers, with `approvalPending` if the user has not: each the user's choice in Settings ▸ AI ▸ Agent Tasks and Settings ▸ Automation ▸ Other Programs among these, with its default.
     public static let inAppApprovalMinuteChoices = [5, 10, 30, 60]
     public static let inAppApprovalMinutes = 10
     public static let outsideApprovalMinuteChoices = [2, 5, 10, 30, 60]

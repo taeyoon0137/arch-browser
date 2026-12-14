@@ -129,6 +129,8 @@ struct AgentPageExpansionOverlay: View {
                     .allowsHitTesting(isExpanded)
                 VStack(spacing: 10) {
                     PeekRailButton(symbol: "xmark", label: localized("Return to Agent Panel"), action: windowModel.collapseAgentPage)
+                    // As a preview's card does, the card opens the page as a tab of this window; a small window is the second choice.
+                    PeekRailButton(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Open as Tab"), action: openAsTab)
                     PeekRailButton(symbol: "macwindow", label: localized("Open in Small Window"), action: openInSmallWindow)
                 }
                 .disabled(!isExpanded)
@@ -160,7 +162,7 @@ struct AgentPageExpansionOverlay: View {
                                          ignoresEscape: { windowModel.isTabSwitcherVisible || prompts.current(for: tab.id) != nil },
                                          closesOnOutsideClick: true,
                                          cardTrailingInset: railWidth,
-                                         controlsSize: CGSize(width: PeekMotion.controlSize, height: PeekMotion.controlSize * 2 + 10),
+                                         controlsSize: CGSize(width: PeekMotion.controlSize, height: PeekMotion.controlSize * 3 + 20),
                                          blocksContent: { !isExpanded },
                                          sourceRectInWindow: expansion?.sourceRectInWindow,
                                          sourceGeometryChanged: receiveSourceRect))
@@ -181,6 +183,13 @@ struct AgentPageExpansionOverlay: View {
         guard !appeared else { return }
         // The card first draws at the block's frame, then grows from there.
         DispatchQueue.main.async { appeared = true }
+    }
+
+    /// Opens the page as this window's selected tab, which closes the card and leaves the panel the page's last look with Bring Back, as choosing the tab in the sidebar does.
+    private func openAsTab() {
+        guard isExpanded, !isMoving else { return }
+        windowModel.selectTab(tab.id)
+        windowModel.focusPage()
     }
 
     /// Takes the page's last look, then lets the page leave the expanded card and shows it in a small window that grows from the card's frame on the screen with that look over its page, as the panel block's move did, or, with Reduce Motion, appears without growing. A capture that does not arrive within a short time does not hold the move back, and a page the card no longer shows by then stays where it is.

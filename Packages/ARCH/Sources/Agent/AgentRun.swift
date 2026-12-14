@@ -161,7 +161,7 @@ public struct AgentRunGrant: Codable, Hashable, Sendable {
     }
 
     /// The tools that read a tab's page, which a run asks for only with tab access `page`.
-    public static let pageTools: Set<String> = ["read_text", "snapshot", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "wait_for", "watch_tab"]
+    public static let pageTools: Set<String> = ["read_text", "snapshot", "screenshot", "click", "type", "press", "select_option", "scroll", "hover", "drag", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "answer_dialog", "wait_for", "watch_tab"]
 
     /// Why the requested run exceeds its grant: the grant's tools, tab access, record levels, and ceilings, which the user or the caller's grant set. The editor and the runner use the same check.
     public func refusal(for options: AgentRunOptions) -> String? {

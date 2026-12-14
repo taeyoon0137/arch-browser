@@ -1,4 +1,4 @@
-// `agent.json` holds Settings ▸ AI ▸ Agents, grants that outlive a launch, and the Agents Persona's ID (docs/agents.md, Storage).
+// `agent.json` holds Settings ▸ AI ▸ Agent Tasks and Settings ▸ Automation ▸ Other Programs, grants that outlive a launch, and the Agents Persona's ID (docs/agents.md, Storage).
 // Grants that last only until Arch quits remain in memory. The file holds no secrets and is sealed by `AgentSettingsFile`.
 import AgentControl
 import AI
@@ -165,7 +165,7 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     public var expiry: AgentGrantExpiry
     public var grantedAt: Date
     public var lastUsedAt: Date?
-    /// The agent runs `arch-cli agent run` may start a day under Start Agent Tasks (`docs/hooks.md`, arch-cli agent run and rename), at least 1 and with no ceiling of Arch's own, which the grant's row in Settings ▸ AI ▸ Agents changes. `ai-usage.json` keeps the day's count per grant.
+    /// The agent runs `arch-cli agent run` may start a day under Start Agent Tasks (`docs/hooks.md`, arch-cli agent run and rename), at least 1 and with no ceiling of Arch's own, which the grant's row in Settings ▸ Automation ▸ Other Programs changes. `ai-usage.json` keeps the day's count per grant.
     public var runsPerDay: Int
 
     /// A new grant's runs a day.

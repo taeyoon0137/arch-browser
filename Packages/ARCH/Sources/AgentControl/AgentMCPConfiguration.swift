@@ -1,4 +1,4 @@
-// The configuration that adds arch-mcp to an MCP client, for `arch-cli mcp-config` and `setup` and for Settings ▸ AI ▸ Agents (docs/agents.md, arch-cli). Each names arch-mcp by its absolute path. Arch never edits another tool's configuration files: `setup` runs the tool's own command after the user agrees.
+// The configuration that adds arch-mcp to an MCP client, for `arch-cli mcp-config` and `setup` and for Settings ▸ Automation ▸ Other Programs ▸ Command-Line Tools (docs/agents.md, arch-cli). Each names arch-mcp by its absolute path. Arch never edits another tool's configuration files: `setup` runs the tool's own command after the user agrees.
 import Foundation
 
 /// A configuration `mcp-config` prints.

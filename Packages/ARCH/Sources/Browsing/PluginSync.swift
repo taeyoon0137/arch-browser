@@ -20,16 +20,6 @@ public struct PersonaPluginSyncItem: Hashable, Sendable {
     func setPluginSyncActive(_ active: Bool)
 }
 
-/// Text shared with Settings, kept in Browsing's English and Korean catalog.
-public enum PluginSyncLabels {
-    public static var toggle: String { localized("Sync Plugins") }
-    public static var explanation: String { localized("Sync installed plugins, their enabled state, and non-secret settings. Plugin storage and secrets stay on this Mac.") }
-    public static var install: String { localized("Install on this Mac") }
-    public static var installing: String { localized("Installing synced plugin…") }
-    public static var retry: String { localized("Retry Installation") }
-    public static var remove: String { localized("Remove from Synced Plugins") }
-}
-
 extension BrowserSession: SyncedPlugins {
     public var pluginSyncItems: [PersonaPluginSyncItem] {
         personas.filter { $0.id != agentOnlyPersonaID }.flatMap { persona in

@@ -120,7 +120,7 @@ import Foundation
         var agentModels: @MainActor () -> [AIModelRef]
         var subscriptionToolName: @MainActor (AIProviderID) -> String?
         var providerMessage: @MainActor (AIError) -> String = { $0.localizedDescription }
-        /// How long a call waits for the user before it answers `approvalPending`, and how long an outside client's card stays open; nil follows Settings ▸ AI ▸ Agents, and tests shorten them.
+        /// How long a call waits for the user before it answers `approvalPending`, and how long an outside client's card stays open; nil follows Settings ▸ AI ▸ Agent Tasks and Settings ▸ Automation ▸ Other Programs, and tests shorten them.
         var answerWait: TimeInterval?
         var approvalWindow: TimeInterval?
         /// Called when a card opens, for the notification without content while Arch is in the background.
@@ -242,18 +242,23 @@ import Foundation
         return false
     }
 
-    /// The sender a session's notices name: its model's provider, by the provider's name, with the provider's mark as its picture. Nil for an outside client, for a private window's session, whose notice donates no message to the system, for the automatic route, and for a provider without a mark of its own.
+    /// The sender a session's notices name: its model's provider, by the provider's name, with the icon of the provider's own app where it is installed, else the provider's mark in its own colors, as its picture. Nil for an outside client, for a private window's session, whose notice donates no message to the system, for the automatic route, and for a provider without a mark of its own.
     func notificationSender(for ownerID: UUID) -> SenderNotification.Sender? {
         guard let session = session(withID: ownerID), !session.isPrivate, let id = (session.model ?? session.requestedModel)?.provider,
               let provider = AIService.shared.settings.providers.first(where: { $0.id == id }),
               let mark = AgentModelPresentation.logo(for: AgentModelPresentation.providerBrand(for: provider)) else { return nil }
-        return SenderNotification.Sender(id: "arch.provider.\(id)", name: provider.name, picture: SenderNotification.picture(ofMark: mark))
+        let brand = AgentModelPresentation.providerBrand(for: provider)
+        let picture = AgentModelPresentation.installedAppIcon(for: brand).map(SenderNotification.picture(ofAppIcon:))
+            ?? AgentModelPresentation.artwork(for: brand).map(SenderNotification.picture(ofArtwork:))
+            ?? SenderNotification.picture(ofMark: mark)
+        return SenderNotification.Sender(id: "arch.provider.\(id)", name: provider.name, picture: picture)
     }
 
     init(directory: URL, host: any AgentBrowserHost, version: String, dependencies: Dependencies) {
         dataDirectory = directory
         archive = AgentSessionArchive(folder: directory.appendingPathComponent("Agent/Sessions", isDirectory: true))
         savedSessions = archive.load()
+        pingStore = AgentPingStore(fileURL: directory.appendingPathComponent("Agent/Pings.json"))
         self.host = host
         self.version = version
         self.dependencies = dependencies
@@ -321,6 +326,7 @@ import Foundation
         if state == .reading {
             Task { await readSettings() }
         }
+        loadPings()
     }
 
     // MARK: Settings
@@ -563,6 +569,7 @@ import Foundation
         for id in Array(pluginAccesses.keys) { endPluginAccess(id) }
         acting.clear()
         expiryTimer?.invalidate()
+        stopPingTimer()
         runsPerDaySave?.cancel()
         dependencies.prompt.cancelAll()
         runService?.cancelAll()
@@ -713,6 +720,7 @@ import Foundation
         runService?.cancel(ownerID: grant.id)
         states[grant.id] = nil
         host.endSignIns(of: grant.id)
+        host.endExtensionPopups(of: grant.id)
         programGrantDidEnd(grant.id)
         approvals.end(owner: grant.id, because: message)
         if wasKept { save() }
@@ -770,7 +778,7 @@ import Foundation
     private func grantForCall(from connection: ClientConnection, _ identity: AgentClientIdentity, requestID: AgentRPCID, call: ConnectionCall? = nil) async -> AgentGrant? {
         if let grant = grant(for: identity, connectionID: connection.id) { return grant }
         guard acceptsOutsideClients else {
-            replyError(connection, requestID, Self.noGrantError("Outside access is off. Turn on Allow Outside Clients in Settings \u{25B8} AI \u{25B8} Agents."))
+            replyError(connection, requestID, Self.noGrantError("Outside access is off. Turn on Allow Other Programs to Use Arch in Settings \u{25B8} Automation \u{25B8} Other Programs."))
             return nil
         }
         endpoint?.send(.notification(method: AgentControlMethod.progressNotification, params: ["call": requestID.json, "message": "Waiting for your answer in Arch\u{2026}"]), to: connection.id)
@@ -1008,6 +1016,15 @@ import Foundation
     /// The conversations of the sessions the user started in Arch, kept after each turn (`AgentSessionArchive.swift`), newest first.
     let archive: AgentSessionArchive
     @Published public internal(set) var savedSessions: [AgentSavedSession] = []
+    /// The sessions' scheduled pings, soonest first (`AgentServicePings.swift`): those of kept conversations in `Agent/Pings.json`, the others in memory only. Published, so that the panel sidebar's list of scheduled pings follows them.
+    @Published public internal(set) var pings: [AgentPing] = []
+    let pingStore: AgentPingStore
+    var pingHandleCounts: [UUID: Int] = [:]
+    /// The one timer that wakes at the next due ping, and the system notices that set it again: wake from sleep, a clock change, and a time zone change.
+    var pingTimer: Timer?
+    var pingObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    /// The calendar that daily and weekly pings follow; tests fix its time zone.
+    var pingCalendar: Calendar = .autoupdatingCurrent
     /// Set by the app: stages, checks, grants, installs, and enables a plugin folder in a Persona (`AgentPluginInstall.swift`), with the installed plugin or Arch's refusal.
     public var installPlugin: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
     /// The composer's model-written suggestions by page address, for this launch (`AgentTaskSuggestions.swift`).
@@ -1111,6 +1128,18 @@ import Foundation
             if tools.actsAsInItsOwnTab(tab, AgentToolClient(session: session, searchesHistory: false), state: session.toolState) { return session.id }
         }
         return nil
+    }
+
+    /// Who answers a file chooser that a page opens in one of the user's tabs (P7): the client whose click there may have opened it, while the tab shows the document it clicked in and for `AgentLimits.toolWaitSeconds` at most, or else a client acting there now, an in-app session or an outside client, which may act there by its mode or grant: a tab the user shared with it for acting, or in Always Allow one its tab range or grant reaches. Nil leaves the chooser to the user's own panel.
+    public func fileChooserOwner(onUserTab tabID: UUID) -> UUID? {
+        guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == nil else { return nil }
+        let tools = toolHost()
+        let answers = { (ownerID: UUID) -> Bool in
+            guard self.session(withID: ownerID)?.hasEnded != true, let client = self.toolClient(of: ownerID), let state = self.toolState(of: ownerID) else { return false }
+            return tools.answersFileChoosers(in: tab, client, state: state)
+        }
+        if let clicked = acting.takeFileChooserClick(on: tabID, documentID: tab.documentID), answers(clicked) { return clicked }
+        return acting.actors(on: tabID).map(\.id).first(where: answers)
     }
 
     /// The user's tabs the session's tab range reaches: its Persona's, or every Persona's. A session of a private window reaches that private session's tabs and the tabs its range names, counted from the Persona and space the user opened the window from.
@@ -1373,10 +1402,13 @@ import Foundation
         session.tabRangeDidChange = { [weak self, weak session] in
             guard let self, let session else { return }
             self.keep(session)
+            self.closeUnreachedExtensionPopups(of: session)
         }
         session.turnDidSettle = { [weak self, weak session] in
             guard let self, let session else { return }
             self.keep(session)
+            // A scheduled ping that came due during the turn runs now.
+            self.sessionMayTakePings(session)
             // A task that ends while Arch is in the background says so, as a waiting card does; Stop is the user's own and says nothing.
             // The sound effect follows the same moments; the notice carries no sound of its own.
             switch session.state {
@@ -1405,6 +1437,7 @@ import Foundation
         session.closeOwnedTabs = { [weak host, id = session.id] in
             guard let host else { return }
             for tab in host.agentTabs(of: id) { host.closeAgentTab(tab.id) }
+            host.endExtensionPopups(of: id)
         }
         session.endSignIns = { [weak host, id = session.id] in host?.endSignIns(of: id) }
         session.modeDidChange = { [weak self, weak session] in
@@ -1475,6 +1508,8 @@ import Foundation
         // A kept conversation goes too, open or not.
         archive.remove(id)
         savedSessions.removeAll { $0.id == id }
+        // Its scheduled pings go with it.
+        deletePings(ofSession: id)
         guard let session = session(withID: id) else { return }
         sessions.removeAll { $0.id == id }
         sessionObservers[id] = nil
@@ -1492,6 +1527,15 @@ import Foundation
         endWatches(of: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
         await session.end(keepingThread: !session.isPrivate && (keepingThread || keepsCodexCopy))
+        updateSessionsChannel()
+    }
+
+    /// Takes an ended session that the panel still lists out of the open sessions, without ending anything more, so that a scheduled ping can reopen its kept conversation as choosing it in the sidebar does after a launch.
+    func retireEndedSession(_ id: UUID) {
+        guard let session = session(withID: id), session.hasEnded else { return }
+        sessions.removeAll { $0.id == id }
+        sessionObservers[id] = nil
+        endWatches(of: id)
         updateSessionsChannel()
     }
 
@@ -1525,6 +1569,7 @@ import Foundation
         // A turn that runs at quit keeps what it reached.
         sessions.forEach(keep)
         archive.finishWrites()
+        pingStore.finishWrites()
         let live = sessions.filter { !$0.hasEnded }
         guard !live.isEmpty else { return }
         let keepsCopy = keepsCodexCopy
@@ -1605,6 +1650,7 @@ import Foundation
         for session in closing {
             sessionObservers[session.id] = nil
             endWatches(of: session.id)
+            deletePings(ofSession: session.id)
             approvals.end(owner: session.id, because: "The private window closed.")
             for connection in connections.values where connection.sessionID == session.id { endpoint?.close(connection.id) }
             session.endAccess(because: "The private window closed.")
@@ -1667,7 +1713,7 @@ import Foundation
         save()
     }
 
-    /// Settings ▸ AI ▸ Agents ▸ Show Pages Handed to You In, for the next `hand_to_user`.
+    /// Settings ▸ AI ▸ Agent Tasks ▸ Show Pages Handed to You In, for the next `hand_to_user`.
     public func setHandOffPlace(_ place: AgentHandOffPlace) {
         guard canChangeSettings else { return }
         settings.handOffPlace = place
@@ -1680,7 +1726,7 @@ import Foundation
         save()
     }
 
-    /// Settings ▸ AI ▸ Agents ▸ Instructions (`AgentInstructions.swift`): the text for every task takes effect for sessions that start after the change, and a page's texts for the next tool on a page they match.
+    /// Settings ▸ AI ▸ Agent Tasks ▸ Instructions (`AgentInstructions.swift`): the text for every task takes effect for sessions that start after the change, and a page's texts for the next tool on a page they match.
     public func setInstructions(_ text: String) {
         guard canChangeSettings else { return }
         settings.instructions = text
@@ -2049,6 +2095,8 @@ import Foundation
             outcome = AgentToolHost.Outcome(result: listWatches(of: session))
         } else if call.name == "unwatch" {
             outcome = AgentToolHost.Outcome(result: unwatch(call.arguments, in: session))
+        } else if let pinged = pingTool(call, in: session) {
+            outcome = pinged
         } else if call.name == "list_sessions" {
             outcome = AgentToolHost.Outcome(result: listSessions(besides: session))
         } else if call.name == "read_session" {
@@ -2245,7 +2293,7 @@ import Foundation
     /// Starts an outside client's session only when its grant permits agent tasks.
     private func startTask(_ params: AgentJSON?, for grant: AgentGrant, identity: AgentClientIdentity, on connection: ClientConnection, requestID: AgentRPCID) {
         guard grant.scopes.startTasks else {
-            return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the client's row in Settings \u{25B8} AI \u{25B8} Agents."))
+            return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the program's access in Settings \u{25B8} Automation \u{25B8} Other Programs."))
         }
         guard let start = try? params?.decode(as: AgentTaskStart.self), !start.task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return replyError(connection, requestID, .invalidParams("task/start needs the task's text."))
@@ -2392,7 +2440,7 @@ import Foundation
             return refuse(connection, requestID, AgentRefusal(reason: .ticket, message: "Programs in a hook's run reach Arch only with the run's ticket."))
         }
         guard acceptsOutsideClients else {
-            return refuse(connection, requestID, AgentRefusal(reason: .outsideAccessOff, message: "Outside access is off. Turn on Allow Outside Clients in Settings \u{25B8} AI \u{25B8} Agents."))
+            return refuse(connection, requestID, AgentRefusal(reason: .outsideAccessOff, message: "Outside access is off. Turn on Allow Other Programs to Use Arch in Settings \u{25B8} Automation \u{25B8} Other Programs."))
         }
         let identify = dependencies.identify
         let processID = connection.peer.processID
@@ -2504,6 +2552,18 @@ import Foundation
     private func toolClient(of ownerID: UUID, tabID: UUID? = nil) -> AgentToolClient? {
         if let tabID, let run = runService?.toolAccess(of: ownerID, tabID: tabID) { return run.client }
         return session(withID: ownerID).map { AgentToolClient(session: $0, searchesHistory: false) } ?? pluginToolClient(ownerID) ?? grants.first { $0.id == ownerID }.map(AgentToolClient.init(grant:)) ?? runService?.toolAccess(of: ownerID)?.client
+    }
+
+    /// The session's extension popups whose action ran on a tab that its tab range, its shared tabs, and its agent tabs no longer reach close (docs/agents.md, Tools ▸ Plugins from agents).
+    func closeUnreachedExtensionPopups(of session: AgentSession) {
+        let popups = host.extensionPopupSources(of: session.id)
+        guard !popups.isEmpty else { return }
+        let reached = Set(toolHost().reachableUserTabs(AgentToolClient(session: session, searchesHistory: false)).map(\.id))
+            .union(host.agentTabs(of: session.id).map(\.id)).union(session.handles.sharedTabIDs)
+        for popup in popups where !reached.contains(popup.tab) {
+            host.closeAgentTab(popup.popup)
+            agentTab(popup.tab, of: session.id, didReport: .extensionPopupClosed(popup: popup.popup, reason: .outOfRange))
+        }
     }
 
     /// What an agent tab reported, for its owner's next result and cards. Each document a session's agent tab finishes is an address the session has seen (Site scope and navigation).
@@ -2836,7 +2896,7 @@ extension AgentService {
             defer { connection.runningCalls -= 1 }
             guard let grant = await grantForCall(from: connection, identity, requestID: requestID), connections[connection.id] != nil else { return }
             guard grant.scopes.watchEvents else {
-                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Watch Browser Events. Turn it on in the client's row in Settings \u{25B8} AI \u{25B8} Agents."))
+                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Watch Browser Events. Turn it on in the program's access in Settings \u{25B8} Automation \u{25B8} Other Programs."))
             }
             let match: AgentEventMatch
             switch AgentEventMatch.make(subscribe.filter, spaces: grant.allowedSpaces(in: host)) {
@@ -3029,7 +3089,7 @@ extension AgentService {
             defer { connection.endCall(running) }
             guard let grant = await grantForCall(from: connection, identity, requestID: requestID, call: running), connections[connection.id] != nil, !running.isCancelled else { return }
             guard grant.scopes.startTasks else {
-                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the client's row in Settings \u{25B8} AI \u{25B8} Agents."))
+                return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the program's access in Settings \u{25B8} Automation \u{25B8} Other Programs."))
             }
             if usedThisLaunch.insert(grant.id).inserted { record(.firstUse, grant: grant) }
             touch(grant)

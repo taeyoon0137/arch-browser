@@ -58,7 +58,7 @@ final class EngineRuntime {
     public let sitePermissions: SitePermissionStore
     /// Each Persona's current Google account and its signed-in accounts (`docs/google-accounts.md`).
     public let googleAccounts: GoogleAccounts
-    /// The keyword shortcuts that the palette searches and Settings ▸ Site Search and imports change.
+    /// The keyword shortcuts that the palette searches and Settings ▸ Search ▸ Site Search Shortcuts and imports change.
     public let siteSearch: SiteSearchStore
     public let siteRules: SiteRuleStore
     /// The icons that each Persona's pages showed, which tabs without their page, favorites, and history rows show.
@@ -78,6 +78,8 @@ final class EngineRuntime {
     /// The Persona each private window that the user opened was opened from, by its session: the Persona of the window that was in front, else of the last main window, else the default Persona. The allowed plugins, extensions, and hooks run in each window's isolated session.
     private var privateOrigins: [UUID: Persona.ID] = [:]
     private var privateOriginSpaces: [UUID: Space.ID] = [:]
+    /// Keeps each private session's Chromium profile from its Persona's pop-up blocks until the session ends (`SitePermissionAnswers.liftPopupBlocks(of:in:)`).
+    private var privatePopupBlockLifts: [UUID: AnyCancellable] = [:]
     /// Each private window's copy of its Persona's plugins, with the plugins the user allows in private windows (`PluginManager.init(privateWindow:of:runtimes:events:browserHost:)`), by session.
     private var privatePlugins: [UUID: PluginManager] = [:]
     /// Each private window's runtime of the web extensions the user allows in private windows, over the session's in-memory profiles, by session.
@@ -115,11 +117,11 @@ final class EngineRuntime {
     /// The app sets this to open the built-in terminal with a Claude Code or Codex provider's sign-in typed, for the agent panel's Sign In.
     public var signInToAgentTool: ((AIProviderID) -> Void)?
     public var showAgentModelSettings: ((AgentModelSettingsPage) -> Void)?
-    /// The app sets this to open Settings ▸ Plugins at a plugin in a Persona with the open panel for the plugin's version for an engine, for Install Package for <Engine>… in the site settings popover, with the tab's space, which the review names with the Persona.
+    /// The app sets this to open Settings ▸ Extensions at a plugin in a Persona with the open panel for the plugin's version for an engine, for Install Package for <Engine>… in the site settings popover, with the tab's space, which the review names with the Persona.
     public var installEngineVersion: ((Persona.ID, Space.ID?, PluginID, EngineKind) -> Void)?
-    /// The app sets this to open Settings ▸ Plugins at a Persona with the store sheet started for an extension identifier, for the Web Store's entry points in the site settings popover and the palette (`docs/web-store.md`, Entry points), with the space of the tab or the window, which the review names with the Persona.
+    /// The app sets this to open Settings ▸ Extensions at a Persona with the store sheet started for an extension identifier, for the Web Store's entry points in the site settings popover and the palette (`docs/web-store.md`, Entry points), with the space of the tab or the window, which the review names with the Persona.
     public var installFromWebStore: ((Persona.ID, Space.ID?, String) -> Void)?
-    /// The app sets this to open Settings ▸ Plugins with the store sheet started for each install in turn, the next once the review before it closes, for the extensions a browser import brings.
+    /// The app sets this to open Settings ▸ Extensions with the store sheet started for each install in turn, the next once the review before it closes, for the extensions a browser import brings.
     public var installAllFromWebStore: (([WebStoreInstall]) -> Void)?
     /// Posted when the store sheet that `installFromWebStore` started closes, installed, cancelled, or failed, with the extension identifier under `storeID` and the Persona under `persona` in its user info.
     public static let webStoreInstallDidEndNotification = Notification.Name("ARCHWebStoreInstallDidEnd")
@@ -173,6 +175,8 @@ final class EngineRuntime {
     let prompts = TabPromptQueue()
     /// The HTTP sign-ins agents answered, which last for each agent's session at most.
     let agentSignIns = AgentSignIns()
+    /// The extension popups agents opened, which Arch hosts for them out of sight.
+    let agentExtensionPopups = AgentExtensionPopups()
     /// Set while the app quits. Every prompt ends at once without the user, so that a page's next dialog cannot hold the quit and every engine callback has its answer before the engines shut down. A quit that does not happen, as when a window's own sheet holds it, opens the prompt queue again.
     public var isQuitting = false {
         didSet {
@@ -495,6 +499,10 @@ final class EngineRuntime {
         context.preferences.downloadFilePath = Self.savedDownloadsFolder
         context.preferences.promptForDownloadPath = UserDefaults.standard.bool(forKey: Self.asksWhereToSaveDownloadsKey)
         if let extensions = context.extensions { privateWebExtensions[sessionID]?.profileDidStart(with: extensions, of: kind) }
+        // Chromium's private profile of the Persona's inherits the Persona's pop-up blocks, while a private tab keeps no answer and asks.
+        if origin != nil, let personaID = privateOrigin(of: sessionID) {
+            privatePopupBlockLifts[sessionID] = permissionAnswers.liftPopupBlocks(of: personaID, in: context)
+        }
         return runtime
     }
 
@@ -513,6 +521,7 @@ final class EngineRuntime {
         privateWebExtensions[id] = nil
         privateOrigins[id] = nil
         privateOriginSpaces[id] = nil
+        privatePopupBlockLifts[id] = nil
         endedPrivateSessions.insert(id)
         privateSessionDidClose?(id)
         privateRuntimes.removeValue(forKey: id)?.values.forEach {
@@ -1196,7 +1205,7 @@ final class EngineRuntime {
         personas.first { $0.id == id }
     }
 
-    /// The Persona's name alone, as the space header's prefix before the space's name, or nil while the default Persona is the only one, so that nothing names Personas until the user adds one. The Persona pickers of Settings ▸ Plugins and the import sheet, which show no space, list `Persona.name`.
+    /// The Persona's name alone, as the space header's prefix before the space's name, or nil while the default Persona is the only one, so that nothing names Personas until the user adds one. The Persona pickers of Settings ▸ Extensions and the import sheet, which show no space, list `Persona.name`.
     func displayedName(ofPersona id: Persona.ID) -> String? {
         displayedPlace(ofPersona: id, space: nil)
     }
@@ -1206,7 +1215,7 @@ final class EngineRuntime {
         Self.displayedPlace(ofPersona: id, space: space, among: personas)
     }
 
-    /// `displayedPlace(ofPersona:space:)` among `personas`, also nil for a Persona that is no longer listed, for callers that hold the Personas, such as the sheets' texts, Settings ▸ Plugins' reviews, and tests.
+    /// `displayedPlace(ofPersona:space:)` among `personas`, also nil for a Persona that is no longer listed, for callers that hold the Personas, such as the sheets' texts, Settings ▸ Extensions' reviews, and tests.
     nonisolated public static func displayedPlace(ofPersona id: Persona.ID, space: Space?, among personas: [Persona]) -> String? {
         guard personas.count > 1, let persona = personas.first(where: { $0.id == id }) else { return nil }
         return space.map { "\(persona.name) / \($0.name)" } ?? persona.name
@@ -1615,7 +1624,7 @@ final class EngineRuntime {
             }
             return .cancel
         }
-        tab.openNewTab = { [weak self, weak tab] popup, targetURL, disposition, isUserInitiatedLink in
+        tab.openNewTab = { [weak self, weak tab] popup, targetURL, disposition, isUserInitiatedLink, isUserInitiated in
             guard let self, let tab, self.allTabs.contains(where: { $0 === tab }) else { return }
             // A Persona without a profile, such as one a synced deletion removed, cannot own the popup, which no tab then takes.
             guard let runtime = self.runtime(for: popup.engineKind, in: personaID) else { return }
@@ -1632,12 +1641,17 @@ final class EngineRuntime {
                         return
                     }
                     self.agentMonitor?.agentTab(tab, owner: owner, didReport: .opened(tab: opened.id))
+                    // A popup the user's click or key opened from a page the user sees shows where that page is, as a private tab's popup does below; one the page opened on its own stays in the background (`adoptAgentPopup`).
+                    if isUserInitiated, disposition != .newBackgroundTab, let window = self.windows.first(where: { $0.privateSessionID == id && $0.shows(tab) }) {
+                        window.selectTab(opened.id)
+                        window.focusPage()
+                    }
                     return
                 }
                 if disposition != .newBackgroundTab { self.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == opened.id } }?.selectTab(opened.id) }
                 return
             }
-            if let owner = tab.agentOwnerID { return self.adoptAgentPopup(popup, targetURL: targetURL, opener: tab, owner: owner) }
+            if let owner = tab.agentOwnerID { return self.adoptAgentPopup(popup, targetURL: targetURL, disposition: disposition, isUserInitiated: isUserInitiated, opener: tab, owner: owner) }
             let window = self.window(showing: tab)
             if let index = tab.pendingSiteRuleOpenings.firstIndex(where: { $0.url == targetURL && $0.disposition == disposition }) {
                 let pending = tab.pendingSiteRuleOpenings.remove(at: index)
@@ -1676,6 +1690,27 @@ final class EngineRuntime {
             if disposition != .newBackgroundTab, let window { return window.showOpenedPage(popup, personaID: personaID, opener: tab.webContents, preferredEngine: tab.preferredEngine) }
             let opened = self.adopt(popup, spaceID: tab.spaceID ?? window?.currentSpaceID ?? self.preferredSpace(in: personaID).id, personaID: personaID, pinned: false, select: false, opener: tab.webContents, preferredEngine: tab.preferredEngine)
             opened.isUnread = true
+        }
+        // The site's Pop-ups answer in the tab's Persona decides the windows its page opens (`PopupPolicy`): a refused window closes on the next turn, as the engine is still in its callback, and a held one waits, unseen and with the page as its opener, until the user opens it from the pane's notice. A private tab and the Agents Persona's keep no answer, so their sites ask.
+        tab.popupChoice = { [weak self, weak tab] in
+            guard let self, let tab, let origin = self.popupAnswerOrigin(of: tab) else { return .ask }
+            return PopupPolicy.Choice(self.sitePermissions.decision(for: .popups, origin: origin, in: tab.personaID))
+        }
+        tab.keepPopup = { [weak self, weak tab] popup, targetURL, disposition, action in
+            // Without a profile of the Persona nothing owns the popup, whose page closes once it is let go here, as one `openNewTab` takes no tab for.
+            guard let self, let runtime = self.runtime(for: popup.engineKind, in: personaID) else { return }
+            runtime.browser.takeOwnership(of: popup)
+            // A refused window, and one held for a tab that has closed meanwhile, closes too.
+            guard action == .hold, let tab, self.allTabs.contains(where: { $0 === tab }) else {
+                DispatchQueue.main.async { [weak self] in self?.retire(popup, of: personaID) }
+                return
+            }
+            tab.heldPopups.hold(popup, targetURL: targetURL, disposition: disposition)
+        }
+        tab.heldPopups.close = { [weak self] page in
+            guard let self, let runtime = self.runtime(for: page.engineKind, in: personaID) else { return }
+            runtime.browser.takeOwnership(of: page)
+            self.retire(page, of: personaID)
         }
         // A page that the engine loads only in another web contents of the tab's profile, as WebKit loads a web extension's pages, takes the tab's place as on an engine switch. A tab that has closed drops it.
         tab.takeReplacement = { [weak self, weak tab] replacement in
@@ -1870,8 +1905,8 @@ final class EngineRuntime {
         tab.chooseFiles = { [weak self, weak tab] request, completion in
             guard let self, let tab else { return completion(nil) }
             if let owner = tab.agentOwnerID { return self.chooseFiles(inAgentTab: tab, owner: owner, request: request, completion: completion) }
-            // A chooser that opens while an in-app session that may act in the user's tab acts in it goes to that session, as in its own agent tabs (P7): its mode decides whether the agent answers with choose_files or the user on a card, so no panel the agent cannot answer opens on the user's screen.
-            if let owner = self.agents?.actingSession(onUserTab: tab.id) {
+            // A chooser that opens after an agent's click in the user's tab, or while an agent that may act there acts in it, goes to that agent, as in its own agent tabs (P7): its mode or grant decides, and the agent answers with choose_files, so no panel the agent cannot answer opens on the user's screen.
+            if let owner = self.agents?.fileChooserOwner(onUserTab: tab.id) {
                 return self.chooseFiles(inAgentTab: tab, owner: owner, request: request, completion: completion)
             }
             let panel = FileChooserPanel.make(for: request)
@@ -2120,8 +2155,22 @@ final class EngineRuntime {
     func closePopups(ofTab id: UUID) {
         tabsClosingPopups.insert(id)
         defer { tabsClosingPopups.remove(id) }
+        allTabs.first { $0.id == id }?.heldPopups.discardAll()
         if let stack = parkedPopups.removeValue(forKey: id) { stack.reversed().forEach(retire) }
         for window in windows where window.preview?.hostTabID == id { window.closePreview() }
+        agentExtensionPopups.tabDidClose(id)
+    }
+
+    /// The origin a tab's Pop-ups answer is kept under: its page's site, in a Persona that remembers answers. A private tab and the Agents Persona's keep none, nor does a page without a web address.
+    func popupAnswerOrigin(of tab: Tab) -> String? {
+        guard !tab.isPrivate, tab.personaID != agentOnlyPersonaID else { return nil }
+        return (tab.committedURL ?? tab.url).flatMap(SitePermissionStore.origin(of:))
+    }
+
+    /// Always Allow on the pane's notice: saves Allow for the tab's site in its Persona, as the site settings popover does, and opens the windows it holds.
+    func alwaysAllowPopups(of tab: Tab) {
+        if let origin = popupAnswerOrigin(of: tab) { sitePermissions.set(.allow, for: [.popups], origin: origin, in: tab.personaID) }
+        tab.openHeldPopups()
     }
 
     /// Whether a tab's page has popups in Peek, shown or waiting.
@@ -2173,6 +2222,7 @@ final class EngineRuntime {
     /// Closes a page of the Persona that no tab shows any more, through the runtime that created it. A page whose downloads would stop with it stays open on a blank page until they finish. A tab without its page has none to close.
     func retire(_ webContents: any EngineWebContents, of personaID: Persona.ID) {
         defer { automaticPictureInPicture.contentsDidRetire(webContents) }
+        AgentInputWindows.release(webContents.view)
         guard !(webContents is UnloadedWebContents), let runtime = privateRuntimes[personaID]?[webContents.engineKind] ?? personaEngines[personaID]?.runtimes[webContents.engineKind] else { return }
         if webContents.closingStopsDownloads {
             // Without a delegate the page's own questions, such as its leave-page check on the way to the blank page, get their default answers. Its developer tools close with its tab.
@@ -2296,7 +2346,7 @@ final class EngineRuntime {
         removeEmptyAgentFolders()
     }
 
-    /// Settings ▸ Sidebar saves under this key how many hours an unpinned tab stays open without being selected; 0 turns archiving off.
+    /// Settings ▸ Tabs & Appearance saves under this key how many hours an unpinned tab stays open without being selected; 0 turns archiving off.
     public static let archiveAfterHoursKey = "ARCHArchiveAfterHours"
 
     /// The hours while nothing is saved under `archiveAfterHoursKey`.
@@ -3116,21 +3166,14 @@ final class EngineRuntime {
         didSet { allTabs.forEach { $0.agentMonitor = agentMonitor } }
     }
 
-    /// The file choosers of agent tabs that wait for their P7 card or show Arch's panel, by tab.
+    /// The file choosers of agent tabs that wait for the agent's choose_files, by tab.
     private var agentFileChoosers: [UUID: [AgentFileChooser]] = [:]
 
-    /// Rule P7, the seam in place of the agent tab's answer of no file: the chooser queues no panel among the tab's prompts, since no window shows the tab. The agent monitor decides on its card first, before any panel, and on Allow, Arch's panel opens as a sheet on the window of that card, naming who asks as the tab's own panel does (`FileChooserPanel`). A new document in the tab, a change of its engine, its close, and quitting end the chooser with no file, and so does a session without a monitor.
+    /// Rule P7, the seam in place of the agent tab's answer of no file: the chooser queues no panel among the tab's prompts, since no window shows the tab, and waits for the agent's choose_files, which the session's mode decides on (`AgentFileChooser`). A new document in the tab, a change of its engine, its close, and quitting end the chooser with no file, and so does a session without a monitor.
     /// `key` names the page that asks when it is not the tab's own: a popup's in Peek, whose choosers end with it.
     func chooseFiles(inAgentTab tab: Tab, owner: UUID, request: EngineFileChooserRequest, key: UUID? = nil, completion: @escaping ([URL]?) -> Void) {
         let tabID = key ?? tab.id
-        let chooser = AgentFileChooser(request: request, asker: FileChooserPanel.asker(of: request), present: { window, answer in
-            let panel = FileChooserPanel.make(for: request)
-            panel.beginSheetModal(for: window) { response in answer(response == .OK ? FileChooserPanel.chosenURLs(of: panel) : nil) }
-            return { [weak panel, weak window] in
-                guard let panel, let window else { return }
-                window.endSheet(panel, returnCode: .cancel)
-            }
-        }, answer: { [weak self] files in
+        let chooser = AgentFileChooser(request: request, asker: FileChooserPanel.asker(of: request), answer: { [weak self] files in
             // The chooser may have moved with a popup's page to a tab (`moveAgentFileChoosers`), so every list drops what ended.
             self?.agentFileChoosers = self?.agentFileChoosers.compactMapValues { waiting in
                 let open = waiting.filter { !$0.hasEnded }
@@ -3172,8 +3215,9 @@ final class EngineRuntime {
         return tab
     }
 
-    /// A page in an agent's tab opened `popup`, which joins the opener's agent folder behind it, in the opener's engine. One whose first address the agent monitor refuses closes again; the engine is still in its callback, so that happens on the next turn of the run loop, while the popup's own navigation check refuses the address meanwhile.
-    private func adoptAgentPopup(_ popup: any EngineWebContents, targetURL: URL?, opener: Tab, owner: UUID) {
+    /// A page in an agent's tab opened `popup`, which joins the opener's agent folder, in the opener's engine, so the agent still reaches it. One whose first address the agent monitor refuses closes again; the engine is still in its callback, so that happens on the next turn of the run loop, while the popup's own navigation check refuses the address meanwhile.
+    /// While the user sees the opener, a popup that the user's click or key opened (`isUserInitiated`) and that does not ask for the background shows too, so that a sign-in or a site's own window that the user must answer does not open out of sight: a new tab from a page a main window's pane shows becomes that window's selected tab, and a popup window, or anything that the agent panel's block or a small window's page opened, shows in a small window of its own over the opener (`showAgentTabInSmallWindow(_:growingFrom:snapshot:)`), which closes with the popup's page. Out of the user's sight it stays behind, as before, and so does one the page opened on its own, which takes neither the window nor the keys from the user.
+    private func adoptAgentPopup(_ popup: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiated: Bool, opener: Tab, owner: UUID) {
         guard let folder = folders.first(where: { $0.id == opener.folderID && $0.agentSessionID == owner }), let spaceID = opener.spaceID else { return retire(popup, of: opener.personaID) }
         let opened = adopt(popup, spaceID: spaceID, personaID: opener.personaID, pinned: false, select: false, opener: opener.webContents, folderID: folder.id, preferredEngine: opener.preferredEngine)
         if let url = popup.url ?? targetURL, agentMonitor?.agentTab(opener, owner: owner, mayLoad: url, kind: .popup) == false {
@@ -3183,6 +3227,13 @@ final class EngineRuntime {
             return
         }
         agentMonitor?.agentTab(opener, owner: owner, didReport: .opened(tab: opened.id))
+        guard isUserInitiated, disposition != .newBackgroundTab, let window = window(showing: opener) else { return }
+        if disposition != .newPopup, window.kind == .main, window.shows(opener), !window.showsInAgentPanel(opener) {
+            window.selectTab(opened.id)
+            window.focusPage()
+        } else {
+            showAgentTabInSmallWindow(opened)
+        }
     }
 
     // MARK: Browser import
@@ -3908,7 +3959,7 @@ extension BrowserSession {
 // MARK: Unloading
 
 extension BrowserSession {
-    /// Unloads the loaded tabs that no window shows and that `TabUnloading.tabsToUnload` picks (bookmark rule 5): for the archive timer without `pressure`, after the hours that Settings ▸ Sidebar saves under `TabUnloading.unloadAfterHoursKey`, or at the memory pressure source's level.
+    /// Unloads the loaded tabs that no window shows and that `TabUnloading.tabsToUnload` picks (bookmark rule 5): for the archive timer without `pressure`, after the hours that Settings ▸ Tabs & Appearance saves under `TabUnloading.unloadAfterHoursKey`, or at the memory pressure source's level.
     func unloadInactiveTabs(pressure: UnloadPressure?) {
         let candidates = allTabs.compactMap(unloadCandidate)
         for id in TabUnloading.tabsToUnload(candidates, now: Date(), after: TabUnloading.unloadAfterHours(), pressure: pressure) {
@@ -4151,7 +4202,10 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
             if let destination = request.destination, let entry = entry(for: item), entry.reserveDestination(destination) { return completion(destination) }
             return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, alwaysAsks: request.savesPage, completion: completion)
         }
-        let choose = { [weak self] in self?.chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, completion: completion) ?? completion(nil) }
+        // An agent's download, from its agent tab or a user's tab while an in-app session that may act there acts in it, has had the session's mode (rule P6), so it saves in the downloads folder without a save panel that only the user could answer.
+        let source = allTabs.first { $0.webContents === item.webContents }
+        let agentDecides = source.map(agentDecidesDownloads(of:)) ?? false
+        let choose = { [weak self] in self?.chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, neverAsks: agentDecides, completion: completion) ?? completion(nil) }
         // A popup in Peek that a tab's page opened downloads through that tab's gate, asking on the popup's card.
         if let popup = item.webContents?.uiDelegate as? PagePreview, let tab = popup.hostTab, tab.agentOwnerID == nil, !admittedDownloads.contains(item) {
             let decide = { [weak self] (allowed: Bool) in
@@ -4171,7 +4225,7 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
             }
             return
         }
-        guard let source = allTabs.first(where: { $0.webContents === item.webContents }), source.agentOwnerID == nil, !admittedDownloads.contains(item),
+        guard let source, !agentDecides, !admittedDownloads.contains(item),
               let tab = source.isDownloadOnly ? allTabs.first(where: { $0.webContents === source.opener }) ?? (source.opener?.uiDelegate as? PagePreview)?.hostTab : source,
               tab.agentOwnerID == nil else { return choose() }
         let decide = { [weak self] (allowed: Bool) in
@@ -4241,7 +4295,7 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
     }
 
     /// Saves in the downloads folder with an unused name, or opens a save panel when the profile is set to ask or `alwaysAsks`, as for Save Page As…: a sheet on the key window, or a panel of its own over a small window. A small window closes with its tab, which a tab that only downloads does on the next turn of the run loop, and closing would cancel a sheet on it.
-    private func chooseDestination(for item: any EngineDownloadItem, in downloads: any EngineDownloads, defaultFilename: String, alwaysAsks: Bool = false,
+    private func chooseDestination(for item: any EngineDownloadItem, in downloads: any EngineDownloads, defaultFilename: String, alwaysAsks: Bool = false, neverAsks: Bool = false,
                                    completion: @escaping (URL?) -> Void) {
         guard let entry = entry(for: item), let preferences = runtime(owning: downloads)?.context.preferences else { return completion(nil) }
         // A restarted transfer keeps its accepted name unless a file now occupies it.
@@ -4249,11 +4303,16 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
             return completion(url)
         }
         let directory = downloadsDirectory(for: preferences)
-        guard preferences.promptForDownloadPath || alwaysAsks else {
+        guard preferences.promptForDownloadPath || alwaysAsks, !neverAsks else {
             let url = entry.unusedDestination(for: defaultFilename, in: directory)
             return completion(entry.reserveDestination(url) ? url : nil)
         }
         showDownloadPanel(for: entry, suggested: directory.appendingPathComponent(defaultFilename), completion: completion)
+    }
+
+    /// Whether an agent's session decides the tab's downloads (rule P6): the tab is an agent tab, or a user's tab that an in-app session that may act there acts in now.
+    func agentDecidesDownloads(of tab: Tab) -> Bool {
+        tab.agentOwnerID != nil || agents?.actingSession(onUserTab: tab.id) != nil
     }
 
     /// Asks for a download destination and retries when another download reserved the chosen name.

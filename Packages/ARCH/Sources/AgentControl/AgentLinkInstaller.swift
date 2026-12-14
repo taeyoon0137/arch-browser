@@ -1,4 +1,4 @@
-// `arch-cli links install` and `links remove`, and Install Command-Line Tools… in Settings ▸ AI ▸ Agents (docs/agents.md, arch-cli): symbolic links to the bundle's `arch-cli` and `arch-mcp` in a writable folder on PATH, `~/.local/bin` first when PATH has it. A link follows the bundle, so a rebuilt app brings its own tools. The installer writes only inside the user's home folder and never inside an app bundle, whose signature seals its files, replaces only links into an Arch bundle, and removes only those.
+// `arch-cli links install` and `links remove`, and Install Command-Line Tools… in Settings ▸ Automation ▸ Other Programs ▸ Command-Line Tools (docs/agents.md, arch-cli): symbolic links to the bundle's `arch-cli` and `arch-mcp` in a writable folder on PATH, `~/.local/bin` first when PATH has it. A link follows the bundle, so a rebuilt app brings its own tools. The installer writes only inside the user's home folder and never inside an app bundle, whose signature seals its files, replaces only links into an Arch bundle, and removes only those.
 import Darwin
 import Foundation
 

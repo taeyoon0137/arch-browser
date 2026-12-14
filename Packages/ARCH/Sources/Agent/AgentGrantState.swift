@@ -44,6 +44,8 @@ struct AgentSnapshotRecord {
     var document: Int
     var refs: [String: Ref]
     var lines: [String]
+    /// How each frame number of the refs reaches its frame's document.
+    var frames: [Int: AgentFrameRoute] = [:]
 }
 
 /// Snapshot memory for one grant or session. Ref fingerprints and diff lines belong to the captured document.
@@ -167,9 +169,7 @@ struct AgentEvent: Equatable {
         case hopStopped
         /// The user answered a card about a download, a link to another app, or a file chooser that a page started, with the sentence to say.
         case decided(String)
-        /// Rule P7: a page in the tab opened a file chooser for this, which waits for the user.
-        case fileChooserAsked(EngineFileChooserRequest.Mode)
-        /// The session's mode leaves a page's file chooser to the agent, which answers it with choose_files.
+        /// The session's mode or the grant leaves a page's file chooser to the agent, which answers it with choose_files, after a card in Ask Before Acting.
         case fileChooserForAgent(EngineFileChooserRequest.Mode, accepts: [String])
         /// A page's file chooser ended: how many items the page received, 0 when the user cancelled, or nil when the chooser ended first. Never a name or a path. `byAgent` when the agent chose with choose_files rather than the user in Arch's panel.
         case fileChooserEnded(EngineFileChooserRequest.Mode, chosen: Int?, byAgent: Bool = false)
@@ -218,7 +218,7 @@ struct AgentTabActivity: Equatable {
     var downloadSites: Set<String> = []
     /// Downloads the user allowed once, by address, until they start.
     var allowedDownloads: Set<URL> = []
-    /// The latest file chooser of each agent tab that got a P7 card; until it ends, its card waits or Arch's panel shows for it, and the tab's other choosers get no file.
+    /// The latest file chooser of each tab that waits for the agent's choose_files (P7); a newer one in the tab replaces it, and it gets no file.
     var fileChoosers: [UUID: AgentFileChooser] = [:]
     /// The forms the client typed into, per tab, on the page of that count (P5).
     var typedForms: [UUID: (page: Int, keys: Set<String>)] = [:]
@@ -226,8 +226,6 @@ struct AgentTabActivity: Equatable {
     var pendingCalls: [String: AgentCallBox] = [:]
     /// The calls that still run.
     var runningCalls: [AgentCallBox] = []
-    /// Agent tabs whose trusted input reached no target check, as when the page moved another site's frame under the point, which act through DOM events for the rest of the session (docs/agents.md, Actions).
-    var domInputTabs: Set<UUID> = []
     /// Agent tabs with a trusted action between its first `prepare` and its last read of the target check, whose next trusted action, and `hand_to_user`, wait for it.
     var inputTabs: Set<UUID> = []
     /// Where trusted input last left the pointer in each tab's view, in points, from which the next glide starts.
@@ -254,7 +252,7 @@ struct AgentTabActivity: Equatable {
         case .report(.stoppedLoading): tab.stops += 1
         case .report(.dialogWaiting(.signIn, _, _)), .report(.dialogWaiting(.signInForAgent, _, _)): tab.signIns += 1
         case .report(.closed), .report(.takenOver): tab.isGone = true
-        case .report, .decided, .hopStopped, .fileChooserAsked, .fileChooserForAgent, .fileChooserEnded, .watchFired: break
+        case .report, .decided, .hopStopped, .fileChooserForAgent, .fileChooserEnded, .watchFired: break
         }
         activity[tabID] = tab
         switch kind {

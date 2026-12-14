@@ -1,3 +1,4 @@
+import AgentControl
 import Combine
 import Foundation
 
@@ -23,6 +24,8 @@ import Foundation
     }
 
     private var activities: [UUID: Activity] = [:]
+    /// By tab: the client whose click in that user's tab may still open the page's file chooser, in that document, until when.
+    private var chooserClicks: [UUID: (ownerID: UUID, documentID: UUID, expiresAt: Date)] = [:]
     private var expiryTask: Task<Void, Never>?
     private let now: () -> Date
     private let schedulesExpiry: Bool
@@ -56,7 +59,19 @@ import Foundation
         activities = activities.filter { _, activity in
             activity.ownerID != ownerID || (connectionID != nil && activity.connectionID != connectionID)
         }
+        if connectionID == nil { chooserClicks = chooserClicks.filter { $0.value.ownerID != ownerID } }
         update()
+    }
+
+    /// A client's click in a user's tab, after which the page may open its file chooser later than the glow lasts, as after a request it waits for: the chooser goes to that client until its next click there or another client's, a new document, or `AgentLimits.toolWaitSeconds` (P7).
+    func expectFileChooser(on tabID: UUID, ownerID: UUID, documentID: UUID) {
+        chooserClicks[tabID] = (ownerID, documentID, now().addingTimeInterval(TimeInterval(AgentLimits.toolWaitSeconds)))
+    }
+
+    /// The client whose recent click in the user's tab the page's file chooser answers, while the tab still shows the document it clicked in; the chooser takes it, so a later one does not.
+    func takeFileChooserClick(on tabID: UUID, documentID: UUID) -> UUID? {
+        guard let click = chooserClicks.removeValue(forKey: tabID), click.documentID == documentID, click.expiresAt > now() else { return nil }
+        return click.ownerID
     }
 
     func clear(callID: UUID) {
@@ -66,16 +81,19 @@ import Foundation
 
     func clear(ownerID: UUID, tabID: UUID) {
         activities = activities.filter { $0.value.ownerID != ownerID || $0.value.tabID != tabID }
+        if chooserClicks[tabID]?.ownerID == ownerID { chooserClicks[tabID] = nil }
         update()
     }
 
     func clear(tabID: UUID) {
         activities = activities.filter { $0.value.tabID != tabID }
+        chooserClicks[tabID] = nil
         update()
     }
 
     func clear() {
         activities.removeAll()
+        chooserClicks.removeAll()
         update()
     }
 

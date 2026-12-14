@@ -1,4 +1,4 @@
-// The Google account tab that hangs over a pane on a Google service page, its account list, and the Google Accounts group of Settings ▸ Websites (`docs/google-accounts.md`).
+// The Google account tab that hangs over a pane on a Google service page, its account list, and Settings ▸ Websites ▸ Google Accounts (`docs/google-accounts.md`).
 import Controls
 import SwiftUI
 
@@ -355,15 +355,18 @@ private struct GoogleAccountListRow: View {
     }
 }
 
-/// Settings ▸ Websites' Google Accounts group, folded: the switch that keeps each Persona's Google account, and each Persona's accounts by index with its current one.
+/// Settings ▸ Websites ▸ Google Accounts, which covers every Persona but the Agents Persona: the switch that keeps each Persona's Google account, then one group per Persona with its accounts by index and its current one. Settings marks the rows a search can point at through `anchored`.
 public struct GoogleAccountsSettingsSection: View {
     @ObservedObject private var session: BrowserSession
     @ObservedObject private var accounts: GoogleAccounts
     @AppStorage(GoogleAccounts.enabledKey) private var isEnabled = true
+    /// Wraps a row with the search anchor `id`, so a search result scrolls to it and outlines it.
+    private let anchored: (AnyView, String) -> AnyView
 
-    public init(session: BrowserSession) {
+    public init(session: BrowserSession, anchored: @escaping (AnyView, String) -> AnyView = { view, _ in view }) {
         self.session = session
         accounts = session.googleAccounts
+        self.anchored = anchored
     }
 
     private var personas: [Persona] {
@@ -371,55 +374,63 @@ public struct GoogleAccountsSettingsSection: View {
     }
 
     public var body: some View {
-        // Folded at the pane's foot, since most people never change it.
         Section {
-            DisclosureGroup {
-                Toggle(localized("Keep the Google account you were using"), isOn: $isEnabled)
-                if isEnabled {
-                    ForEach(personas) { persona in
-                        personaRows(persona)
-                    }
+            anchored(AnyView(
+                Toggle(isOn: $isEnabled) {
+                    Text("Keep the Google Account Each Persona Last Used", bundle: .module)
+                    Text("Google links open in the account each Persona last used.", bundle: .module)
                 }
-                Text("Google links open in the account each Persona last used.", bundle: .module)
-                    .font(.footnote).foregroundStyle(.secondary)
-            } label: {
-                Label(localized("Google Accounts"), systemImage: "person.2.circle")
-            }
+            ), "websites.google.keep")
         }
-        // Personas that used a Google account read their lists as the section shows; another reads its list on Refresh.
+        // Personas that used a Google account read their lists as the page shows; another reads its list on Refresh.
         .onAppear {
             guard isEnabled else { return }
             for persona in personas where accounts.currentIndexes[persona.id] != nil && accounts.lists[persona.id] == nil {
                 accounts.refresh(persona.id)
             }
         }
+        if isEnabled {
+            ForEach(Array(personas.enumerated()), id: \.element.id) { offset, persona in
+                Section {
+                    personaRows(persona, anchor: offset == 0 ? "websites.google.accounts" : nil)
+                } header: {
+                    Text(personas.count > 1 ? persona.name : localized("Accounts"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .textCase(nil)
+                }
+            }
+        }
     }
 
     @ViewBuilder
-    private func personaRows(_ persona: Persona) -> some View {
+    private func personaRows(_ persona: Persona, anchor: String?) -> some View {
         let state = accounts.lists[persona.id]
         let current = accounts.currentIndex(in: persona.id)
-        LabeledContent {
+        let status = LabeledContent {
             Button(localized("Refresh")) { accounts.refresh(persona.id) }
                 .buttonStyle(.arch(.quiet, size: .small))
                 .disabled(state == .loading)
+                .accessibilityLabel(personas.count > 1 ? localized("Refresh \(persona.name)") : localized("Refresh"))
         } label: {
-            Text(personas.count > 1 ? persona.name : localized("Accounts"))
             switch state {
-            case nil: Text("Not read yet", bundle: .module)
-            case .loading?: Text("Reading accounts\u{2026}", bundle: .module)
+            case nil: Text("Not Read Yet", bundle: .module)
+            case .loading?: Text("Reading Accounts\u{2026}", bundle: .module)
             case .unreadable?: Text("Arch couldn\u{2019}t read the account list, so only the numbers your pages used show.", bundle: .module)
-            case .loaded(let list)? where list.isEmpty: Text("No Google accounts signed in", bundle: .module)
+            case .loaded(let list)? where list.isEmpty: Text("No Google Accounts Signed In", bundle: .module)
             case .loaded?: EmptyView()
             }
         }
+        if let anchor { anchored(AnyView(status), anchor) } else { status }
         if state != nil, state != .loading {
             ForEach(GoogleAccountText.rows(state, seen: accounts.seenIndexes[persona.id] ?? [], current: current), id: \.index) { row in
                 LabeledContent {
                     if row.index == current {
                         Text("Current", bundle: .module).foregroundStyle(.secondary)
-                    } else if let status = row.account.flatMap(GoogleAccountText.status(of:)) {
-                        Text(status).foregroundStyle(.secondary)
+                    } else if let account = row.account, account.isSignedOut {
+                        Text("Signed Out", bundle: .module).foregroundStyle(.secondary)
+                    } else if let account = row.account, !account.isValid {
+                        // A status, not a button: Settings signs no account in.
+                        Text("Sign In Again", bundle: .module).foregroundStyle(.secondary)
                     }
                 } label: {
                     Text(verbatim: GoogleAccountText.title(index: row.index, email: row.account?.email))

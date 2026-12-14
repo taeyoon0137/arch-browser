@@ -153,7 +153,7 @@ public struct AgentSiteRuleInfo: Equatable, Sendable {
     }
 }
 
-/// A site search shortcut, as Settings ▸ Site Search lists it.
+/// A site search shortcut, as Settings ▸ Search ▸ Site Search Shortcuts lists it.
 public struct AgentSiteSearchInfo: Equatable, Sendable {
     public var id: UUID
     public var keyword: String
@@ -169,10 +169,10 @@ public struct AgentSiteSearchInfo: Equatable, Sendable {
     }
 }
 
-/// A command whose shortcut Settings ▸ Shortcuts changes.
+/// A command whose shortcut Settings ▸ Keyboard Shortcuts changes.
 public struct AgentShortcutInfo: Equatable, Sendable {
     public var id: String
-    /// The menu and the item's title, as Settings ▸ Shortcuts shows them.
+    /// The menu and the item's title, as Settings ▸ Keyboard Shortcuts shows them.
     public var menu: String
     public var title: String
     /// As menus show it, such as ⇧⌘T; nil for none.
@@ -228,14 +228,14 @@ public struct AgentSettingsAction: Equatable, Sendable {
     func removeSiteRule(_ id: UUID) -> Result<Void, AgentSettingRefusal>
 
     func siteSearchShortcuts() -> [AgentSiteSearchInfo]
-    /// Adds a shortcut, or changes the one with `id`, as Settings ▸ Site Search's sheet does; returns its ID.
+    /// Adds a shortcut, or changes the one with `id`, as Settings ▸ Search ▸ Site Search Shortcuts's sheet does; returns its ID.
     func saveSiteSearch(id: UUID?, keyword: String, name: String, url: String) -> Result<UUID, AgentSettingRefusal>
     func removeSiteSearch(_ id: UUID) -> Result<Void, AgentSettingRefusal>
 
     func keyboardShortcuts() -> [AgentShortcutInfo]
-    /// Gives the command a shortcut written as `cmd+shift+t`, or none with nil, as recording one in Settings ▸ Shortcuts does.
+    /// Gives the command a shortcut written as `cmd+shift+t`, or none with nil, as recording one in Settings ▸ Keyboard Shortcuts does.
     func setKeyboardShortcut(_ commandID: String, shortcut: String?) -> Result<String, AgentSettingRefusal>
-    /// Restore Default, as Settings ▸ Shortcuts does.
+    /// Restore Default, as Settings ▸ Keyboard Shortcuts does.
     func resetKeyboardShortcut(_ commandID: String) -> Result<String, AgentSettingRefusal>
 
     /// Arch's data folder.
@@ -613,13 +613,13 @@ extension AgentToolHost {
         ("history.sqlite", "Browsing history."),
         ("permissions.json", "Each Persona's remembered answers to sites' permission requests (Settings ▸ Websites)."),
         ("site-rules.json", "Site rules (Settings ▸ Websites ▸ Site Rules)."),
-        ("site-search.json", "Site search shortcuts (Settings ▸ Site Search)."),
+        ("site-search.json", "Site search shortcuts (Settings ▸ Search ▸ Site Search Shortcuts)."),
         ("ai.json", "AI providers, routes and model tiers, sites where AI is off, and limits; keys are in the Keychain."),
         ("ai-usage.json", "AI usage totals by month, feature, provider, and model."),
-        ("agent.json", "Settings ▸ AI ▸ Agents and outside programs' grants, sealed with a key in the Keychain."),
+        ("agent.json", "Settings ▸ AI ▸ Agent Tasks and Settings ▸ Automation ▸ Other Programs with outside programs' grants, sealed with a key in the Keychain."),
         ("agent-activity.json", "The agents' activity log."),
         ("Agent/", "The control socket and kept agent sessions (Agent/Sessions)."),
-        ("hooks.json", "Hooks and Settings ▸ AI ▸ Hooks' switches, sealed with a key in the Keychain."),
+        ("hooks.json", "Hooks and Settings ▸ Automation' switches, sealed with a key in the Keychain."),
         ("hooks-activity.json", "Hook runs of the last 30 days."),
         ("Hooks/", "Each hook's script."),
         ("Plugins/", "Each Persona's plugins and web extensions, their settings, and their storage."),

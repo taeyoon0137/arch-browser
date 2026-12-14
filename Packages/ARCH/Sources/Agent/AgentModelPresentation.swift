@@ -67,6 +67,32 @@ enum AgentModelPresentation {
         }
     }
 
+    /// The provider's own Mac apps, by bundle identifier, in the order their icons are preferred; the identifiers were read from the apps' `Info.plist`.
+    static func appBundleIdentifiers(for brand: ProviderBrand) -> [String] {
+        switch brand {
+        case .anthropic: return ["com.anthropic.claudefordesktop"]
+        case .openAI: return ["com.openai.chat", "com.openai.codex"]
+        case .other: return []
+        }
+    }
+
+    /// The icon of the provider's own app where one is installed, through the public workspace calls, so a notice shows the icon the user knows without Arch shipping it.
+    @MainActor
+    static func installedAppIcon(for brand: ProviderBrand) -> NSImage? {
+        for identifier in appBundleIdentifiers(for: brand) {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) { return NSWorkspace.shared.icon(forFile: url.path) }
+        }
+        return nil
+    }
+
+    /// The provider's original artwork in its own colors, not as a template.
+    @MainActor
+    static func artwork(for brand: ProviderBrand) -> NSImage? {
+        guard let image = logo(for: brand)?.copy() as? NSImage else { return nil }
+        image.isTemplate = false
+        return image
+    }
+
     @MainActor
     static func logo(for brand: ProviderBrand) -> NSImage? {
         let resource: String

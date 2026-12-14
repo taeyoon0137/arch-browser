@@ -77,7 +77,7 @@ extension AgentStep {
         case "navigate": return "arrow.right.circle"
         case "close_tab", "close_sidebar_tab": return "xmark.square"
         case "read_text", "snapshot", "screenshot": return "doc.text.magnifyingglass"
-        case "click", "type", "press", "select_option", "scroll", "hover": return "cursorarrow.click"
+        case "click", "type", "press", "select_option", "scroll", "hover", "drag": return "cursorarrow.click"
         case "list_sidebar", "list_tabs", "list_spaces", "session_info": return "sidebar.left"
         case "move_tab", "move_folder": return "arrow.up.arrow.down"
         case "create_folder", "rename_folder", "delete_folder": return "folder"

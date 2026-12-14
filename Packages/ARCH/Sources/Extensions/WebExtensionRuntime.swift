@@ -21,15 +21,17 @@ public protocol WebExtensionHost: AnyObject {
     /// Selects the tab in a window, as a click on its row does.
     func activate(_ tab: any EngineWebContents)
     func close(_ tab: any EngineWebContents)
-    /// Shows an action's popup from the site settings button of the window that shows the tab, or of the front window for no tab. Returns false when no such window shows.
-    func present(_ popup: EngineExtensionPopup, for tab: (any EngineWebContents)?) -> Bool
+    /// Shows an action's popup of the plugin, nil when the runtime does not know it, from the site settings button of the window that shows the tab, or of the front window for no tab. Returns false when no such window shows.
+    func present(_ popup: EngineExtensionPopup, of plugin: PluginID?, for tab: (any EngineWebContents)?) -> Bool
+    /// The user runs an action of the plugin, these IDs naming its versions, on the tab, from the site settings popover or a command: its popup shows for the user.
+    func userWillRunAction(of plugins: Set<PluginID>, for tab: any EngineWebContents)
     /// Opens a tab of the Persona in `engine` that loads `url`, or the new tab page for nil, in the window `windowID`, as the host reports windows, or in the Persona's focused one, at `index` among that window's tabs of the engine, or after its active tab, and selects it when `active`. Completes once the window reports the tab, with its web contents, or with nil when it did not open.
     func openTab(_ url: URL?, in engine: EngineKind, persona: PersonaID, window windowID: UUID?, active: Bool, index: Int?, completion: @escaping ((any EngineWebContents)?) -> Void)
     /// Opens a small window of the Persona whose one tab, in `engine`, loads the address, or the new tab page for none, in front when `focused`, which extensions see with only that tab. Several addresses open nothing, since a small window holds one tab. Completes once the window is reported, with its identity, or with nil when it opens none.
     func openWindow(with urls: [URL], in engine: EngineKind, persona: PersonaID, focused: Bool, completion: @escaping (UUID?) -> Void)
     /// Asks the user the question for the tab, or for the front window's tab for no tab, and answers whether the user agreed. A question that ends without the user, as when its tab closes, answers false.
     func ask(_ question: WebExtensionQuestion, for tab: (any EngineWebContents)?, completion: @escaping (Bool) -> Void)
-    /// Starts Arch's install of the extension `id` from the Web Store in the Persona, as the store's own install button on the tab's store page asks: the store sheet in Settings ▸ Plugins, whose review names the Persona with the tab's space (`docs/web-store.md`, Chromium's store button).
+    /// Starts Arch's install of the extension `id` from the Web Store in the Persona, as the store's own install button on the tab's store page asks: the store sheet in Settings ▸ Extensions, whose review names the Persona with the tab's space (`docs/web-store.md`, Chromium's store button).
     func installFromWebStore(_ id: String, persona: PersonaID, tab: any EngineWebContents)
 }
 
@@ -448,7 +450,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         await chromium.waitForUnloads()
     }
 
-    /// What the native messages and ports of the Persona's extensions last met on WebKit tabs in this run, by plugin, which Settings ▸ Plugins shows (`NativeAppGuide`).
+    /// What the native messages and ports of the Persona's extensions last met on WebKit tabs in this run, by plugin, which Settings ▸ Extensions shows (`NativeAppGuide`).
     public var nativeAppOutcomes: NativeAppOutcomes { nativeMessaging.outcomes }
 
     /// Whether the extension runs on the engine of `kind` by the rule Settings shows (`InstalledPlugin.engines`), with the engine's answer in this pass, `checks`, where it checked the package, and, while the engine has no answer, the answer `keepingUnanswered`.
@@ -542,9 +544,18 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         return items
     }
 
-    /// Runs the action of the extension, or of the version of its pair that the tab's engine runs, for the tab. Returns false when none does, as on a tab of an engine without extensions.
+    /// Runs the action of the extension, or of the version of its pair that the tab's engine runs, for the tab, as the user's click or command does: the host first hears of it, so that the popup shows for the user even while an agent waits for one (`WebExtensionRuntimeHost.userWillRunAction(of:for:)`). Returns false when none does, as on a tab of an engine without extensions.
     @discardableResult
     public func performAction(of id: PluginID, for tab: any EngineWebContents) -> Bool {
+        guard let version = versionRunningAction(of: id, for: tab) else { return false }
+        host?.userWillRunAction(of: [version.installed.id, id], for: tab)
+        version.engine.performAction(of: Self.extensionID(of: version.installed), for: tab)
+        return true
+    }
+
+    /// Runs the action as `performAction(of:for:)` does, for an agent's run_extension_action, whose host expects its popup.
+    @discardableResult
+    public func performAgentAction(of id: PluginID, for tab: any EngineWebContents) -> Bool {
         guard let version = versionRunningAction(of: id, for: tab) else { return false }
         version.engine.performAction(of: Self.extensionID(of: version.installed), for: tab)
         return true
@@ -592,7 +603,7 @@ extension WebExtensionRuntime: @preconcurrency EngineExtensionsDelegate {
     }
 
     public func extensions(_ extensions: any EngineExtensions, present popup: EngineExtensionPopup, ofExtension id: String, for tab: (any EngineWebContents)?) -> Bool {
-        host?.present(popup, for: tab) ?? false
+        host?.present(popup, of: loadedExtension(id, in: extensions)?.id, for: tab) ?? false
     }
 
     /// The tab opens in the Persona with the calling engine, which lists it once the window reports it.

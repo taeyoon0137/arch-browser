@@ -78,7 +78,7 @@ extension BrowserAgentHost: AgentKeychainHost {
         await change(id, to: nil)
     }
 
-    /// Writes or, for nil, deletes the item as Settings does: a provider's key through Settings ▸ AI's calls, which keep the provider's `hasKey` in step, and a plugin's secret through the call Settings ▸ Plugins' secret field makes.
+    /// Writes or, for nil, deletes the item as Settings does: a provider's key through Settings ▸ AI's calls, which keep the provider's `hasKey` in step, and a plugin's secret through the call Settings ▸ Extensions' secret field makes.
     private func change(_ id: String, to value: String?) async -> Result<Void, AgentSettingRefusal> {
         do {
             switch try item(id) {

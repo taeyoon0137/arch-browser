@@ -11,6 +11,7 @@ import Testing
     var result = AgentAppResult.done
     var tabPersonas: [UUID: UUID] = [:]
     var commandsByPersona: [UUID: [AgentPluginCommandInfo]] = [:]
+    var clipboard = AgentClipboard(text: nil)
 }
 
 extension FakeHost: AgentAppHost {
@@ -24,6 +25,7 @@ extension FakeHost: AgentAppHost {
     func remoteTabGroups(inSpace spaceID: UUID) -> [AgentRemoteTabGroupInfo] { [] }
     func pluginCommands(inPersona personaID: UUID) -> [AgentPluginCommandInfo] { Self.appStore.commandsByPersona[personaID] ?? [] }
     func personaID(ofTab id: UUID) -> UUID? { Self.appStore.tabPersonas[id] }
+    func clipboard() -> AgentClipboard { Self.appStore.clipboard }
     func perform(_ command: AgentAppCommand) async -> AgentAppResult {
         Self.appStore.commands.append(command)
         return Self.appStore.result
@@ -126,8 +128,71 @@ extension FakeHost: AgentAppHost {
         #expect(store.commands.last == .runPluginCommand(plugin: "org.example.notes", command: "clip", personaID: work, tab: tab.id, spaceID: nil, argument: nil))
     }
 
+    /// print_page prints without the panel to a printer, with copies, or into a PDF file, and takes one or the other; page_command's print prints the same way.
+    @Test func printPagePrintsWithoutThePanel() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let store = FakeAppStore()
+        FakeHost.appStore = store
+        let space = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let tab = AgentTabInfo(id: UUID(), spaceID: space.id, title: "Invoice", url: URL(string: "https://shop.example/invoice")!, isLoading: false, engine: .chromium)
+        harness.host.tabs.append(tab)
+        harness.host.userTabIDs.insert(tab.id)
+        store.tabPersonas[tab.id] = FakeHost.defaultPersona.id
+        let (session, tools) = try await start(service, harness, mode: .actInAgentTabs)
+        #expect(await call(tools, "list_tabs", ["scope": "all"]).status == .ok)
+        let handle = AgentJSON.string(session.handles.tabs.handle(for: tab.id))
+
+        let printed = await call(tools, "print_page", ["tab": handle, "printer": "Office", "copies": 2])
+        #expect(printed.status == .ok && store.commands.last == .printPage(tab.id, printer: "Office", copies: 2, pdf: nil) && service.approvals.pending.isEmpty)
+        #expect(await call(tools, "print_page", ["tab": handle]).status == .ok)
+        #expect(store.commands.last == .printPage(tab.id, printer: nil, copies: nil, pdf: nil))
+        let pdf = await call(tools, "print_page", ["tab": handle, "pdf": "~/Downloads/Invoice.pdf"])
+        let file = URL(fileURLWithPath: ("~/Downloads/Invoice.pdf" as NSString).expandingTildeInPath).standardizedFileURL
+        #expect(pdf.status == .ok && store.commands.last == .printPage(tab.id, printer: nil, copies: nil, pdf: file))
+        #expect(await call(tools, "print_page", ["tab": handle, "pdf": "/tmp/a.pdf", "printer": "Office"]).code == "invalidArguments")
+        #expect(await call(tools, "print_page", ["tab": handle, "pdf": "relative.pdf"]).code == "invalidArguments")
+        #expect(await call(tools, "page_command", ["tab": handle, "command": "print"]).status == .ok && store.commands.last == .page(tab.id, .print, zoomPercent: nil))
+
+        // Read Only does not print.
+        session.setMode(.readOnly)
+        let count = store.commands.count
+        #expect(await call(tools, "print_page", ["tab": handle]).status != .ok && store.commands.count == count)
+    }
+
+    /// read_clipboard reads in every mode; write_clipboard follows the mode: Read Only refuses, Ask Before Acting asks once on the card, and the acting modes write.
+    @Test func theClipboardToolsFollowTheMode() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let store = FakeAppStore()
+        FakeHost.appStore = store
+        store.clipboard = AgentClipboard(text: "Order 1234", html: "<b>Order 1234</b>", url: URL(string: "https://shop.example/orders/1234"))
+        let (session, tools) = try await start(service, harness, mode: .readOnly)
+
+        let read = await call(tools, "read_clipboard")
+        #expect(read.status == .ok && read.text.contains("Order 1234") && read.structured?["html"] == "<b>Order 1234</b>" && read.structured?["url"] == "https://shop.example/orders/1234")
+        #expect(await call(tools, "write_clipboard", ["text": "Hello"]).status != .ok && store.commands.isEmpty)
+        store.clipboard = AgentClipboard(text: nil)
+        #expect(await call(tools, "read_clipboard").text.contains("holds no text"))
+
+        session.setMode(.askBeforeActing)
+        let asking = Task { await call(tools, "write_clipboard", ["text": "Hello", "url": "https://example.com/"]) }
+        try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id } }
+        let card = try #require(service.approvals.pending.first { $0.ownerID == session.id })
+        #expect(card.action == "Copy \u{201C}Hello\u{201D} to the clipboard" && store.commands.isEmpty)
+        #expect(await service.approvals.answer(card.id, with: .allowOnce))
+        #expect(await asking.value.status == .ok && store.commands.last == .writeClipboard(AgentClipboard(text: "Hello", url: URL(string: "https://example.com/"))))
+
+        session.setMode(.alwaysAllow)
+        #expect(await call(tools, "write_clipboard", ["text": "Rich", "html": "<i>Rich</i>"]).status == .ok)
+        #expect(store.commands.last == .writeClipboard(AgentClipboard(text: "Rich", html: "<i>Rich</i>")) && service.approvals.pending.isEmpty)
+        #expect(await call(tools, "write_clipboard", ["text": "x", "url": "not an address"]).code == "invalidArguments")
+    }
+
     @Test func theCatalogClassesTheAppTools() {
-        let reads: Set<String> = ["list_windows", "list_personas", "list_remote_tabs", "list_plugin_commands"]
+        let reads: Set<String> = ["list_windows", "list_personas", "list_remote_tabs", "list_plugin_commands", "read_clipboard"]
         let destructive: Set<String> = ["close_window", "delete_persona", "merge_persona", "merge_space", "delete_pinned_tab", "close_other_tabs"]
         let names = AgentToolCatalog.appTools.map(\.name)
         #expect(Set(names).count == names.count)

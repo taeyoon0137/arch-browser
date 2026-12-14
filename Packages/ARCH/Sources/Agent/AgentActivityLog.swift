@@ -1,4 +1,4 @@
-// `agent-activity.json`: what agents did and what the user decided, for 90 days, without content (docs/agents.md, Storage). An entry names a tool call or a grant event, the client, the Persona, and the page's site at most: never page text, typed text, an address's path or query, or a screenshot. Settings ▸ AI ▸ Agents ▸ Activity lists it.
+// `agent-activity.json`: what agents did and what the user decided, for 90 days, without content (docs/agents.md, Storage). An entry names a tool call or a grant event, the client, the Persona, and the page's site at most: never page text, typed text, an address's path or query, or a screenshot. Settings ▸ Automation ▸ Other Programs ▸ Agent Activity lists it.
 import AgentControl
 import Foundation
 

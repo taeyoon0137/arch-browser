@@ -516,168 +516,101 @@ import Testing
         return events
     }
 
-    @Test func aPagesFileChooserAsksOnACardBeforeAnyPanelAndTheAgentLearnsOnlyHowMany() async throws {
+    /// Ask Before Acting leaves a page's file chooser to the agent, as the acting modes do, and asks once when choose_files names the files: Allow Once gives the page those files, and Deny, Deny and Stop, Stop, and the card's timeout give it none. No panel opens for the user to pick in.
+    @Test func inAskBeforeActingChooseFilesAsksOnceAboutTheFiles() async throws {
         let fixture = Fixture()
+        fixture.toolHost.answerWait = 10
         let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("arch-ask-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let scan = folder.appendingPathComponent("scan-2026.pdf"), photo = folder.appendingPathComponent("photo.png")
+        try Data("scan".utf8).write(to: scan)
+        try Data("photo".utf8).write(to: photo)
         let page = URL(string: "https://docs.example/")
         let request = EngineFileChooserRequest(mode: .openFiles, acceptedTypes: ["image/*", ".pdf"], origin: URL(string: "https://upload.example/frame"), pageOrigin: page)
         let asker = "\u{201C}upload.example\u{201D} in \u{201C}docs.example\u{201D}"
-        let picked = [URL(fileURLWithPath: "/Users/someone/Private/scan-2026.pdf"), URL(fileURLWithPath: "/Users/someone/Private/photo.png")]
 
-        // A card comes before any panel.
-        // Like Arch's panel, it names who asks from the request's origins, never the tab's address.
-        // It names what the page asks for and its types.
-        // The card is not sensitive in any mode.
+        // The chooser waits for the agent: no card and no panel until choose_files.
         let panel = FakeChooserPanel()
         fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: panel)
+        #expect(fixture.toolHost.approvals.pending.isEmpty && panel.windows.isEmpty && panel.received.isEmpty)
+        #expect(await fixture.call("list_tabs").text.contains("Answer it with choose_files"))
+        // One card names the files and who asks, as Arch's panel names it from the request's origins, never from the tab's address.
+        // It is not sensitive, and its Always Allow would answer it as a permission.
+        let call = Task { await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(scan.path), .string(photo.path)]]) }
         let card = try await fixture.waitForCard()
-        #expect(panel.windows.isEmpty && panel.received.isEmpty)
-        #expect(card.kind == .fileChooser && card.rules == [.p7] && !card.isSensitive && !card.needsAuthentication && card.offers == [.allowOnce, .deny, .denyAndStop])
+        #expect(card.kind == .fileChooser && card.rules == [.p7] && !card.isSensitive && !card.needsAuthentication && card.offers == [.allowOnce, .deny, .denyAndStop] && card.onlyAsksPermission)
         #expect(card.action == "Choose files for \(asker) (\(handle))" && card.site == "upload.example" && card.tabID == tabID && card.tabHandle == handle)
-        #expect(card.exactText == nil && card.exactTextNote == "The page accepts image/*, .pdf. You pick in Arch's panel. The agent learns only how many items you chose.")
-        // The card shows its note in the language Arch runs in, English in the tests.
+        #expect(card.exactText == "\(scan.path)\n\(photo.path)")
+        #expect(card.exactTextNote == "The page accepts image/*, .pdf. Allow Once gives the page the files above, and Deny gives it none.")
         #expect(card.displayExactTextNote == card.exactTextNote)
-        // Another chooser while the card waits gets no file and no card of its own.
-        let second = FakeChooserPanel()
-        fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: second)
-        #expect(second.received == [nil] && second.windows.isEmpty && fixture.toolHost.approvals.pending.count == 1)
-        // Allow Once opens Arch's panel on the window of the card the user answered.
-        // The page receives only the files the user picked there.
-        #expect(await fixture.toolHost.approvals.answer(card.id, with: .allowOnce, in: window))
-        #expect(panel.windows == [window] && panel.received.isEmpty)
-        // Each tab allows one chooser at a time.
-        // Another chooser while Arch's panel shows gets no file or card.
-        let during = FakeChooserPanel()
-        fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: during)
-        #expect(during.received == [nil] && during.windows.isEmpty && fixture.toolHost.approvals.pending.isEmpty)
-        panel.pick(picked + [URL(string: "https://elsewhere.example/a.png")!])
-        #expect(panel.received == [picked])
-        let first = await fixture.call("list_tabs")
-        #expect(first.text.contains("A page in \(handle) asks for files, which waits for the user in Arch (P7)."))
-        #expect(first.text.contains("A page in \(handle) opened another file chooser while one waits for the user, so Arch gave it no file."))
-        #expect(first.text.contains("The user chose 2 files for the page in \(handle) (P7)."))
-        let ended = try #require(Self.events(of: first).first { $0["kind"] == "fileChooserEnded" })
-        #expect(ended["chosen"] == 2 && ended["asks"] == "files" && ended["rule"] == "P7")
+        // Allow Once gives the page the files, and no panel opens.
+        #expect(await fixture.toolHost.approvals.answer(card.id, with: .allowOnce))
+        let chosen = await call.value
+        #expect(chosen.status == .ok && chosen.structured?["received"] == 2, "\(chosen.text)")
+        #expect(panel.received == [[scan, photo]] && panel.windows.isEmpty)
+        #expect(await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(scan.path)]]).code == "noFileChooser")
 
-        // Deny gives the page no file and opens no panel.
+        // Deny gives the page no file and opens no panel; the result says it received none.
         let denied = FakeChooserPanel()
         fixture.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: page), asker: "a page on \u{201C}docs.example\u{201D}", in: tabID, panel: denied)
+        let refusing = Task { await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(scan.path)]]) }
         let deniedCard = try await fixture.waitForCard()
         #expect(deniedCard.action == "Choose a file for a page on \u{201C}docs.example\u{201D} (\(handle))")
-        #expect(deniedCard.exactTextNote == "Arch has no file types from the page, so the panel offers every file. You pick in Arch's panel. The agent learns only how many items you chose.")
-        #expect(deniedCard.displayExactTextNote == deniedCard.exactTextNote)
-        await fixture.toolHost.approvals.answer(deniedCard.id, with: .deny, in: window)
-        #expect(denied.windows.isEmpty && denied.received == [nil])
-        // Cancel in the panel gives the page no file.
-        // The agent hears that the user canceled.
-        let cancelled = FakeChooserPanel()
-        fixture.host.chooseFiles(EngineFileChooserRequest(mode: .openFolder, pageOrigin: page), asker: "a page on \u{201C}docs.example\u{201D}", in: tabID, panel: cancelled)
-        let folderCard = try await fixture.waitForCard()
-        #expect(folderCard.action == "Choose a folder for a page on \u{201C}docs.example\u{201D} (\(handle))")
-        #expect(folderCard.exactTextNote == "The page receives every file in the folder. You pick in Arch's panel. The agent learns only how many items you chose.")
-        #expect(folderCard.displayExactTextNote == folderCard.exactTextNote)
-        await fixture.toolHost.approvals.answer(folderCard.id, with: .allowOnce, in: window)
-        cancelled.pick(nil)
-        #expect(cancelled.windows == [window] && cancelled.received == [nil])
-        // A save chooser shows the name the page suggests on one line.
-        // It doubles the closing quote.
-        // It replaces control characters and separators with spaces.
-        // It drops format characters, such as a bidirectional override.
+        #expect(deniedCard.exactTextNote == "Allow Once gives the page the files above, and Deny gives it none.")
+        await fixture.toolHost.approvals.answer(deniedCard.id, with: .deny)
+        let refused = await refusing.value
+        #expect(refused.status == .denied && refused.structured?["received"] == 0, "\(refused.text)")
+        #expect(refused.text.contains("The user did not allow the files for the file chooser in \(handle), so the page received no file (P7)."), "\(refused.text)")
+        #expect(denied.received == [nil] && denied.windows.isEmpty)
+
+        // A save chooser shows the name the page suggests on one line, and takes a new file in a folder that exists.
         let saving = FakeChooserPanel()
         fixture.host.chooseFiles(EngineFileChooserRequest(mode: .save, suggestedName: "report\u{201D}\r2\u{202E}.pdf\u{2028}", pageOrigin: page), asker: "a page on \u{201C}docs.example\u{201D}", in: tabID,
                                  panel: saving)
+        let target = folder.appendingPathComponent("report.pdf")
+        #expect(await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(folder.appendingPathComponent("missing/report.pdf").path)]]).code == "fileNotFound")
+        let save = Task { await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(target.path)]]) }
         let saveCard = try await fixture.waitForCard()
         #expect(saveCard.action == "Choose where a page on \u{201C}docs.example\u{201D} saves a file (\(handle))")
         #expect(saveCard.exactTextNote?.hasPrefix("The page suggests the name \u{201C}report\u{201D}\u{201D} 2.pdf\u{201D}. ") == true, "\(saveCard.exactTextNote ?? "")")
-        // If neither the card's window nor a front main window exists, the page gets no file.
-        // The agent hears that no window could show the panel.
         await fixture.toolHost.approvals.answer(saveCard.id, with: .allowOnce)
-        #expect(saving.windows.isEmpty && saving.received == [nil])
-        // Without the card's window, the panel opens on the front main window.
-        let front = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
-        fixture.host.sheetWindow = front
-        let fallback = FakeChooserPanel()
-        fixture.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: page), asker: "a page on \u{201C}docs.example\u{201D}", in: tabID, panel: fallback)
-        await fixture.toolHost.approvals.answer(try await fixture.waitForCard().id, with: .allowOnce)
-        #expect(fallback.windows == [front] && fallback.received.isEmpty)
-        fallback.pick([picked[0]])
-        #expect(fallback.received == [[picked[0]]])
-        fixture.host.sheetWindow = nil
-        let second2 = await fixture.call("list_tabs")
-        #expect(second2.text.contains("The user did not allow the file chooser in \(handle), so the page received no file (P7)."))
-        #expect(second2.text.contains("The user cancelled the file chooser in \(handle), so the page received no file (P7)."))
-        #expect(second2.text.contains("The user allowed the file chooser in \(handle), but no window could show Arch's panel, so the page received no file (P7)."))
-        #expect(second2.text.contains("The user chose 1 file for the page in \(handle) (P7)."))
-        #expect(Self.events(of: second2).contains { $0["kind"] == "fileChooserEnded" && $0["chosen"] == 0 && $0["asks"] == "folder" })
+        #expect(await save.value.structured?["received"] == 1)
+        #expect(saving.received == [[target]])
 
-        // The card's timeout gives the page no file and opens no panel.
-        var quick = fixture.toolHost
-        quick.approvalWindow = 0.2
-        let late = FakeChooserPanel()
-        let lateChooser = AgentFileChooser(request: request, asker: asker, present: late.present, answer: { late.received.append($0) })
-        quick.askAboutFileChooser(lateChooser, in: tabID, of: fixture.grant.id, state: fixture.state, client: AgentToolClient(grant: fixture.grant))
-        try await waitUntil { !late.received.isEmpty }
-        #expect(late.received == [nil] && late.windows.isEmpty && fixture.toolHost.approvals.pending.isEmpty)
-        // Loading the document or changing its address, as by `pushState`, leaves the card waiting.
-        // `Browsing` ends the chooser and its card once the tab commits another document.
-        let moved = FakeChooserPanel()
-        fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: moved)
-        let movedCard = try await fixture.waitForCard()
-        fixture.host.report(.addressChanged(URL(string: "https://docs.example/upload/step-2")), in: tabID)
-        fixture.host.report(.loaded(url: URL(string: "https://docs.example/upload/step-2"), title: "Upload"), in: tabID)
-        #expect(fixture.toolHost.approvals.isPending(movedCard.id) && moved.received.isEmpty)
-        await fixture.toolHost.approvals.answer(movedCard.id, with: .deny)
-        #expect(moved.received == [nil] && moved.windows.isEmpty)
-        // Browsing ends a chooser whose page moved on or whose tab closed.
-        // It removes a waiting card.
-        // It closes an open panel with Cancel.
-        // The agent hears that the chooser ended before the user chose.
+        // The chooser's end, as at a new document, withdraws its card, and the page gets no file.
         let closing = FakeChooserPanel()
         let closingChooser = try #require(fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: closing))
+        let ending = Task { await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(scan.path)]]) }
         let closingCard = try await fixture.waitForCard()
         closingChooser.end()
         #expect(closing.received == [nil] && !fixture.toolHost.approvals.isPending(closingCard.id))
-        let showing = FakeChooserPanel()
-        let showingChooser = try #require(fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: showing))
-        await fixture.toolHost.approvals.answer(try await fixture.waitForCard().id, with: .allowOnce, in: window)
-        #expect(showingChooser.showsPanel)
-        showingChooser.end()
-        showing.pick(picked)
-        #expect(showing.closed == 1 && showing.received == [nil] && !showingChooser.showsPanel && showingChooser.hasEnded)
-        let third = await fixture.call("list_tabs")
-        #expect(third.text.contains("The file chooser in \(handle) ended before the user chose, so the page received no file (P7)."))
-        #expect(third.text.contains("The file chooser in \(handle) ended without the user's answer, so the page received no file (P7)."))
-        #expect(Self.events(of: third).contains { $0["kind"] == "fileChooserEnded" && $0["chosen"] == .null })
-
+        #expect(await ending.value.status == .stale)
+        // A newer chooser in the tab replaces the one that waits, which gets no file.
+        let first = FakeChooserPanel(), second = FakeChooserPanel()
+        fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: first)
+        fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: second)
+        #expect(first.received == [nil] && second.received.isEmpty)
         // Deny and Stop stops the client.
-        // Stop, as in Stop All Agents, ends the card with no file.
         var stopped: [UUID] = []
         var stopping = fixture.toolHost
         stopping.stopClient = { stopped.append($0) }
-        let stoppedPanel = FakeChooserPanel()
-        stopping.askAboutFileChooser(AgentFileChooser(request: request, asker: asker, present: stoppedPanel.present, answer: { stoppedPanel.received.append($0) }),
-                                     in: tabID, of: fixture.grant.id, state: fixture.state, client: AgentToolClient(grant: fixture.grant))
-        await fixture.toolHost.approvals.answer(try await fixture.waitForCard().id, with: .denyAndStop, in: window)
-        #expect(stopped == [fixture.grant.id] && stoppedPanel.received == [nil] && stoppedPanel.windows.isEmpty)
-        let ending = FakeChooserPanel()
-        fixture.host.chooseFiles(request, asker: asker, in: tabID, panel: ending)
-        _ = try await fixture.waitForCard()
-        fixture.toolHost.approvals.end(owner: fixture.grant.id, because: "Stop All Agents.")
-        #expect(ending.received == [nil] && ending.windows.isEmpty)
+        let stoppingCall = Task { await stopping.run(AgentToolCall(name: "choose_files", arguments: ["tab": .string(handle), "paths": [.string(scan.path)]]), for: fixture.grant, state: fixture.state).result }
+        await fixture.toolHost.approvals.answer(try await fixture.waitForCard().id, with: .denyAndStop)
+        #expect(await stoppingCall.value.status == .denied)
+        #expect(stopped == [fixture.grant.id] && second.received == [nil] && second.windows.isEmpty)
 
-        // No result names a file or a path.
-        // No tool but the file tools of in-app sessions and save_page, which saves a page where the agent says, takes one, and a chooser's result never feeds them; set_cookie's path is a cookie's address path, not a file's.
-        for result in [first, second2, third] {
-            let json = String(describing: result.structured)
-            for name in ["scan-2026", "photo.png", "/Users/someone", "Private", "elsewhere.example", "report"] {
-                #expect(!result.text.contains(name) && !json.contains(name), "\(name)")
-            }
+        // No result names a file or a path but the card, which only the user sees.
+        let events = await fixture.call("list_tabs")
+        let json = String(describing: events.structured)
+        for name in ["scan-2026", "photo.png", folder.path] {
+            #expect(!events.text.contains(name) && !json.contains(name), "\(name)")
         }
-        // export_cookies and import_cookies write and read a cookie file the agent names, and save_page writes the page to a file, as the file tools do.
-        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file", "install_plugin", "export_cookies", "import_cookies", "save_page"].contains(tool.name) {
+        // export_cookies and import_cookies write and read a cookie file the agent names, and save_page writes the page to a file, as the file tools do; choose_files takes the paths the agent gives a page.
+        for tool in AgentToolCatalog.tools where !["list_files", "read_file", "write_file", "install_plugin", "export_cookies", "import_cookies", "save_page", "choose_files"].contains(tool.name) {
             let fileNames: Set = ["set_cookie", "set_persona_cookie", "delete_persona_cookies"].contains(tool.name) ? ["file", "files", "filename"] : ["path", "file", "files", "filename"]
             #expect(!tool.parameters.contains { fileNames.contains($0.name) }, "\(tool.name)")
         }
@@ -713,27 +646,25 @@ import Testing
         #expect(await acting.call("read_file", ["path": .string(file.path)]).text.contains("x"))
     }
 
-    /// wait_for with file_chooser ends when the user picks in Arch's panel, and times out while the chooser still waits.
-    @Test func waitForEndsWhenTheUserPicksFiles() async throws {
-        let fixture = Fixture()
+    /// wait_for with file_chooser ends when choose_files answers the chooser, and times out while the chooser still waits.
+    @Test func waitForEndsWhenTheChooserIsAnswered() async throws {
+        let fixture = Fixture(level: .actInAgentTabs)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("arch-wait-\(UUID().uuidString).pdf")
+        try Data("report".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
         let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
         let panel = FakeChooserPanel()
         fixture.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tabID, panel: panel)
-        let card = try await fixture.waitForCard()
         #expect(await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 200]).status == .timeout)
-        #expect(await fixture.toolHost.approvals.answer(card.id, with: .allowOnce, in: window))
-        // A limit far past the test's run, so that only the pick ends the wait.
+        // A limit far past the test's run, so that only the answer ends the wait.
         let waiting = Task { await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": true, "timeout_ms": 600_000]) }
-        // The pick comes once the panel is open and the call has started: its task, queued when the call was listed, runs to its wait before this task's next turn on the main actor. No time limit applies.
-        while panel.windows.isEmpty || fixture.state.runningCalls.isEmpty { await Task.yield() }
+        while fixture.state.runningCalls.isEmpty { await Task.yield() }
         await Task.yield()
-        panel.pick([URL(fileURLWithPath: "/Users/someone/report.pdf")])
+        #expect(await fixture.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]).structured?["received"] == 1)
         let waited = await waiting.value
-        #expect(waited.status == .ok && waited.structured?["met"] == true)
-        #expect(Self.events(of: waited).contains { $0["kind"] == "fileChooserEnded" && $0["chosen"] == 1 })
+        #expect(waited.status == .ok && waited.structured?["met"] == true, "\(waited.text)")
         #expect(await fixture.call("wait_for", ["tab": .string(handle), "file_chooser": false]).code == "invalidArguments")
     }
 
@@ -758,47 +689,51 @@ import Testing
             #expect(chosen.status == .ok && chosen.structured?["received"] == 1, "\(level)")
             #expect(panel.received == [[file]] && panel.windows.isEmpty, "\(level)")
         }
-        // Ask Before Acting keeps the card, and the agent cannot answer for the user.
+        // Ask Before Acting asks once on the card, and the page gets the agent's files on Allow Once.
         let asking = Fixture(level: .askBeforeActing)
+        asking.toolHost.answerWait = 10
         let opened = await asking.call("open_tab", ["url": "https://docs.example/upload"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(asking.state.handles.tabs.id(for: handle))
-        asking.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tabID, panel: FakeChooserPanel())
-        _ = try await asking.waitForCard()
-        #expect(await asking.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]).code == "userChooses")
+        let panel = FakeChooserPanel()
+        asking.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tabID, panel: panel)
+        #expect(asking.toolHost.approvals.pending.isEmpty)
+        let call = Task { await asking.call("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]) }
+        await asking.toolHost.approvals.answer(try await asking.waitForCard().id, with: .allowOnce)
+        #expect(await call.value.structured?["received"] == 1)
+        #expect(panel.received == [[file]] && panel.windows.isEmpty)
     }
 
-    @Test func aFileChooserAsksInAskBeforeActingAndNotInReadOnlyForAnotherClientsTabOrADenyingSession() async throws {
+    @Test func aFileChooserWaitsForTheAgentExceptInReadOnlyForAnotherClientsTabOrADenyingSession() async throws {
         let request = EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/"))
         // Read Only refuses the chooser: the page gets no file, and no card asks.
         let readOnly = Fixture(level: .readOnly)
         let readOnlyTab = try #require(await readOnly.call("open_tab", ["url": "https://docs.example/upload"]).structured?["tab"]?.stringValue)
         let readOnlyID = try #require(readOnly.state.handles.tabs.id(for: readOnlyTab))
         let none = FakeChooserPanel()
-        readOnly.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", present: none.present, answer: { none.received.append($0) }),
+        readOnly.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", answer: { none.received.append($0) }),
                                               in: readOnlyID, of: readOnly.grant.id, state: readOnly.state, client: AgentToolClient(grant: readOnly.grant))
         #expect(none.received == [nil] && readOnly.toolHost.approvals.pending.isEmpty)
+        #expect(await readOnly.call("choose_files", ["tab": .string(readOnlyTab), "paths": ["/tmp"]]).code == "noFileChooser")
         let fixture = Fixture(level: .askBeforeActing)
         let opened = await fixture.call("open_tab", ["url": "https://docs.example/upload"])
         let handle = try #require(opened.structured?["tab"]?.stringValue)
         let tabID = try #require(fixture.state.handles.tabs.id(for: handle))
-        // Ask Before Acting asks, whatever started the chooser.
-        let panel = FakeChooserPanel()
-        fixture.host.chooseFiles(request, asker: "a page on \u{201C}docs.example\u{201D}", in: tabID, panel: panel)
-        let card = try await fixture.waitForCard()
-        #expect(card.rules == [.p7] && panel.received.isEmpty)
-        await fixture.toolHost.approvals.answer(card.id, with: .deny)
-        // A tab that is not the owner's, and a session started with approvals denied, give the page no file without a card.
+        // A tab that is not the owner's gives the page no file.
         let other = FakeChooserPanel()
-        fixture.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", present: other.present, answer: { other.received.append($0) }),
+        fixture.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", answer: { other.received.append($0) }),
                                              in: tabID, of: UUID(), state: fixture.state, client: AgentToolClient(grant: fixture.grant))
+        #expect(other.received == [nil])
+        // A session started with approvals denied keeps the chooser waiting, and its choose_files ends without a card and gives the page no file.
         var denying = AgentToolClient(grant: fixture.grant)
         denying.deniesApprovals = true
         let refused = FakeChooserPanel()
-        fixture.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", present: refused.present, answer: { refused.received.append($0) }),
+        fixture.toolHost.askAboutFileChooser(AgentFileChooser(request: request, asker: "", answer: { refused.received.append($0) }),
                                              in: tabID, of: fixture.grant.id, state: fixture.state, client: denying)
-        #expect(other.received == [nil] && refused.received == [nil] && fixture.toolHost.approvals.pending.isEmpty)
-        #expect(await fixture.call("list_tabs").text.contains("Arch gave the page in t1 no file: this task was started with approvals denied."))
+        #expect(refused.received.isEmpty && fixture.toolHost.approvals.pending.isEmpty)
+        let denied = await fixture.toolHost.chooseFiles(["tab": .string(handle), "paths": ["/tmp"]], denying, state: fixture.state, box: AgentCallBox(connectionID: nil, callID: nil))
+        #expect(denied.result.status == .denied && denied.result.structured?["received"] == 0, "\(denied.result.text)")
+        #expect(refused.received == [nil] && fixture.toolHost.approvals.pending.isEmpty)
     }
 
     @Test func aRequestedApprovalEndsWhenThePageChangesOnDenyAndStopAndOnAReply() async throws {

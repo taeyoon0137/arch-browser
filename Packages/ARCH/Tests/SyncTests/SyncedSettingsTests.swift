@@ -46,7 +46,7 @@ import Testing
         #expect(values(TintStrength.defaultsKey) == .oneOf(TintStrength.allCases.map(\.rawValue)))
         #expect(values(EngineRegistry.defaultEngineKey) == .oneOf(EngineKind.allCases.map(\.rawValue)))
         #expect(values(SearchEngine.defaultsKey) == .oneOf(SearchEngine.allCases.map(\.rawValue)))
-        // Settings ▸ Sidebar's stepper takes 0 to 168 hours.
+        // Settings ▸ Tabs & Appearance's stepper takes 0 to 168 hours.
         #expect(values(BrowserSession.archiveAfterHoursKey) == .wholeNumber(0...168))
         #expect(values(TabUnloading.unloadAfterHoursKey) == .wholeNumber(0...168))
         #expect(values(BrowserSession.opensLinksInSmallWindowKey) == .flag)

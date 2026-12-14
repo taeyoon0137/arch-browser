@@ -464,7 +464,7 @@ public struct AgentComposer: View {
         return VStack(spacing: 6) {
             Text(isEnabled ? localized("Connect an agent model in Settings ▸ AI") : localized("Agent Tasks is turned off"))
                 .font(.title3.weight(.semibold))
-            Text(isEnabled ? localized("Choose an API-key model with tool calling, or sign in to Claude Code or Codex in Arch’s terminal.") : localized("Turn on Agent Tasks in Settings ▸ AI ▸ Features to continue."))
+            Text(isEnabled ? localized("Choose an API-key model with tool calling, or sign in to Claude Code or Codex in Arch’s terminal.") : localized("Turn on Agent Tasks in Settings ▸ AI to continue."))
                 .font(.system(size: AgentPanelMetrics.supportingSize))
                 .foregroundStyle(.secondary)
         }
@@ -476,7 +476,7 @@ public struct AgentComposer: View {
     private var modelSetupAction: some View {
         let isEnabled = settings.route(for: .agent).isEnabled
         return AgentSetupRow(symbol: "gearshape",
-                             title: isEnabled ? localized("Open Providers") : localized("Open Features")) {
+                             title: isEnabled ? localized("Open Connections") : localized("Open AI Settings")) {
             actions.openModelSettings(isEnabled ? .providers : .features)
         }
         .padding(.horizontal, 16)

@@ -1,36 +1,41 @@
-// The app-wide site rules table, its editor, and the site controls shared by the sidebar and menu bar.
+// The app-wide site rules table of Settings ▸ Tabs & Appearance ▸ Where Sites Open, its editor, and the site controls shared by the sidebar and menu bar.
 import AppKit
 import Controls
 import SwiftUI
 
-/// Settings ▸ Websites places this group below its Persona-specific permissions.
+/// The rules of Settings ▸ Tabs & Appearance ▸ Where Sites Open, app-wide, in their saved order: a table of each rule's site, the Space it opens in, and its window, with Add Rule…, Edit Rule…, and Remove Rule. The detail screen gives the title and the sentence above it.
 public struct SiteRulesSection: View {
     @ObservedObject private var session: BrowserSession
     @ObservedObject private var store: SiteRuleStore
     @State private var selectedID: UUID?
     @State private var editing: SiteRule?
     @State private var removalFailed = false
+    /// Wrap each rule's site cell and the row of Add Rule…, Edit Rule…, and Remove Rule, as Settings marks them for its search.
+    private let decorate: (SiteRule, AnyView) -> AnyView
+    private let decorateActions: (AnyView) -> AnyView
 
-    public init(session: BrowserSession) {
+    public init(session: BrowserSession, site decorate: @escaping (SiteRule, AnyView) -> AnyView = { $1 }, actions decorateActions: @escaping (AnyView) -> AnyView = { $0 }) {
         self.session = session
         store = session.siteRules
+        self.decorate = decorate
+        self.decorateActions = decorateActions
     }
 
     public var body: some View {
         Section {
             if store.rules.isEmpty {
-                Text("No site rules", bundle: .module).foregroundStyle(.secondary)
+                Text("No Site Rules", bundle: .module).foregroundStyle(.secondary)
             } else {
                 Table(store.rules, selection: $selectedID) {
                     TableColumn(localized("Site")) { rule in
-                        Text(rule.displayedSite).lineLimit(1).help(rule.displayedSite)
+                        decorate(rule, AnyView(Text(rule.displayedSite).lineLimit(1).help(rule.displayedSite)))
                     }
                     TableColumn(localized("Opens In")) { rule in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.siteRuleDestination(rule).map(session.siteRulePlace) ?? localized("Waiting for destination"))
+                            Text(session.siteRuleDestination(rule).map(session.siteRulePlace) ?? localized("Waiting for Destination"))
                                 .lineLimit(1)
                             if !session.spaces.contains(where: { $0.id == rule.spaceID }), session.siteRuleDestination(rule) != nil {
-                                Text("Space deleted", bundle: .module).font(.caption).foregroundStyle(.secondary)
+                                Text("Space Deleted", bundle: .module).font(.caption).foregroundStyle(.secondary)
                                 Button(localized("Choose Space…")) { editing = rule }.buttonStyle(.arch(.link, size: .small))
                             }
                         }
@@ -39,30 +44,32 @@ public struct SiteRulesSection: View {
                         Text(rule.window == .space ? localized("In Its Space") : localized("In a New Window"))
                     }
                 }
-                .frame(height: min(200, CGFloat(store.rules.count) * 44 + 32))
+                // Tall enough for every rule, so the page's scroller is the only one.
+                .frame(height: CGFloat(store.rules.count) * 44 + 32)
             }
-            HStack(spacing: 8) {
-                Button(localized("Add…")) {
+            decorateActions(AnyView(HStack(spacing: 8) {
+                Button(localized("Add Rule…")) {
                     guard let space = session.siteRuleDestinations.first else { return }
                     editing = SiteRule(host: "", spaceID: space.id, personaID: space.resolvedPersonaID)
                 }
                 .disabled(session.siteRuleDestinations.isEmpty)
-                Button(localized("Edit…")) { editing = selectedRule }.disabled(selectedRule == nil)
-                Button(localized("Remove")) {
+                Button(localized("Edit Rule…")) { editing = selectedRule }.disabled(selectedRule == nil)
+                Button(localized("Remove Rule")) {
                     if let selectedID { removalFailed = !store.remove(id: selectedID) }
                     if !removalFailed { selectedID = nil }
                 }.disabled(selectedRule == nil)
                 Spacer()
             }
-            .disabled(store.isReadOnly)
-            if removalFailed { Text("Couldn’t Remove Site Rule", bundle: .module).font(.callout).foregroundStyle(.secondary) }
-        } header: {
-            Label(localized("Where Sites Open"), systemImage: "arrow.up.forward.app")
+            .disabled(store.isReadOnly)))
+            if removalFailed { Text("Couldn’t Remove Site Rule", bundle: .module).font(.callout).foregroundStyle(.red) }
         } footer: {
-            Text(store.isReadOnly
-                 ? localized("These site rules were saved by a newer version of Arch. Update Arch to edit them.")
-                 : localized("New links and typed addresses for these sites open in the space you choose."))
-                .font(.footnote).foregroundStyle(.secondary)
+            // The store also refuses changes when its file is unreadable, not only when a newer version wrote it.
+            if store.isReadOnly {
+                Text("These site rules can’t be edited by this copy of Arch.", bundle: .module)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .sheet(item: $editing) { rule in SiteRuleEditor(session: session, rule: rule) }
     }
@@ -120,7 +127,7 @@ private struct SiteRuleEditor: View {
                     Text("In Its Space", bundle: .module).tag(SiteRule.Window.space)
                     Text("In a New Window", bundle: .module).tag(SiteRule.Window.newWindow)
                 }
-                if let error { Text(error).foregroundStyle(.secondary).font(.callout) }
+                if let error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
             }
             .formStyle(.grouped)
             HStack {
@@ -129,7 +136,7 @@ private struct SiteRuleEditor: View {
                 Button(localized("Save"), action: save).keyboardShortcut(.defaultAction)
                     .disabled(parsed == nil || destination == nil || duplicate != nil || store.isReadOnly)
             }.padding(20)
-        }.frame(width: 460)
+        }.frame(width: 640).frame(minHeight: 280)
     }
 
     private func save() {
@@ -164,11 +171,11 @@ extension BrowserSession {
         if removing {
             guard let remaining = SiteRuleSet.match(url: url, rules: siteRules.rules.filter { $0.id != matching.id }) else { return nil }
             let remainingSite = remaining.displayedSite
-            return localized("Choosing Anywhere removes \(site); \(remainingSite) will still apply. Edit rules in Settings ▸ Websites.")
+            return localized("Choosing Anywhere removes \(site); \(remainingSite) will still apply. Edit rules in Settings ▸ Tabs & Appearance ▸ Where Sites Open.")
         }
         guard let host = url.host, let current = try? SiteRuleSite(host: host, pathPrefix: ""),
               matching.host == current.host, !matching.pathPrefix.isEmpty else { return nil }
-        return localized("This page still follows \(site). Edit path rules in Settings ▸ Websites.")
+        return localized("This page still follows \(site). Edit path rules in Settings ▸ Tabs & Appearance ▸ Where Sites Open.")
     }
 
     func setSiteRuleFromMenu(for url: URL, destination: Space?) {

@@ -50,7 +50,7 @@ import Testing
         #expect(install == .install(otherID) && install?.title == "Install This Extension\u{2026}")
         // The section's note for the row alone says what the row does, and for an installed extension where to manage it.
         #expect(install?.note == "Opens the extension\u{2019}s review in Settings before it installs.")
-        #expect(row?.note == "Manage it for this Persona in Settings \u{25B8} Plugins.")
+        #expect(row?.note == "Manage it for this Persona in Settings \u{25B8} Extensions.")
         // Pages that are not a store page's get no row.
         for url in [URL(string: "https://example.org/detail/sample-name/\(id)"), URL(string: "https://store.example/category/extensions"), nil] {
             #expect(WebStorePageRow(pageURL: url, installedName: installed, reader: reader) == nil, "\(String(describing: url))")

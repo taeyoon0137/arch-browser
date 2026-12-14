@@ -1,4 +1,4 @@
-// Hook tools (docs/agents.md, Tools ▸ Hooks from agents): an agent lists, creates, edits, pauses, resumes, reorders, duplicates, runs, and deletes the user's hooks, and clears their activity, through the registry calls Settings ▸ AI ▸ Hooks makes.
+// Hook tools (docs/agents.md, Tools ▸ Hooks from agents): an agent lists, creates, edits, pauses, resumes, reorders, duplicates, runs, and deletes the user's hooks, and clears their activity, through the registry calls Settings ▸ Automation makes.
 // Hooks are the user's own and not a Persona's, so a hook is in a session's reach when every place its filter can reach lies in the session's tab range: Everywhere needs every Persona and space, a Persona needs all its spaces, and a space itself. Hooks outside it are neither listed nor changed.
 // The mode alone decides each change: Read Only lists only, Ask Before Acting asks once on the change's card, and Act in Agent Tabs and Always Allow change at once, with no proposal sheet and no Touch ID, also while Confirm with Touch ID is on.
 import AgentControl
@@ -176,7 +176,7 @@ public struct AgentHookRunReport: Equatable, Sendable {
     }
 }
 
-/// The hook registry's side of the hook tools, which runs the calls Settings ▸ AI ▸ Hooks makes. `HookRegistry` conforms; the pane's global switches (Run Hooks, Allow Shell Scripts, Allow in Private Windows, Confirm with Touch ID) are settings, which the settings tools change.
+/// The hook registry's side of the hook tools, which runs the calls Settings ▸ Automation makes. `HookRegistry` conforms; the pane's global switches (Run Hooks, Allow Shell Scripts, Allow in Private Windows, Confirm with Touch ID) are settings, which the settings tools change.
 @MainActor public protocol AgentHookManaging: AgentHookRegistrar {
     /// Every hook in run order.
     func listedHooks() -> [AgentHookInfo]

@@ -59,6 +59,7 @@ import Foundation
             base = site.map { localized("Choose \(values) in \(element) on \($0)") } ?? localized("Choose \(values) in \(element)")
         case ("scroll", _) where facts == nil: base = site.map { localized("Scroll on \($0)") } ?? localized("Scroll")
         case ("scroll", _): base = site.map { localized("Scroll to \(element) on \($0)") } ?? localized("Scroll to \(element)")
+        case ("drag", _): base = site.map { localized("Drag \(element) on \($0)") } ?? localized("Drag \(element)")
         default: base = site.map { localized("Hover over \(element) on \($0)") } ?? localized("Hover over \(element)")
         }
         return submits ? localized("\(base), then submit the form") : base
@@ -130,23 +131,47 @@ import Foundation
         return site.map { localized("Download \(quoted) from \($0) in \(handle)") } ?? localized("Download \(quoted) in \(handle)")
     }
 
+    /// P9's card about the agent's answer to a page question (`answer_dialog`).
+    static func dialogAnswer(_ dialog: AgentWaitingDialog, _ answer: AgentDialogAnswer, handle: String) -> String {
+        let choice = (answer.choice ?? (dialog.choices.count == 1 ? 0 : nil)).flatMap {
+            dialog.choices.indices.contains($0) ? "\u{201C}\(AgentToolHost.quoted(AgentToolHost.oneLine(dialog.choices[$0])))\u{201D}" : nil
+        }
+        switch dialog.kind {
+        case .confirm: return answer.accepts ? localized("In \(handle), answer the confirm dialog with OK") : localized("In \(handle), answer the confirm dialog with Cancel")
+        case .prompt:
+            guard answer.accepts else { return localized("In \(handle), answer the prompt dialog with Cancel") }
+            guard let text = answer.text else { return localized("In \(handle), answer the prompt dialog with its default text") }
+            return localized("In \(handle), answer the prompt dialog with \("\u{201C}\(AgentToolHost.quoted(AgentToolHost.oneLine(text)))\u{201D}")")
+        case .leavePage: return answer.accepts ? localized("In \(handle), leave the page") : localized("In \(handle), stay on the page")
+        case .passkey:
+            guard answer.accepts else { return localized("In \(handle), cancel the passkey request") }
+            return choice.map { localized("In \(handle), use \($0) for the passkey request") } ?? localized("In \(handle), continue the passkey request in Chromium")
+        case .federatedSignIn:
+            guard answer.accepts else { return localized("In \(handle), cancel the sign-in request") }
+            return choice.map { localized("In \(handle), sign in with \($0)") } ?? localized("In \(handle), open the provider\u{2019}s sign-in page")
+        case .signIn, .signInForAgent: return localized("In \(handle), cancel the sign-in")
+        }
+    }
+
+    /// P9's card about the agent's answer to an HTTP sign-in (`answer_sign_in`), which names the user name, never the password.
+    static func signIn(user: String, site: String?, handle: String) -> String {
+        let quoted = "\u{201C}\(AgentToolHost.quoted(AgentToolHost.oneLine(user)))\u{201D}"
+        return site.map { localized("Sign in as \(quoted) to \($0) in \(handle)") } ?? localized("Sign in as \(quoted) in \(handle)")
+    }
+
     /// P11's card.
     static func externalApp(_ app: String, handle: String, site: String?) -> String {
         site.map { localized("Open a link in \(app) from \(handle) on \($0)") } ?? localized("Open a link in \(app) from \(handle)")
     }
 
     /// P7's card.
-    /// A P7 card's note under its title: the types the page accepts, the folder, or the name it suggests, and that the user picks.
+    /// A P7 card's note under its title: the types the page accepts, the folder, or the name it suggests, and what the answers do.
     static func chooserNote(_ request: EngineFileChooserRequest, listing listed: Int, suggestedName: String?) -> String {
         var sentences: [String] = []
         switch request.mode {
         case .openFile, .openFiles:
             let types = request.acceptedTypes
-            if types.isEmpty {
-                sentences.append(localized("Arch has no file types from the page, so the panel offers every file."))
-            } else if request.allowedContentTypes == nil {
-                sentences.append(localized("The page names file types that macOS does not know, so the panel offers every file."))
-            } else {
+            if !types.isEmpty, request.allowedContentTypes != nil {
                 let list = types.prefix(listed).joined(separator: ", ")
                 let more = types.count - listed
                 sentences.append(more > 0 ? localized("The page accepts \(list) and \(more) more.") : localized("The page accepts \(list)."))
@@ -155,7 +180,7 @@ import Foundation
         case .save:
             if let suggestedName { sentences.append(localized("The page suggests the name \("\u{201C}\(suggestedName)\u{201D}").")) }
         }
-        sentences.append(localized("You pick in Arch's panel. The agent learns only how many items you chose."))
+        sentences.append(localized("Allow Once gives the page the files above, and Deny gives it none."))
         return sentences.joined(separator: " ")
     }
 

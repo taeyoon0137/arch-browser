@@ -6,7 +6,7 @@ import Controls
 import Plugins
 import SwiftUI
 
-/// Embedded in Settings ▸ Plugins so the grant's text uses the browser's string catalog.
+/// Embedded in Settings ▸ Extensions so the grant's text uses the browser's string catalog.
 public struct PluginAgentGrantSettings: View {
     @ObservedObject private var agents: AgentService
     @ObservedObject private var session: BrowserSession

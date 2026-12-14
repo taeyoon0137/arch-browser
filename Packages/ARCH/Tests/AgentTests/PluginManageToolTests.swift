@@ -14,6 +14,14 @@ import Testing
     var missingOnTab: Set<String> = []
     /// Whether the Web Store's extensions ask for agent.browse.
     var storeUsesAgentTools = false
+    /// The address of the popup an action opens for an agent, as the WebKit engine gives its page; nil for none, as on Chromium.
+    var popupURL: URL?
+    /// Whether an action without a popup yet may still open one for the agent, as on WebKit.
+    var popupMayFollow = false
+    /// The agents' popups, with their owners and the tabs their actions ran on.
+    var popupSources: [UUID: (owner: UUID, tab: UUID)] = [:]
+    /// The owners whose popups the service ended.
+    var endedPopupOwners: [UUID] = []
 }
 
 extension FakeHost: AgentPluginHost {
@@ -53,6 +61,29 @@ extension FakeHost: AgentPluginHost {
     func runExtensionAction(_ id: String, tab tabID: UUID) -> Result<Void, AgentPluginRefusal> {
         Self.pluginStore.calls.append("action \(id)")
         return .success(())
+    }
+
+    func runExtensionAction(_ id: String, tab tabID: UUID, for ownerID: UUID) async -> Result<AgentExtensionActionPopup, AgentPluginRefusal> {
+        Self.pluginStore.calls.append("action \(id) for agent")
+        guard let url = Self.pluginStore.popupURL else { return .success(Self.pluginStore.popupMayFollow ? .mayFollow(seconds: 30) : .forTheUser) }
+        return .success(.opened(openPopup(at: url, from: tabID, for: ownerID)))
+    }
+
+    /// A popup that joins the host's tabs as one of its owner's.
+    @discardableResult func openPopup(at url: URL, from tabID: UUID, for ownerID: UUID) -> AgentTabInfo {
+        let popup = AgentTabInfo(id: UUID(), spaceID: tabs.first { $0.id == tabID }?.spaceID, title: "Popup", url: url, isLoading: false, engine: .webKit, agentOwnerID: ownerID)
+        tabs.append(popup)
+        Self.pluginStore.popupSources[popup.id] = (ownerID, tabID)
+        return popup
+    }
+
+    func extensionPopupSources(of ownerID: UUID) -> [(popup: UUID, tab: UUID)] {
+        let open = Set(tabs.map(\.id))
+        return Self.pluginStore.popupSources.filter { $0.value.owner == ownerID && open.contains($0.key) }.map { ($0.key, $0.value.tab) }
+    }
+
+    func endExtensionPopups(of ownerID: UUID) {
+        Self.pluginStore.endedPopupOwners.append(ownerID)
     }
 
     func setPluginSetting(_ id: String, key: String, value: String?, inPersona personaID: UUID) async -> Result<Void, AgentPluginRefusal> {
@@ -170,6 +201,105 @@ extension FakeHost: AgentPluginHost {
         #expect(installed.status == .ok && installed.structured?["agentAccess"] == true)
         let grant = try #require(service.pluginGrant(pluginID: "store.abcdefghijklmnopabcdefghijklmnop", personaID: FakeHost.defaultPersona.id))
         #expect(grant.choice.level == .actInAllTabs && grant.choice.approvals == .automatic)
+    }
+
+    /// An action's popup comes back as a tab handle of the session's, which read_text reads and close_tab closes; without access to its page, the result says it shows for the user.
+    @Test func anActionsPopupIsATabOfTheAgents() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let store = FakePluginStore()
+        FakeHost.pluginStore = store
+        store.plugins[FakeHost.defaultPersona.id] = [Self.plugin("org.example.reader", "Reader")]
+        let space = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let tab = AgentTabInfo(id: UUID(), spaceID: space.id, title: "Article", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit)
+        harness.host.tabs = [tab]
+        harness.host.userTabIDs = [tab.id]
+        let (session, tools) = try await start(service, harness, mode: .alwaysAllow)
+        let handle = session.handles.tabs.handle(for: tab.id)
+        #expect(await call(tools, "list_tabs", ["scope": "all"]).status == .ok)
+
+        let plain = await call(tools, "run_extension_action", ["plugin": "Reader", "tab": .string(handle)])
+        #expect(plain.status == .ok && plain.structured?["popup"] == nil && plain.text.contains("shows it for the user"), "\(plain.text)")
+
+        let popupURL = try #require(URL(string: "https://reader.example/popup.html"))
+        store.popupURL = popupURL
+        harness.host.pages[popupURL] = ("Popup", "Save this page for later")
+        let opened = await call(tools, "run_extension_action", ["plugin": "Reader", "tab": .string(handle)])
+        let popup = try #require(opened.structured?["popup"]?.stringValue, "\(opened.text)")
+        #expect(opened.text.contains("Its popup is open as \(popup)") && store.calls.last == "action org.example.reader for agent")
+        let read = await call(tools, "read_text", ["tab": .string(popup)])
+        #expect(read.status == .ok && read.text.contains("Save this page for later"), "\(read.text)")
+        #expect(await call(tools, "close_tab", ["tab": .string(popup)]).status == .ok)
+        #expect(harness.host.closedTabIDs.count == 1 && !harness.host.tabs.contains { $0.url == popupURL })
+    }
+
+    /// A popup that opens after the call stopped waiting is still the agent's: the call says one may follow, and the next result names its handle among its events.
+    @Test func aLatePopupReachesTheAgentAsAnEvent() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let store = FakePluginStore()
+        FakeHost.pluginStore = store
+        store.plugins[FakeHost.defaultPersona.id] = [Self.plugin("org.example.reader", "Reader")]
+        store.popupMayFollow = true
+        let space = try #require(harness.host.spaces(in: FakeHost.defaultPersona.id).first)
+        let tab = AgentTabInfo(id: UUID(), spaceID: space.id, title: "Article", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit)
+        harness.host.tabs = [tab]
+        harness.host.userTabIDs = [tab.id]
+        let (session, tools) = try await start(service, harness, mode: .alwaysAllow)
+        let handle = session.handles.tabs.handle(for: tab.id)
+
+        let ran = await call(tools, "run_extension_action", ["plugin": "Reader", "tab": .string(handle)])
+        #expect(ran.status == .ok && ran.structured?["popup"] == nil && ran.text.contains("within 30 seconds is yours"), "\(ran.text)")
+
+        let popupURL = try #require(URL(string: "https://reader.example/popup.html"))
+        harness.host.pages[popupURL] = ("Popup", "Saved for later")
+        let popup = harness.host.openPopup(at: popupURL, from: tab.id, for: session.id)
+        harness.host.agentTabDidReport?(session.id, tab.id, .extensionPopupOpened(popup: popup.id))
+
+        let next = await call(tools, "list_tabs", ["scope": "all"])
+        guard case .array(let events)? = next.structured?["events"] else { Issue.record("No events: \(next.text)"); return }
+        let event = try #require(events.first { $0["kind"] == "extensionPopupOpened" }, "\(next.text)")
+        let popupHandle = try #require(event["popup"]?.stringValue)
+        #expect(event["tab"]?.stringValue == handle && next.text.contains("opened its popup as \(popupHandle)"), "\(next.text)")
+        let read = await call(tools, "read_text", ["tab": .string(popupHandle)])
+        #expect(read.status == .ok && read.text.contains("Saved for later"), "\(read.text)")
+    }
+
+    /// A popup closes when the session's tab range no longer reaches the tab its action ran on, and every popup of the session ends with it.
+    @Test func popupsCloseWithTheRangeAndTheSession() async throws {
+        let harness = try Harness()
+        defer { harness.cleanUp() }
+        let service = try await harness.makeOpenService()
+        let store = FakePluginStore()
+        FakeHost.pluginStore = store
+        store.plugins[FakeHost.defaultPersona.id] = [Self.plugin("org.example.reader", "Reader")]
+        let spaces = harness.host.spaces(in: FakeHost.defaultPersona.id)
+        let home = AgentTabInfo(id: UUID(), spaceID: spaces[0].id, title: "Home", url: URL(string: "https://example.org/"), isLoading: false, engine: .webKit)
+        let reading = AgentTabInfo(id: UUID(), spaceID: spaces[1].id, title: "Reading", url: URL(string: "https://example.net/"), isLoading: false, engine: .webKit)
+        harness.host.tabs = [home, reading]
+        harness.host.userTabIDs = [home.id, reading.id]
+        let (session, tools) = try await start(service, harness, mode: .alwaysAllow)
+        #expect(session.spaceID == spaces[0].id && session.tabRange == .persona)
+        let popupURL = try #require(URL(string: "https://reader.example/popup.html"))
+        store.popupURL = popupURL
+        let inHome = try #require(await call(tools, "run_extension_action", ["plugin": "Reader", "tab": .string(session.handles.tabs.handle(for: home.id))]).structured?["popup"]?.stringValue)
+        let inReading = try #require(await call(tools, "run_extension_action", ["plugin": "Reader", "tab": .string(session.handles.tabs.handle(for: reading.id))]).structured?["popup"]?.stringValue)
+        let homePopup = try #require(session.handles.tabs.id(for: inHome))
+        let readingPopup = try #require(session.handles.tabs.id(for: inReading))
+
+        // This Space's Tabs leaves the Reading space's tab out of reach, so its popup closes and the Home one stays.
+        session.setTabRange(.space)
+        #expect(harness.host.closedTabIDs == [readingPopup] && harness.host.tabs.contains { $0.id == homePopup })
+        let next = await call(tools, "list_tabs")
+        guard case .array(let events)? = next.structured?["events"] else { Issue.record("No events: \(next.text)"); return }
+        let closed = try #require(events.first { $0["kind"] == "extensionPopupClosed" }, "\(next.text)")
+        #expect(closed["popup"]?.stringValue == inReading && closed["reason"] == "outOfRange" && next.text.contains("Arch closed the extension popup \(inReading)"), "\(next.text)")
+
+        // The session's end ends the rest.
+        await service.deleteSession(session.id)
+        #expect(store.endedPopupOwners.contains(session.id))
     }
 
     /// A plugin's grant decides by its level as a session's mode does: the default Read Only grant lists plugins and changes none, and a grant that acts with automatic approvals changes them without a card.

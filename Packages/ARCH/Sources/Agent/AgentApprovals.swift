@@ -26,7 +26,7 @@ public enum AgentApprovalKind: Equatable, Sendable {
     case download
     /// A link to another app that a page in an agent tab opened (P11), with the app's name.
     case externalApp(String)
-    /// A file chooser that a page in an agent tab opened (P7).
+    /// The files the agent gives a page's file chooser in Ask Before Acting (P7).
     case fileChooser
     /// An outside client's first rename of a tab the user shared with it (P19), with the name as the card's exact text.
     case renameSharedTab
@@ -225,11 +225,11 @@ public struct AgentApproval: Identifiable {
         [AgentApprovalAnswer.allowOnce, .allowOnTab, .allowForSession, .allowDownloadsFromSite].first(where: offers.contains)
     }
 
-    /// Whether the card only asks for permission, so that Always Allow may answer it: not a question, a handoff, a tab to pick, or files to pick.
+    /// Whether the card only asks for permission, so that Always Allow may answer it: not a question, a handoff, or a tab to pick. A file chooser's card asks whether the page gets the files the agent named.
     var onlyAsksPermission: Bool {
         switch kind {
-        case .question, .handToUser, .requestTab, .shareSessionTab, .fileChooser: return false
-        case .step, .requested, .download, .externalApp, .renameSharedTab, .organizeSidebar, .toolServerCall: return true
+        case .question, .handToUser, .requestTab, .shareSessionTab: return false
+        case .step, .requested, .download, .externalApp, .fileChooser, .renameSharedTab, .organizeSidebar, .toolServerCall: return true
         }
     }
 

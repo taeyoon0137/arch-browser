@@ -181,6 +181,7 @@ extension AgentService {
         outsidePrograms.grantDidEnd(accessID)
         approvals.end(owner: accessID, because: "The plugin's agent access ended.")
         for tab in host.agentTabs(of: accessID) { host.closeAgentTab(tab.id) }
+        host.endExtensionPopups(of: accessID)
     }
 
     /// Disablement and removal end an instance; a one-time grant also ends with that instance.

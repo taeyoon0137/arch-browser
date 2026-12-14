@@ -126,9 +126,13 @@ public enum AgentTabReport: Equatable, Sendable {
     case permissionDenied([EnginePermissionType])
     /// The session's mode granted a permission request (P8).
     case permissionGranted([EnginePermissionType])
-    /// The session's mode accepted a dialog, with the page's text and, for a prompt, the text Arch answered with (P9).
-    case dialogAccepted(AgentDialogKind, message: String, frame: URL? = nil)
-    /// Rule P9: a dialog waits for the user on Arch's own card over the tab, with the page's text and the origin of the frame that shows it, or the site for a sign-in.
+    /// Rule P9: a page question waits for the agent's `answer_dialog`, as the session's mode lets the agent answer it: Act in Agent Tabs and Always Allow without a card, Ask Before Acting after the user allows the answer once on a card in the panel (`AgentWaitingDialog`).
+    case dialogForAgent(AgentWaitingDialog)
+    /// A page question ended with this answer: the agent's, or the default answer Arch gave once the agent had not answered in `defaultAfter` seconds (P9).
+    case dialogAnswered(AgentWaitingDialog, AgentDialogAnswer, byAgent: Bool)
+    /// A page question that waited for the agent's answer ended or gave way to the request's next step: the agent answered it, the user answered the page's card, the page closed the question or went away, or Arch gave the default answer. The tool host withdraws the panel's waiting card about it; the agent's results do not list it.
+    case dialogEnded(AgentDialogKind)
+    /// Rule P9: a dialog waits for the user on Arch's own card over the tab, with the page's text and the origin of the frame that shows it, or the site for a sign-in; HTTP authentication that the agent may answer with answer_sign_in reports `signInForAgent`.
     case dialogWaiting(AgentDialogKind, message: String, frame: URL? = nil)
     /// Read Only closed a page's dialog without showing it: a confirm as Cancel, a prompt with no answer, and a leave-page question by leaving (P9).
     case dialogDismissed(AgentDialogKind, message: String, frame: URL? = nil)
@@ -140,6 +144,20 @@ public enum AgentTabReport: Equatable, Sendable {
     case downloadStarted(URL)
     /// Rule P11: a page opened this link to another app, which waits for the user.
     case externalAppAsked(URL)
+    /// An extension's action that the agent ran on the tab opened its popup `popup` after the call stopped waiting for it; Arch hosts it out of sight as one of the agent's tabs.
+    case extensionPopupOpened(popup: UUID)
+    /// The agent's extension popup `popup`, of an action it ran on the tab, closed without its close_tab, for this reason.
+    case extensionPopupClosed(popup: UUID, reason: AgentExtensionPopupCloseReason)
+}
+
+/// Why Arch closed an agent's extension popup.
+public enum AgentExtensionPopupCloseReason: String, Equatable, Sendable {
+    /// The session's tab range no longer reaches the tab the action ran on.
+    case outOfRange
+    /// The extension was turned off or removed.
+    case extensionOff
+    /// The tab the action ran on closed.
+    case tabClosed
 }
 
 /// The kind of page dialog that waits for the user on an agent tab.
@@ -150,10 +168,58 @@ public enum AgentDialogKind: String, Equatable, Sendable {
     case signInForAgent
     case leavePage
     case signIn
-    /// A page's passkey request, which only the user can answer.
+    /// A page's passkey request, which the agent cancels or answers with one of the step's choices with answer_dialog, as the session's mode allows; user verification that the authenticator then asks for, such as Touch ID or a security key's touch, is the authenticator's own.
     case passkey
-    /// A page's federated sign-in request, which only the user can answer.
+    /// A page's federated sign-in request, whose account the agent chooses, or which it cancels, with answer_dialog, as the session's mode allows.
     case federatedSignIn
+}
+
+/// A page question that the agent may answer with `answer_dialog`, or with `answer_sign_in` for HTTP authentication (rule P9).
+public struct AgentWaitingDialog: Equatable, Sendable {
+    public var kind: AgentDialogKind
+    /// The page's text for a confirm or prompt, the site that asks for a sign-in or passkey, or empty for a leave-page question.
+    public var message: String
+    /// The origin of the frame that shows a confirm or prompt.
+    public var frame: URL?
+    /// A prompt's default text.
+    public var defaultText: String?
+    /// The accounts of a federated sign-in, or a passkey step's choices, in order; `AgentDialogAnswer.choice` counts them from 0.
+    public var choices: [String]
+    /// Whether accepting is an answer: false for a passkey step that waits for a security key, a phone, or a PIN, and for a federated sign-in step that has nothing to choose, which the agent can only cancel.
+    public var canAccept: Bool
+    /// Seconds after which Arch gives the default answer when the agent has not answered: accept, a prompt's default text, or leave the page. Nil where none applies, as in Ask Before Acting, where the user's card also shows, and for sign-ins and passkeys.
+    public var defaultAfter: TimeInterval?
+
+    public init(kind: AgentDialogKind, message: String, frame: URL? = nil, defaultText: String? = nil, choices: [String] = [], canAccept: Bool = true, defaultAfter: TimeInterval? = nil) {
+        self.kind = kind
+        self.message = message
+        self.frame = frame
+        self.defaultText = defaultText
+        self.choices = choices
+        self.canAccept = canAccept
+        self.defaultAfter = defaultAfter
+    }
+
+    /// How long a confirm, prompt, or leave-page question waits for the agent's answer where the mode lets it answer without a card.
+    public static let defaultAnswerSeconds: TimeInterval = 60
+}
+
+/// The agent's answer to a page question (`answer_dialog`), or the default answer Arch gave.
+public struct AgentDialogAnswer: Equatable, Sendable {
+    /// OK, Leave, or signing in with the chosen account or passkey choice; false for Cancel, Stay, or cancelling the request.
+    public var accepts: Bool
+    /// The text a prompt answers with; nil for its default text.
+    public var text: String?
+    /// The account or choice to use, counted from 0 in `AgentWaitingDialog.choices`.
+    public var choice: Int?
+
+    public init(accepts: Bool, text: String? = nil, choice: Int? = nil) {
+        self.accepts = accepts
+        self.text = text
+        self.choice = choice
+    }
+
+    public static let cancel = AgentDialogAnswer(accepts: false)
 }
 
 /// A download an agent tab started, as `list_downloads` shows it: no path.
@@ -174,7 +240,7 @@ public struct AgentDownloadInfo: Equatable, Sendable {
     }
 }
 
-/// A file chooser that a page in an agent tab opened, whatever started it, which waits for the user's answer on a P7 card before any panel opens (docs/agents.md, Rules). `Browsing` makes it with the request, who asks as Arch's panel names it, and Arch's panel. It ends once, and the page receives only what the user picks in that panel.
+/// A file chooser that a page in an agent tab, or in a user's tab an agent may act in, opened, whatever started it, which waits for the agent's choose_files (docs/agents.md, Rules P7). `Browsing` makes it with the request and who asks, as Arch's panel names it. It ends once, and the page receives only the files the agent names (`supply(_:)`).
 @MainActor public final class AgentFileChooser {
     public let request: EngineFileChooserRequest
     /// Who asks, as Arch's panel names it (`FileChooserPanel.asker(of:)`): from the request's `origin` and `pageOrigin`, never from the tab's address.
@@ -183,36 +249,12 @@ public struct AgentDownloadInfo: Equatable, Sendable {
     public private(set) var hasEnded = false
     /// Set by the tool host: the chooser ended without its card, as when the tab loaded another document or closed, so the card goes.
     var didEnd: (() -> Void)?
-    /// Shows Arch's panel for the request as a sheet on the window and answers with what the user chose, or nil for Cancel; returns what closes the panel with Cancel.
-    private let present: (NSWindow, @escaping ([URL]?) -> Void) -> () -> Void
     private let answer: ([URL]?) -> Void
-    private var closePanel: (() -> Void)?
-    private var isEnding = false
 
-    public init(request: EngineFileChooserRequest, asker: String, present: @escaping (NSWindow, @escaping ([URL]?) -> Void) -> () -> Void, answer: @escaping ([URL]?) -> Void) {
+    public init(request: EngineFileChooserRequest, asker: String, answer: @escaping ([URL]?) -> Void) {
         self.request = request
         self.asker = asker
-        self.present = present
         self.answer = answer
-    }
-
-    /// Whether Arch's panel for the chooser is showing.
-    public var showsPanel: Bool { closePanel != nil }
-
-    /// Allow on the card: shows Arch's panel as a sheet on `window` and gives the page only what the user picks there: file addresses, and only the first for one item (`EngineFileChooserRequest.answer(from:)`). `chosen` receives how many items the page received, 0 when the user cancelled, or nil when the chooser ended before the user chose.
-    public func choose(on window: NSWindow, chosen: @escaping (Int?) -> Void) {
-        guard !hasEnded else { return chosen(nil) }
-        guard closePanel == nil else { return }
-        var isAnswered = false
-        let close = present(window) { [self] urls in
-            guard !isAnswered else { return }
-            isAnswered = true
-            let ended = isEnding
-            let files = ended ? nil : request.answer(from: urls)
-            finish(files)
-            chosen(ended ? nil : files?.count ?? 0)
-        }
-        if !isAnswered { closePanel = close }
     }
 
     /// Gives the page the files the agent named, as the panel would: file addresses only, and only the first for one item. Returns how many items the page received.
@@ -223,27 +265,23 @@ public struct AgentDownloadInfo: Equatable, Sendable {
         return files?.count ?? 0
     }
 
-    /// Gives the page no file: the user did not allow the chooser, or the card ended without the user.
+    /// Gives the page no file: the mode refuses the chooser, or the card ended without the user.
     public func deny() {
         finish(nil)
     }
 
-    /// Ends the chooser with no file because its page moved on, its tab closed or changed engines, or Arch quits. A panel that is showing closes with Cancel, and the card goes.
+    /// Ends the chooser with no file because its page moved on, its tab closed or changed engines, or Arch quits; the card goes.
     public func end() {
         guard !hasEnded else { return }
         let didEnd = didEnd
-        isEnding = true
-        // AppKit runs the panel's completion before `endSheet` returns.
-        closePanel?()
         finish(nil)
         didEnd?()
     }
 
-    /// Answers the page once and releases the chooser's panel and end callback.
+    /// Answers the page once and releases the chooser's end callback.
     private func finish(_ files: [URL]?) {
         guard !hasEnded else { return }
         hasEnded = true
-        closePanel = nil
         didEnd = nil
         answer(files)
     }
@@ -286,6 +324,10 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func navigate(_ tabID: UUID, _ navigation: AgentNavigation)
     /// Closes an agent tab without asking its page; it joins neither the closed list nor the tab close log, and reports nothing.
     func closeAgentTab(_ tabID: UUID)
+    /// The extension popups that the owner's run_extension_action opened and Arch hosts out of sight, each with the tab its action ran on (docs/agents.md, Tools ▸ Plugins from agents).
+    func extensionPopupSources(of ownerID: UUID) -> [(popup: UUID, tab: UUID)]
+    /// The owner's session, run, or grant ended: its extension popups close, and a popup that its actions still wait for shows for the user.
+    func endExtensionPopups(of ownerID: UUID)
     /// Mutations of a user tab after the tool host checks a plugin's All Tabs grant and approval.
     func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool
     func closePluginTab(_ tabID: UUID) -> Bool
@@ -299,12 +341,20 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void)
     /// Answers the HTTP sign-in waiting in the agent tab with a user name and password, and ends its card; false when none waits for the agent.
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool
+    /// The page question that waits for the agent's answer in the tab (P9): a confirm, prompt, or leave-page question, an HTTP sign-in, a passkey step, or a federated sign-in step; nil when none does.
+    func waitingDialog(in tabID: UUID) -> AgentWaitingDialog?
+    /// Answers the page question that waits for the agent in the tab, and ends its card; false when none waits or the answer does not fit it.
+    func answerDialog(in tabID: UUID, _ answer: AgentDialogAnswer) -> Bool
     /// The owner's session ended: the HTTP sign-ins its agent answered go, and no engine keeps them for later requests.
     func endSignIns(of ownerID: UUID)
     /// The owner's mode or grant level changed: the page questions it left to the user in its tabs, a dialog, a leave-page check, a permission request, an HTTP sign-in, or a passkey step (P8, P9), are decided again through `agentTabDecides`, as when they open.
     func agentModeDidChange(ownerID: UUID)
-    /// Clicks the element at a point of the agent tab's viewport, in CSS pixels, with the user's gesture, so that its file input opens the page's chooser where trusted input cannot reach the tab; false when the click did not run.
-    func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool
+    /// Runs a function expression as `runPageScript(_:world:in:completion:)` does, with the user's gesture (`EngineWebContents.executeJavaScriptWithUserGesture`), so that a page's upload button or file input that the function clicks opens the page's chooser where trusted input cannot reach the tab.
+    func runPageScriptWithUserGesture(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void)
+    /// The frames of the tab's page other than its main frame, of every site, for `runPageScript(_:world:in:frame:userGesture:completion:)` (`EngineWebContents.subframes`).
+    func pageFrames(of tabID: UUID, completion: @escaping ([EngineFrame]) -> Void)
+    /// Runs a function expression as `runPageScript(_:world:in:completion:)` does, in the current document of one of the page's frames, whatever its site, and with `userGesture` as `runPageScriptWithUserGesture` does where the engine can give that frame the gesture.
+    func runPageScript(_ source: String, world: String, in tabID: UUID, frame: String, userGesture: Bool, completion: @escaping (Result<String?, any Error>) -> Void)
     /// Gives a tab without its page, as after relaunch or unloading, its page in the background, and returns once the page stops loading or after `pageLoadWait` seconds; returns at once for a tab that has its page.
     func loadPage(of tabID: UUID) async
     /// Stores cookies in the tab's Persona and engine.
@@ -385,16 +435,27 @@ public extension AgentBrowserHost {
     func observePage(of tabID: UUID, _ changed: @escaping @MainActor () -> Void) -> AnyCancellable { AnyCancellable {} }
     func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool { false }
     func closePluginTab(_ tabID: UUID) -> Bool { false }
+    func extensionPopupSources(of ownerID: UUID) -> [(popup: UUID, tab: UUID)] { [] }
+    func endExtensionPopups(of ownerID: UUID) {}
     func makeAgentSpace(in personaID: UUID, named name: String) -> AgentSpaceInfo? { nil }
     var grantLocalizationBundle: Bundle { .module }
     var searchResultsAddress: AgentSearchResultsAddress? { nil }
     func trustedInput(of tabID: UUID) -> AgentTabInput? { nil }
     func cookies(of tabID: UUID, completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
     func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool { false }
+    func waitingDialog(in tabID: UUID) -> AgentWaitingDialog? { nil }
+    func answerDialog(in tabID: UUID, _ answer: AgentDialogAnswer) -> Bool { false }
     func endSignIns(of ownerID: UUID) {}
     func agentModeDidChange(ownerID: UUID) {}
-    func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool { false }
+    func runPageScriptWithUserGesture(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void) {
+        runPageScript(source, world: world, in: tabID, completion: completion)
+    }
     func loadPage(of tabID: UUID) async {}
+    /// A host whose pages run scripts only in their main frames lists no frames.
+    func pageFrames(of tabID: UUID, completion: @escaping ([EngineFrame]) -> Void) { completion([]) }
+    func runPageScript(_ source: String, world: String, in tabID: UUID, frame: String, userGesture: Bool, completion: @escaping (Result<String?, any Error>) -> Void) {
+        completion(.failure(EngineFrameError()))
+    }
     func hasPrivateSession(_ id: UUID) -> Bool { false }
     func privateSessionOrigin(_ id: UUID) -> (personaID: UUID, spaceID: UUID?)? { nil }
     func privateTabs(in sessionID: UUID) -> [AgentTabInfo] { userTabs(in: sessionID) }

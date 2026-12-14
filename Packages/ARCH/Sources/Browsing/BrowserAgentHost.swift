@@ -68,6 +68,7 @@ import Foundation
     public func tabs(withIDs ids: Set<UUID>) -> [AgentTabInfo] {
         guard !ids.isEmpty else { return [] }
         return agentVisibleTabs.filter { ids.contains($0.id) }.map(Self.info(of:))
+            + session.agentExtensionPopups.popups.filter { ids.contains($0.id) }.map(AgentExtensionPopups.info(of:))
     }
 
     public func agentTabs(of ownerID: UUID) -> [AgentTabInfo] {
@@ -149,6 +150,7 @@ import Foundation
     }
 
     public func closeAgentTab(_ tabID: UUID) {
+        if session.agentExtensionPopups.popup(tabID) != nil { return session.agentExtensionPopups.close(tabID) }
         guard let tab = agentTab(tabID) else { return }
         closingTabID = tabID
         session.closeAgentTab(tab, reason: .user)
@@ -156,12 +158,14 @@ import Foundation
     }
 
     public func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void) {
+        if let popup = session.agentExtensionPopups.popup(tabID) { return popup.page.readableContent(limit: limit, completion: completion) }
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(.failure(EngineReadableContentError.unreadable)) }
         tab.webContents.readableContentIncludingEnginePages(limit: limit, completion: completion)
     }
 
     /// Gives a hidden tab a viewport before running an agent page script.
     public func runPageScript(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void) {
+        if let popup = session.agentExtensionPopups.popup(tabID) { return popup.page.executeJavaScript(source, inWorld: world, completion: completion) }
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(.failure(EngineReadableContentError.unreadable)) }
         giveViewport(to: tab)
         tab.webContents.executeJavaScript(source, inWorld: world, completion: completion)
@@ -172,13 +176,24 @@ import Foundation
         runtime.browser.allCookies(completion: completion)
     }
 
-    /// In an agent tab, or a user's tab the tool host lets the agent act in as in its own (`AgentToolHost.act`).
-    public func clickWithUserGesture(in tabID: UUID, at point: CGPoint) async -> Bool {
-        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return false }
+    /// Gives a hidden tab a viewport before running an agent page script with the user's gesture.
+    public func runPageScriptWithUserGesture(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void) {
+        if let popup = session.agentExtensionPopups.popup(tabID) { return popup.page.executeJavaScript(source, inWorld: world, completion: completion) }
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(.failure(EngineReadableContentError.unreadable)) }
         giveViewport(to: tab)
-        return await withCheckedContinuation { continuation in
-            tab.webContents.clickWithUserGesture(atCSSPoint: point) { continuation.resume(returning: $0) }
-        }
+        tab.webContents.executeJavaScriptWithUserGesture(source, inWorld: world, completion: completion)
+    }
+
+    /// An extension's popup runs scripts in its main frame alone.
+    public func pageFrames(of tabID: UUID, completion: @escaping ([EngineFrame]) -> Void) {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion([]) }
+        tab.webContents.subframes(completion: completion)
+    }
+
+    public func runPageScript(_ source: String, world: String, in tabID: UUID, frame: String, userGesture: Bool, completion: @escaping (Result<String?, any Error>) -> Void) {
+        guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(.failure(EngineReadableContentError.unreadable)) }
+        giveViewport(to: tab)
+        tab.webContents.executeJavaScript(source, inWorld: world, inFrame: frame, withUserGesture: userGesture, completion: completion)
     }
 
     public func answerSignIn(in tabID: UUID, user: String, password: String) -> Bool {
@@ -186,6 +201,15 @@ import Foundation
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), tab.answerAgentSignIn(user: user, password: password) else { return false }
         session.prompts.dismiss(tabID: tabID) { $0 == .signIn }
         return true
+    }
+
+    /// An agent tab's, or a user's tab's an in-app session may act in, page question that waits for the agent (`Tab.waitingAgentDialog`).
+    public func waitingDialog(in tabID: UUID) -> AgentWaitingDialog? {
+        agentVisibleTabs.first { $0.id == tabID }?.waitingAgentDialog
+    }
+
+    public func answerDialog(in tabID: UUID, _ answer: AgentDialogAnswer) -> Bool {
+        agentVisibleTabs.first { $0.id == tabID }?.answerAgentDialog(answer) ?? false
     }
 
     public func endSignIns(of ownerID: UUID) {
@@ -209,14 +233,18 @@ import Foundation
 
     /// Gives a hidden tab a viewport and captures its page or viewport.
     public func capture(_ tabID: UUID, fullPage: Bool, completion: @escaping (NSImage?) -> Void) {
+        if let popup = session.agentExtensionPopups.popup(tabID) { return popup.page.captureViewport(completion: completion) }
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return completion(nil) }
         giveViewport(to: tab)
         if fullPage { tab.webContents.captureFullPage(completion: completion) } else { tab.webContents.captureViewport(completion: completion) }
     }
 
-    /// The tool host checks access before using a tab's input; every tab runs the target check from document start.
+    /// The tool host checks access before using a tab's input; every tab runs the target check from document start. A page that no window shows goes into a window of its own that is never ordered in (`AgentInputWindows`), since trusted input needs a window, and stays there until a window of Arch shows it or it retires.
     public func trustedInput(of tabID: UUID) -> AgentTabInput? {
+        if let popup = session.agentExtensionPopups.popup(tabID) { return popup.page.input.map { AgentTabInput(input: $0, zoomFactor: 1) } }
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let input = tab.webContents.input else { return nil }
+        giveViewport(to: tab)
+        AgentInputWindows.host(tab.webContents.view)
         return AgentTabInput(input: input, zoomFactor: tab.webContents.zoomFactor)
     }
 
@@ -244,9 +272,9 @@ import Foundation
     }
 
     /// A page whose view no window shows and has never been sized lays out in a viewport of nothing, where no element is visible or reachable, so it gets the size of the front window's content first.
-    private func giveViewport(to tab: Tab) {
+    func giveViewport(to tab: Tab) {
         let view = tab.webContents.view
-        guard view.window == nil, view.frame.width < 1 || view.frame.height < 1 else { return }
+        guard view.window == nil || AgentInputWindows.hosts(view), view.frame.width < 1 || view.frame.height < 1 else { return }
         let size = session.sidebarTarget().nsWindow?.contentView?.bounds.size ?? NSSize(width: 1280, height: 800)
         view.setFrameSize(NSSize(width: max(size.width, 800), height: max(size.height, 600)))
     }

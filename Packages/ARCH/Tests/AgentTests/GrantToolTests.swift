@@ -1,4 +1,4 @@
-// The grant tools of an in-app session (docs/agents.md, Tools ▸ Settings): list_grants reads in every mode; set_grant_access, set_grant_scope, and revoke_grant change an outside program's grant through the service's calls Settings ▸ AI ▸ Agents makes, as the mode decides, and only grants and scopes within the session's tab range.
+// The grant tools of an in-app session (docs/agents.md, Tools ▸ Settings): list_grants reads in every mode; set_grant_access, set_grant_scope, and revoke_grant change an outside program's grant through the service's calls Settings ▸ Automation ▸ Other Programs makes, as the mode decides, and only grants and scopes within the session's tab range.
 import AgentControl
 import Combine
 import Foundation

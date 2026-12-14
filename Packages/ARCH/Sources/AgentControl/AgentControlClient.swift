@@ -48,7 +48,7 @@ public enum AgentClientError: Error, Equatable {
     public var message: String {
         switch self {
         case .noSocketLocation: return "The home folder's path is too long for Arch's control socket, and so is the temporary folder's."
-        case .notRunning: return "Arch is not running, or agent access is off. Open Arch and turn on Allow Outside Clients in Settings ▸ AI ▸ Agents."
+        case .notRunning: return "Arch is not running, or agent access is off. Open Arch and turn on Allow Other Programs to Use Arch in Settings ▸ Automation ▸ Other Programs."
         case .notArch(let failure):
             switch failure {
             case .invalidCode(errSecCSStaticCodeChanged), .otherCode:

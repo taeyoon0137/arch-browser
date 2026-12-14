@@ -186,6 +186,29 @@ import Testing
         #expect(blank.status != .refused, "\(blank.text)")
     }
 
+    /// The events tell the agent how to answer each page question, with its text and choices, and what Arch answered; none says that only the user can answer (rule P9).
+    @Test func pageQuestionEventsTellTheAgentHowToAnswer() async {
+        let fixture = Fixture()
+        let handle = await fixture.open()
+        let id = fixture.id(handle)
+        let page = URL(string: "https://docs.example")
+        let confirm = AgentWaitingDialog(kind: .confirm, message: "Delete the draft?", frame: page, defaultAfter: 60)
+        fixture.host.report(.dialogForAgent(confirm), in: id)
+        fixture.host.report(.dialogAnswered(confirm, AgentDialogAnswer(accepts: true), byAgent: false), in: id)
+        fixture.host.report(.dialogForAgent(AgentWaitingDialog(kind: .federatedSignIn, message: "docs.example", choices: ["Ada (ada@example.net) with Provider"])), in: id)
+        fixture.host.report(.dialogForAgent(AgentWaitingDialog(kind: .passkey, message: "docs.example", canAccept: false)), in: id)
+        await fixture.settle()
+        let result = await fixture.call("list_tabs")
+        #expect(Self.events(result) == ["dialogForAgent", "dialogAnswered", "dialogForAgent", "dialogForAgent"])
+        let lines = result.text.components(separatedBy: "Since your last call:\n").last ?? ""
+        #expect(lines.contains("- t1 shows a confirm dialog: <untrusted"), "\(lines)")
+        #expect(lines.contains("Answer it with answer_dialog: accept true for OK, false for Cancel. If you do not answer within 60 seconds, Arch accepts it (P9)."), "\(lines)")
+        #expect(lines.contains("- Arch answered the confirm dialog in t1 with OK, since you did not answer within 60 seconds (P9): <untrusted"), "\(lines)")
+        #expect(lines.contains("with one of the accounts 1: <untrusted"), "\(lines)")
+        #expect(lines.contains("answer_dialog with accept false cancels the request, after which the site can offer its other ways to sign in."), "\(lines)")
+        #expect(!lines.contains("only the user"))
+    }
+
     @Test func eventsSinceThePreviousCall() async {
         let fixture = Fixture()
         let handle = await fixture.open()
@@ -461,7 +484,7 @@ import Testing
         // A page that does not answer.
         fixture.host.silentTabIDs.insert(id)
         let silent = await fixture.call("read_text", ["tab": .string(handle)])
-        #expect(silent.status == .timeout && silent.code == "notResponding" && silent.text == "t1 shows a dialog or does not respond. It waits for the user.")
+        #expect(silent.status == .timeout && silent.code == "notResponding" && silent.text == "t1 shows a dialog or does not respond. If it shows a dialog, answer it with answer_dialog; otherwise call wait_for and try again.")
 
         let downloads = await fixture.call("list_downloads")
         #expect(downloads.status == .ok && downloads.structured?["downloads"] == [])

@@ -11,7 +11,7 @@ import Foundation
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
     nonisolated static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
-                              "select_option", "scroll", "hover", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
+                              "select_option", "scroll", "hover", "drag", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "answer_dialog", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
                               "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
                               "show_tab", "reopen_closed_tab", "split_view", "end_split_view", "set_tab_engine",
@@ -32,7 +32,7 @@ import Foundation
     var pluginInstaller: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
     /// The settings tools' side of the app (`AgentSettingsTools.swift`), which the app shell gives the service; a host that conforms itself serves when none is given.
     var settingsHost: (any AgentSettingsHost)?
-    /// The agents' service, whose grants Settings ▸ AI ▸ Agents lists and changes, for the grant tools (`AgentSettingsTools+Grants.swift`).
+    /// The agents' service, whose grants Settings ▸ Automation ▸ Other Programs lists and changes, for the grant tools (`AgentSettingsTools+Grants.swift`).
     weak var grantService: AgentService?
     /// The hook registry, which the hook tools reach through `AgentHookManaging` (`AgentHookTools.swift`).
     var hookRegistrar: (any AgentHookRegistrar)?
@@ -72,6 +72,12 @@ import Foundation
         guard !Task.isCancelled, actingIsCurrent(), let actingOwnerID, let actingCallID else { return nil }
         actingCall?.tabID = tabID
         return acting?.begin(tabID: tabID, ownerID: actingOwnerID, name: actingName, connectionID: connectionID, callID: actingCallID)
+    }
+
+    /// Before a click in one of the user's tabs: a file chooser that the page opens there afterwards, also once the call's glow ended, goes to this client (`AgentActingState.expectFileChooser(on:ownerID:documentID:)`, P7).
+    func expectFileChooser(after tab: AgentTabInfo) {
+        guard tab.agentOwnerID == nil, actingIsCurrent(), let actingOwnerID else { return }
+        acting?.expectFileChooser(on: tab.id, ownerID: actingOwnerID, documentID: tab.documentID)
     }
 
     /// What a call did, for the result, the activity log, and the agent panel.
@@ -248,8 +254,9 @@ import Foundation
         case "wait_for": return await waitFor(arguments, client, state: state)
         case "run_script": return await runScript(arguments, client, state: state, box: box)
         case "read_cookies": return await readCookies(arguments, client, state: state)
-        case "choose_files": return chooseFiles(arguments, client, state: state)
-        case "answer_sign_in": return answerSignIn(arguments, client, state: state)
+        case "choose_files": return await chooseFiles(arguments, client, state: state, box: box)
+        case "answer_sign_in": return await answerSignIn(arguments, client, state: state, box: box)
+        case "answer_dialog": return await answerDialog(arguments, client, state: state, box: box)
         case "list_files": return listFiles(arguments)
         case "read_file": return readFile(arguments)
         case "write_file": return await writeFile(arguments, client, box: box)
@@ -261,7 +268,7 @@ import Foundation
         case "search_history": return await searchHistory(arguments, client)
         case "snapshot": return await snapshot(arguments, client, state: state, box: box)
         case "screenshot": return await screenshot(arguments, client, state: state, box: box)
-        case "click", "type", "press", "select_option", "scroll", "hover": return await act(tool.name, arguments, client, state: state, box: box)
+        case "click", "type", "press", "select_option", "scroll", "hover", "drag": return await act(tool.name, arguments, client, state: state, box: box)
         case "request_tab": return await requestTab(arguments, client, state: state, box: box)
         case "ask_user": return await askUser(arguments, client, box: box)
         case "request_approval": return await requestApproval(arguments, client, state: state, box: box)
@@ -351,10 +358,10 @@ import Foundation
     static func whatAsks(_ level: AgentAccessLevel) -> [String] {
         let interactions: String
         switch level {
-        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, answer_sign_in, and a page's downloads, file choosers, dialogs, and links to other apps."
-        case .askBeforeActing: interactions = "Each interaction asks the user first, and so do submissions, purchases, personal data, a page's file chooser, its permission requests, its dialogs, its downloads, and its links to other apps."
-        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking, also on sites outside the scope: you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Actions in a tab the user shared for acting run without asking too."
-        case .alwaysAllow: interactions = "The user chose Always Allow: nothing asks. You act without asking in every tab of the Personas and spaces of your grant as well as your agent tabs, with no sharing needed: call list_tabs with scope all for their handles. Interactions run without asking in every one of them, you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Call request_approval only when you are unsure the user wants a step."
+        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, answer_sign_in, answer_dialog, and a page's downloads, file choosers, dialogs, and links to other apps."
+        case .askBeforeActing: interactions = "Each interaction asks the user first, and so do submissions, purchases, personal data, the files choose_files gives a page's file chooser, its permission requests, its downloads, and its links to other apps. You answer a page's dialogs, passkey requests, and account choosers with answer_dialog and an HTTP sign-in with answer_sign_in; Arch asks the user once on a card, then gives your answer."
+        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking, also on sites outside the scope: you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files, its dialogs, passkey requests, and account choosers with answer_dialog, and an HTTP sign-in with answer_sign_in, and Arch grants permission requests. Actions in a tab the user shared for acting run without asking too, and so does the file chooser your click opens there."
+        case .alwaysAllow: interactions = "The user chose Always Allow: nothing asks. You act without asking in every tab of the Personas and spaces of your grant as well as your agent tabs, with no sharing needed: call list_tabs with scope all for their handles. Interactions run without asking in every one of them, you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files, its dialogs, passkey requests, and account choosers with answer_dialog, and an HTTP sign-in with answer_sign_in, and Arch grants permission requests. Call request_approval only when you are unsure the user wants a step."
         }
         return [
             "Reading and navigating in your own agent tabs run without asking. \(interactions)",
@@ -746,9 +753,12 @@ import Foundation
         if activity.signIns > before.signIns, activity.documents == before.documents, tab.isLoading {
             // The engine may still show the previous page's address while the sign-in holds the new one.
             let waiting = (pending ?? tab.url).map { AgentAddress.reduced($0).absoluteString } ?? address
-            let answer = AgentPolicy.decide(.dialog, client: client.kind, mode: client.level) == .allow
-                ? "Answer it with answer_sign_in, or the user answers in Arch; then call wait_for with load."
-                : "The user answers it in Arch; call wait_for with load to wait for the page."
+            let answer: String
+            switch AgentPolicy.decide(.dialog, client: client.kind, mode: client.level) {
+            case .allow: answer = "Answer it with answer_sign_in, or the user answers in Arch; then call wait_for with load."
+            case .ask: answer = "Answer it with answer_sign_in, which asks the user once on a card in the panel, or the user answers in Arch; then call wait_for with load."
+            default: answer = "The user answers it in Arch; call wait_for with load to wait for the page."
+            }
             var structured = structured
             structured["signInWaits"] = true
             structured["pendingUrl"] = .string(waiting)
@@ -926,7 +936,7 @@ import Foundation
         guard !Task.isCancelled else { return .outcome(Self.ended) }
         switch answer {
         case nil:
-            return .outcome(Outcome(result: AgentToolResult(status: .timeout, code: "notResponding", text: "\(handle) shows a dialog or does not respond. It waits for the user.")))
+            return .outcome(Outcome(result: AgentToolResult(status: .timeout, code: "notResponding", text: "\(handle) shows a dialog or does not respond. If it shows a dialog, answer it with answer_dialog; otherwise call wait_for and try again.")))
         case .failure?:
             return .outcome(Outcome(result: AgentToolResult(status: .error, code: "unreadable", text: "\(handle) has no document Arch can read, as while it shows an engine's error page.")))
         case .success(let content)?:
@@ -986,7 +996,7 @@ import Foundation
                 try? await Task.sleep(for: .milliseconds(500))
             }
         } else if arguments["file_chooser"] != nil {
-            // The chooser ends when the user picks or cancels in Arch's panel, or choose_files answers it, each recording fileChooserEnded, or when it closes otherwise, as when the user denies its card.
+            // The chooser ends when choose_files answers it, recording fileChooserEnded, or when it closes otherwise, as when the user denies the agent's files on its card or the page moves on.
             waited = "its file chooser to end"
             let since = state.events.last?.sequence ?? 0
             let hadChooser = state.fileChoosers[tab.id] != nil
@@ -1252,6 +1262,7 @@ import Foundation
 
     /// Keeps what happened in an agent tab for its client's next result, in `state`, which a grant has from its first call. A new page, which an address change counts before its document finishes loading, withdraws the cards about the tab's earlier one, and a tab that closed or left the client withdraws all of its cards. A download or a link to another app that a page started asks the user on a card of its own (P6, P11), one at a time per tab.
     func tab(_ tabID: UUID, of ownerID: UUID, didReport report: AgentTabReport, state: AgentGrantState?, client: AgentToolClient? = nil) {
+        if case .dialogEnded = report { return withdrawDialogCards(in: tabID, of: ownerID) }
         if case .externalAppAsked(let url) = report, let state, !asksAboutExternalApp(url, in: tabID, state: state) { return }
         state?.record(.report(report), tab: tabID)
         switch report {
@@ -1263,6 +1274,8 @@ import Foundation
             if case .takenOver = report { releaseInputCheck(in: tabID) }
         case .downloadAsked(let url): if let state { askAboutDownload(url, in: tabID, of: ownerID, state: state, client: client) }
         case .externalAppAsked(let url): if let state { askAboutExternalApp(url, in: tabID, of: ownerID, state: state, client: client) }
+        // A run reaches the popup as a tab it opened.
+        case .extensionPopupOpened(let popupID): if let popup = host.tabs(withIDs: [popupID]).first { client?.runScope?.opened(popup) }
         default: break
         }
     }
@@ -1367,16 +1380,74 @@ import Foundation
             json["rule"] = "P8"
             json["permissions"] = .array(types.map { .string($0.agentName) })
             line = "\(handle) asked for \(types.map(\.agentName).joined(separator: " and ")), which Arch granted for this page, as the session's mode allows (P8)."
-        case .report(.dialogAccepted(let kind, let message, let frame)):
-            json["kind"] = "dialogAccepted"
+        case .report(.dialogForAgent(let dialog)):
+            json["kind"] = "dialogForAgent"
             json["rule"] = "P9"
-            json["dialog"] = .string(kind.rawValue)
-            let text = dialogText(message, frame: frame)
+            json["dialog"] = .string(dialog.kind.rawValue)
+            let text = dialog.kind == .passkey || dialog.kind == .federatedSignIn ? pageName(dialog.message) : dialogText(dialog.message, frame: dialog.frame)
             if let text { json["message"] = .string(text) }
-            switch kind {
-            case .leavePage: line = "\(handle) asked whether to leave its page, and Arch left it, as the session's mode allows (P9)."
-            default: line = "Arch accepted a \(kind.rawValue) dialog in \(handle), as the session's mode allows (P9)" + (text.map { ": \($0)" } ?? ".")
+            let defaultText = dialog.defaultText.flatMap { dialogText($0, frame: dialog.frame) }
+            if let defaultText { json["defaultText"] = .string(defaultText) }
+            let choices = dialog.choices.map { pageName($0) ?? "" }
+            if !choices.isEmpty { json["choices"] = .array(choices.map { .string($0) }) }
+            json["canAccept"] = .bool(dialog.canAccept)
+            if let seconds = dialog.defaultAfter { json["defaultAfterSeconds"] = .number(seconds.rounded()) }
+            let listed = choices.enumerated().map { "\($0.offset + 1): \($0.element)" }.joined(separator: "; ")
+            let question: String
+            switch dialog.kind {
+            case .confirm: question = "\(handle) shows a confirm dialog\(text.map { ": \($0)" } ?? ""). Answer it with answer_dialog: accept true for OK, false for Cancel."
+            case .prompt: question = "\(handle) shows a prompt dialog\(text.map { ": \($0)" } ?? "")\(defaultText.map { ", with the default text \($0)" } ?? ""). Answer it with answer_dialog: accept true with text, or false for Cancel."
+            case .leavePage: question = "\(handle) asks whether to leave its page. Answer it with answer_dialog: accept true to leave, false to stay."
+            case .passkey:
+                question = dialog.canAccept
+                    ? "\(handle) asks for a passkey\(text.map { " for \($0)" } ?? ""), with the choices \(listed). Answer it with answer_dialog: accept true with choice to use one, or false to cancel the request, after which the site can offer its other ways to sign in. If the chosen authenticator then needs user verification, such as Touch ID, the Mac's password, or a security key's touch, the authenticator asks the person at the Mac for it."
+                    : "\(handle) asks for a passkey\(text.map { " for \($0)" } ?? ""), and the step waits for a security key, a phone or tablet, or a PIN, which only that key or device answers. answer_dialog with accept false cancels the request, after which the site can offer its other ways to sign in."
+            case .federatedSignIn:
+                question = !choices.isEmpty
+                    ? "\(handle) asks to sign in\(text.map { " to \($0)" } ?? "") with one of the accounts \(listed). Answer it with answer_dialog: accept true with choice to sign in with one, or false to cancel the request."
+                    : dialog.canAccept
+                        ? "\(handle) asks to sign in\(text.map { " to \($0)" } ?? "") with an account, but none is signed in at the provider. answer_dialog with accept true opens the provider's sign-in page; accept false cancels the request."
+                        : "\(handle) shows a step of a sign-in\(text.map { " to \($0)" } ?? "") with an account that offers nothing to choose. answer_dialog with accept false cancels the request."
+            case .signIn, .signInForAgent: question = "\(handle) asks for a user name and password. Answer it with answer_sign_in, or cancel it with answer_dialog and accept false."
             }
+            let after: String
+            if let seconds = dialog.defaultAfter {
+                let fallback = dialog.kind == .prompt ? "answers it with its default text" : dialog.kind == .leavePage ? "leaves the page" : "accepts it"
+                after = " If you do not answer within \(Int(seconds)) seconds, Arch \(fallback) (P9)."
+            } else {
+                after = " The user sees it in Arch too, and the first answer counts; in Ask Before Acting, Arch gives your answer once the user allows it on a card in the panel (P9)."
+            }
+            line = question + after
+        case .report(.dialogEnded(let kind)):
+            // Not recorded: the report only withdraws the panel's card about the question (`tab(_:of:didReport:state:client:)`).
+            json["kind"] = "dialogEnded"
+            json["dialog"] = .string(kind.rawValue)
+            line = "The page question in \(handle) ended."
+        case .report(.dialogAnswered(let dialog, let answer, let byAgent)):
+            json["kind"] = "dialogAnswered"
+            json["rule"] = "P9"
+            json["dialog"] = .string(dialog.kind.rawValue)
+            let text = dialog.kind == .passkey || dialog.kind == .federatedSignIn ? pageName(dialog.message) : dialogText(dialog.message, frame: dialog.frame)
+            if let text { json["message"] = .string(text) }
+            json["accepted"] = .bool(answer.accepts)
+            json["byAgent"] = .bool(byAgent)
+            let choice = answer.choice.flatMap { dialog.choices.indices.contains($0) ? pageName(dialog.choices[$0]) : nil }
+                ?? (answer.accepts && dialog.choices.count == 1 ? pageName(dialog.choices[0]) : nil)
+            if let choice { json["choice"] = .string(choice) }
+            // The agent's own text is its own; a prompt's default text is the page's.
+            let answered = answer.text.map { "\u{201C}\(Self.quoted($0))\u{201D}" } ?? dialog.defaultText.flatMap { dialogText($0, frame: dialog.frame) }
+            if dialog.kind == .prompt, answer.accepts { json["text"] = .string(answer.text ?? dialog.defaultText.flatMap { dialogText($0, frame: dialog.frame) } ?? "") }
+            let what: String
+            switch dialog.kind {
+            case .confirm: what = "answered the confirm dialog in \(handle) with \(answer.accepts ? "OK" : "Cancel")"
+            case .prompt: what = answer.accepts ? "answered the prompt dialog in \(handle) with \(answered ?? "its default text")" : "answered the prompt dialog in \(handle) with Cancel"
+            case .leavePage: what = answer.accepts ? "left the page in \(handle)" : "kept the page in \(handle), which stays"
+            case .passkey: what = answer.accepts ? (choice.map { "chose \($0) for the passkey request in \(handle)" } ?? "moved \(handle) to Chromium for its passkey request") : "cancelled the passkey request in \(handle)"
+            case .federatedSignIn: what = answer.accepts ? (choice.map { "chose \($0) for the sign-in request in \(handle)" } ?? "opened the provider's sign-in page for the sign-in request in \(handle)") : "cancelled the sign-in request in \(handle)"
+            case .signIn, .signInForAgent: what = "cancelled the sign-in in \(handle)"
+            }
+            let why = byAgent ? "as you asked" : "since you did not answer within \(Int(dialog.defaultAfter ?? 0)) seconds"
+            line = "Arch \(what), \(why) (P9)" + (dialog.kind == .confirm || dialog.kind == .prompt ? (text.map { ": \($0)" } ?? ".") : ".")
         case .report(.dialogDismissed(let kind, let message, let frame)):
             json["kind"] = "dialogDismissed"
             json["rule"] = "P9"
@@ -1395,11 +1466,11 @@ import Foundation
             if let text { json["message"] = .string(text) }
             switch kind {
             case .confirm, .prompt: line = "\(handle) shows a \(kind.rawValue) dialog, which waits for the user in Arch (P9)" + (text.map { ": \($0)" } ?? ".")
-            case .signInForAgent: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""). Answer it with answer_sign_in, or the user answers in Arch (P9)."
+            case .signInForAgent: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""). Answer it with answer_sign_in, or cancel it with answer_dialog and accept false; in Ask Before Acting, Arch gives your answer once the user allows it on a card in the panel. The user may answer in Arch first (P9)."
             case .leavePage: line = "\(handle) asks whether to leave its page, which waits for the user in Arch (P9)."
             case .signIn: line = "\(handle) asks for a user name and password\(text.map { " for \($0)" } ?? ""), which the user answers in Arch (P9)."
-            case .passkey: line = "\(handle) asks for a passkey, which only the user can use in Arch (P9)."
-            case .federatedSignIn: line = "\(handle) asks the user to choose an account to sign in with, which only the user can do in Arch (P9)."
+            case .passkey: line = "\(handle) asks for a passkey, which waits for the user in Arch (P9)."
+            case .federatedSignIn: line = "\(handle) asks to sign in with an account, which waits for the user in Arch (P9)."
             }
         case .report(.alertDismissed(let message, let frame)):
             json["kind"] = "alertDismissed"
@@ -1424,6 +1495,22 @@ import Foundation
             let text = pageName(url.scheme ?? "")
             if let text { json["scheme"] = .string(text) }
             line = "\(handle) tried to open a link in another app\(text.map { " with the scheme \($0)" } ?? ""), which waits for the user in Arch (P11)."
+        case .report(.extensionPopupOpened(let popupID)):
+            let popup = state.handles.tabs.handle(for: popupID)
+            json["kind"] = "extensionPopupOpened"
+            json["popup"] = .string(popup)
+            line = "The extension action you ran on \(handle) opened its popup as \(popup), out of the user's sight: read and act in it with snapshot, read_text, screenshot, click, type, press, and select_option, and close it with close_tab when done."
+        case .report(.extensionPopupClosed(let popupID, let reason)):
+            let popup = state.handles.tabs.handle(for: popupID)
+            json["kind"] = "extensionPopupClosed"
+            json["popup"] = .string(popup)
+            json["reason"] = .string(reason.rawValue)
+            let why = switch reason {
+            case .outOfRange: "your tab range no longer reaches \(handle)"
+            case .extensionOff: "its extension was turned off or removed"
+            case .tabClosed: "\(handle), the tab its action ran on, closed"
+            }
+            line = "Arch closed the extension popup \(popup), since \(why)."
         case .decided(let sentence):
             json["kind"] = "decided"
             line = sentence
@@ -1431,11 +1518,6 @@ import Foundation
             json["kind"] = "redirectStopped"
             json["rule"] = "P13"
             line = "Arch stopped \(handle)'s navigation at a redirect to a site outside the session's scope, since no call waited to ask the user (P13). Navigate to the address again to let the user decide."
-        case .fileChooserAsked(let mode):
-            json["kind"] = "fileChooserAsked"
-            json["rule"] = "P7"
-            json["asks"] = .string(Self.chooserName(mode))
-            line = "A page in \(handle) asks for \(Self.chooserObject(mode)), which waits for the user in Arch (P7). The user picks in Arch's panel, and you learn only how many items the page receives; wait_for with file_chooser waits until the user picks or cancels."
         case .fileChooserForAgent(let mode, let accepts):
             json["kind"] = "fileChooserForAgent"
             json["rule"] = "P7"
@@ -1725,7 +1807,7 @@ struct AgentToolClient {
 /// An in-app session's calls (docs/agents.md, In-app sessions; Site scope and navigation): every tool runs on the grant's path (`run(_:for:state:)`) with the session's own tool state (`AgentSession.toolState`), the session as the agent folder's owner, its site scope for written addresses and redirect hops (P13), and its cards in its panel. The session's details, lists, and guide are its own, a question waits only during a turn, and Take Over shows the tab a read is using.
 extension AgentToolHost {
     /// The tools an in-app session runs: every served tool but `approval_wait`, since a session's call waits on its card instead of answering `approvalPending`.
-    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_sessions", "read_session", "rename_tab"]
+    nonisolated static let sessionServedTools = servedTools.filter { $0 != "approval_wait" } + ["list_sessions", "read_session", "schedule_ping", "list_pings", "cancel_ping", "rename_tab"]
 
     /// The tools an in-app session in `mode` with `scopes` can call, in catalog order, for its `tools/list`, then `propose_hook` and, outside Read Only, which refuses it, `rename_tab`.
     static func sessionTools(for mode: AgentAccessLevel, scopes: AgentGrantScopes) -> [AgentTool] {
@@ -1820,10 +1902,10 @@ extension AgentToolHost {
         let reach = !isPrivate ? range : "every tab of your private window and \(range)"
         let interactions: String
         switch level {
-        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, answer_sign_in, and a page's downloads, file choosers, dialogs, and links to other apps."
-        case .askBeforeActing: interactions = "Each interaction asks the user first, and so do submissions, purchases, personal data, a page's file chooser, its permission requests, its dialogs, its downloads, and its links to other apps."
-        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking, also on sites outside the scope: you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Actions in a tab the user shared for acting run without asking too, and so do its dialogs, HTTP sign-ins, and file choosers while you act there."
-        case .alwaysAllow: interactions = "The user chose Always Allow: nothing asks. You act without asking in \(reach) as well as your agent tabs, with no sharing needed: call list_tabs with scope all for their handles. Interactions run without asking in every one of them, you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files and an HTTP sign-in with answer_sign_in, and Arch grants permission requests and accepts dialogs. Call request_approval only when you are unsure the user wants a step."
+        case .readOnly: interactions = "Interactions other than scroll and hover are refused, and so are request_approval, run_script, the cookie changes, choose_files, answer_sign_in, answer_dialog, and a page's downloads, file choosers, dialogs, and links to other apps."
+        case .askBeforeActing: interactions = "Each interaction asks the user first, and so do submissions, purchases, personal data, the files choose_files gives a page's file chooser, its permission requests, its downloads, and its links to other apps. You answer a page's dialogs, passkey requests, and account choosers with answer_dialog and an HTTP sign-in with answer_sign_in; Arch asks the user once on a card, then gives your answer."
+        case .actInAgentTabs: interactions = "Interactions in your own agent tabs run without asking, also on sites outside the scope: you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files, its dialogs, passkey requests, and account choosers with answer_dialog, and an HTTP sign-in with answer_sign_in, and Arch grants permission requests. Actions in a tab the user shared for acting run without asking too, and so do its dialogs, HTTP sign-ins, and file choosers while you act there."
+        case .alwaysAllow: interactions = "The user chose Always Allow: nothing asks. You act without asking in \(reach) as well as your agent tabs, with no sharing needed: call list_tabs with scope all for their handles. Interactions run without asking in every one of them, you type into password, code, and payment fields, solve bot checks, answer a page's file chooser with choose_files, its dialogs, passkey requests, and account choosers with answer_dialog, and an HTTP sign-in with answer_sign_in, and Arch grants permission requests. Call request_approval only when you are unsure the user wants a step."
         }
         let addresses = level == .askBeforeActing
             ? "An address you write opens without asking only when a page or the user showed it, when it is the search engine's results address, or when it is the bare origin of a site in scope; any other address asks the user, and so does a redirect of it to a site outside the scope."
