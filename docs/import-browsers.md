@@ -82,7 +82,7 @@ Checked on 2026-10-25 on macOS 27.2 with Chrome 155.0.8059.85, Arc 1.170.0, and 
 | Chrome, Edge, Dia | The bookmarks bar's folders, other bookmarks, mobile bookmarks | Favorite folders in a space named after the browser in the destination Persona |
 | Chrome, Edge, Dia, Arc | History | The history store |
 | Chrome, Edge, Dia, Arc | Shortcuts the user created | Site search shortcuts |
-| Chrome, Edge, Dia, Arc | Default search engine | The search engine in Settings ▸ General, if Arch offers it |
+| Chrome, Edge, Dia, Arc | Default search engine | The search engine in Settings ▸ Search ▸ Default Search, if Arch offers it |
 | Arc | Spaces with their pinned tabs and folders | Spaces of the destination Persona with favorite tabs and folders |
 | Arc | Favorites of a profile | Pinned tabs of the destination Persona |
 | Safari | Bookmarks in the Favorites bar | Pinned tabs of the destination Persona |
@@ -173,7 +173,7 @@ Checked on 2026-12-03 on this Mac against copies of the files, by structure only
 
 - `Secure Preferences` (and `Preferences` for older profiles) lists extensions under `extensions.settings.<id>` with `location`, `from_webstore`, `was_installed_by_default`, `was_installed_by_oem`, `disable_reasons`, `path`, and `manifest`. The import lists those the user installed (`location` 1, 2, 3, 4, or 6, not installed by default, not apps or themes, and not external ones the user never turned on) and takes those whose `manifest.update_url` is the Web Store's update endpoint, or with none, `from_webstore`. Edge's own store uses another update address and stays out; the row says how many were left out. A profile whose extensions all come from elsewhere still lists the item, with nothing to check, so that the row says so.
 - Import starts the Web Store reviews of the checked extensions in the destination Persona one after another once the summary closes (`docs/web-store.md`). An extension whose identifier the Persona already has installed stays out, wherever that copy came from (a store, a file, or a folder with the same identifier), and one that several rows bring opens one review, in the first Persona that brings it, with the other Personas checked under Also Install In (`docs/web-store.md`, Several Personas). A row that brings extensions to the Agents Persona brings none there, since outside programs act in it, and the summary says so; the summary counts the reviews that follow.
-- Settings ▸ Plugins keeps the reviews in line. A review the user asks for meanwhile, from a store page or the palette, opens next, and the import's waiting reviews follow it; a review already open, next, or waiting is not asked again. The list shows another Persona only once the open review closes, so a review that just opened stays. A review from the line, with more waiting behind it, has Skip \<n> Remaining, which drops the waiting ones and keeps the open one. Closing the Settings window, which an open review keeps from closing, drops the waiting reviews too; the user installs those from the Web Store later. A deleted Persona's reviews are dropped whether or not Settings is open.
+- Settings ▸ Extensions keeps the reviews in line. A review the user asks for meanwhile, from a store page or the palette, opens next, and the import's waiting reviews follow it; a review already open, next, or waiting is not asked again. The list shows another Persona only once the open review closes, so a review that just opened stays. A review from the line, with more waiting behind it, has Skip \<n> Remaining, which drops the waiting ones and keeps the open one. Closing the Settings window, which an open review keeps from closing, drops the waiting reviews too; the user installs those from the Web Store later. A deleted Persona's reviews are dropped whether or not Settings is open.
 
 ## Personas
 
@@ -315,9 +315,9 @@ Run from the bundle launched through `open`, on a test Persona or a fresh Applic
 
 1. Without Full Disk Access, the Chrome and Safari sections ask for access, and Open System Settings opens the pane their definitions name. Note which list in Privacy & Security shows Arch after Chrome's denial, whether Full Disk Access alone opens Chrome, and whether `access(2)` reports `EPERM` for both; set Chrome's setting in its definition and in this note from the result. After the grant, returning to Arch lists their profiles, or the sheet says to quit and reopen.
 2. An Arc profile imported into a new Persona brings its spaces with their names and tints, their favorite tabs and folders in order, and its pinned tabs. Importing again after moving an imported favorite tab to another page and renaming an imported space adds nothing, even from another Persona's window. Opening an imported favorite tab for the first time adds a visit to History, and with Tab Names on the tab may get a suggested name.
-3. A Chrome profile brings the bar's bookmarks as pinned tabs, its folders as favorite folders in a space named Chrome, history in the Library’s History tab, and its shortcuts in Settings ▸ Site Search.
+3. A Chrome profile brings the bar's bookmarks as pinned tabs, its folders as favorite folders in a space named Chrome, history in the Library’s History tab, and its shortcuts in Settings ▸ Search ▸ Site Search Shortcuts.
 4. With Full Disk Access, Safari brings the Favorites bar, its folders in a space named Safari, the reading list, its open tabs and tab groups, history, and cookies.
-5. The search engine choice changes Settings ▸ General.
+5. The search engine choice changes Settings ▸ Search ▸ Default Search.
 6. Every imported item survives relaunch, and File ▸ Import Bookmarks and History… still imports an exported HTML file.
 7. A Chrome profile with open windows brings each window's tabs, pinned tabs, and tab groups; importing again adds none. Cookies keep a site signed in, after the Keychain's prompt. Checked extensions open their Web Store reviews one after another.
 

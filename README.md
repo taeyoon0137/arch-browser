@@ -136,6 +136,7 @@ git config core.hooksPath .githooks
 | `./scripts/post_release_notice.py` | Saves the release notice, only the build number and version, in the public database of Arch's CloudKit container with a server-to-server key, so running copies check for the update right away. The Release notice workflow runs it after each successful release; without `CLOUDKIT_KEY_ID` and `CLOUDKIT_PRIVATE_KEY` it skips. `--dry-run` prints the request (`docs/updates.md`, Release notice). |
 | `./scripts/set_release_secrets.sh` | Sets the repository secrets of the release pipeline with the GitHub CLI: the Developer ID identity from the Keychain with a random password, the Developer ID provisioning profile, the Sparkle key, the App Store Connect API key, and the engine token. It prints no value (`docs/updates.md`, Release pipeline). |
 | `./scripts/check_page_reads.py` | Checks Chromium's visible text and editable-field exclusion on a local fixture page with a temporary profile. `swift test` covers WebKit (`WebKitReadableContentTests`). Run after assembling the debug bundle. |
+| `./scripts/check_engine_input.py` | Checks Chromium's trusted input, keys and text included, and scripts in a frame of another site, in a window that is never ordered in, on a local page with a temporary profile. `swift test` covers WebKit (`WebKitInputTests`). Run after assembling the debug bundle. |
 | `./scripts/check_engine_restore/run.py` | Checks that one favorite tab keeps its Chromium choice through a temporary WebKit fallback and a third launch. Run after assembling the debug bundle. It uses a disposable profile and a local page. |
 | `./scripts/provision_app.sh` | Gets the development and Developer ID provisioning profiles for `xyz.taeyoon.arch` through Xcode's automatic signing of a stand-in project in a temporary folder, signed in with the Xcode account or an App Store Connect API key (`ARCH_ASC_KEY_ID`, `ARCH_ASC_ISSUER_ID`, `ARCH_ASC_KEY_PATH`), and reports each profile without the team. `--dry-run` prints the steps and the installed profiles. |
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
@@ -161,7 +162,7 @@ arch-browser
 │   │   ├── ARCHEngineWebKit/       # WebKit adapter
 │   │   ├── ARCHPrivateAPI/         # Private API registry and flags
 │   │   └── CEFBridge/              # Objective-C++ bridge to the CEF C++ API
-│   └── ARCHKit/Tests/              # Tests: ARCHEngineChromiumTests, ARCHEngineReadCheck, ARCHEngineTests, ARCHEngineWebKitTests, ARCHPrivateAPITests, ARCHTestSupport, ARCHTestSupportTests
+│   └── ARCHKit/Tests/              # Tests: ARCHEngineChromiumTests, ARCHEngineInputCheck, ARCHEngineReadCheck, ARCHEngineTests, ARCHEngineWebKitTests, ARCHPrivateAPITests, ARCHTestSupport, ARCHTestSupportTests
 ├── docs/                           # Design documents
 ├── resources/                      # README source, hero images, app icon, and DMG background
 ├── scripts/                        # Build, install, and README scripts (see Scripts)

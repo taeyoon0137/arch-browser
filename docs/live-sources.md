@@ -22,7 +22,7 @@ Terms: a "source folder" is the sidebar folder; a "source hook" fills it; an "it
 | Hook network | `Hooks`, on `Plugins` | Lets a hook script use `arch.net.fetch` for granted hosts | `HookPermission.network`, `HookGrant.network`, `PluginNetworkFetch` made public | Any hook that reads a public service |
 | GitHub search | `Hooks`, on `AI`'s `CommandLineProcess` and `LoginShell` | Runs `gh search` read-only and returns JSON | `HookPermission.githubSearch`, `arch.github.search(kind, query, options)` | Any hook that needs the user's GitHub view |
 | Folder items | `Hooks` (call), `Browsing` (store, rows) | Replaces one source folder's items | `HookPermission.folderItems`, `HookGrant.folder`, `arch.folder.items()`, `arch.folder.setItems(…)`, `arch.folder.unchanged()`, `arch-cli items set`, `SourceFolderWriting` | Any hook that keeps a list, such as one an agent picks |
-| Source templates | `Hooks` | Creates a hook and script from the New Source sheet's choices | `SourceHookTemplate`, `HookPresets.feed`, `HookPresets.githubSearch` | Settings ▸ AI ▸ Hooks ▸ New Hook… |
+| Source templates | `Hooks` | Creates a hook and script from the New Source sheet's choices | `SourceHookTemplate`, `HookPresets.feed`, `HookPresets.githubSearch` | Settings ▸ Automation ▸ Add Automation |
 | Agent pick (later) | `Agent` | Lets an agent run keep, order, or drop items | Run input `items`, run tool `choose_items` | Any list a hook wants filtered |
 
 ### Scheduled trigger
@@ -106,7 +106,7 @@ The folder keeps its last items through every failure. Its row shows a warning s
 | Unreadable response | "The source sent something Arch couldn't read" | Edit Source… |
 | `gh` missing or signed out | "gh isn't signed in" | Open Terminal, a built-in terminal tab in the folder's space with `gh auth login` typed but not run |
 | Hook paused | The pause reason's sentence (`docs/hooks.md`, Errors) | Resume or Review |
-| Run Hooks off | "Hooks are off" | Open Hook Settings |
+| Run Automations Automatically off | "Hooks are off" | Open Hook Settings |
 | Offline | "Offline · updated 2 hours ago" | None; refreshes when back online |
 | Empty source | "No items" | None |
 
@@ -119,7 +119,7 @@ The folder keeps its last items through every failure. Its row shows a warning s
 
 ## Personas
 
-- A source folder belongs to one space, and its hook is scoped to that space. Settings ▸ AI ▸ Hooks and the sheet show it as "Persona / Space", such as "Personal / Work", or just the space's name with one Persona.
+- A source folder belongs to one space, and its hook is scoped to that space. Settings ▸ Automation and the sheet show it as "Persona / Space", such as "Personal / Work", or just the space's name with one Persona.
 - Items open in that space, so the page loads with that Persona's cookies; the hook's own fetches carry none.
 - Deleting the space or Persona deletes its source folders and their hooks. Moving a space to another Persona moves its folders with it.
 
@@ -133,7 +133,7 @@ The folder keeps its last items through every failure. Its row shows a warning s
 ## UI
 
 - The sidebar's New menu gains New Source Folder…, opening a sheet built from the site settings parts: Name; Source (Feed or Website, GitHub Search with kind and query, or Script, which opens New Script Hook… with `folderItems` checked); Where, the changeable current "Persona / Space"; Refresh Every; Show at Most; the grant sentences ("Connect to example.org, without your cookies." or "Search GitHub as you, through gh."); and, later, Choose Items with an Agent with Instructions, Model, and Record. Create makes the folder and hook and runs the first refresh.
-- Settings ▸ AI ▸ Hooks lists each source hook with its status ("Every hour · Personal / Work · fills Release Notes"), last run ("5 minutes ago · 3 new items"), and Edit…, which opens the same sheet. Script options stay in the hook editor.
+- Settings ▸ Automation lists each source hook with its status ("Every hour · Personal / Work · fills Release Notes"), last run ("5 minutes ago · 3 new items"), and Edit…, which opens the same sheet. Script options stay in the hook editor.
 - Placeholders: the user chooses the source folder and warning symbols; code uses SF Symbols until then and adds no graphic asset.
 
 ## Build order after approval
