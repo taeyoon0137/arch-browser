@@ -43,7 +43,7 @@ public protocol HookProposalPrompting: AnyObject {
 @MainActor
 public final class HookProposalSheetPresenter: HookProposalPrompting {
     private let window: () -> NSWindow?
-    /// How long a sheet stays open before it closes as Don't Allow: the outside approval window the user chose in Settings ▸ AI ▸ Agents.
+    /// How long a sheet stays open before it closes as Don't Allow: the outside approval window the user chose in Settings ▸ Automation ▸ Other Programs.
     private let approvalWindow: @MainActor () -> TimeInterval?
     private var openSheets: [UUID: (Bool) -> Void] = [:]
 
@@ -169,7 +169,7 @@ struct HookProposalSheetView: View {
 }
 
 extension HookTrigger {
-    /// The situation in words, as Settings ▸ AI ▸ Hooks words a row's.
+    /// The situation in words, as Settings ▸ Automation words a row's.
     var situationSentence: String {
         switch self {
         case .tabOpened: return "When a new tab opens"

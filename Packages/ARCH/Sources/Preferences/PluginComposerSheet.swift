@@ -1,4 +1,4 @@
-// New Feature with AI in Settings ▸ Plugins: the user describes a feature, the composer has AI write a plugin for it, and the review sheet shows the plugin, from which the user can ask for changes, install it, or discard it. Nothing of the plugin runs before the user installs and enables it.
+// Create a Feature with AI in Settings ▸ Extensions: the user describes a feature, the composer has AI write a plugin for it, and the review sheet shows the plugin, from which the user can ask for changes, install it, or discard it. Nothing of the plugin runs before the user installs and enables it.
 import AI
 import Controls
 import Plugins
@@ -47,10 +47,11 @@ struct PluginComposerSheet: View {
     private var requestForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(draft.map { localized("Change \u{201C}\($0.manifest.name)\u{201D}") } ?? localized("New Feature with AI"))
-                    .font(.headline)
+                Text(draft.map { localized("Change \u{201C}\($0.manifest.name)\u{201D}") } ?? localized("Create a Feature with AI"))
+                    .font(.system(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text(draft == nil
-                     ? localized("Describe what the feature should do. AI writes a plugin for it, and you review its permissions and code before any of it runs.")
+                     ? localized("Describe the feature. AI writes a plugin, then you review its permissions and code before it runs.")
                      : localized("Describe what to change. AI writes the plugin again, and you review it before any of it runs."))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -59,6 +60,7 @@ struct PluginComposerSheet: View {
                 .lineLimit(4...10)
                 .focused($isTextFocused)
                 .archField(isFocused: isTextFocused)
+                .accessibilityLabel(draft == nil ? localized("Feature") : localized("Change"))
                 .disabled(writing != nil)
             if writing != nil {
                 HStack(spacing: 8) {
@@ -95,7 +97,7 @@ struct PluginComposerSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 480)
+        .frame(width: ExtensionSheet.width)
         .interactiveDismissDisabled()
     }
 

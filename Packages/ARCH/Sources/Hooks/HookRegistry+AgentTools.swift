@@ -1,4 +1,4 @@
-// The hook tools' side of the registry (docs/agents.md, Tools ▸ Hooks from agents): the calls Settings ▸ AI ▸ Hooks makes, for an agent whose mode already allowed the step.
+// The hook tools' side of the registry (docs/agents.md, Tools ▸ Hooks from agents): the calls Settings ▸ Automation makes, for an agent whose mode already allowed the step.
 // Its changes go through `add(_:script:)` and `update(_:script:)`, which check them as they check the editor's; a shell script's file is read and its interpreter resolved as the trust sheet does. Neither path asks for Touch ID: Confirm with Touch ID applies to the trust sheet and to outside programs' proposals, and an agent's step follows its mode alone.
 // Duplicate's copy is made here, so that the pane and the tools make the same copy (`Hook.duplicate(file:)`).
 import Agent

@@ -1,9 +1,8 @@
-// Settings ▸ Sync uses only the account state and controls of this Mac's sync controller.
+// Settings ▸ Sync uses only the account state and controls of this Mac's sync controller. Showing the page checks no account.
 import AI
 import Browsing
 import SwiftUI
 import Sync
-import Browsing
 
 /// What Settings ▸ Sync shows and allows, worked out from the sync controller's state.
 struct SyncSectionState: Equatable {
@@ -44,7 +43,7 @@ struct SyncSectionState: Equatable {
     }
 }
 
-/// Settings ▸ Sync: the iCloud sync switch with the account's state on one line, the choices of what syncs while sync is on, and, under Advanced, the deletion of the cloud data.
+/// Settings ▸ Sync: the five choices of what syncs, which stay editable while sync is off; then the switch for this Mac with the account's state, the last sync, why sync is off, and the last error; then the deletion of the cloud data.
 struct SyncSection: View {
     @ObservedObject var controller: SyncController
     @State private var confirmsDeletion = false
@@ -53,71 +52,76 @@ struct SyncSection: View {
         let state = SyncSectionState(availability: controller.availability, checked: controller.hasCheckedAvailability,
                                      checking: controller.isCheckingAvailability, enabled: controller.isEnabled,
                                      deleting: controller.isDeletingCloudData, offReason: controller.offReason)
-        Form {
-            Section {
-                Toggle(isOn: Binding(get: { state.isOn }, set: { value in
+        SettingsPage(title: localized("Sync")) {
+            SettingsGroup(localized("What Syncs"), footer: footer(state)) {
+                choice("sync.sidebar", SyncChoiceLabels.sidebar, SyncChoiceLabels.sidebarDetail,
+                       get: { controller.isSidebarEnabled }, set: { value in Task { await controller.setSidebarEnabled(value) } })
+                choice("sync.settings", SyncChoiceLabels.settings, SyncChoiceLabels.settingsDetail,
+                       get: { controller.isSettingsEnabled }, set: { value in Task { await controller.setSettingsEnabled(value) } })
+                choice("sync.siteRules", SyncChoiceLabels.siteRules, SyncChoiceLabels.siteRulesDetail,
+                       get: { controller.isSiteRulesEnabled }, set: { value in Task { await controller.setSiteRulesEnabled(value) } })
+                choice("sync.openTabs", SyncChoiceLabels.openTabs, SyncChoiceLabels.openTabsDetail,
+                       get: { controller.showRemoteTabs }, set: { value in controller.setShowRemoteTabs(value) })
+                choice("sync.plugins", SyncChoiceLabels.plugins, SyncChoiceLabels.pluginsDetail,
+                       get: { controller.isPluginsEnabled }, set: { value in Task { await controller.setPluginsEnabled(value) } })
+            }
+            // The choices belong to this Mac and change while sync is off too; only a deletion in progress holds them.
+            .disabled(controller.isDeletingCloudData)
+            SettingsGroup(localized("Sync This Mac")) {
+                Toggle(localized("Sync This Mac"), isOn: Binding(get: { state.isOn }, set: { value in
                     Task { await controller.setEnabled(value) }
-                })) {
-                    Text(localized("Sync this Mac"))
-                    // The account's state and the last sync, as one secondary line.
-                    Text(statusLine(state))
-                }
+                }))
                 .disabled(!state.canToggle)
-                if let explanation = state.explanation { Text(explanation).font(.callout).foregroundStyle(.secondary) }
-                if let message = controller.lastError { Text(message).font(.callout).foregroundStyle(.secondary) }
+                .settingsAnchor("sync.enabled")
+                LabeledContent(localized("iCloud Account"), value: state.account)
+                    .settingsAnchor("sync.account")
+                LabeledContent(localized("Last Sync")) {
+                    Text(controller.lastSync.map { $0.formatted(.dateTime.locale(AppLocale.current)) } ?? localized("Not Synced Yet"))
+                        .textSelection(.enabled)
+                }
+                .settingsAnchor("sync.lastSync")
+                if let explanation = state.explanation {
+                    Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if let message = controller.lastError {
+                    Text(message).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .settingsAnchor("sync.error")
+                }
                 if state.canPause {
                     Button(localized("Turn Off Sync on This Mac")) { Task { await controller.setEnabled(false) } }
+                        .settingsAnchor("sync.turnOff")
                 }
-                // The choices show only while sync is on, folded until the user opens them.
-                if state.isOn {
-                    DisclosureGroup(localized("Choose What Syncs")) {
-                        Toggle(isOn: Binding(get: { controller.isSidebarEnabled }, set: { value in
-                            Task { await controller.setSidebarEnabled(value) }
-                        })) {
-                            Text(SyncChoiceLabels.sidebar)
-                            Text(SyncChoiceLabels.sidebarDetail)
-                        }
-                        Toggle(SyncChoiceLabels.settings, isOn: Binding(get: { controller.isSettingsEnabled }, set: { value in
-                            Task { await controller.setSettingsEnabled(value) }
-                        }))
-                        Toggle(SyncChoiceLabels.siteRules, isOn: Binding(get: { controller.isSiteRulesEnabled }, set: { value in
-                            Task { await controller.setSiteRulesEnabled(value) }
-                        }))
-                        Toggle(SyncChoiceLabels.openTabs, isOn: Binding(get: { controller.showRemoteTabs }, set: { value in
-                            controller.setShowRemoteTabs(value)
-                        }))
-                        Toggle(SyncChoiceLabels.plugins, isOn: Binding(get: { controller.isPluginsEnabled }, set: { value in
-                            Task { await controller.setPluginsEnabled(value) }
-                        }))
-                    }
-                    .disabled(!state.canToggle)
-                }
-            } header: {
-                SettingsIntro(symbol: "icloud", title: localized("Sync with iCloud"), message: localized("Keep your sidebar and settings the same on your Macs."))
-            } footer: {
-                formFootnote(SyncChoiceLabels.explanation)
             }
-            AdvancedSection {
-                Button(localized("Delete iCloud Data…"), role: .destructive) { confirmsDeletion = true }
-                    .disabled(!state.canDelete)
-                    .windowCard(isPresented: $confirmsDeletion, card: {
-                        .confirm(title: localized("Delete Arch’s iCloud Data?"),
-                                 message: localized("This removes Arch’s synced data from iCloud and turns off sync on your Macs. Each Mac keeps its local sidebar and settings."),
-                                 action: localized("Delete iCloud Data"), isDestructive: true, symbol: "icloud.slash")
-                    }) { answer in
-                        if answer?.isAction == true { Task { await controller.deleteCloudData() } }
-                    }
+            SettingsGroup(localized("iCloud Data")) {
+                LabeledContent {
+                    Button(localized("Delete iCloud Data…"), role: .destructive) { confirmsDeletion = true }
+                        .disabled(!state.canDelete)
+                        .windowCard(isPresented: $confirmsDeletion, card: {
+                            .confirm(title: localized("Delete Arch’s iCloud Data?"),
+                                     message: localized("This removes Arch’s synced data from iCloud and turns off sync on your Macs. Each Mac keeps its local sidebar and settings."),
+                                     action: localized("Delete iCloud Data"), isDestructive: true, symbol: "icloud.slash")
+                        }) { answer in
+                            if answer?.isAction == true { Task { await controller.deleteCloudData() } }
+                        }
+                } label: {
+                    Text(localized("Remove Arch\u{2019}s synced data from iCloud. Each Mac keeps its local sidebar and settings."))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .settingsAnchor("sync.deleteCloudData")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: sectionWidth)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// "iCloud: Available · Last synced <date>", or "Not synced yet" before the first completed sync.
-    private func statusLine(_ state: SyncSectionState) -> String {
-        let account = localized("iCloud: \(state.account)")
-        let last = controller.lastSync.map { localized("Last synced \($0.formatted(.dateTime.locale(AppLocale.current)))") } ?? localized("Not synced yet")
-        return "\(account) \u{00B7} \(last)"
+    /// The footer of What Syncs: what turning a choice off keeps, and, while sync is off, that the choices wait for it.
+    private func footer(_ state: SyncSectionState) -> String {
+        state.isOn ? SyncChoiceLabels.explanation : SyncChoiceLabels.explanation + " " + localized("These choices take effect when sync is on.")
+    }
+
+    private func choice(_ anchor: String, _ title: String, _ detail: String, get: @escaping () -> Bool, set: @escaping (Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: get, set: set)) {
+            Text(title)
+            Text(detail)
+        }
+        .settingsAnchor(anchor)
     }
 }

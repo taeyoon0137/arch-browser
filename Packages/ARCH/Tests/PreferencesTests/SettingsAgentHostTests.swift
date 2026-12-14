@@ -143,7 +143,7 @@ import Testing
     let setting: AgentSetting
 }
 
-/// The shortcut tools follow Settings ▸ Shortcuts: a shortcut another command uses moves to the command, as Replace does, and a shortcut the recorder does not take fails.
+/// The shortcut tools follow Settings ▸ Keyboard Shortcuts: a shortcut another command uses moves to the command, as Replace does, and a shortcut the recorder does not take fails.
 @MainActor
 @Suite struct SettingsAgentHostShortcutTests {
     private let suite = TestDefaults()

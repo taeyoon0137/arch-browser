@@ -1,4 +1,4 @@
-// Settings ▸ AI ▸ Agents ▸ Skills without its view: each tool's folder from the login shell's environment, the buttons each state offers, the confirmation's text before Install and Update write, Install, Update, and Remove for both tools, copies that Arch leaves alone, and the sentences the section shows, in a temporary home folder with a scratch bundle path.
+// Settings ▸ Automation ▸ Other Programs ▸ Agent Skills without its view: each tool's folder from the login shell's environment, the buttons each state offers, the confirmation's text before Install and Update write, Install, Update, and Remove for both tools, copies that Arch leaves alone, and the sentences the section shows, in a temporary home folder with a scratch bundle path.
 import AgentControl
 import Foundation
 import Testing

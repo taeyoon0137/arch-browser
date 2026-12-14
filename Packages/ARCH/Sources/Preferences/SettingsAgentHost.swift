@@ -1,6 +1,6 @@
 // The settings tools' side of the app (docs/agents.md, Tools ▸ Settings): an explicit registry of every setting in Settings and on flags://, each entry reading its value and writing it through the call its control makes, and the structured settings (site permissions, site rules, site search, and shortcuts) through the stores their sections use.
 // The app shell gives it to `AgentService.settingsHost`. It reads the session, the agents' service, the hook registry, the sync controller, and the updater from `PreferencesWindowController`, as Settings' sections do, when a call comes, so that it follows what the app has set up.
-// The running session's own mode and tab range are not here: the user changes them on the session. Settings ▸ AI ▸ Providers and Settings ▸ AI ▸ Agents' grants are not here either (docs/agents.md, Tools ▸ Settings).
+// The running session's own mode and tab range are not here: the user changes them on the session. Settings ▸ AI ▸ Connections and Settings ▸ Automation ▸ Other Programs are not here either (docs/agents.md, Tools ▸ Settings).
 import Agent
 import AgentControl
 import AI
@@ -53,18 +53,18 @@ import Sync
 
     private func general() -> [AgentSetting] {
         [
-            Self.toggle("general.openLinksInSmallWindow", localized("Open links from other apps in a small window"), pane: "General ▸ Links",
+            Self.toggle("general.openLinksInSmallWindow", localized("Open Links from Other Apps in a Small Window"), pane: "Tabs & Appearance ▸ Opening Links",
                         defaultsKey: BrowserSession.opensLinksInSmallWindowKey, default: BrowserSession.opensLinksInSmallWindowByDefault),
-            Self.toggle("general.automaticPictureInPicture", AutomaticPictureInPictureSetting.title, pane: "General ▸ Advanced",
+            Self.toggle("general.automaticPictureInPicture", AutomaticPictureInPictureSetting.title, pane: "Tabs & Appearance ▸ Video",
                         defaultsKey: AutomaticPictureInPictureSetting.defaultsKey, default: AutomaticPictureInPictureSetting.enabledByDefault),
-            AgentSetting("general.defaultEngine", localized("Engine for new tabs"), pane: "General ▸ Advanced", kind: .choice,
+            AgentSetting("general.defaultEngine", localized("Engine for New Tabs"), pane: "Tabs & Appearance ▸ Page Engine", kind: .choice,
                          choices: { EngineRegistry.shared.registeredKinds.map { AgentSettingChoice($0.rawValue, $0.displayName) } },
                          read: { _ in .text(EngineRegistry.shared.defaultKind.rawValue) },
                          write: { value, _ in
                              guard case .text(let raw) = value, let kind = EngineKind(rawValue: raw) else { return }
                              EngineRegistry.shared.defaultKind = kind
                          }),
-            AgentSetting("general.searchEngine", localized("Search engine"), pane: "General", kind: .choice,
+            AgentSetting("general.searchEngine", localized("Search Engine"), pane: "Search ▸ Default Search", kind: .choice,
                          choices: { SearchEngine.allCases.map { AgentSettingChoice($0.rawValue, $0.title) } }, canReset: true,
                          read: { _ in .text(SearchEngine.current.rawValue) },
                          write: { value, _ in
@@ -73,15 +73,15 @@ import Sync
         ]
     }
 
-    /// Settings ▸ General's link settings, which Browsing's `LinkOpeningSettings` shows.
+    /// Settings ▸ Tabs & Appearance ▸ Opening Links, which Browsing's `LinkOpeningSettings` shows.
     private func linkOpening() -> [AgentSetting] {
         [
-            AgentSetting("general.automaticPeek", localized("Open links from pinned and favorite tabs in Peek"), pane: "General ▸ Links", kind: .toggle, canReset: true,
+            AgentSetting("general.automaticPeek", localized("Preview Links from Pinned and Favorite Tabs"), pane: "Tabs & Appearance ▸ Opening Links", kind: .toggle, canReset: true,
                          read: { _ in .bool(PeekPolicy.automaticallyPeeks) },
                          write: { value, _ in
                              if case .bool(let isOn) = value { UserDefaults.standard.set(isOn, forKey: PeekPolicy.automaticPeekKey) } else { UserDefaults.standard.removeObject(forKey: PeekPolicy.automaticPeekKey) }
                          }),
-            AgentSetting("general.regularWindowSites", localized("Sites That Open in a Regular Window"), pane: "General ▸ Links", kind: .list,
+            AgentSetting("general.regularWindowSites", localized("Sites That Open in a Regular Window"), pane: "Tabs & Appearance ▸ Opening Links", kind: .list,
                          note: "Links from other apps open in a regular window for these sites; *. before a host includes its subdomains.",
                          read: { _ in .list(RegularWindowSites().hosts) },
                          write: { value, _ in
@@ -123,7 +123,7 @@ import Sync
 
     private func downloadsAndLanguage() -> [AgentSetting] {
         var entries = [
-            AgentSetting("general.downloadsFolder", localized("Save downloads to"), pane: "General ▸ Downloads", kind: .folder, canReset: true,
+            AgentSetting("general.downloadsFolder", localized("Save Downloads To"), pane: "General ▸ Downloads", kind: .folder, canReset: true,
                          note: "Without a folder chosen, downloads go to the Downloads folder.",
                          read: { _ in
                              UserDefaults.standard.string(forKey: BrowserSession.downloadsFolderKey).map(AgentSettingValue.text)
@@ -138,9 +138,9 @@ import Sync
                              }
                              UserDefaults.standard.set(URL(fileURLWithPath: expanded).standardizedFileURL.path, forKey: BrowserSession.downloadsFolderKey)
                          }),
-            Self.toggle("general.askWhereToSaveDownloads", localized("Ask where to save each download"), pane: "General ▸ Downloads",
+            Self.toggle("general.askWhereToSaveDownloads", localized("Ask Where to Save Each Download"), pane: "General ▸ Downloads",
                         defaultsKey: BrowserSession.asksWhereToSaveDownloadsKey, default: false),
-            AgentSetting("general.language", localized("Language"), pane: "General", kind: .choice,
+            AgentSetting("general.language", localized("Language"), pane: "General ▸ Browser and Language", kind: .choice,
                          choices: { [AgentSettingChoice("system", localized("System (default)"))] + LanguageSetting.languages.map { AgentSettingChoice($0, LanguageSetting.name(of: $0)) } },
                          canReset: true, note: "Arch uses this language the next time it opens; run_settings_action relaunch opens it again now.",
                          read: { _ in .text(LanguageSetting().chosen ?? "system") },
@@ -150,7 +150,7 @@ import Sync
                          }),
         ]
         if let updates {
-            entries.append(AgentSetting("updates.automaticChecks", localized("Check for updates automatically"), pane: "General ▸ Updates", kind: .toggle,
+            entries.append(AgentSetting("updates.automaticChecks", localized("Check for Updates Automatically"), pane: "General ▸ Updates", kind: .toggle,
                                         read: { _ in .bool(updates.automaticallyChecks) },
                                         write: { value, _ in if case .bool(let isOn) = value { updates.setAutomaticallyChecks(isOn) } }))
         }
@@ -161,7 +161,7 @@ import Sync
         let columns = { FavoriteTileLayout.columnCount(UserDefaults.standard.object(forKey: FavoriteTileLayout.columnsKey) as? Int ?? FavoriteTileLayout.defaultColumns) }
         let range = FavoriteTileLayout.choices
         return [
-            AgentSetting("sidebar.favoriteRows", localized("Pinned tabs per row"), pane: "Sidebar", kind: .list, isPerPersona: true,
+            AgentSetting("sidebar.favoriteRows", localized("Rows in a Persona"), pane: "Tabs & Appearance ▸ Pinned Tab Layout", kind: .list, isPerPersona: true,
                          note: "Each row's count from the top, \(range.lowerBound) to \(range.upperBound); rows after these take sidebar.favoriteColumns.",
                          read: { [weak self] personaID in .list(self?.session?.favoriteRows(in: personaID).map(String.init) ?? []) },
                          write: { [weak self] value, personaID in
@@ -172,20 +172,20 @@ import Sync
                              }
                              session.setFavoriteRows(FavoriteTileLayout.counts(for: session.favorites(in: personaID).count, rowSizes: rows, defaultColumns: columns()), in: personaID)
                          }),
-            AgentSetting("sidebar.favoriteColumns", localized("Other rows"), pane: "Sidebar", kind: .number(range), canReset: true,
+            AgentSetting("sidebar.favoriteColumns", localized("Default Tabs per Row"), pane: "Tabs & Appearance ▸ Pinned Tab Layout", kind: .number(range), canReset: true,
                          note: "Pinned tabs in each row the Persona's rows do not set.",
                          read: { _ in .number(columns()) },
                          write: { value, _ in
                              if case .number(let count) = value { UserDefaults.standard.set(count, forKey: FavoriteTileLayout.columnsKey) } else { UserDefaults.standard.removeObject(forKey: FavoriteTileLayout.columnsKey) }
                          }),
-            AgentSetting("sidebar.archiveAfterHours", localized("Archive open tabs"), pane: "Sidebar", kind: .choice,
+            AgentSetting("sidebar.archiveAfterHours", localized("Automatically Close Inactive Open Tabs"), pane: "Tabs & Appearance ▸ Keeping Tabs", kind: .choice,
                          choices: { Self.hourChoices(current: max(UserDefaults.standard.object(forKey: BrowserSession.archiveAfterHoursKey) as? Int ?? BrowserSession.archiveAfterHoursByDefault, 0)) }, canReset: true,
                          note: "Hours an open tab stays unselected before it moves to the closed list; 0 never archives.",
                          read: { _ in .text(String(max(UserDefaults.standard.object(forKey: BrowserSession.archiveAfterHoursKey) as? Int ?? BrowserSession.archiveAfterHoursByDefault, 0))) },
                          write: { value, _ in
                              if case .text(let text) = value, let hours = Int(text) { UserDefaults.standard.set(hours, forKey: BrowserSession.archiveAfterHoursKey) } else { UserDefaults.standard.removeObject(forKey: BrowserSession.archiveAfterHoursKey) }
                          }),
-            AgentSetting("sidebar.unloadAfterHours", localized("Free memory from pinned and favorite tabs"), pane: "Sidebar", kind: .choice,
+            AgentSetting("sidebar.unloadAfterHours", localized("Free Memory from Pinned and Favorite Tabs"), pane: "Tabs & Appearance ▸ Keeping Tabs", kind: .choice,
                          choices: { Self.hourChoices(current: max(UserDefaults.standard.object(forKey: TabUnloading.unloadAfterHoursKey) as? Int ?? TabUnloading.unloadAfterHoursByDefault, 0)) }, canReset: true,
                          note: "Hours before favorite and pinned tabs not shown close their pages; 0 never unloads.",
                          read: { _ in .text(String(max(UserDefaults.standard.object(forKey: TabUnloading.unloadAfterHoursKey) as? Int ?? TabUnloading.unloadAfterHoursByDefault, 0))) },
@@ -195,14 +195,14 @@ import Sync
         ]
     }
 
-    /// The hours Settings ▸ Sidebar's pickers offer, with a value set elsewhere among them, as the pickers show it.
+    /// The hours Settings ▸ Tabs & Appearance's pickers offer, with a value set elsewhere among them, as the pickers show it.
     private static func hourChoices(current: Int) -> [AgentSettingChoice] {
-        Set([0, 1, 12, 24, 168, current]).sorted().map { AgentSettingChoice(String($0), SidebarSection.title(for: $0)) }
+        Set([0, 1, 12, 24, 168, current]).sorted().map { AgentSettingChoice(String($0), TabsAndAppearancePage.title(for: $0)) }
     }
 
     private func appearance() -> [AgentSetting] {
         [
-            AgentSetting("appearance.appearance", localized("Appearance"), pane: "Appearance", kind: .choice,
+            AgentSetting("appearance.appearance", localized("Appearance"), pane: "Tabs & Appearance ▸ Appearance", kind: .choice,
                          choices: { AppearanceSetting.allCases.map { AgentSettingChoice($0.rawValue, $0.title) } }, canReset: true,
                          read: { _ in .text(AppearanceSetting.current.rawValue) },
                          write: { value, _ in
@@ -210,7 +210,7 @@ import Sync
                              // As the section's picker does.
                              NSApplication.shared.appearance = AppearanceSetting.current.appearance
                          }),
-            AgentSetting("appearance.spaceTint", localized("Space tint"), pane: "Appearance", kind: .choice,
+            AgentSetting("appearance.spaceTint", localized("Space Tint"), pane: "Tabs & Appearance ▸ Appearance", kind: .choice,
                          choices: { TintStrength.allCases.map { AgentSettingChoice($0.rawValue, $0.title) } }, canReset: true,
                          read: { _ in .text(UserDefaults.standard.string(forKey: TintStrength.defaultsKey).flatMap(TintStrength.init(rawValue:))?.rawValue ?? TintStrength.subtle.rawValue) },
                          write: { value, _ in
@@ -221,9 +221,9 @@ import Sync
 
     private func syncSettings() -> [AgentSetting] {
         guard let sync else { return [] }
-        /// Settings dims the choices while sync is off, so turning one on also turns on Sync with iCloud in the same step, as the note says.
+        /// Settings lets the user change the choices while sync is off; an agent that turns one on also turns on Sync This Mac in the same step, as the note says.
         func choice(_ key: String, _ title: String, read: @escaping () -> Bool, write: @escaping (Bool) async -> Void) -> AgentSetting {
-            AgentSetting(key, title, pane: "Sync", kind: .toggle, note: "Turning it on also turns on Sync with iCloud (sync.enabled) when it is off.", read: { _ in .bool(read()) }, write: { value, _ in
+            AgentSetting(key, title, pane: "Sync ▸ What Syncs", kind: .toggle, note: "Turning it on also turns on Sync This Mac (sync.enabled) when it is off.", read: { _ in .bool(read()) }, write: { value, _ in
                 guard case .bool(let isOn) = value else { return }
                 if isOn, !sync.isEnabled {
                     await sync.setEnabled(true)
@@ -233,7 +233,7 @@ import Sync
             })
         }
         return [
-            AgentSetting("sync.enabled", localized("Sync with iCloud"), pane: "Sync", kind: .toggle, read: { _ in .bool(sync.isEnabled) }, write: { value, _ in
+            AgentSetting("sync.enabled", localized("Sync This Mac"), pane: "Sync", kind: .toggle, read: { _ in .bool(sync.isEnabled) }, write: { value, _ in
                 guard case .bool(let isOn) = value else { return }
                 await sync.setEnabled(isOn)
                 if isOn, !sync.isEnabled { throw AgentSettingRefusal(sync.offReason?.message ?? "iCloud sync is not available on this Mac now.") }
@@ -248,9 +248,9 @@ import Sync
 
     private func plugins() -> [AgentSetting] {
         [
-            Self.toggle("plugins.askForTouchIDWhenGrantingBroadAccess", localized("Ask for Touch ID When Granting Broad Access"), pane: "Plugins",
+            Self.toggle("plugins.askForTouchIDWhenGrantingBroadAccess", localized("Ask for Touch ID Before Broad Plugin Access"), pane: "Extensions ▸ Installation and Redirect Access",
                         defaultsKey: PluginInstallTouchID.key, default: false),
-            AgentSetting("plugins.redirectsToFollow", "Redirects to Follow", pane: "Plugins", kind: .number(0...1_000), canReset: true,
+            AgentSetting("plugins.redirectsToFollow", "Redirects to Follow", pane: "Extensions ▸ Installation and Redirect Access", kind: .number(0...1_000), canReset: true,
                          note: "How many redirects a plugin's network request follows; 0 follows any number.",
                          read: { _ in .number(UserDefaults.standard.object(forKey: PluginRedirectSetting.key) as? Int ?? PluginRedirectSetting.defaultValue) },
                          write: { value, _ in
@@ -272,7 +272,7 @@ import Sync
     /// The models of a route: up to three, the first and its fallbacks, from the connected providers, as the AI section's pickers allow.
     private func modelsEntry(_ key: String, _ title: String, feature: AIFeatureID, note: String) -> AgentSetting {
         let settings = ai.settings
-        return AgentSetting(key, title, pane: "AI ▸ Features", kind: .list, choices: { [weak self] in self?.modelChoices() ?? [] }, canReset: true, note: note,
+        return AgentSetting(key, title, pane: "AI", kind: .list, choices: { [weak self] in self?.modelChoices() ?? [] }, canReset: true, note: note,
                             read: { _ in .list(settings.route(for: feature).models.map(Self.text(of:))) },
                             write: { [weak self] value, _ in
                                 var route = settings.route(for: feature)
@@ -298,7 +298,7 @@ import Sync
                                    note: "Features you start use these models unless they have their own; empty uses the first connected model.")]
         for feature in ai.features where feature.routing == .stored {
             let id = feature.id
-            entries.append(AgentSetting("ai.feature.\(id.rawValue).enabled", localized("Use \(feature.name)"), pane: "AI ▸ Features", kind: .toggle,
+            entries.append(AgentSetting("ai.feature.\(id.rawValue).enabled", localized("Use \(feature.name)"), pane: "AI", kind: .toggle,
                                         read: { _ in .bool(settings.route(for: id).isEnabled) },
                                         write: { value, _ in
                                             guard case .bool(let isOn) = value else { return }
@@ -318,7 +318,7 @@ import Sync
     private func aiUsage() -> [AgentSetting] {
         let settings = ai.settings
         return [
-            AgentSetting("ai.automaticRequestsPerDay", "Automatic requests per day", pane: "AI ▸ Usage…", kind: .number(10...10_000), canReset: true,
+            AgentSetting("ai.automaticRequestsPerDay", "Automatic Requests per Day", pane: "AI ▸ Usage and Limits", kind: .number(10...10_000), canReset: true,
                          note: "For each feature that runs on its own; a multiple of 10.",
                          read: { _ in .number(settings.limits.automaticRequestsPerDay) },
                          write: { value, _ in
@@ -326,7 +326,7 @@ import Sync
                              guard count % 10 == 0 else { throw AgentSettingRefusal("Settings steps automatic requests per day by 10; give a multiple of 10 from 10 to 10,000.") }
                              settings.limits.automaticRequestsPerDay = count
                          }),
-            AgentSetting("ai.monthlySpendingLimit", localized("Monthly spending limit"), pane: "AI ▸ Usage…", kind: .text, canReset: true,
+            AgentSetting("ai.monthlySpendingLimit", localized("Monthly Spending Limit"), pane: "AI ▸ Usage and Limits", kind: .text, canReset: true,
                          note: "An amount and a currency code, such as 20 USD; none or no value for no limit.",
                          read: { _ in settings.limits.monthlySpendingLimit.map { .text("\($0.amount) \($0.currency)") } },
                          write: { value, _ in
@@ -337,7 +337,7 @@ import Sync
                              }
                              settings.limits.monthlySpendingLimit = AIMoney(currency: AIMoney.normalizedCurrency(String(parts[1])), amount: amount)
                          }),
-            AgentSetting("ai.excludedSites", localized("Sites Where AI Is Off"), pane: "AI ▸ Features", kind: .list, canReset: true,
+            AgentSetting("ai.excludedSites", localized("Sites Excluded from AI Features"), pane: "AI ▸ Sites Excluded from AI Features", kind: .list, canReset: true,
                          note: "Hosts, which include their subdomains, and file: for local files and local-network for this Mac and the local network. Nothing from these sites goes to any provider.",
                          read: { _ in .list(settings.excludedSites.map(\.value)) },
                          write: { value, _ in
@@ -356,9 +356,9 @@ import Sync
 
     private func agentSettings() -> [AgentSetting] {
         guard let agents else { return [] }
-        let pane = "AI ▸ Agents"
+        let pane = "AI ▸ Agent Tasks"
         /// Settings dims these controls while `agent.json` cannot be written; the step first reads it again, as Try Again does (`prepare`).
-        func entry(_ key: String, _ title: String, kind: AgentSettingKind, choices: @escaping () -> [AgentSettingChoice] = { [] }, note: String? = nil,
+        func entry(_ key: String, _ title: String, pane: String = pane, kind: AgentSettingKind, choices: @escaping () -> [AgentSettingChoice] = { [] }, note: String? = nil,
                    read: @escaping () -> AgentSettingValue, write: @escaping (AgentSettingValue) async throws -> Void) -> AgentSetting {
             AgentSetting(key, title, pane: pane, kind: kind, choices: choices, note: note, read: { _ in read() }, write: { value, _ in
                 try await Self.prepare(agents)
@@ -373,29 +373,29 @@ import Sync
         func text(_ value: AgentSettingValue) -> String? { if case .text(let text) = value { text } else { nil } }
         let settings = agents.settings
         return [
-            entry("agents.newSessionMode", localized("New sessions start in"), kind: .choice, choices: { AgentAccessLevel.allCases.map { AgentSettingChoice($0.rawValue, $0.localizedTitle) } },
+            entry("agents.newSessionMode", localized("Default Permission Mode"), kind: .choice, choices: { AgentAccessLevel.allCases.map { AgentSettingChoice($0.rawValue, $0.localizedTitle) } },
                   note: "The mode new sessions start in; a running session keeps its own.",
                   read: { .text(agents.newSessionMode.rawValue) }, write: { _ = text($0).flatMap(AgentAccessLevel.init(rawValue:)).map(agents.setNewSessionMode) }),
-            entry("agents.newSessionTabRange", localized("New sessions reach"), kind: .choice, choices: { AgentTabRange.allCases.map { AgentSettingChoice($0.rawValue, $0.localizedTitle) } },
+            entry("agents.newSessionTabRange", localized("Tabs New Tasks Can Access"), kind: .choice, choices: { AgentTabRange.allCases.map { AgentSettingChoice($0.rawValue, $0.localizedTitle) } },
                   note: "The tab range new sessions start with; a running session keeps its own.",
                   read: { .text(agents.settings.newSessionTabRange.rawValue) }, write: { _ = text($0).flatMap(AgentTabRange.init(rawValue:)).map(agents.setNewSessionTabRange) }),
-            entry("agents.handOffPlace", localized("Show pages handed to you in"), kind: .choice, choices: { AgentHandOffPlace.allCases.map { AgentSettingChoice($0.rawValue, $0.localizedTitle) } },
+            entry("agents.handOffPlace", localized("Show Pages Handed to You In"), kind: .choice, choices: { AgentHandOffPlace.allCases.map { AgentSettingChoice($0.rawValue, $0.localizedTitle) } },
                   read: { .text(agents.settings.handOffPlace.rawValue) }, write: { _ = text($0).flatMap(AgentHandOffPlace.init(rawValue:)).map(agents.setHandOffPlace) }),
-            entry("agents.searchHistory", localized("Let In-App Agents Search History"), kind: .toggle,
+            entry("agents.searchHistory", localized("Let Agents Search Your History"), kind: .toggle,
                   read: { .bool(agents.settings.inAppAgentsSearchHistory) }, write: { _ = bool($0).map(agents.setInAppAgentsSearchHistory) }),
-            entry("agents.keepCodexCopy", localized("Keep Codex\u{2019}s Copy of Agent Conversations"), kind: .toggle,
+            entry("agents.keepCodexCopy", localized("Keep a Copy of Agent Chats in Codex"), kind: .toggle,
                   read: { .bool(agents.keepsCodexCopy) }, write: { _ = bool($0).map(agents.setKeepsCodexCopy) }),
-            entry("agents.useClaudeCodeMCPServers", localized("Let In-App Agents Use Claude Code\u{2019}s Own MCP Servers"), kind: .toggle,
+            entry("agents.useClaudeCodeMCPServers", localized("Let Agents Use Claude Code\u{2019}s Connected Apps"), kind: .toggle,
                   read: { .bool(agents.settings.inAppAgentsUseToolServers) }, write: { _ = bool($0).map(agents.setInAppAgentsUseToolServers) }),
-            entry("agents.inAppCardMinutes", localized("Cards wait for"), kind: .choice, choices: numbers(AgentLimits.inAppApprovalMinuteChoices, current: settings.inAppApprovalMinutes, unit: "minutes"),
+            entry("agents.inAppCardMinutes", localized("Task Approval Wait"), kind: .choice, choices: numbers(AgentLimits.inAppApprovalMinuteChoices, current: settings.inAppApprovalMinutes, unit: "minutes"),
                   read: { .text(String(agents.settings.inAppApprovalMinutes)) }, write: { _ = number($0).map(agents.setInAppApprovalMinutes) }),
-            entry("agents.toolServerStartSeconds", localized("Arch\u{2019}s tools may take to start"), kind: .choice,
+            entry("agents.toolServerStartSeconds", localized("Arch Tool Startup Timeout"), kind: .choice,
                   choices: numbers(AgentLimits.toolServerStartSecondChoices, current: settings.toolServerStartSeconds, unit: "seconds"),
                   read: { .text(String(agents.settings.toolServerStartSeconds)) }, write: { _ = number($0).map(agents.setToolServerStartSeconds) }),
-            entry("agents.instructions", localized("Instructions for every task"), kind: .text,
+            entry("agents.instructions", localized("Instructions for Every Task"), kind: .text,
                   read: { .text(agents.settings.instructions) }, write: { _ = text($0).map(agents.setInstructions) }),
-            entry("agents.siteInstructions", "Instructions for pages", kind: .text,
-                  note: "A JSON array of rules, each with kind (glob or regex), pattern, and text, as Settings ▸ AI ▸ Agents ▸ Instructions lists them.",
+            entry("agents.siteInstructions", "Page-Specific Instructions", kind: .text,
+                  note: "A JSON array of rules, each with kind (glob or regex), pattern, and text, as Settings ▸ AI ▸ Agent Tasks ▸ Page-Specific Instructions lists them.",
                   read: {
                       let rules = agents.settings.siteInstructions.map { ["kind": $0.kind.rawValue, "pattern": $0.pattern, "text": $0.text] }
                       return .text((try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "[]")
@@ -418,19 +418,19 @@ import Sync
                       }
                       agents.setSiteInstructions(made)
                   }),
-            AgentSetting("agents.allowOutsideClients", localized("Allow Outside Clients"), pane: pane, kind: .toggle,
+            AgentSetting("agents.allowOutsideClients", localized("Allow Other Programs to Use Arch"), pane: "Automation ▸ Other Programs", kind: .toggle,
                          note: "Turning it off closes outside programs' connections and keeps their grants.",
                          read: { _ in .bool(agents.settings.allowsOutsideClients) },
                          write: { value, _ in
                              try await Self.prepare(agents)
                              if let isOn = bool(value) { try await agents.setAllowsOutsideClients(isOn) }
                          }),
-            entry("agents.askTouchIDWhenAllowingPrograms", localized("Ask for Touch ID When Allowing Programs"), kind: .toggle,
+            entry("agents.askTouchIDWhenAllowingPrograms", localized("Ask for Touch ID When Allowing Programs"), pane: "Automation ▸ Other Programs", kind: .toggle,
                   read: { .bool(agents.settings.grantsAskForTouchID) }, write: { _ = bool($0).map(agents.setGrantsAskForTouchID) }),
-            entry("agents.outsideCardMinutes", localized("Cards and sheets wait for"), kind: .choice,
+            entry("agents.outsideCardMinutes", localized("Program Approval Wait"), pane: "Automation ▸ Other Programs", kind: .choice,
                   choices: numbers(AgentLimits.outsideApprovalMinuteChoices, current: settings.outsideApprovalMinutes, unit: "minutes"),
                   read: { .text(String(agents.settings.outsideApprovalMinutes)) }, write: { _ = number($0).map(agents.setOutsideApprovalMinutes) }),
-            entry("agents.callAnswerSeconds", localized("A waiting call answers after"), kind: .choice,
+            entry("agents.callAnswerSeconds", localized("Waiting Call Response Timeout"), pane: "Automation ▸ Other Programs", kind: .choice,
                   choices: numbers(AgentLimits.callAnswerSecondChoices, current: settings.callAnswerSeconds, unit: "seconds"),
                   read: { .text(String(agents.settings.callAnswerSeconds)) }, write: { _ = number($0).map(agents.setCallAnswerSeconds) }),
         ]
@@ -448,11 +448,11 @@ import Sync
         }
     }
 
-    /// The switches of Settings ▸ AI ▸ Hooks; the hooks themselves are the hook tools' (docs/agents.md, Tools ▸ Hooks from agents).
+    /// The switches of Settings ▸ Automation; the hooks themselves are the hook tools' (docs/agents.md, Tools ▸ Hooks from agents).
     private func hookSettings() -> [AgentSetting] {
         guard let hooks else { return [] }
         func entry(_ key: String, _ title: String, note: String? = nil, read: @escaping () -> Bool, write: @escaping (Bool) -> Void) -> AgentSetting {
-            AgentSetting(key, title, pane: "AI ▸ Hooks", kind: .toggle, note: note, read: { _ in .bool(read()) }, write: { value, _ in
+            AgentSetting(key, title, pane: "Automation", kind: .toggle, note: note, read: { _ in .bool(read()) }, write: { value, _ in
                 // Waits for hooks.json as Settings does before it enables the switches.
                 for _ in 0..<50 where !hooks.isReady { try await Task.sleep(for: .milliseconds(100)) }
                 guard hooks.isReady else { throw AgentSettingRefusal("Arch could not read hooks.json.") }
@@ -460,11 +460,11 @@ import Sync
             })
         }
         return [
-            entry("hooks.runHooks", localized("Run Hooks"), read: { hooks.runsHooks }, write: { hooks.runsHooks = $0 }),
+            entry("hooks.runHooks", localized("Run Automations Automatically"), read: { hooks.runsHooks }, write: { hooks.runsHooks = $0 }),
             entry("hooks.allowShellScripts", localized("Allow Shell Scripts"), note: "Turning it off pauses every shell hook; turning it on resumes the hooks it paused.",
                   read: { hooks.allowsShellScripts }, write: hooks.setAllowsShellScripts),
-            entry("hooks.allowPrivateWindows", localized("Allow in Private Windows"), read: { hooks.allowsPrivateWindows }, write: hooks.setAllowsPrivateWindows),
-            entry("hooks.confirmWithTouchID", localized("Confirm with Touch ID"), read: { hooks.confirmsWithTouchID }, write: hooks.setConfirmsWithTouchID),
+            entry("hooks.allowPrivateWindows", localized("Allow Automations in Private Windows"), read: { hooks.allowsPrivateWindows }, write: hooks.setAllowsPrivateWindows),
+            entry("hooks.confirmWithTouchID", localized("Confirm Script Trust with Touch ID"), read: { hooks.confirmsWithTouchID }, write: hooks.setConfirmsWithTouchID),
         ]
     }
 
@@ -472,17 +472,17 @@ import Sync
 
     public func settingsActions() -> [AgentSettingsAction] {
         var actions = [
-            AgentSettingsAction(id: "relaunch", title: localized("Relaunch"), pane: "General", isOffered: DefaultBrowser.canBecomeDefault && LanguageSetting().chosen != launchLanguage, endsSession: true),
-            AgentSettingsAction(id: "setDefaultBrowser", title: localized("Set as Default\u{2026}"), pane: "General", isOffered: DefaultBrowser.canBecomeDefault && !DefaultBrowser.isDefault),
+            AgentSettingsAction(id: "relaunch", title: localized("Relaunch"), pane: "General ▸ Browser and Language", isOffered: DefaultBrowser.canBecomeDefault && LanguageSetting().chosen != launchLanguage, endsSession: true),
+            AgentSettingsAction(id: "setDefaultBrowser", title: localized("Set as Default\u{2026}"), pane: "General ▸ Browser and Language", isOffered: DefaultBrowser.canBecomeDefault && !DefaultBrowser.isDefault),
         ]
         if let updates {
             actions.append(AgentSettingsAction(id: "checkForUpdates", title: localized("Check for Updates"), pane: "About Arch", isOffered: updates.canCheckNow))
         }
-        actions.append(AgentSettingsAction(id: "resumeAIFeature", title: localized("Resume"), pane: "AI ▸ Features", isOffered: !ai.hooks.pausedFeatures.isEmpty))
+        actions.append(AgentSettingsAction(id: "resumeAIFeature", title: localized("Resume"), pane: "AI", isOffered: !ai.hooks.pausedFeatures.isEmpty))
         if let sync {
             let state = SyncSectionState(availability: sync.availability, checked: sync.hasCheckedAvailability, checking: sync.isCheckingAvailability, enabled: sync.isEnabled,
                                          deleting: sync.isDeletingCloudData, offReason: sync.offReason)
-            actions.append(AgentSettingsAction(id: "deleteICloudData", title: localized("Delete iCloud Data\u{2026}"), pane: "Sync", isOffered: state.canDelete))
+            actions.append(AgentSettingsAction(id: "deleteICloudData", title: localized("Delete iCloud Data\u{2026}"), pane: "Sync ▸ iCloud Data", isOffered: state.canDelete))
         }
         return actions
     }

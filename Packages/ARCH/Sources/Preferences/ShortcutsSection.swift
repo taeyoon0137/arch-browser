@@ -1,4 +1,4 @@
-// Settings ▸ Shortcuts: a search field, the global shortcut, and every menu bar command, plugin commands among them, each with a button that records a new shortcut and one that restores the default.
+// Settings ▸ Keyboard Shortcuts: a search field with a filter for changed commands, the global shortcut, and every menu bar command, plugin commands among them, each with a button that records a new shortcut and one that restores the default.
 import AppKit
 import Browsing
 import Controls
@@ -15,20 +15,25 @@ struct ShortcutsSection: View {
     @State private var conflict: Conflict?
     /// Text that narrows the list to commands whose title or menu contains it.
     @State private var query = ""
+    /// Whether the list shows only commands whose shortcut the user changed.
+    @State private var showsChangedOnly = false
 
     var body: some View {
-        Form {
-            Section {
-                TextField(localized("Search"), text: $query, prompt: Text("Search commands", bundle: .module))
-            } header: {
-                SettingsIntro(symbol: "keyboard", title: localized("Shortcuts"), message: localized("Change the keys for any command."))
-            } footer: {
-                formFootnote(localized("Click a shortcut, then press new keys, or Delete to remove it."))
+        SettingsPage(title: localized("Keyboard Shortcuts")) {
+            SettingsGroup(localized("Find a Command"), footer: localized("Click a shortcut, then press new keys. Press Delete to remove it or Escape to cancel.")) {
+                TextField(localized("Search Commands"), text: $query, prompt: Text("Search commands", bundle: .module))
+                    .settingsAnchor("shortcuts.search")
+                Picker(localized("Show"), selection: $showsChangedOnly) {
+                    Text(localized("All Commands")).tag(false)
+                    Text(localized("Changed Commands")).tag(true)
+                }
+                .settingsAnchor("shortcuts.show")
             }
             // A failed global shortcut stays in view whatever the search shows.
-            if matches(ShortcutSettings.globalCommand) || shortcuts.globalShortcutError != nil {
-                Section {
+            if shows(ShortcutSettings.globalCommand) || shortcuts.globalShortcutError != nil {
+                SettingsGroup(localized("From Any App")) {
                     row(ShortcutSettings.globalCommand, subtitle: localized("Brings Arch forward from any app and opens the new tab palette."))
+                        .settingsAnchor("shortcuts.global")
                     if let error = shortcuts.globalShortcutError {
                         Text(error)
                             .font(.callout)
@@ -37,25 +42,30 @@ struct ShortcutsSection: View {
                 }
             }
             ForEach(menuGroups) { group in
-                Section(group.title) {
-                    ForEach(group.commands) { row($0) }
+                SettingsGroup(group.title) {
+                    ForEach(group.commands) { command in
+                        row(command).settingsAnchor("shortcuts.command.\(command.id)")
+                    }
                 }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: sectionWidth, height: 520)
         .onDisappear(perform: stopRecording)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
             if let window = recordingWindow, notification.object as? NSWindow === window { stopRecording() }
         }
         .windowCard(item: $conflict, card: { conflict in
-            .confirm(title: localized("\(conflict.shortcut.displayName) is already used by \(conflict.owner.title)."),
+            .confirm(title: localized("\(conflict.shortcut.displayName) Is Already Used by \(conflict.owner.title)."),
                      message: localized("Replacing it leaves \(conflict.owner.title) without a shortcut."), action: localized("Replace"), symbol: "keyboard")
         }) { conflict, answer in
             guard answer?.isAction == true else { return }
             shortcuts.setShortcut(nil, for: conflict.owner)
             shortcuts.setShortcut(conflict.shortcut, for: conflict.command)
         }
+    }
+
+    /// Whether the command passes the search and the Show filter.
+    private func shows(_ command: ShortcutCommand) -> Bool {
+        matches(command) && (!showsChangedOnly || shortcuts.isChanged(command))
     }
 
     /// Whether the search text, if any, is in the command's title or its menu's.
@@ -79,11 +89,14 @@ struct ShortcutsSection: View {
                     }
                     .buttonStyle(.arch(.icon(), size: .small))
                     .help(localized("Restore Default"))
+                    .accessibilityLabel(localized("Restore Default Shortcut for \(command.title)"))
                 }
                 Button { startRecording(command) } label: {
                     Text(label(for: command))
                         .frame(minWidth: 84)
                 }
+                .accessibilityLabel(localized("Shortcut for \(command.title)"))
+                .accessibilityValue(label(for: command))
             }
         } label: {
             Text(command.title)
@@ -101,15 +114,19 @@ struct ShortcutsSection: View {
         return shortcuts.shortcut(for: command)?.displayName ?? localized("None")
     }
 
-    /// The menu commands that match the search, under their top-level menus, in menu bar order.
+    /// The menu commands that pass the search and the filter, under their top-level menus in menu bar order, with the application menu's group last.
     private var menuGroups: [MenuGroup] {
         var groups: [MenuGroup] = []
-        for command in shortcuts.commands where matches(command) {
+        for command in shortcuts.commands where shows(command) {
             if groups.last?.title == command.menu {
                 groups[groups.count - 1].commands.append(command)
             } else {
                 groups.append(MenuGroup(title: command.menu, commands: [command]))
             }
+        }
+        // The menu bar starts with the application menu.
+        if let appMenu = shortcuts.commands.first?.menu, let index = groups.firstIndex(where: { $0.title == appMenu }) {
+            groups.append(groups.remove(at: index))
         }
         return groups
     }

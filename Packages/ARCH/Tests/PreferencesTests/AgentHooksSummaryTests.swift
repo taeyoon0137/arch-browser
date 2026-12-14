@@ -1,4 +1,4 @@
-// Tests the text in Settings ▸ AI ▸ Hooks for a hook's situation, sites, and pause.
+// Tests the text in Settings ▸ Automation for a hook's situation, sites, and pause.
 // Tests place names under Persona rule 7 with one Persona and with two.
 // Tests restoring a script hook draft's trigger and filter.
 // Tests tab kinds with the last one kept on, and agent tabs.
@@ -138,9 +138,9 @@ import Testing
         draft.enablesAgent = false
         let saved = try draft.makeHook().hook
         #expect(saved.grant.permissions == [.tabsRename] && saved.grant.agent == nil && saved.agent == nil)
-        #expect(ScriptHookDraft.label(of: .spaceDeleted) == "Its Persona is deleted" && !ScriptHookDraft.offeredCloseReasons.contains(.hook))
+        #expect(ScriptHookDraft.label(of: .spaceDeleted) == "Its Persona Is Deleted" && !ScriptHookDraft.offeredCloseReasons.contains(.hook))
         // When offers tab closes by plugins because plugins can close tabs.
-        #expect(ScriptHookDraft.offeredCloseReasons.contains(.plugin) && ScriptHookDraft.label(of: .plugin) == "A plugin closes it")
+        #expect(ScriptHookDraft.offeredCloseReasons.contains(.plugin) && ScriptHookDraft.label(of: .plugin) == "A Plugin Closes It")
     }
 
     @Test func aRowNamesTheSituationThePlacesAndTheSites() {

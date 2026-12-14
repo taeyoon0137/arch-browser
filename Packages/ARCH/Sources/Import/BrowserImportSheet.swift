@@ -432,7 +432,7 @@ private struct ProfileRow: View {
             case .sitePermissions: note = localized("Answers this Persona already gave stay.")
             case .zoomLevels: note = localized("Applies to every Persona. Sites already zoomed in Arch keep their zoom.")
             case .extensions:
-                let review = (try? count?.get()) == 0 ? nil : localized("Each extension opens its review in Settings \u{25B8} Plugins.")
+                let review = (try? count?.get()) == 0 ? nil : localized("Each extension opens its review in Settings \u{25B8} Extensions.")
                 let leftOut = profile.otherExtensionCount > 0
                     ? ImportSummary.count(profile.otherExtensionCount, { localized("\($0) extension not from the Web Store is left out.") }, { localized("\($0) extensions not from the Web Store are left out.") })
                     : nil

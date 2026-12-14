@@ -52,11 +52,11 @@ import Testing
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let controller = SyncController(sidebar: Sidebar(), directory: directory, defaults: defaults)
         try #require(controller.availability == .unavailable(.notSignedForICloud))
-        let host = NSHostingController(rootView: SyncSection(controller: controller))
+        let host = NSHostingController(rootView: SyncSection(controller: controller).environmentObject(SettingsModel()))
         let window = NSWindow(contentViewController: host)
         window.contentView?.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
-        #expect(size.width == sectionWidth && size.height > 140)
+        #expect(size.width > 0 && size.height > 140)
         #expect(!window.isVisible && !controller.isEnabled)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
     }

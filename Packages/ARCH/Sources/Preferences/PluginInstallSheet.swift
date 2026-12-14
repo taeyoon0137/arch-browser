@@ -1,13 +1,7 @@
-// This sheet reviews a plugin package the user chose, a web extension, or a plugin written by AI.
-// It shows the package's name, version, origin, supported engines, refused engines, permissions, sites, and files.
-// For an AI-written plugin, it also shows each file's source after the requests. A package blocked by the native app gate shows its reason on Chromium's line.
-// The user may exclude sites before installing. Access to every website or native apps asks for Touch ID or the login password only while Ask for Touch ID When Granting Broad Access is on in Settings ▸ Plugins, which is off by default.
-// The subtitle identifies a file, the Web Store, or AI as the source. With multiple Personas, it names the installation Persona (`docs/windows-personas.md`, Persona rule 7).
-// A Web Store package starts in the store sheet; this review replaces that first step.
-// Updates from a different source warn that the package takes over plugin data, since only a `.crx` signature proves an identifier.
-// An unsigned update of a signed package adds another warning. A web extension may join an installed plugin as its other engine version.
-// That join warns when the new version comes from another source under the same identifier and takes over extension data on that engine.
-// After a new web extension installs, the final step may offer to install its other engine version.
+// This sheet reviews a plugin package the user chose, a web extension, or a plugin written by AI, in the order Settings ▸ Extensions gives it: the package's icon, name, version, origin, and summary with the Persona it installs in; where it runs and every warning; the requests an AI-written plugin came from; how it installs; It Can, Website Access, and May Request Later (`ExtensionPermissions.swift`); Also Install In; and, folded, the permission identifiers as written and the package's files, with an AI-written plugin's sources open.
+// The user may leave out sites before installing. Access to every website or native apps asks for Touch ID or the login password only while Ask for Touch ID Before Broad Plugin Access is on in Settings ▸ Extensions, which is off by default; the in-app agent's mode decides its own steps.
+// A Web Store package starts in the store sheet; this review replaces that first step. Updates from a different source warn that the package takes over plugin data, since only a `.crx` signature proves an identifier, and an unsigned update of a signed package adds another warning.
+// A web extension may join an installed plugin as its package for another engine, which warns when it comes from another source under the same identifier. After a new web extension installs, the last step may offer the package for its other engine.
 // A review of a new plugin offers Also Install In: after Install, the checked Personas get the same files with the same grant, and the sheet shows the result.
 import ARCHEngine
 import Browsing
@@ -16,7 +10,7 @@ import LocalAuthentication
 import Plugins
 import SwiftUI
 
-/// Settings ▸ Plugins' Ask for Touch ID When Granting Broad Access, off by default: while it is on, a review that grants every website as listed or native apps asks for Touch ID or the login password before it installs.
+/// Settings ▸ Extensions' Ask for Touch ID Before Broad Plugin Access, off by default: while it is on, a review that grants every website as listed or native apps asks for Touch ID or the login password before it installs.
 enum PluginInstallTouchID {
     static let key = "plugins.asksForTouchIDWhenGrantingBroadAccess"
 
@@ -25,6 +19,19 @@ enum PluginInstallTouchID {
     /// The reason Touch ID states for the grant while the setting is on, or nil when the install asks nothing.
     static func reason(for grant: PluginGrant, pluginName: String) -> String? {
         isOn ? grant.confirmationReason(for: pluginName) : nil
+    }
+}
+
+/// The sizes of Settings ▸ Extensions' sheets: an ordinary editor's width, the width of a review that shows source code, and the natural height's bounds.
+@MainActor
+enum ExtensionSheet {
+    static let width: CGFloat = 640
+    static let wideWidth: CGFloat = 760
+    static let minHeight: CGFloat = 280
+
+    /// The Settings window's height less 48 points.
+    static var maxHeight: CGFloat {
+        max(minHeight, (PreferencesWindowController.shared.window?.frame.height ?? 720) - 48)
     }
 }
 
@@ -41,7 +48,7 @@ struct PluginInstallSheet: View {
     @ObservedObject var plugins: PluginManager
     /// The sentence that names the Persona the package installs in, with two or more Personas.
     private let personaSentence: String?
-    /// Stages packages from the Web Store, for the store sheet and From the Web Store….
+    /// Stages packages from the Web Store, for the store sheet and Install from Web Store Link….
     private let webStore: WebStoreInstaller?
     /// Takes the user back to the composer of a plugin that AI wrote, to ask for a change.
     private let askForChanges: (() -> Void)?
@@ -86,16 +93,13 @@ struct PluginInstallSheet: View {
         }
     }
 
-    /// How the review names the Persona from where the install started (Persona rule 7): "Installs in the Persona of “Work / Research” for all its spaces." from a tab or a window, with its space, "Installs in “Work” for all its spaces." from Settings ▸ Plugins, without one, and nil while the default Persona is the only one.
+    /// How the review names the Persona from where the install started (Persona rule 7): "Installs in the Persona of “Work / Research” for all its spaces." from a tab or a window, with its space, "Installs in “Work” for all its spaces." from Settings ▸ Extensions, without one, and nil while the default Persona is the only one.
     static func personaSentence(persona: Persona.ID, space: Space?, among personas: [Persona]) -> String? {
         guard let place = BrowserSession.displayedPlace(ofPersona: persona, space: space, among: personas) else { return nil }
         return space == nil ? localized("Installs in \u{201C}\(place)\u{201D} for all its spaces.") : localized("Installs in the Persona of \u{201C}\(place)\u{201D} for all its spaces.")
     }
 
-    /// The review's height, which keeps the sheet within Settings ▸ Plugins: its form scrolls between the header and the buttons.
-    static let reviewHeight: CGFloat = 520
-
-    /// Each step gives the sheet a height of its own, never an open one: the store sheet and the last step the height of what they show, and every review, also one that the store sheet staged, the same fixed height, so that its buttons stay at the bottom within the window.
+    /// Each step gives the sheet a height of its own: the store sheet and the last step the height of what they show, and a review a natural height between 280 points and the Settings window's height less 48, whose form scrolls between its header and its buttons.
     var body: some View {
         Group {
             switch step {
@@ -112,7 +116,7 @@ struct PluginInstallSheet: View {
                 }
                 // A review that takes the last step's place starts with its own sites and choice.
                 .id(review.id)
-                .frame(height: Self.reviewHeight)
+                .frame(minHeight: ExtensionSheet.minHeight, idealHeight: 640, maxHeight: ExtensionSheet.maxHeight)
             case let .installed(id, engine):
                 VersionLastStep(plugins: plugins, plugin: id, engine: engine, offersWebStore: webStore != nil, close: { dismiss() },
                                 review: { step = .review($0) }, storeSheet: { step = .webStore($0) })
@@ -126,8 +130,8 @@ struct PluginInstallSheet: View {
                 }
             }
         }
-        // A plugin that AI wrote shows its sources wider, as wide as the Settings window, so the sheet stays within it.
-        .frame(width: isWrittenByAI ? sectionWidth : 480)
+        // A plugin that AI wrote shows its sources wider.
+        .frame(width: isWrittenByAI ? ExtensionSheet.wideWidth : ExtensionSheet.width)
         .interactiveDismissDisabled()
     }
 
@@ -249,165 +253,62 @@ private struct PluginReviewView: View {
 
     var body: some View {
         let manifest = package.manifest
-        // The form runs edge to edge, so its sections line up with the header and the buttons, as in the AI and Site Search editors.
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                // As the onboarding window does: the plugin's icon, its name in large bold type, what it does in one plain sentence, and where it comes from in small type.
-                HStack(alignment: .center, spacing: 14) {
-                    PackageIcon(package: package)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title)
-                            .font(.system(size: 20, weight: .bold))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(metaLine)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if !manifest.summary.isEmpty {
-                    Text(manifest.summary)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // Where it runs is worth a line only when it does not run on every engine's tabs.
-                ForEach(engineNotes, id: \.self) { note in
-                    WarningLabel(text: note)
-                }
-                if let match, let engine = choiceEngine ?? package.joinableEngines.first {
-                    Text("This may be the package for \(engine.displayName) of \u{201C}\(name(of: match))\u{201D}, which runs on \(EngineKind.tabsList(match.engines)) tabs. Arch can show the two as one plugin.", bundle: .module)
-                        .foregroundStyle(.secondary)
-                }
-                if let target, let warning = otherSourceWarning(for: target) {
-                    WarningLabel(text: warning)
-                }
-                if let target, let warning = package.proofWarning(updating: target) {
-                    WarningLabel(text: warning)
-                }
-                if let target, refusal == nil {
-                    let lost = EngineKind.allCases.filter { engine in
-                        guard target.engines.contains(engine), case .refused? = package.engineChecks[engine] else { return false }
-                        return true
-                    }
-                    ForEach(lost, id: \.self) { engine in
-                        WarningLabel(text: localized("\(engine.displayName) tabs lose \u{201C}\(name(of: target))\u{201D}."))
-                    }
-                }
-                if let joined, let engine = choiceEngine, refusal == nil, let takeover = plugins.versionTakeover(for: package, joining: joined.id, for: engine) {
-                    WarningLabel(text: takeover)
-                }
-                if let joined, review.versionOf != nil, refusal == nil, differsInNameOrDeveloper(from: joined) {
-                    WarningLabel(text: localized("Its name or developer differs from \u{201C}\(name(of: joined))\u{201D}. Join only if both come from the same developer."))
-                }
-                if let refusal {
-                    Text(refusal)
-                        .foregroundStyle(.red)
-                }
-            }
-            .padding([.horizontal, .top], 20)
-            // The form scrolls between the header and the buttons, so its edges show where scrolled content ends, as in the AI editors.
+        let presentation = PermissionPresentation(kind: package.kind, manifest: manifest, declared: DeclaredManifests.of(packageAt: package.rootURL, kind: package.kind),
+                                                  previous: target.map { ($0.manifest, DeclaredManifests.of(packageAt: $0.packageURL, kind: $0.kind)) })
+        // A fixed header and footer around one scrolling form, as Settings' sheets have them.
+        VStack(alignment: .leading, spacing: 0) {
+            identity
+                .padding(20)
             Divider()
             Form {
+                notices
                 if let composition {
-                    Section(localized("Requests")) {
-                        ForEach(composition.requests.indices, id: \.self) { Text(composition.requests[$0]) }
+                    Section(localized("Your Requests")) {
+                        ForEach(composition.requests.indices, id: \.self) { Text(composition.requests[$0]).textSelection(.enabled) }
                     }
                 }
-                if let match {
-                    Section {
-                        Picker(localized("Install"), selection: $choice) {
-                            ForEach(package.joinableEngines, id: \.self) { engine in
-                                Text("Install as the package for \(engine.displayName)", bundle: .module).tag(Choice.version(engine))
-                            }
-                            Text(package.updates == match.id ? localized("Update \u{201C}\(name(of: match))\u{201D}") : localized("Install as a separate plugin")).tag(Choice.plugin)
-                        }
-                        .pickerStyle(.radioGroup)
-                        .labelsHidden()
-                        .accessibilityLabel(localized("Install"))
-                    }
-                }
-                if choice == .plugin, package.updateChoices.count > 1 {
-                    Section {
-                        Picker(localized("Update"), selection: $updateTarget) {
-                            ForEach(package.updateChoices, id: \.self) { id in
-                                Text(versionTitle(of: id)).tag(Optional(id))
-                            }
-                        }
-                    }
-                }
-                Section(localized("It Can")) {
-                    ForEach(abilities, id: \.text) { ability in
-                        Label {
-                            RequestRow(text: ability.text, isNew: ability.isNew)
-                        } icon: {
-                            Image(systemName: ability.symbol)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                targetControls
+                ItCanSection(lines: presentation.canDo)
+                websiteAccess(presentation)
+                MayRequestLaterSection(lines: presentation.mayRequestLater)
                 // A new plugin goes to other Personas, and a package for one engine to those whose copy of the plugin it can join; an update stays in this one.
                 if let reach, !reach.candidates.isEmpty {
                     AlsoInstallSection(others: reach, manifestIDs: joined == nil ? [manifest.id.rawValue] : [], joinsPlugin: joined != nil, selection: $alsoIn)
                 }
-                // Everything else stays folded: each site with its switch, the extension's API names, and the package's files. A plugin that AI wrote shows them open, since its code is what the user reviews.
+                // The declarations as written and the files stay folded, except for a plugin that AI wrote, whose code is what the user reviews.
                 Section {
-                    DisclosureGroup(localized("Details"), isExpanded: $showsDetails) {
-                Section(localized("Access")) {
-                    let permissions = PluginPermission.allCases.filter(manifest.permissions.contains)
-                    if permissions.isEmpty && manifest.sites.isEmpty && manifest.extensionPermissions.isEmpty {
-                        Text("None", bundle: .module)
-                    }
-                    ForEach(permissions, id: \.self) { permission in
-                        RequestRow(text: permission == .network ? localized("Send requests to \(manifest.network.map(\.description).joined(separator: ", "))") : permission.browserSummary,
-                                   isNew: target.map { !$0.manifest.permissions.contains(permission) || (permission == .network && $0.manifest.network != manifest.network) } ?? false)
-                    }
-                    if let summary = manifest.aiDataSummary {
-                        RequestRow(text: summary, isNew: target.map { !manifest.aiDataKinds.isSubset(of: $0.manifest.aiDataKinds) } ?? false)
-                    }
-                    if let summary = manifest.extensionPermissionsSummary {
-                        RequestRow(text: summary, isNew: target.map { !Set(manifest.extensionPermissions).isSubset(of: $0.manifest.extensionPermissions) } ?? false)
-                    }
-                    ForEach(manifest.sites, id: \.self) { site in
-                        Toggle(isOn: Binding(get: { sites.contains(site) }, set: { if $0 { sites.insert(site) } else { sites.remove(site) } })) {
-                            RequestRow(text: site.accessSummary, isNew: target.map { !$0.manifest.sites.contains(site) } ?? false)
-                            Text(site.description)
+                    DisclosureGroup(localized("Permission Identifiers and Package Files"), isExpanded: $showsDetails) {
+                        ForEach(presentation.identifiers, id: \.self) { line in
+                            Text(line)
+                                .font(.system(.callout, design: .monospaced))
+                                .textSelection(.enabled)
                         }
-                    }
-                    // Only a script plugin's sites follow Arch's site access; a web extension's engines keep its own.
-                    if package.kind == .script, !manifest.sites.isEmpty, let summary = SiteAccess.whenInvoked.summary {
-                        if manifest.siteAccess == .whenInvoked {
-                            Text(summary)
-                        } else if Self.offeredGrant(review: review, choice: choice, target: updateTarget, in: plugins).offersSiteAccessSwitch(for: manifest, kind: package.kind) {
-                            Toggle(summary, isOn: Binding(get: { siteAccess == .whenInvoked }, set: { siteAccess = $0 ? .whenInvoked : .listedSites }))
-                        }
-                    }
-                }
-                Section(localized("Files")) {
-                    ForEach(package.files, id: \.self) { path in
-                        if composition == nil {
-                            Text(path).font(.system(.body, design: .monospaced))
-                        } else {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(path).font(.system(.body, design: .monospaced).weight(.semibold))
-                                Text(package.text(of: path) ?? "")
-                                    .font(.system(.callout, design: .monospaced))
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(package.files, id: \.self) { path in
+                            if composition == nil {
+                                Text(path).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                            } else {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(path).font(.system(.body, design: .monospaced).weight(.semibold))
+                                    Text(package.text(of: path) ?? "")
+                                        .font(.system(.callout, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
                         }
                     }
                 }
+                if let failure {
+                    Section {
+                        Text(failure)
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             .formStyle(.grouped)
             Divider()
-            if let failure {
-                Text(failure)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 20)
-            }
             // Ask for Changes… goes back to the composer rather than ending the sheet, so it leads, as Don’t Ask Again does in the last step.
             HStack {
                 if let askForChanges {
@@ -428,16 +329,148 @@ private struct PluginReviewView: View {
                         Button(localized("Update")) { install(isEnabled: target.isEnabled) }
                             .keyboardShortcut(.defaultAction)
                     } else {
-                        // A new plugin installs turned on: the user installs it to use it, and Settings ▸ Plugins turns it off.
+                        // A new plugin installs turned on: the user installs it to use it, and Settings ▸ Extensions turns it off.
                         Button(localized("Install")) { install(isEnabled: true) }
                             .keyboardShortcut(.defaultAction)
                     }
                 }
             }
-            .padding([.horizontal, .bottom], 20)
+            .padding(20)
         }
         .onChange(of: choice) { offerGrant() }
         .onChange(of: updateTarget) { offerGrant() }
+    }
+
+    /// The package's icon, its name, its version and where it comes from, what it does, and the Persona it installs in while there are several.
+    private var identity: some View {
+        HStack(alignment: .top, spacing: 14) {
+            PackageIcon(package: package)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 20, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(localized("Version \(package.manifest.version) \u{00B7} \(origin.prefix(1).uppercased() + origin.dropFirst())"))
+                    .foregroundStyle(.secondary)
+                if !package.manifest.summary.isEmpty {
+                    Text(package.manifest.summary)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let personaSentence {
+                    Text(personaSentence)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    /// Where the package runs and why an engine refuses it, a likely match among the installed extensions, every warning about what the install replaces or takes over, and the refusal, if any.
+    @ViewBuilder private var notices: some View {
+        let lost: [EngineKind] = target.map { target in
+            EngineKind.allCases.filter { engine in
+                guard refusal == nil, target.engines.contains(engine), case .refused? = package.engineChecks[engine] else { return false }
+                return true
+            }
+        } ?? []
+        let matchNote: String? = match.flatMap { match in
+            (choiceEngine ?? package.joinableEngines.first).map { engine in
+                localized("This may be the package for \(engine.displayName) of \u{201C}\(name(of: match))\u{201D}, which runs on \(EngineKind.tabsList(match.engines)) tabs. Arch can show the two as one plugin.")
+            }
+        }
+        let takeover = joined.flatMap { joined in choiceEngine.flatMap { refusal == nil ? plugins.versionTakeover(for: package, joining: joined.id, for: $0) : nil } }
+        let differs = joined.map { review.versionOf != nil && refusal == nil && differsInNameOrDeveloper(from: $0) } ?? false
+        let warnings = engineNotes + [target.flatMap(otherSourceWarning(for:)), target.flatMap(package.proofWarning(updating:))].compactMap { $0 }
+            + lost.compactMap { engine in target.map { localized("\(engine.displayName) tabs lose \u{201C}\(name(of: $0))\u{201D}.") } }
+            + [takeover].compactMap { $0 }
+            + (differs ? [joined.map { localized("Its name or developer differs from \u{201C}\(name(of: $0))\u{201D}. Join only if both come from the same developer.") }].compactMap { $0 } : [])
+        if matchNote != nil || !warnings.isEmpty || refusal != nil {
+            Section {
+                if let matchNote {
+                    Text(matchNote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(warnings, id: \.self) { WarningLabel(text: $0) }
+                if let refusal {
+                    Label {
+                        Text(refusal).fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "xmark.octagon").foregroundStyle(.red)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Install As, while the package matches an installed extension, and Package to Update, while the update could go to either package of a pair.
+    @ViewBuilder private var targetControls: some View {
+        if let match {
+            Section {
+                Picker(localized("Install As"), selection: $choice) {
+                    ForEach(package.joinableEngines, id: \.self) { engine in
+                        Text("Install as the package for \(engine.displayName)", bundle: .module).tag(Choice.version(engine))
+                    }
+                    Text(package.updates == match.id ? localized("Update \u{201C}\(name(of: match))\u{201D}") : localized("Separate Extension")).tag(Choice.plugin)
+                }
+                .pickerStyle(.radioGroup)
+            }
+        }
+        if choice == .plugin, package.updateChoices.count > 1 {
+            Section {
+                Picker(localized("Package to Update"), selection: $updateTarget) {
+                    ForEach(package.updateChoices, id: \.self) { id in
+                        Text(versionTitle(of: id)).tag(Optional(id))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Website Access: a switch for each site the manifest asks for, as offered; for a script plugin, Only When I Use a Command; then the patterns no switch can hold and, for a web extension, where its page scripts run by themselves.
+    @ViewBuilder private func websiteAccess(_ presentation: PermissionPresentation) -> some View {
+        let manifest = package.manifest
+        let offersSwitch = Self.offeredGrant(review: review, choice: choice, target: updateTarget, in: plugins).offersSiteAccessSwitch(for: manifest, kind: package.kind)
+        if !manifest.sites.isEmpty || !presentation.unrepresentedSites.isEmpty || !presentation.automaticScripts.isEmpty {
+            Section {
+                ForEach(manifest.sites, id: \.self) { site in
+                    let line = PermissionCatalog.siteLine(site, kind: package.kind, isNew: target.map { !$0.manifest.sites.contains(site) } ?? false)
+                    Toggle(isOn: Binding(get: { sites.contains(site) }, set: { if $0 { sites.insert(site) } else { sites.remove(site) } })) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(line.text).fixedSize(horizontal: false, vertical: true)
+                                if line.isNew { NewBadge() }
+                            }
+                            ForEach(line.details, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+                            if !sites.contains(site) {
+                                Text("Not granted by this installation.", bundle: .module)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                // Only a script plugin's sites follow Arch's site access; a web extension's engines keep its own.
+                if package.kind == .script, !manifest.sites.isEmpty {
+                    if manifest.siteAccess == .whenInvoked {
+                        Text("Only in a tab where you use one of its commands, until the tab leaves the website.", bundle: .module)
+                    } else if offersSwitch {
+                        Toggle(isOn: Binding(get: { siteAccess == .whenInvoked }, set: { siteAccess = $0 ? .whenInvoked : .listedSites })) {
+                            Text("Only When I Use a Command", bundle: .module)
+                            Text("Access lasts in that tab until it leaves the website.", bundle: .module)
+                        }
+                    }
+                }
+                ForEach(presentation.unrepresentedSites) { PermissionLineRow(line: $0) }
+                ForEach(presentation.automaticScripts) { PermissionLineRow(line: $0) }
+            } header: {
+                Text("Website Access", bundle: .module)
+            } footer: {
+                if package.kind != .webExtension, !manifest.sites.isEmpty {
+                    formFootnote(PermissionCatalog.scriptPatternRule)
+                }
+            }
+        }
     }
 
     /// The engine of the chosen version, if the choice is one.
@@ -456,47 +489,11 @@ private struct PluginReviewView: View {
         return name
     }
 
-    /// The version and where the package comes from, as one short line under the name, with the Persona it installs in while there are several.
-    private var metaLine: String {
-        let line = localized("Version \(package.manifest.version) \u{00B7} \(origin.prefix(1).uppercased() + origin.dropFirst())")
-        guard let personaSentence else { return line }
-        return line + "\n" + personaSentence
-    }
-
     /// Where the package runs, only when some engine cannot run it: which engines run it and why the others cannot.
     private var engineNotes: [String] {
         let checks = package.engineChecks
         guard package.kind == .webExtension, !EngineKind.allCases.allSatisfy({ checks[$0] == .runs }) else { return [] }
         return plugins.engineNotes(of: package)
-    }
-
-    /// What the plugin can do, in a few plain lines: its sites in one sentence, then each permission it asks for, then AI. Extension API names and each site's switch stay in Details.
-    private var abilities: [Ability] {
-        let manifest = package.manifest
-        var lines: [Ability] = []
-        let granted = manifest.sites.filter(sites.contains)
-        if let brief = MatchPattern.briefAccessSummary(of: granted) {
-            lines.append(Ability(symbol: "globe", text: brief, isNew: target.map { installed in granted.contains { !installed.manifest.sites.contains($0) } } ?? false))
-        }
-        for permission in PluginPermission.allCases where manifest.permissions.contains(permission) {
-            let text = permission == .network ? localized("Send requests to \(manifest.network.map(\.description).joined(separator: ", "))") : permission.browserSummary
-            let isNew = target.map { !$0.manifest.permissions.contains(permission) || (permission == .network && $0.manifest.network != manifest.network) } ?? false
-            lines.append(Ability(symbol: permission.reviewSymbol, text: text, isNew: isNew))
-        }
-        if let summary = manifest.aiDataSummary {
-            lines.append(Ability(symbol: "sparkles", text: summary, isNew: target.map { !manifest.aiDataKinds.isSubset(of: $0.manifest.aiDataKinds) } ?? false))
-        }
-        if lines.isEmpty {
-            lines.append(Ability(symbol: "checkmark.circle", text: localized("Nothing beyond its own pages"), isNew: false))
-        }
-        return lines
-    }
-
-    /// One line of what the plugin can do.
-    private struct Ability {
-        let symbol: String
-        let text: String
-        let isNew: Bool
     }
 
     /// The name of the plugin, or of the pair it is a version of.
@@ -599,12 +596,12 @@ private struct PluginReviewView: View {
     }
 }
 
-/// The install sheet's last step for a new plugin that asks for another engine's version: the note, Install Package for <Engine>…, which reviews the chosen package in the sheet's place or, with From the Web Store…, puts the store sheet there, Don't Ask Again, which dismisses the note for the engine, and Done, which leaves the note in Settings and on the engine's tabs.
+/// The install sheet's last step for a new plugin that asks for another engine's version: the note, Install Package for <Engine>…, which reviews the chosen package in the sheet's place or, with Install from Web Store Link…, puts the store sheet there, Don't Ask Again, which dismisses the note for the engine, and Done, which leaves the note in Settings and on the engine's tabs.
 private struct VersionLastStep: View {
     @ObservedObject var plugins: PluginManager
     let plugin: PluginID
     let engine: EngineKind
-    /// Whether Install Package for <Engine>… offers From the Web Store….
+    /// Whether Install Package for <Engine>… offers Install from Web Store Link….
     let offersWebStore: Bool
     let close: () -> Void
     let review: (PluginReview) -> Void
@@ -615,8 +612,8 @@ private struct VersionLastStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let installed = plugins.plugins.first(where: { $0.id == plugin }) {
-                Text("\u{201C}\(installed.manifest.name)\u{201D} is installed.", bundle: .module)
-                    .font(.system(size: 17, weight: .bold))
+                Text("\u{201C}\(installed.manifest.name)\u{201D} Is Installed", bundle: .module)
+                    .font(.system(size: 17, weight: .semibold))
                 Text(versionNote(for: installed, engine: engine))
                     .foregroundStyle(.secondary)
             }
@@ -661,7 +658,7 @@ enum PackageSource {
     case webStore
 }
 
-/// Install Package for <Engine>…: a menu with From a File… and From the Web Store…, or a button for the file alone without the store.
+/// Install Package for <Engine>…: a menu with Install from File… and Install from Web Store Link…, or a button for the file alone without the store.
 struct InstallVersionMenu: View {
     let engine: EngineKind
     var offersWebStore = true
@@ -671,8 +668,8 @@ struct InstallVersionMenu: View {
         let title = localized("Install Package for \(engine.displayName)\u{2026}")
         if offersWebStore {
             Menu(title) {
-                Button(localized("From a File\u{2026}")) { choose(.file) }
-                Button(localized("From the Web Store\u{2026}")) { choose(.webStore) }
+                Button(localized("Install from File\u{2026}")) { choose(.file) }
+                Button(localized("Install from Web Store Link\u{2026}")) { choose(.webStore) }
             }
             .fixedSize()
         } else {
@@ -733,64 +730,47 @@ private struct WarningLabel: View {
     }
 }
 
-/// One thing the plugin asks for, marked when an update asks for it and the installed version did not.
-private struct RequestRow: View {
-    let text: String
-    let isNew: Bool
+/// A package's own icon beside its name, the largest that a web extension's `manifest.json` lists under `icons`, or a puzzle piece on a box tile, as the review and Settings ▸ Extensions show it.
+struct PackageIcon: View {
+    let root: URL?
+    var size: CGFloat = 48
+
+    init(package: PluginPackage) {
+        root = package.rootURL
+    }
+
+    init(root: URL?, size: CGFloat) {
+        self.root = root
+        self.size = size
+    }
 
     var body: some View {
-        // The badge's smaller text shares the first line's baseline, also when the text wraps.
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(text)
-            if isNew {
-                Text("New", bundle: .module)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.2)))
-            }
-        }
-    }
-}
-
-extension PluginPermission {
-    /// The symbol beside the permission in the review's It Can section.
-    fileprivate var reviewSymbol: String {
-        switch self {
-        case .tabs, .renameTabs, .manageTabs: "square.on.square"
-        case .clipboard: "doc.on.clipboard"
-        case .nativeMessaging: "app.connected.to.app.below.fill"
-        case .ai: "sparkles"
-        case .downloads, .renameDownloads: "arrow.down.circle"
-        case .notifications: "bell"
-        case .network: "network"
-        case .history: "clock"
-        case .agentBrowse: "cursorarrow.rays"
-        }
-    }
-}
-
-/// The package's own icon beside its name, the largest that a web extension's `manifest.json` lists under `icons`, or a puzzle piece on a box tile.
-private struct PackageIcon: View {
-    let package: PluginPackage
-
-    var body: some View {
-        if let image = Self.image(in: package.rootURL) {
+        if let image = root.flatMap(Self.image(in:)) {
             Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 48, height: 48)
+                .frame(width: size, height: size)
                 .accessibilityHidden(true)
         } else {
             Image(systemName: "puzzlepiece.extension")
-                .font(.system(size: 22, weight: .medium))
-                .frame(width: 48, height: 48)
-                .archBox(cornerRadius: 12)
+                .font(.system(size: size * 0.46, weight: .medium))
+                .frame(width: size, height: size)
+                .archBox(cornerRadius: size / 4)
                 .accessibilityHidden(true)
         }
     }
 
-    private static func image(in root: URL) -> NSImage? {
+    /// Icons read once per package folder, so a list redraw reads no files.
+    @MainActor private static var cache: [String: NSImage?] = [:]
+
+    @MainActor private static func image(in root: URL) -> NSImage? {
+        if let cached = cache[root.path] { return cached }
+        let image = readImage(in: root)
+        cache[root.path] = image
+        return image
+    }
+
+    private static func readImage(in root: URL) -> NSImage? {
         guard let data = try? Data(contentsOf: root.appendingPathComponent("manifest.json")),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let icons = object["icons"] as? [String: String],

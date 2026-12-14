@@ -1,9 +1,9 @@
-// New Script Hook… and Edit… in Settings ▸ AI ▸ Hooks edit a hook's name, situation, places, sites, engines, tabs, access, and script (`docs/hooks.md`).
+// The Agent/Script Automation Editor of Settings ▸ Automation (`docs/hooks.md`): Name, When, Agent, Model, Allowed Actions, Test, Where It Runs, Script, Script Permissions, and Records and Run Limits, in that order, each shown as the draft's guided, generated, shell, or review state allows.
 // Save checks the script before the registry stores it with its digest. Review opens a script changed outside Arch; saving allows it to run again.
-// Edits made in Arch save without Touch ID, except a shell script the user trusts while Confirm with Touch ID is on. When Allow Shell Scripts is on, Shell Script shows the file's text and resolved interpreter path.
+// Edits made in Arch save without Touch ID, except a shell script the user trusts while Confirm Script Trust with Touch ID is on. When Allow Shell Scripts is on, Shell Script shows the file's text and resolved interpreter path.
 // It also shows what the script receives and what its commands may access. Trust and Save copies the bytes the sheet showed.
 // Update from File, a changed interpreter, and Let Agent Runs Read Pages show Trust and Save again.
-// Name, When, the agent's instructions and model, and Test stay in view; Where folds to a summary, and Advanced folds the script permissions, a guided hook's record and limits, and Arch's own script.
+// Where It Runs, Script Permissions, Records and Run Limits, and Arch's generated script start folded; the rest stays in view.
 import AppKit
 import Agent
 import AI
@@ -105,14 +105,14 @@ struct ScriptHookDraft: Identifiable {
         stored = nil
         isReview = false
         self.places = places
-        name = localized("New Hook")
+        name = localized("New Automation")
         kind = .pageLoaded
         script = Self.template(for: .pageLoaded)
         renamesTabs = !guided
         self.guided = guided
         generated = guided
         enablesAgent = guided
-        if guided { name = localized("New Agent Hook") }
+        if guided { name = localized("New Agent Automation") }
     }
 
     /// `contents` is a shell script's file, whose bytes the trust sheet shows and copies as they are, and `matchesDigest` whether it is still the copy the user trusted.
@@ -219,15 +219,15 @@ struct ScriptHookDraft: Identifiable {
             if let problem = HookScriptRunner.localizedProblem(in: bytes) { throw invalid(problem) }
         }
         if let problem = sitePatterns().problem { throw invalid(problem) }
-        guard isEverywhere || !chosenPlaces.isEmpty else { throw invalid(localized("Choose where the hook runs.")) }
-        guard kind != .titleChanged || !titleSources.isEmpty else { throw invalid(localized("Choose which title changes start the hook.")) }
+        guard isEverywhere || !chosenPlaces.isEmpty else { throw invalid(localized("Choose where the automation runs.")) }
+        guard kind != .titleChanged || !titleSources.isEmpty else { throw invalid(localized("Choose which title changes start the automation.")) }
         guard tabKinds.isEmpty || !tabKinds.isDisjoint(with: Self.offeredTabKinds) else { throw invalid(localized("Choose its tab kinds.")) }
         var hook = stored ?? Hook(id: id, name: name, trigger: trigger, origin: origin)
         if isShell, let shell, let interpreter = shell.resolution?.interpreter {
             hook.script = .shell(source: shell.source, digest: hook.script.digest, interpreter: interpreter)
         }
         hook.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !hook.name.isEmpty else { throw invalid(localized("Name the hook.")) }
+        guard !hook.name.isEmpty else { throw invalid(localized("Name the automation.")) }
         if hook.trigger.kind != kind { hook.timing = HookTiming(for: trigger) }
         hook.trigger = trigger
         hook.filter = filter
@@ -267,7 +267,7 @@ struct ScriptHookDraft: Identifiable {
             hook.agent = nil
             return
         }
-        guard let agentModel else { throw HookRegistryError.invalidAgentOptions(localized("Choose the model for this hook.")) }
+        guard let agentModel else { throw HookRegistryError.invalidAgentOptions(localized("Choose the model for this automation.")) }
         var grant = hook.grant.agent ?? AgentRunGrant(tools: [], maximumRecord: .none)
         // The agent runs' daily count agrees with the hook's, so that the runner does not refuse runs the registry starts.
         grant.runsPerDay = hook.timing.runsPerDay
@@ -330,17 +330,17 @@ struct ScriptHookDraft: Identifiable {
     /// A close reason in words, as `TabCloseReason` describes the closes it stands for.
     static func label(of reason: BrowserTabCloseReason) -> String {
         switch reason {
-        case .user: return localized("You close it")
-        case .page: return localized("The page closes itself")
-        case .crash: return localized("Its page\u{2019}s process quits")
-        case .archive: return localized("Arch archives it")
-        case .download: return localized("It only opened a download")
-        case .webExtension: return localized("A web extension closes it")
-        case .plugin: return localized("A plugin closes it")
-        case .hook: return localized("A hook closes it")
-        case .agent: return localized("An agent closes it")
-        case .spaceDeleted: return localized("Its Persona is deleted")
-        case .sync: return localized("Sync removes it")
+        case .user: return localized("You Close It")
+        case .page: return localized("The Page Closes Itself")
+        case .crash: return localized("Its Page Process Quits")
+        case .archive: return localized("Arch Automatically Closes It")
+        case .download: return localized("It Only Opened a Download")
+        case .webExtension: return localized("A Web Extension Closes It")
+        case .plugin: return localized("A Plugin Closes It")
+        case .hook: return localized("An Automation Closes It")
+        case .agent: return localized("An Agent Closes It")
+        case .spaceDeleted: return localized("Its Persona Is Deleted")
+        case .sync: return localized("Sync Removes It")
         }
     }
 
@@ -396,7 +396,7 @@ struct ScriptHookDraft: Identifiable {
     }
 }
 
-/// The sheet that adds, edits, or reviews a script hook in Settings ▸ AI ▸ Hooks.
+/// The Agent/Script Automation Editor of Settings ▸ Automation: a fixed title, its groups in a scrolling form, and Cancel with Add, Save, Trust and Add, or Trust and Save at its foot.
 struct ScriptHookSheet: View {
     @ObservedObject var registry: HookRegistry
     @ObservedObject private var aiSettings = AIService.shared.settings
@@ -409,19 +409,29 @@ struct ScriptHookSheet: View {
     @State private var testResult: String?
     @State private var problem: String?
     @State private var resolving: Task<Void, Never>?
-    /// Asks for Touch ID or the login password while Confirm with Touch ID is on, then saves; a sheet that closes meanwhile saves nothing.
+    /// Asks for Touch ID or the login password while Confirm Script Trust with Touch ID is on, then saves; a sheet that closes meanwhile saves nothing.
     @State private var trusting: Task<Void, Never>?
+    @State private var showsWhere = false
+    @State private var showsScriptPermissions = false
+    @State private var showsRecords = false
 
     var body: some View {
         VStack(spacing: 0) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .accessibilityAddTraits(.isHeader)
+            Divider()
             Form {
                 if draft.isReview {
                     Section {
-                        Text(draft.isShell ? localized("Its script or its interpreter changed. Read both below; trusting them again lets the hook run.")
-                                           : localized("Its script changed outside Arch. Read the script below; saving it lets the hook run it again.")).foregroundStyle(.secondary)
+                        Text(draft.isShell ? localized("Its script or its interpreter changed. Read both below; trusting them again lets the automation run.")
+                                           : localized("Its script changed outside Arch. Read the script below; saving it lets the automation run it again.")).foregroundStyle(.secondary)
                     }
                 }
-                Section {
+                Section(localized("Name")) {
                     TextField(localized("Name"), text: $draft.name)
                     if draft.guided { TabNamesWarning(settings: aiSettings, renames: draft.agentRenamesTabs, kind: draft.kind) }
                 }
@@ -430,41 +440,43 @@ struct ScriptHookSheet: View {
                 // Bytes that another program wrote run only once the user has read and saved them (hook decision 8).
                 if draft.guided && draft.enablesAgent && !draft.isReview { testSection }
                 whereSection
-                // A hand-written script, a shell script, and a script under review are the hook itself, so they stay in view; Arch's own script folds under Advanced.
-                if showsScriptInView {
-                    Section(localized("Script")) { scriptRows }
-                }
-                AdvancedSection {
-                    if !draft.guided || !draft.generated {
-                        AgentAdvancedHeading(localized("Script permissions"))
-                        Toggle(localized("Read Tab Titles and Addresses"), isOn: $draft.readsTabs)
-                        Toggle(localized("Rename Tabs"), isOn: $draft.renamesTabs)
+                Section(localized("Script")) { scriptRows }
+                if !draft.guided || !draft.generated {
+                    Section {
+                        DisclosureGroup(localized("Script Permissions"), isExpanded: $showsScriptPermissions) {
+                            Toggle(localized("Read Tab Titles and Addresses"), isOn: $draft.readsTabs)
+                            Toggle(localized("Rename Tabs"), isOn: $draft.renamesTabs)
+                        }
                     }
-                    if draft.enablesAgent && draft.guided { agentRunRows }
-                    if !showsScriptInView {
-                        AgentAdvancedHeading(localized("Script"))
-                        scriptRows
+                }
+                if draft.enablesAgent && draft.guided {
+                    Section {
+                        DisclosureGroup(localized("Records and Run Limits"), isExpanded: $showsRecords) { agentRunRows }
                     }
                 }
             }
             .formStyle(.grouped)
-            HStack {
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.red).lineLimit(3)
+                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                // While Touch ID is asked for, the answer decides; Cancel would leave a save behind.
-                Button(localized("Cancel"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(trusting != nil)
-                Button(saveTitle) { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(testing != nil || trusting != nil || draft.name.trimmingCharacters(in: .whitespaces).isEmpty || routeProblem != nil
-                              || (draft.isShell && draft.shell?.resolution == nil))
+                HStack {
+                    Spacer()
+                    // While Touch ID is asked for, the answer decides; Cancel would leave a save behind.
+                    Button(localized("Cancel"), role: .cancel) { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(trusting != nil)
+                    Button(saveTitle) { save() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(testing != nil || trusting != nil || draft.name.trimmingCharacters(in: .whitespaces).isEmpty || routeProblem != nil
+                                  || (draft.isShell && draft.shell?.resolution == nil))
+                }
             }
             .padding(16)
         }
-        .frame(width: 560, height: 640)
+        .frame(width: 760)
+        .frame(minHeight: 280, idealHeight: min(760, Self.maximumHeight), maxHeight: Self.maximumHeight)
         .onAppear { if draft.isShell, draft.shell?.resolution == nil { resolveInterpreter() } }
         .onDisappear {
             testing?.cancel()
@@ -481,6 +493,20 @@ struct ScriptHookSheet: View {
         }
     }
 
+    /// The screen's usable height less 48 points. The sheet itself is the key window once it shows, so its own height would shrink it at each update.
+    private static var maximumHeight: CGFloat {
+        let screen = NSApp.mainWindow?.screen ?? NSScreen.main
+        return max(280, (screen?.visibleFrame.height ?? 768) - 48)
+    }
+
+    /// New Agent Automation, New Script Automation, Edit “name”, or Review “name”, after the name as stored.
+    private var title: String {
+        if let stored = draft.stored {
+            return draft.isReview ? localized("Review \u{201C}\(stored.name)\u{201D}") : localized("Edit \u{201C}\(stored.name)\u{201D}")
+        }
+        return draft.guided ? localized("New Agent Automation") : localized("New Script Automation")
+    }
+
     @ViewBuilder private var agentSettings: some View {
         Section(localized("Agent")) {
             // A shell script starts its agent runs with `arch-cli agent run`, under the hook's grant and run tabs.
@@ -488,33 +514,34 @@ struct ScriptHookSheet: View {
                 Toggle(localized("Allow Agent Runs"), isOn: $draft.enablesAgent)
             }
             if draft.enablesAgent {
-                TextField(localized("Instructions"), text: $draft.agentPrompt, prompt: Text("Give the tab a short name in its own language.", bundle: .module), axis: .vertical)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(localized("Instructions"))
+                    TextField(localized("Instructions"), text: $draft.agentPrompt, prompt: Text("Give the tab a short name in its own language.", bundle: .module), axis: .vertical)
+                        .labelsHidden()
+                        .lineLimit(2...8)
+                }
                 if draft.isShell {
-                    // The trust sheet's Let Agent Runs Read Pages decides a shell hook's page reads.
-                    Text(draft.letsAgentReadPages ? localized("The model may read page text on the allowed tabs. Sites excluded from AI are skipped.")
-                                                  : localized("The model receives titles and reduced addresses on the allowed tabs.")).font(.caption)
+                    // Let Agent Runs Read Pages under Script decides a shell hook's page reads.
+                    Text(draft.letsAgentReadPages ? localized("The model may read pages on the tabs this automation can access.")
+                                                  : localized("The model receives titles and reduced addresses on the allowed tabs.")).font(.callout).foregroundStyle(.secondary)
                 } else {
                     Toggle(draft.kind == .tabClosed ? localized("Read Text of the Tabs Left") : localized("Read Page Text"), isOn: $draft.readsPageText)
                     Toggle(draft.kind == .tabClosed ? localized("Read Outlines of the Tabs Left") : localized("Read Page Outline"), isOn: $draft.readsPageOutline)
-                    if draft.readsPageOutline { Text("Outlines include headings, labels, and links, not the page\u{2019}s text. Form values are hidden.", bundle: .module).font(.caption) }
-                    if draft.readsPageText {
-                        Text("The model may read page text on the allowed tabs. Sites excluded from AI are skipped.", bundle: .module).font(.caption)
-                    } else if draft.readsPageOutline {
-                        Text("Sites excluded from AI are skipped.", bundle: .module).font(.caption)
-                    } else {
-                        Text("The model receives titles and reduced addresses on the allowed tabs.", bundle: .module).font(.caption)
-                    }
+                    if draft.readsPageOutline { Text(localized("Outlines include headings, labels, and links. Form values are hidden.")).font(.callout).foregroundStyle(.secondary) }
+                    Text(draft.readsPageText || draft.readsPageOutline ? localized("The model may read the selected kinds of page information on the tabs this automation can access.")
+                                                                       : localized("The model receives titles and reduced addresses on the allowed tabs.")).font(.callout).foregroundStyle(.secondary)
                 }
-                if draft.kind == .tabClosed { Text("The closed tab provides its last title and address. Actions apply to tabs left in its space.", bundle: .module).font(.caption) }
+                Text(localized("Sites Excluded from AI Features does not block agent runs.")).font(.callout).foregroundStyle(.secondary)
+                if draft.kind == .tabClosed { Text(localized("The closed tab provides its last title and address. Actions apply to tabs left in its Space.")).font(.callout).foregroundStyle(.secondary) }
             }
         }
         if draft.enablesAgent {
             Section(localized("Model")) {
                 Picker(localized("Use"), selection: $draft.agentModel) {
-                    Text("Choose a model", bundle: .module).tag(nil as AIRouteChoice?)
+                    Text(localized("Choose a Model")).tag(nil as AIRouteChoice?)
                     ForEach(agentRoutes, id: \.self) { route in Text(agentRouteName(route)).tag(Optional(route)) }
                 }
-                if let routeProblem { Text(routeProblem).font(.caption).foregroundStyle(.secondary) }
+                if let routeProblem { Text(routeProblem).font(.callout).foregroundStyle(.secondary) }
                 if let route = draft.agentModel {
                     let refs = models(on: route)
                     if case .tier(let tier) = route, refs.isEmpty {
@@ -525,41 +552,34 @@ struct ScriptHookSheet: View {
                     ForEach(refs, id: \.self) { model in
                         if let provider = aiSettings.providers.first(where: { $0.id == model.provider }) {
                             let destination = provider.hookDestination
-                            Text("\(aiSettings.title(of: model)) · \(destination)").font(.caption).textSelection(.enabled)
-                            if case .commandLine = provider.kind { Text("Each run starts the signed-in command-line tool and can take a few seconds.", bundle: .module).font(.caption) }
+                            Text("\(aiSettings.title(of: model)) · \(destination)").font(.callout).textSelection(.enabled)
+                            if case .commandLine = provider.kind { Text("Each run starts the signed-in command-line tool and can take a few seconds.", bundle: .module).font(.callout).foregroundStyle(.secondary) }
                         }
                     }
                 }
             }
-            Section(localized("Allowed actions")) {
+            Section(localized("Allowed Actions")) {
                 Toggle(draft.kind == .tabClosed ? localized("Rename the Tabs Left") : localized("Rename the Tab"), isOn: $draft.agentRenamesTabs)
             }
         }
     }
 
-    /// A guided hook's record and limits, as rows of the sheet's Advanced section.
+    /// A guided automation's record and limits, the rows of Records and Run Limits.
     @ViewBuilder private var agentRunRows: some View {
-        AgentAdvancedHeading(localized("Record"))
         Picker(localized("Keep"), selection: $draft.agentRecord) {
             Text("Nothing", bundle: .module).tag(AgentRunRecord.none)
             Text("Activity Only", bundle: .module).tag(AgentRunRecord.activity)
             Text("The Session", bundle: .module).tag(AgentRunRecord.session)
         }
-        Text(recordDetail).font(.caption)
-        AgentAdvancedHeading(localized("Limits"))
-        numberRow(localized("Time limit"), value: $draft.seconds, in: 1...Int.max, unit: localized("seconds"))
+        Text(recordDetail).font(.callout).foregroundStyle(.secondary)
+        numberRow(localized("Time Limit"), value: $draft.seconds, in: 1...Int.max, unit: localized("seconds"))
         numberRow(localized("Steps"), value: $draft.rounds, in: 1...Int.max, unit: nil)
         numberRow(localized("Actions"), value: $draft.toolCalls, in: 1...Int.max, unit: nil)
-        Toggle(localized("Limit Runs a Day"), isOn: Binding(get: { draft.dailyLimit != nil }, set: { draft.dailyLimit = $0 ? draft.dailyLimit ?? 200 : nil }))
+        Toggle(localized("Limit Runs per Day"), isOn: Binding(get: { draft.dailyLimit != nil }, set: { draft.dailyLimit = $0 ? draft.dailyLimit ?? 200 : nil }))
         if draft.dailyLimit != nil {
-            numberRow(localized("Runs per day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), in: 1...Int.max, unit: nil)
+            numberRow(localized("Runs per Day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), in: 1...Int.max, unit: nil)
         }
-        Stepper(localized("Wait before running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...Double.greatestFiniteMagnitude, step: 0.5)
-    }
-
-    /// Whether the script shows in its own section rather than under Advanced: a hand-written or shell script, which is the hook itself, and any script under review.
-    private var showsScriptInView: Bool {
-        !draft.guided || draft.isReview
+        Stepper(localized("Wait Before Running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...Double.greatestFiniteMagnitude, step: 0.5)
     }
 
     /// A number the user can type or step, since the ranges are too wide to step through; Save refuses a typed value below the range.
@@ -587,7 +607,7 @@ struct ScriptHookSheet: View {
         }
     }
 
-    /// The script's rows, in its own section or under Advanced as `showsScriptInView` decides.
+    /// The rows of the Script group.
     @ViewBuilder private var scriptRows: some View {
         // Shell scripts are offered for new hand-written hooks while Allow Shell Scripts is on.
         if draft.stored == nil, !draft.guided, registry.allowsShellScripts {
@@ -607,8 +627,8 @@ struct ScriptHookSheet: View {
     @ViewBuilder private var javaScript: some View {
         if draft.guided {
             if draft.generated {
-                Toggle(localized("Show Script"), isOn: $showsScript)
-                if showsScript {
+                // Arch's own script starts folded; a hand-written, shell, or reviewed script stays in view.
+                DisclosureGroup(localized("Generated Script"), isExpanded: $showsScript) {
                     Text(draft.scriptText).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     Button(localized("Edit Script")) { draft.editGeneratedScript() }
                 }
@@ -625,7 +645,7 @@ struct ScriptHookSheet: View {
     @ViewBuilder private var shellScript: some View {
         if let shell = draft.shell {
             LabeledContent(localized("File")) {
-                Text(shell.source).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+                Text(shell.source).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
         HStack {
@@ -636,14 +656,14 @@ struct ScriptHookSheet: View {
         }
         if let shell = draft.shell {
             if let problem = shell.problem {
-                Text(problem).font(.callout).foregroundStyle(.red)
+                Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if let resolution = shell.resolution {
                 LabeledContent(localized("Interpreter")) {
                     Text(resolution.interpreter.path).font(.caption.monospaced()).textSelection(.enabled)
                 }
                 if resolution.named != resolution.interpreter.path { Text("Found as \(resolution.named).", bundle: .module).font(.caption) }
                 ForEach(resolution.writableFolders, id: \.self) { folder in
-                    Text("You can change the files in \(folder), which holds this interpreter. If it changes, Arch pauses the hook until you trust it again.", bundle: .module).font(.caption)
+                    Text("You can change the files in \(folder), which holds this interpreter. If it changes, Arch pauses the automation until you trust it again.", bundle: .module).font(.caption)
                 }
             } else {
                 ProgressView().controlSize(.small)
@@ -687,7 +707,7 @@ struct ScriptHookSheet: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
-        panel.message = localized("Choose the shell script this hook runs. Arch shows it before it trusts it.")
+        panel.message = localized("Choose the shell script this automation runs. Arch shows it before it trusts it.")
         panel.prompt = localized("Review")
         if let source = draft.shell?.source { panel.directoryURL = URL(fileURLWithPath: source).deletingLastPathComponent() }
         let finish = { (response: NSApplication.ModalResponse) in
@@ -767,59 +787,59 @@ struct ScriptHookSheet: View {
                 } catch { testResult = error.localizedDescription }
             }
             .disabled(testing == nil && routeProblem != nil)
-            Text("Testing sends a request to the selected provider.", bundle: .module).font(.caption)
-            if let testResult { Text(testResult).textSelection(.enabled) }
+            Text("Testing sends a request to the selected provider.", bundle: .module).font(.callout).foregroundStyle(.secondary)
+            if let testResult { Text(testResult).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
     private var whenSection: some View {
         Section(localized("When")) {
             Picker(localized("Situation"), selection: $draft.kind) {
-                Text("A new tab opens", bundle: .module).tag(BrowserEventKind.tabOpened)
-                Text("A tab loads a page", bundle: .module).tag(BrowserEventKind.pageLoaded)
-                Text("A tab's address changes", bundle: .module).tag(BrowserEventKind.addressChanged)
-                Text("A tab's title changes", bundle: .module).tag(BrowserEventKind.titleChanged)
-                Text("You select a tab", bundle: .module).tag(BrowserEventKind.tabSelected)
-                Text("A tab closes", bundle: .module).tag(BrowserEventKind.tabClosed)
-                Text("A download finishes", bundle: .module).tag(BrowserEventKind.downloadFinished)
-                Text("You switch spaces", bundle: .module).tag(BrowserEventKind.spaceSwitched)
+                Text(localized("A New Tab Opens")).tag(BrowserEventKind.tabOpened)
+                Text(localized("A Tab Loads a Page")).tag(BrowserEventKind.pageLoaded)
+                Text(localized("A Tab\u{2019}s Address Changes")).tag(BrowserEventKind.addressChanged)
+                Text(localized("A Tab\u{2019}s Title Changes")).tag(BrowserEventKind.titleChanged)
+                Text(localized("You Select a Tab")).tag(BrowserEventKind.tabSelected)
+                Text(localized("A Tab Closes")).tag(BrowserEventKind.tabClosed)
+                Text(localized("A Download Finishes")).tag(BrowserEventKind.downloadFinished)
+                Text(localized("You Switch Spaces")).tag(BrowserEventKind.spaceSwitched)
             }
             switch draft.kind {
             case .pageLoaded:
                 Picker(localized("Loads"), selection: $draft.loads) {
-                    Text("Only a new tab's first page", bundle: .module).tag(HookPageLoads.firstAfterOpen)
-                    Text("Each new address", bundle: .module).tag(HookPageLoads.newAddress)
-                    Text("Every load", bundle: .module).tag(HookPageLoads.every)
+                    Text(localized("Only a New Tab\u{2019}s First Page")).tag(HookPageLoads.firstAfterOpen)
+                    Text(localized("Each New Address")).tag(HookPageLoads.newAddress)
+                    Text(localized("Every Load")).tag(HookPageLoads.every)
                 }
             case .addressChanged:
                 Picker(localized("Changes"), selection: $draft.addressChanges) {
-                    Text("Only a new site", bundle: .module).tag(HookAddressChanges.newHost)
-                    Text("Any change", bundle: .module).tag(HookAddressChanges.any)
+                    Text(localized("Only a New Site")).tag(HookAddressChanges.newHost)
+                    Text(localized("Any Change")).tag(HookAddressChanges.any)
                 }
             case .titleChanged:
-                setToggle(localized("The page's title"), .page, in: $draft.titleSources)
-                setToggle(localized("Your names"), .user, in: $draft.titleSources)
-                setToggle(localized("Names from hooks and agents"), .suggested, in: $draft.titleSources)
+                setToggle(localized("The Page\u{2019}s Title"), .page, in: $draft.titleSources)
+                setToggle(localized("Your Names"), .user, in: $draft.titleSources)
+                setToggle(localized("Names from Automations and Agents"), .suggested, in: $draft.titleSources)
             case .tabClosed:
                 if draft.guided {
                     ForEach(ScriptHookDraft.offeredCloseReasons, id: \.self) { reason in setToggle(ScriptHookDraft.label(of: reason), reason, in: $draft.closeReasons) }
-                    Text("Leave all reasons off to include every close.", bundle: .module).font(.caption)
-                } else { Toggle(localized("Only when you close the tab"), isOn: Binding(get: { draft.closeReasons == [.user] }, set: { draft.closeReasons = $0 ? [.user] : [] })) }
+                    Text("Leave all reasons off to include every close.", bundle: .module).font(.callout).foregroundStyle(.secondary)
+                } else { Toggle(localized("Only When You Close the Tab"), isOn: Binding(get: { draft.closeReasons == [.user] }, set: { draft.closeReasons = $0 ? [.user] : [] })) }
             case .spaceSwitched:
-                Toggle(localized("Only when the Persona changes"), isOn: $draft.personaChangesOnly)
+                Toggle(localized("Only When the Persona Changes"), isOn: $draft.personaChangesOnly)
             default:
                 EmptyView()
             }
         }
     }
 
-    /// Where, folded to a summary of its places and sites until the user opens it.
+    /// Where It Runs, folded to a summary of its places and sites until the user opens it.
     private var whereSection: some View {
         Section {
-            DisclosureGroup {
+            DisclosureGroup(isExpanded: $showsWhere) {
                 whereRows
             } label: {
-                LabeledContent(localized("Where")) {
+                LabeledContent(localized("Where It Runs")) {
                     Text(verbatim: "\(HookSummary.scope(of: draft.filter.scope, places: draft.places)) \u{00B7} \(HookSummary.sites(of: draft.filter))")
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -857,11 +877,11 @@ struct ScriptHookSheet: View {
                 Text(EngineKind.webKit.displayName).tag(ScriptHookDraft.EngineChoice.webKit)
                 Text(EngineKind.chromium.displayName).tag(ScriptHookDraft.EngineChoice.chromium)
             }
-            tabKindToggle(localized("Open tabs"), .open)
-            tabKindToggle(localized("Favorite tabs"), .pinned)
-            tabKindToggle(localized("Pinned tabs"), .favorite)
-            tabKindToggle(localized("Small windows' tabs"), .smallWindow)
-            tabKindToggle(localized("Agent tabs"), .agent)
+            tabKindToggle(localized("Open Tabs"), .open)
+            tabKindToggle(localized("Favorite Tabs"), .pinned)
+            tabKindToggle(localized("Pinned Tabs"), .favorite)
+            tabKindToggle(localized("Small-Window Tabs"), .smallWindow)
+            tabKindToggle(localized("Agent Tabs"), .agent)
         }
     }
 
@@ -898,7 +918,7 @@ struct ScriptHookSheet: View {
 
     private var routeProblem: String? {
         guard draft.enablesAgent else { return nil }
-        guard let route = draft.agentModel else { return localized("Choose the model for this hook.") }
+        guard let route = draft.agentModel else { return localized("Choose the model for this automation.") }
         let refs = models(on: route)
         guard !refs.isEmpty, refs.allSatisfy(connectedModels.contains) else { return localized("Choose a connected model that supports agent runs.") }
         let cli = refs.compactMap { ref in aiSettings.providers.first { $0.id == ref.provider } }.filter { provider in
@@ -926,7 +946,7 @@ struct ScriptHookSheet: View {
             guard draft.needsTrust, registry.confirmsWithTouchID else { return try commit(hook, data, trusted: draft.needsTrust) }
             trusting = Task { @MainActor in
                 defer { trusting = nil }
-                let trusted = await registry.authenticator.authenticate(reason: localized("trust the shell script of the hook \u{201C}\(hook.name)\u{201D}"))
+                let trusted = await registry.authenticator.authenticate(reason: localized("trust the shell script of the automation \u{201C}\(hook.name)\u{201D}"))
                 guard !Task.isCancelled else { return }
                 guard trusted else {
                     problem = localized("Arch did not trust the script.")

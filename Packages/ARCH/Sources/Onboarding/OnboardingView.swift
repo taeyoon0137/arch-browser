@@ -40,7 +40,7 @@ struct OnboardingView: View {
             // Text, icons, and fills follow the appearance the theme picks for the sidebar, so they keep their contrast over a strong tint.
             .modifier(SidebarAppearance())
             .background(SpaceBackgroundView().ignoresSafeArea())
-            .modifier(SpaceThemeModifier(tint: model.session.lastMainWindow?.currentSpace.tint ?? .automatic))
+            .modifier(LastWindowSpaceTheme(session: model.session))
             .ignoresSafeArea()
     }
 
@@ -266,7 +266,7 @@ struct OnboardingView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let failed = model.failedCopies[manager.storeID] {
-                Text(localized("Couldn\u{2019}t install in \(AppLocale.list(failed)). Install it from Settings \u{25B8} Plugins."))
+                Text(localized("Couldn\u{2019}t install in \(AppLocale.list(failed)). Install it from Settings \u{25B8} Extensions."))
                     .font(.system(size: OnboardingMetrics.supportingSize))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)

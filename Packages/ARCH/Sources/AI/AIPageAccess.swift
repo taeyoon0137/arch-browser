@@ -335,7 +335,7 @@ enum AIPartText {
             .replacingOccurrences(of: "\n", with: " ")
     }
 
-    /// The request as plain text: the instructions, then each message labeled `User:` or `Assistant:` with its parts as blocks. Settings ▸ AI ▸ Activity shows it as what was sent.
+    /// The request as plain text: the instructions, then each message labeled `User:` or `Assistant:` with its parts as blocks. Settings ▸ AI ▸ Usage and Limits… shows it as what was sent.
     static func transcript(of request: AIProviderRequest) -> String {
         var sections: [String] = []
         if let instructions = request.instructions, !instructions.isEmpty { sections.append(instructions) }

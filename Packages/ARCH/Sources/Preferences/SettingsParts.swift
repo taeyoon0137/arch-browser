@@ -1,47 +1,192 @@
-// Parts that every Settings pane shares, after the onboarding window's way of speaking: a short intro with a bold title and one plain sentence above the pane's main rows, and an Advanced section that keeps rare options folded at the pane's foot.
+// Parts that every Settings page shares (`docs/plan.md`, Settings window): the page's one title with an optional sentence, a grouped form that fills the page card, a disclosure named for what it holds that a search result unfolds, a row that opens a detail screen, and the anchor a search result scrolls to and outlines.
 import Controls
 import SwiftUI
 
-/// A pane's intro, as the first section's header of its grouped form: the pane's symbol, its title in bold, and one sentence on what the pane is for.
-struct SettingsIntro: View {
-    let symbol: String
+/// A page or detail screen in the window's page card: Back to the screen before it on a detail screen, the title once with an optional action at its trailing edge, an optional sentence, then its groups in a grouped form. The form fills the card, so its scroll bar runs along the card's edge. The form scrolls to the row a search result points at.
+struct SettingsPage<Content: View, Accessory: View>: View {
     let title: String
-    let message: String
+    var message: String?
+    @ViewBuilder let accessory: () -> Accessory
+    @ViewBuilder let content: () -> Content
+    @EnvironmentObject private var model: SettingsModel
+
+    init(title: String, message: String? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.message = message
+        self.accessory = accessory
+        self.content = content
+    }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 40, height: 40)
-                .archBox(cornerRadius: 10)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+        ScrollViewReader { proxy in
+            Form {
+                // The page's header stands above the groups on the card, not inside a group's box.
+                Section {} header: { header }
+                content()
+            }
+            .formStyle(.grouped)
+            // The card's own fill shows behind the groups.
+            .scrollContentBackground(.hidden)
+            // The form keeps its own margins: an inset added around its content leaves part of each button and disclosure row unclickable.
+            .onAppear { scroll(proxy, to: model.revealed) }
+            .onChange(of: model.revealed) { _, anchor in scroll(proxy, to: anchor) }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !model.path.isEmpty {
+                SettingsBackButton()
+                    .padding(.bottom, 8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(title)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(.primary)
                     .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                accessory()
+            }
+            if let message {
                 Text(message)
-                    .font(.callout)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .textCase(nil)
-        .padding(.bottom, 6)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, to anchor: String?) {
+        guard let anchor else { return }
+        // The disclosures a result unfolds lay out on this pass, so the scroll waits for the next, and tries once more for rows that appear later, as another Persona's.
+        DispatchQueue.main.async { withAnimation { proxy.scrollTo(anchor, anchor: .center) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo(anchor, anchor: .center) } }
     }
 }
 
-/// The pane's last section, folded until the user opens it: options most people never change, timeouts, diagnostics, and file locations.
-struct AdvancedSection<Content: View>: View {
+extension SettingsPage where Accessory == EmptyView {
+    init(title: String, message: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, message: message, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// Back to the screen before a detail screen, named for it, above the detail screen's title.
+struct SettingsBackButton: View {
+    @EnvironmentObject private var model: SettingsModel
+
+    var body: some View {
+        let parent = model.path.count > 1 ? model.path[model.path.count - 2].title : model.section.title
+        Button {
+            model.back()
+        } label: {
+            Label(localized("Back to \(parent)"), systemImage: "chevron.left")
+        }
+        .buttonStyle(.arch(.link))
+    }
+}
+
+/// A group of rows under a heading, with an optional footer sentence; the page's other groups follow it.
+struct SettingsGroup<Content: View>: View {
+    let title: String?
+    var footer: String?
     @ViewBuilder let content: () -> Content
-    @State private var isExpanded = false
+
+    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content
+    }
 
     var body: some View {
         Section {
-            DisclosureGroup(localized("Advanced"), isExpanded: $isExpanded) {
-                content()
+            content()
+        } header: {
+            if let title {
+                // The primary color, as a form would otherwise dim the heading of the group right below the page's title.
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary).textCase(nil)
             }
+        } footer: {
+            if let footer { formFootnote(footer) }
         }
+    }
+}
+
+/// Rows folded under a title that says what they are, such as "Task Waiting Times". It stays as the user leaves it while the window lives, and a search result that points inside opens it.
+struct SettingsDisclosure<Content: View>: View {
+    /// Unique in the window; search entries name it in `disclosures`.
+    let id: String
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @EnvironmentObject private var model: SettingsModel
+
+    var body: some View {
+        DisclosureGroup(title, isExpanded: Binding(get: { model.isExpanded(id) }, set: { model.setExpanded(id, $0) })) {
+            content()
+        }
+        .settingsAnchor(id)
+    }
+}
+
+/// A row that opens a detail screen: its label, an optional explanation, an optional current value, and a chevron.
+struct SettingsNavigationRow: View {
+    let title: String
+    var detail: String?
+    var value: String?
+    let route: SettingsRoute
+    @EnvironmentObject private var model: SettingsModel
+
+    var body: some View {
+        Button { model.push(route) } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let value {
+                    Text(value).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            // The whole row takes the click, not only the width its label needs.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+extension View {
+    /// Marks a row a search result can point at: the page scrolls to it, and an outline shows around it for a moment.
+    func settingsAnchor(_ id: String) -> some View {
+        modifier(SettingsAnchor(id: id))
+    }
+}
+
+private struct SettingsAnchor: ViewModifier {
+    let id: String
+    @EnvironmentObject private var model: SettingsModel
+
+    func body(content: Content) -> some View {
+        content
+            .id(id)
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .padding(-4)
+                    .opacity(model.revealed == id ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: model.revealed == id)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityAddTraits(model.revealed == id ? .isSelected : [])
     }
 }

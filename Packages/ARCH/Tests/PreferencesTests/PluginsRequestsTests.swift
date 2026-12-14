@@ -1,4 +1,4 @@
-// The requests to Settings ▸ Plugins that wait for one another, as the store sheets for the extensions a browser import brings: each becomes pending as the one before it is answered, in order, with no request twice, the request a list answers marked before the next becomes pending, Skip Remaining, and requests of gone Personas dropped.
+// The requests to Settings ▸ Extensions that wait for one another, as the store sheets for the extensions a browser import brings: each becomes pending as the one before it is answered, in order, with no request twice, the request a list answers marked before the next becomes pending, Skip Remaining, and requests of gone Personas dropped.
 import Browsing
 import Combine
 import Foundation

@@ -336,7 +336,7 @@ struct ImportSummary {
             lines.append(Self.count(extensions, { localized("\($0) extension opens its Web Store review next.") }, { localized("\($0) extensions open their Web Store reviews next, one after another.") }))
         }
         if leftOutOfAgentsPersona {
-            lines.append(localized("Extensions are not imported into the Agents Persona. Install them from its list in Settings \u{25B8} Plugins."))
+            lines.append(localized("Extensions are not imported into the Agents Persona. Install them from its list in Settings \u{25B8} Extensions."))
         }
         return lines
     }

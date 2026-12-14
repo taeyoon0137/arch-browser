@@ -1,4 +1,4 @@
-// Settings ▸ General ▸ Language (`docs/localization.md`): a language writes `AppleLanguages` in the app's own domain and System removes it; the system's languages, which every domain reads, count as no choice; a language Arch has no catalogs for counts as the system's; and each language goes by its own name.
+// Settings ▸ General ▸ Browser and Language (`docs/localization.md`): a language writes `AppleLanguages` in the app's own domain and System removes it; the system's languages, which every domain reads, count as no choice; a language Arch has no catalogs for counts as the system's; and each language goes by its own name.
 import ARCHTestSupport
 import Foundation
 import Testing

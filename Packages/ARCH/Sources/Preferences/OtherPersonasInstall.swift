@@ -1,4 +1,4 @@
-// Installing one plugin in several Personas: a review's Also Install In section, Install in Other Personas… for an installed plugin, and the result each shows in its sheet (`docs/web-store.md`, Several Personas).
+// Installing one plugin in several Personas: a review's Also Install In section, Install in Other Personas… in an extension's Manage Extension group, and the result each shows in its sheet (`docs/web-store.md`, Several Personas).
 // Each Persona gets the same files with the grant approved once. Settings, storage, and secrets stay in each Persona, and the texts say so.
 import AI
 import ARCHEngine
@@ -72,9 +72,15 @@ struct PersonaChecklist: View {
         let available = others.available(for: manifestIDs).map(\.id)
         let all = others.allPersonas(for: manifestIDs)
         if all.count > 1 {
-            Toggle(localized("All Personas"), isOn: Binding(get: { Set(all).isSubset(of: selection) }, set: { isOn in
+            Toggle(isOn: Binding(get: { Set(all).isSubset(of: selection) }, set: { isOn in
                 if isOn { selection.formUnion(all) } else { selection.subtract(all) }
-            }))
+            })) {
+                Text("All Personas", bundle: .module)
+                // All Personas leaves out the Agents Persona, which the user checks alone.
+                if available.contains(where: others.excludedFromAll.contains) {
+                    Text("The Agents Persona must be selected separately.", bundle: .module)
+                }
+            }
         }
         ForEach(others.candidates) { persona in
             let has = !available.contains(persona.id)
@@ -83,7 +89,7 @@ struct PersonaChecklist: View {
             })) {
                 Text(others.name(persona.id))
                 if has {
-                    Text("Installed already", bundle: .module)
+                    Text("Installed Already", bundle: .module)
                 }
             }
             .disabled(has)
@@ -106,8 +112,8 @@ struct AlsoInstallSection: View {
             Text("Also Install In", bundle: .module)
         } footer: {
             formFootnote(joinsPlugin
-                ? localized("The checked Personas get this package with the access above, added to their copy of the same plugin, without asking again. Settings and website data stay separate in each Persona.")
-                : localized("The checked Personas get the same files with the access above, without asking again. Settings and website data stay separate in each Persona."))
+                ? localized("Adds this package and its granted access to the matching extension in each selected Persona. Settings and website data stay separate.")
+                : localized("Each selected Persona receives the same files and granted access. Settings and website data stay separate."))
         }
     }
 }
@@ -182,8 +188,9 @@ struct InstallInPersonasSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Install \u{201C}\(plugin.manifest.name)\u{201D} in Other Personas", bundle: .module)
-                            .font(.headline)
-                        Text("Each checked Persona gets the same files with the access this Persona granted, without another review. Settings and website data stay separate in each Persona.", bundle: .module)
+                            .font(.system(size: 17, weight: .semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Each selected Persona receives the same files and granted access. Settings and website data stay separate.", bundle: .module)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -194,7 +201,7 @@ struct InstallInPersonasSheet: View {
                         }
                     }
                     .formStyle(.grouped)
-                    .frame(maxHeight: 320)
+                    .frame(minHeight: 120, idealHeight: 320, maxHeight: ExtensionSheet.maxHeight - 160)
                     HStack {
                         Spacer()
                         Button(localized("Cancel"), role: .cancel) { dismiss() }
@@ -207,7 +214,7 @@ struct InstallInPersonasSheet: View {
                 }
             }
         }
-        .frame(width: 480)
+        .frame(width: ExtensionSheet.width)
         .interactiveDismissDisabled(isInstalling)
     }
 
