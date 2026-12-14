@@ -83,7 +83,7 @@ import Testing
         #expect(tab.userContent.pageScripts == [script] && other.userContent.pageScripts.isEmpty)
     }
 
-    /// A page opens a window only from a user gesture, as Chromium's pages do.
+    /// A page without a web address opens a window only from a user gesture.
     /// Its own script at load opens none.
     /// A script that the app runs with a gesture, as `evaluateJavaScript` does, opens one.
     /// That window reaches the UI delegate.
@@ -99,11 +99,12 @@ import Testing
         #expect(recorder.popups.count == 1)
     }
 
-    /// A site the app allows pop-ups on opens a window from its own script at load, from its first page on; another site's page still opens none, and once the answer goes, the allowed site's page opens none either. A server on the loopback address serves the allowed site.
-    @Test func aSiteAllowedPopUpsOpensWindowsWithoutAGesture() async throws {
+    /// A site the app allows pop-ups on opens a window from its own script at load, from its first page on; once the app blocks the site, its page opens none, and once the answer goes, the site asks: its page opens the window again, which reaches the UI delegate as not the user's, so the app can hold it. A server on the loopback address serves the site.
+    @Test func sitesThatAllowOrAskOpenWindowsWithoutAGestureAndBlockedSitesOpenNone() async throws {
         let opening = "<!doctype html><script>document.title = window.open('about:blank') ? 'opened' : 'blocked'</script>"
         let server = try await LoopbackServer.start(routes: ["/page": .page(opening)])
         defer { server.stop() }
+        #expect(WebKitPopupGestureAPI.isAllowed)
         context.setRememberedPermission(true, for: .popups, origin: server.url(""))
         let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
         let recorder = PopupRecorder()
@@ -112,17 +113,18 @@ import Testing
         #expect(await eventually { tab.webView.title == "opened" })
         #expect(recorder.popups.count == 1)
 
-        let otherTab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
-        otherTab.uiDelegate = recorder
-        otherTab.webView.loadHTMLString(opening, baseURL: URL(string: "https://other.example/page"))
-        #expect(await eventually { otherTab.webView.title == "blocked" })
-        #expect(recorder.popups.count == 1)
-
-        context.setRememberedPermission(nil, for: .popups, origin: server.url(""))
+        context.setRememberedPermission(false, for: .popups, origin: server.url(""))
         #expect(!tab.webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         tab.navigationController.reload()
         #expect(await eventually { tab.webView.title == "blocked" })
         #expect(recorder.popups.count == 1)
+
+        context.setRememberedPermission(nil, for: .popups, origin: server.url(""))
+        #expect(tab.webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        tab.navigationController.reload()
+        #expect(await eventually { tab.webView.title == "opened" })
+        #expect(recorder.popups.count == 2)
+        #expect(recorder.gestures.last == false)
     }
 
     /// The pop-up answers are kept by origin: the scheme, the host in lowercase, and a port other than the scheme's default. Pages without a web address have none, so they never open windows without a gesture.
@@ -133,14 +135,32 @@ import Testing
         context.setRememberedPermission(true, for: .popups, origin: try #require(URL(string: "https://example.com")))
         context.setRememberedPermission(true, for: .camera, origin: try #require(URL(string: "https://camera.example")))
         #expect(context.allowsPopups(at: URL(string: "https://example.com/other")))
+        context.setRememberedPermission(false, for: .popups, origin: try #require(URL(string: "http://example.com")))
         #expect(!context.allowsPopups(at: URL(string: "http://example.com/")))
-        #expect(!context.allowsPopups(at: URL(string: "https://camera.example/")))
+        // A site without an answer asks, which lets its windows reach the app.
+        #expect(context.allowsPopups(at: URL(string: "https://camera.example/")))
         #expect(!context.allowsPopups(at: nil))
+    }
+
+    /// A window counts as the user's while its page may open none on its own, and otherwise as WebKit records it while the flags allow reading the record. Without the flags, as after they went off under a page that loaded with them, or without a record, only a site the user allowed pop-ups on counts its windows as the user's, so the others wait for the user instead of opening.
+    @Test func aWindowCountsAsTheUsersOnlyAsFarAsTheFlagsAndTheSitesAnswerSay() {
+        typealias API = WebKitPopupGestureAPI
+        #expect(API.isUserInitiated(canOpenWindowsAutomatically: false, isAllowed: false, recorded: nil, siteAllows: false))
+        #expect(!API.isUserInitiated(canOpenWindowsAutomatically: true, isAllowed: true, recorded: false, siteAllows: true))
+        #expect(API.isUserInitiated(canOpenWindowsAutomatically: true, isAllowed: true, recorded: true, siteAllows: false))
+        #expect(!API.isUserInitiated(canOpenWindowsAutomatically: true, isAllowed: false, recorded: nil, siteAllows: false))
+        #expect(API.isUserInitiated(canOpenWindowsAutomatically: true, isAllowed: false, recorded: nil, siteAllows: true))
+        #expect(!API.isUserInitiated(canOpenWindowsAutomatically: true, isAllowed: true, recorded: nil, siteAllows: false))
+        let site = URL(string: "https://allowed.example/page")!
+        #expect(!context.allowsAllPopups(at: site))
+        context.setRememberedPermission(true, for: .popups, origin: site)
+        #expect(context.allowsAllPopups(at: site) && !context.allowsAllPopups(at: nil))
     }
 
     /// A popup sets the pop-up rule for its own page without changing its opener's.
     @Test func aPopupsPageDoesNotChangeItsOpenersPopUpRule() throws {
         context.setRememberedPermission(true, for: .popups, origin: try #require(URL(string: "https://allowed.example")))
+        context.setRememberedPermission(false, for: .popups, origin: try #require(URL(string: "https://other.example")))
         let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
         tab.applyPopupSetting(for: URL(string: "https://allowed.example/"))
         let popup = WebKitWebContents(parentConfiguration: tab.webView.configuration, extensionBaseURL: nil, context: context)
@@ -214,9 +234,16 @@ import Testing
 
     private final class PopupRecorder: EngineWebContentsUIDelegate {
         private(set) var popups: [any EngineWebContents] = []
+        /// Whether each window came from the user's gesture.
+        private(set) var gestures: [Bool] = []
 
         func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool) {
             popups.append(newWebContents)
+        }
+
+        func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, isUserInitiated: Bool) {
+            gestures.append(isUserInitiated)
+            self.webContents(webContents, didCreateNewWebContents: newWebContents, targetURL: targetURL, disposition: disposition, isUserInitiatedLink: isUserInitiatedLink)
         }
     }
 

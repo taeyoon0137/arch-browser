@@ -46,10 +46,33 @@ public struct EngineExtensionAction {
 
 /// An action's popup, as an engine hands it to the app to show from the site settings button.
 public enum EngineExtensionPopup {
-    /// A popover that the engine filled and that sizes itself to the popup and closes when the popup closes itself, as WebKit's `popupPopover`; the app chooses where it shows.
-    case popover(NSPopover)
+    /// A popover that the engine filled and that sizes itself to the popup and closes when the popup closes itself, as WebKit's `popupPopover`; the app chooses where it shows. `page` reaches the popup's page, when the engine gives it.
+    case popover(NSPopover, page: (any EngineExtensionPopupPage)? = nil)
     /// The popup page's view, which the app shows in a popover of its own and sizes as the page asks.
     case view(any EngineExtensionPopupView)
+
+    /// The popup's page, for an agent that reads and acts in it as in a tab; nil when the engine gives no access to it.
+    public var page: (any EngineExtensionPopupPage)? {
+        switch self {
+        case let .popover(_, page): page
+        case let .view(view): view.page
+        }
+    }
+}
+
+/// An open popup's page, which an agent reads and acts in as in a tab: its scripts, readable text, picture, and trusted input.
+public protocol EngineExtensionPopupPage: AnyObject {
+    /// The page's view, which an app shows when it hosts the popup itself.
+    var view: NSView { get }
+    var url: URL? { get }
+    var title: String { get }
+    var input: (any EngineInput)? { get }
+    /// Runs a function expression in the named world, as `EngineWebContents.executeJavaScript(_:inWorld:completion:)` does.
+    func executeJavaScript(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void)
+    func readableContent(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void)
+    func captureViewport(completion: @escaping (NSImage?) -> Void)
+    /// Closes the popup.
+    func close()
 }
 
 /// An action's popup page as a view, as Chromium's runtime gives it.
@@ -63,6 +86,12 @@ public protocol EngineExtensionPopupView: AnyObject {
     /// Called once when the popup closes for any reason: the page closed itself, the user pressed Escape, its tab went, or `close()`.
     var didClose: (() -> Void)? { get set }
     func close()
+    /// The popup's page for an agent; nil when the engine gives no access to it.
+    var page: (any EngineExtensionPopupPage)? { get }
+}
+
+public extension EngineExtensionPopupView {
+    var page: (any EngineExtensionPopupPage)? { nil }
 }
 
 /// A question that an engine's extension runtime needs the user to answer, beyond the access questions of `EngineExtensionAccess`.

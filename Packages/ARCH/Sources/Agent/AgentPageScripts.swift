@@ -80,7 +80,7 @@ public struct AgentElementFacts: Codable, Equatable, Sendable {
     }
 }
 
-/// A ref as the script reads it: the frame (0 for the main frame, then same-origin frames in walk order) and the element's index there, with the fingerprint the snapshot gave.
+/// A ref as the script reads it: the frame (0 for the document the script runs in, then its visible frames in walk order) and the element's index there, with the fingerprint the snapshot gave. The refs a snapshot gives number the frames of every document of the page together, and the host maps each number to its frame's document (`AgentFrameRoute`).
 public struct AgentRefTarget: Codable, Equatable, Sendable {
     public var frame: Int
     public var index: Int
@@ -91,6 +91,12 @@ public struct AgentRefTarget: Codable, Equatable, Sendable {
         let pattern = #"^(?:f([1-9][0-9]*))?e([1-9][0-9]*)$"#
         guard let match = ref.firstMatch(of: try! Regex(pattern)), let index = match[2].substring.flatMap({ Int($0) }) else { return nil }
         frame = match[1].substring.flatMap { Int($0) } ?? 0
+        self.index = index
+        self.fingerprint = fingerprint
+    }
+
+    public init(frame: Int, index: Int, fingerprint: String) {
+        self.frame = frame
         self.index = index
         self.fingerprint = fingerprint
     }
@@ -119,9 +125,13 @@ enum AgentPageOperation: Encodable {
     case frameText(limit: Int)
     /// How many visible fields of a sign-in or verification step the page and its same-origin frames show: password fields and fields for a one-time code (`AgentSignInFields`), which `hand_to_user`'s sign-in check reads.
     case signInFields
+    /// Where the document of the frame at `path`, frame indexes down from this document's window, starts in this document's viewport, as far as frames of this origin go (`AgentFrameOriginReply`).
+    case frameOrigin(path: [Int])
+    /// The frame path of the document the script runs in.
+    case framePath
 
     /// The keys of the operation's JSON for the page script.
-    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point, limit }
+    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point, limit, path }
 
     /// Encodes the operation and the policy word lists for the page script.
     func encode(to encoder: Encoder) throws {
@@ -164,6 +174,11 @@ enum AgentPageOperation: Encodable {
             try container.encode(limit, forKey: .limit)
         case .signInFields:
             try container.encode("signInFields", forKey: .op)
+        case .frameOrigin(let path):
+            try container.encode("frameOrigin", forKey: .op)
+            try container.encode(path, forKey: .path)
+        case .framePath:
+            try container.encode("framePath", forKey: .op)
         }
     }
 }
@@ -185,6 +200,10 @@ struct AgentInputPreparation: Encodable, Equatable {
     /// For `click` and `hover` with `x` and `y`: the point, whose control must still be the one the policy read (`expect`).
     var point: AgentPoint? = nil
     var expect: AgentFocusedElement? = nil
+    /// For a click that fires `contextmenu`: the check prevents the engine's menu.
+    var menu: Bool? = nil
+    /// For a later line of `type`'s text: the selection stays where the earlier line ended.
+    var keep: Bool? = nil
 }
 
 /// The focused element as the policy read it.
@@ -203,6 +222,8 @@ struct AgentFocusedElement: Encodable, Equatable {
 /// The counts of the target check after which an input's events have all come: clicks, key ups, moves, wheel turns, and the length of the text that `beforeinput` events carry.
 struct AgentInputNeed: Codable, Equatable {
     var clicks: Int?
+    var auxclicks: Int?
+    var presses: Int?
     var keyups: Int?
     var moves: Int?
     var wheels: Int?
@@ -227,7 +248,7 @@ struct AgentPoint: Codable, Equatable {
 /// What `prepare` reports.
 struct AgentInputReply: Decodable {
     var url: String
-    /// Why the input cannot go: `act`'s problems; `stale` when focus is on another element than the one the step is for; and `noCheck` (no target check in the document), `inFrame` (focus inside a frame), `noFocus` (the element takes no focus itself), `noSelection` (a field without a selection to place), `readOnly` (a read-only field), and `inner` (another control lies at the element's center, as a button inside a grid cell does), for which the action uses DOM events.
+    /// Why the input cannot go: `act`'s problems; `stale` when focus is on another element than the one the step is for; and `noCheck` (no target check in the document), `inFrame` (focus inside a frame), `noFocus` (the element takes no focus itself), `noSelection` (a field without a selection to place), `readOnly` (a read-only field), `inner` (another control lies at the element's center, as a button inside a grid cell does), and `invisible` (a click on a hidden file input, which has no point to press), for which the action uses DOM events.
     var problem: String?
     var cover: String?
     var hit: String?
@@ -238,6 +259,9 @@ struct AgentInputReply: Decodable {
     var viewport: AgentVisualViewport
     /// Whether the element that receives keys takes text.
     var editable: Bool?
+    /// For `inFrame`: the path of the frame whose own script readies the input, and for a point, the point in that frame's viewport.
+    var path: [Int]?
+    var local: AgentPoint?
 }
 
 /// What the target check saw.
@@ -269,6 +293,11 @@ struct AgentPageAction: Encodable, Equatable {
     var point: AgentPoint? = nil
     /// For `move`, one step of the pointer's glide through DOM events: where the previous step was, whose element gets `pointerout` and `pointerleave` when the pointer leaves it.
     var from: AgentPoint? = nil
+    /// For `click`: `right` or `middle`, whose events are those of that button.
+    var button: String? = nil
+    /// For `drag`: where the drag ends, in CSS pixels of the document's viewport, and how many moves go on the way.
+    var to: AgentPoint? = nil
+    var steps: Int? = nil
 }
 
 /// One line of the outline as the script reports it; the host writes the line and adds the policy's annotations.
@@ -291,9 +320,14 @@ struct AgentOutlineNode: Decodable, Equatable {
     var inputType: String?
     var isEditable: Bool?
     var isFileInput: Bool?
-    /// Another site's frame, listed and not read, with its address.
+    /// Another site's frame, listed and not read by this document's script, with its address.
     var otherSite: Bool?
     var frameURL: String?
+    /// For a frame: its number in this document's walk and its path of frame indexes from the top, by which its own script's outline joins this one.
+    var frame: Int?
+    var path: [Int]?
+    /// Set by the host for a frame of another site whose own script's outline it joined in.
+    var read: Bool?
     /// Full mode's visible text.
     var text: String?
 }
@@ -305,6 +339,8 @@ struct AgentSnapshotReply: Decodable {
     var nodes: [AgentOutlineNode]
     /// The ref that `snapshot`'s `ref` named is gone or no longer the same element.
     var stale: Bool?
+    /// The frame path of the document the outline is of.
+    var path: [Int]?
 }
 
 /// An element's facts, or why an action cannot reach it.
@@ -318,6 +354,29 @@ struct AgentElementReply: Decodable {
     var viewport: AgentSize?
     /// For `elementAt`: the visual viewport, which maps the point to the view for the pointer's glide.
     var visual: AgentVisualViewport?
+    /// For `elementAt` at a point in a frame of another site (`inOtherFrame`): the frame's path and the point in its viewport.
+    var path: [Int]?
+    var local: AgentPoint?
+    /// For the focused element in a frame of another site: the frame's path, whose own script reads it.
+    var focusPath: [Int]?
+}
+
+/// Where a frame's document starts in the viewport of the document the script ran in (`frameOrigin`), in CSS pixels, after `consumed` steps of the path.
+struct AgentFrameOriginReply: Decodable {
+    var url: String
+    var x: Double?
+    var y: Double?
+    var consumed: Int?
+    var problem: String?
+    var visual: AgentVisualViewport
+}
+
+/// The frame path of the document a script ran in (`framePath`).
+struct AgentFramePathReply: Decodable {
+    var url: String
+    var path: [Int]?
+    /// Whether the document has the main frame's origin, whose script may move focus into it.
+    var topOrigin: Bool?
 }
 
 /// A width and height in CSS pixels.
@@ -359,6 +418,12 @@ struct AgentActionReply: Decodable {
     var scrollX: Double?
     var scrollY: Double?
     var missing: String?
+    /// For `drag`: what lies where the drag ended, and for the page's drag and drop, whether the page took the drop.
+    var target: String?
+    var dropped: Bool?
+    /// For a point in a frame of another site: the frame's path and the point in its viewport.
+    var path: [Int]?
+    var local: AgentPoint?
 }
 
 /// Builds the page script and input check used for agent snapshots and actions.
@@ -379,8 +444,8 @@ public enum AgentPageScripts {
         return "{ roles: \(list(controlRoles)), tags: \(list(controlTags)) }"
     }
 
-    /// The target check of trusted input (docs/agents.md, Actions), which `Browsing` gives every tab's main frame at document start in the world `arch.agent`, so that its capture-phase listeners on the window come before any of the page's. While `prepare` has it armed, it cancels with `preventDefault()` and `stopImmediatePropagation()` each trusted event of the action's kinds whose target is not the element, or inside it, or a label of it, or for any event other than a hover reaches the element through another control, such as a button inside a grid cell or a label, and every later one of the action, and counts what came. A `keyup` it only counts and cancels after an earlier cancel, since the key's own default action, such as Tab's, moves focus before it; a `wheel` event it only counts, through a passive listener. Arming returns a token, and a read or an end of the check applies only to the check of its token; `release` ends whatever the check holds once the user acts in the tab. It holds the built-ins it calls from document start. On WebKit the page cannot see its world; on Chromium it shares the page's main world, where the page can find and change the check (Risks 19).
-    public static let targetCheck = EnginePageScript(world: world, source: targetCheckSource, injectionTime: .documentStart, mainFrameOnly: true)
+    /// The target check of trusted input (docs/agents.md, Actions), which `Browsing` gives every frame of a tab at document start in the world `arch.agent`, each frame's document its own check, so that its capture-phase listeners on the window come before any of the page's. While `prepare` has it armed, it cancels with `preventDefault()` and `stopImmediatePropagation()` each trusted event of the action's kinds whose target is not the element, or inside it, or a label of it, or for any event other than a hover reaches the element through another control, such as a button inside a grid cell or a label, and every later one of the action, and counts what came; for a click that fires `contextmenu`, it prevents only that event's default action, so the engine opens no menu while the page's handlers still run. A `keyup` it only counts and cancels after an earlier cancel, since the key's own default action, such as Tab's, moves focus before it; a `wheel` event it only counts, through a passive listener. Arming returns a token, and a read or an end of the check applies only to the check of its token; `release` ends whatever the check holds once the user acts in the tab. It holds the built-ins it calls from document start. On WebKit the page cannot see its world; on Chromium it shares the page's main world, where the page can find and change the check (Risks 19).
+    public static let targetCheck = EnginePageScript(world: world, source: targetCheckSource, injectionTime: .documentStart, mainFrameOnly: false)
 
     static let targetCheckSource = #"""
     (channel) => {
@@ -394,7 +459,7 @@ public enum AgentPageScripts {
       const localNameOf = describe(Element.prototype, "localName").get, controlOf = describe(HTMLLabelElement.prototype, "control").get;
       const attributeOf = Element.prototype.getAttribute, lower = String.prototype.toLowerCase;
       const rootOf = describe(Document.prototype, "documentElement").get;
-      const KINDS = ["pointerover", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "pointermove", "mousemove",
+      const KINDS = ["pointerover", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "pointermove", "mousemove",
         "keydown", "keypress", "keyup", "beforeinput"];
       const HOVERS = create(null);
       HOVERS.pointerover = HOVERS.mouseover = HOVERS.pointermove = HOVERS.mousemove = true;
@@ -448,7 +513,11 @@ public enum AgentPageScripts {
           apply(cancel, event, []);
           apply(stop, event, []);
         }
+        // An agent's click that fires `contextmenu` opens no menu of the engine's; the page's own handlers still run.
+        else if (type === "contextmenu" && current.menu) apply(cancel, event, []);
         if (type === "click") current.clicks += 1;
+        else if (type === "auxclick") current.auxclicks += 1;
+        else if (type === "mousedown") current.presses += 1;
         else if (type === "keyup") current.keyups += 1;
         else if (type === "keypress") current.keypresses += 1;
         else if (type === "mousemove") current.moves += 1;
@@ -462,20 +531,21 @@ public enum AgentPageScripts {
       passive.capture = true;
       passive.passive = true;
       apply(listen, window, ["wheel", listener, passive]);
-      const counts = (need) => ({ clicks: need.clicks, keyups: need.keyups, moves: need.moves, wheels: need.wheels, text: need.text });
+      const counts = (need) => ({ clicks: need.clicks, auxclicks: need.auxclicks, presses: need.presses, keyups: need.keyups, moves: need.moves, wheels: need.wheels, text: need.text });
       const complete = (current) => {
         const need = current.need;
         // Text comes as one `beforeinput`, or on Chromium as a keypress per UTF-16 unit, whose `beforeinput` the same task dispatches.
-        return (!need.clicks || current.clicks >= need.clicks) && (!need.keyups || current.keyups >= need.keyups) && (!need.moves || current.moves >= need.moves)
+        return (!need.clicks || current.clicks >= need.clicks) && (!need.auxclicks || current.auxclicks >= need.auxclicks) && (!need.presses || current.presses >= need.presses)
+          && (!need.keyups || current.keyups >= need.keyups) && (!need.moves || current.moves >= need.moves)
           && (!need.wheels || current.wheels >= need.wheels) && (!need.text || current.text >= need.text || current.keypresses >= need.text);
       };
       define(globalThis, "\#(targetCheckName)", { value: freeze({
-        arm(element, exact, kinds, need, holdMs) {
+        arm(element, exact, kinds, need, holdMs, menu) {
           const set = create(null);
           for (let index = 0; index < kinds.length; index += 1) set[kinds[index]] = true;
           serial += 1;
-          state = { token: serial, element, exact, kinds: set, need: counts(need), until: apply(now, clock, []) + holdMs,
-            done: false, seen: 0, cancelled: false, clicks: 0, keyups: 0, keypresses: 0, moves: 0, wheels: 0, text: 0 };
+          state = { token: serial, element, exact, kinds: set, need: counts(need), until: apply(now, clock, []) + holdMs, menu: !!menu,
+            done: false, seen: 0, cancelled: false, clicks: 0, auxclicks: 0, presses: 0, keyups: 0, keypresses: 0, moves: 0, wheels: 0, text: 0 };
           return serial;
         },
         read(token, need, cancelRest, disarm) {
@@ -558,6 +628,9 @@ public enum AgentPageScripts {
       for (const rect of el.getClientRects()) if (rect.width > 0 || rect.height > 0) return true;
       return false;
     }
+
+    /// A file input the page hides, as one behind its own upload button, which keeps a ref so that a click opens its chooser with the user's gesture.
+    const isHiddenFileInput = (el) => typeOf(el) === "file" && !isVisible(el);
 
     function isEditable(el) {
       const tag = tagOf(el);
@@ -733,28 +806,30 @@ public enum AgentPageScripts {
         const el = node, tag = tagOf(el);
         if (SKIPPED.has(tag) || (!everyRendered && (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")))) return;
         const style = styleOf(el);
-        if (style.display === "none") return;
+        if (style.display === "none" && typeOf(el) !== "file") return;
         if (tag === "iframe" || tag === "frame") {
           const src = el.getAttribute("src") || "";
           if (EXTENSION.test(src)) { if (visitor.extensionFrame) visitor.extensionFrame(el, frame, offsets[frame]); return; }
           let inner = null;
           try { inner = el.contentDocument; } catch (error) { inner = null; }
-          if (inner && inner.documentElement && isVisible(el)) {
-            const index = counters.length;
-            counters.push(0);
-            const rect = el.getBoundingClientRect();
-            offsets.push({ x: offsets[frame].x + rect.left + el.clientLeft, y: offsets[frame].y + rect.top + el.clientTop });
+          if (!isVisible(el)) return;
+          // Every visible frame takes the next number, whether the walk reads it or its own document's script does.
+          const index = counters.length;
+          counters.push(0);
+          const origin = contentOrigin(el);
+          offsets.push({ x: offsets[frame].x + origin.x, y: offsets[frame].y + origin.y });
+          if (inner && inner.documentElement) {
             if (visitor.frame) visitor.frame(el, depth, frame, index);
             for (const child of childrenOf(inner.body || inner.documentElement)) visit(child, depth + 1, index, false);
-          } else if (isVisible(el) && visitor.otherFrame) {
-            visitor.otherFrame(el, depth, frame, offsets[frame]);
+          } else if (visitor.otherFrame) {
+            visitor.otherFrame(el, depth, frame, offsets[frame], index);
           }
           return;
         }
         const role = roleOf(el);
         let childDepth = depth, childInRef = inRef;
         const visible = isVisible(el);
-        if (role && INTERACTIVE.has(role) && !(role === "option" && el.closest("select")) && visible) {
+        if (role && INTERACTIVE.has(role) && !(role === "option" && el.closest("select")) && (visible || isHiddenFileInput(el))) {
           counters[frame] += 1;
           if (visitor.ref) visitor.ref(el, role, depth, frame, counters[frame], offsets[frame]);
           if (visitor.done) return;
@@ -773,6 +848,52 @@ public enum AgentPageScripts {
       };
       for (const child of childrenOf(document.body || document.documentElement)) visit(child, 0, 0, false);
       return { offsets };
+    }
+
+    /// Where a frame element's document starts, relative to the element's own viewport: inside its border and padding.
+    function contentOrigin(el) {
+      const rect = el.getBoundingClientRect(), style = styleOf(el);
+      return { x: rect.left + el.clientLeft + (parseFloat(style.paddingLeft) || 0), y: rect.top + el.clientTop + (parseFloat(style.paddingTop) || 0) };
+    }
+
+    /// A window's place among the frames from the top: the index of each frame in its parent's `frames`, which a script may read of a frame of any site.
+    function framePathOf(win) {
+      const path = [];
+      try {
+        for (let w = win; w && w !== w.top; w = w.parent) {
+          const parent = w.parent;
+          let found = -1;
+          for (let index = 0; index < parent.length; index += 1) if (parent[index] === w) { found = index; break; }
+          if (found < 0) return null;
+          path.unshift(found);
+        }
+      } catch (error) { return null; }
+      return path;
+    }
+
+    /// The path of the frame that a frame element shows.
+    function childPath(el) {
+      const parent = framePathOf(windowOf(el)), win = el.contentWindow;
+      if (!parent || !win) return null;
+      const frames = windowOf(el);
+      for (let index = 0; index < frames.length; index += 1) if (frames[index] === win) return parent.concat([index]);
+      return null;
+    }
+
+    /// The frame element in a document that shows the frame at `index` of the document's window, through open shadow roots.
+    function frameElementAt(doc, index) {
+      const win = doc.defaultView;
+      let target = null;
+      try { target = win.frames[index]; } catch (error) { target = null; }
+      if (!target) return null;
+      const visit = (root) => {
+        for (const el of root.querySelectorAll("*")) {
+          if ((tagOf(el) === "iframe" || tagOf(el) === "frame") && el.contentWindow === target) return el;
+          if (el.shadowRoot) { const inner = visit(el.shadowRoot); if (inner) return inner; }
+        }
+        return null;
+      };
+      return visit(doc);
     }
 
     function factsOf(el, role, frame, offset) {
@@ -834,8 +955,8 @@ public enum AgentPageScripts {
           if (role === "img" && !op.full) return;
           emit(node);
         },
-        frame(el, depth) { emit({ depth, role: "frame", name: nameOf(el, "frame") }); },
-        otherFrame(el, depth) { emit({ depth, role: "frame", name: nameOf(el, "frame"), otherSite: true, frameURL: el.src || null }); },
+        frame(el, depth, parent, index) { emit({ depth, role: "frame", name: nameOf(el, "frame"), frame: index, path: childPath(el) }); },
+        otherFrame(el, depth, parent, offset, index) { emit({ depth, role: "frame", name: nameOf(el, "frame"), otherSite: true, frameURL: el.src || null, frame: index, path: childPath(el) }); },
         text(node, depth) {
           // A label's text is its field's name already.
           if (!op.full || !inTarget || !node.parentElement || node.parentElement.closest("label") || !isVisible(node.parentElement)) return;
@@ -851,7 +972,7 @@ public enum AgentPageScripts {
       });
       flush();
       if (target && !targetElement) stale = true;
-      return { url: location.href, title: document.title, nodes, stale: stale || null };
+      return { url: location.href, title: document.title, nodes, stale: stale || null, path: framePathOf(window) };
     }
 
     /// The element a ref names, if the walk finds one there with the same fingerprint.
@@ -884,18 +1005,19 @@ public enum AgentPageScripts {
       return false;
     }
 
-    /// Why no action can reach the element wherever the page is scrolled: it must be connected, visible, and enabled.
+    /// Why no action can reach the element wherever the page is scrolled: it must be connected, visible unless it is a file input, and enabled.
     function unusable(el) {
       if (!el.isConnected) return { problem: "detached" };
-      if (!isVisible(el)) return { problem: "hidden" };
+      if (!isVisible(el) && typeOf(el) !== "file") return { problem: "hidden" };
       if (el.matches(":disabled") || el.getAttribute("aria-disabled") === "true") return { problem: "disabled" };
       return null;
     }
 
-    /// Why an action cannot reach the element, after it scrolls into view, or null when it can: it must be usable and on top at its center.
+    /// Why an action cannot reach the element, after it scrolls into view, or null when it can: it must be usable and on top at its center. A hidden file input has no center, and its click goes through `click()` alone.
     function blocked(el) {
       const reason = unusable(el);
       if (reason) return reason;
+      if (isHiddenFileInput(el)) return null;
       scrollIntoView(el);
       const rect = el.getBoundingClientRect();
       const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
@@ -908,28 +1030,44 @@ public enum AgentPageScripts {
       return { problem: "covered", cover: describe(hit) };
     }
 
-    /// The element at a point of the viewport, through open shadow roots, and the control it is in, or the element itself when it is in none: what a press there reaches. A point outside the viewport, or one in a frame, is a problem, since the frame's page answers for itself.
+    /// The element at a point of the viewport, through open shadow roots and frames of the page's origin, and the control it is in, or the element itself when it is in none: what a press there reaches, with where its document starts in this one's viewport. A point outside the viewport is a problem; one in a frame of another site is `inOtherFrame`, with the frame's path and the point in that frame's viewport, since that frame's own script answers for it.
     function targetAt(point) {
       if (!point || point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight) return { problem: "offscreen" };
-      let hit = document.elementFromPoint(point.x, point.y);
-      for (let depth = 0; hit && hit.shadowRoot && depth < 32; depth += 1) {
-        const inner = hit.shadowRoot.elementFromPoint(point.x, point.y);
-        if (!inner || inner === hit) break;
-        hit = inner;
+      let doc = document, x = point.x, y = point.y;
+      const origin = { x: 0, y: 0 };
+      for (let level = 0; level < 16; level += 1) {
+        let hit = doc.elementFromPoint(x, y);
+        for (let depth = 0; hit && hit.shadowRoot && depth < 32; depth += 1) {
+          const inner = hit.shadowRoot.elementFromPoint(x, y);
+          if (!inner || inner === hit) break;
+          hit = inner;
+        }
+        if (!hit) return { problem: "offscreen" };
+        if (tagOf(hit) === "iframe" || tagOf(hit) === "frame") {
+          const start = contentOrigin(hit);
+          let inner = null;
+          try { inner = hit.contentDocument; } catch (error) { inner = null; }
+          if (inner && inner.documentElement) {
+            origin.x += start.x; origin.y += start.y;
+            x -= start.x; y -= start.y;
+            doc = inner;
+            continue;
+          }
+          return { problem: "inOtherFrame", cover: describe(hit), path: childPath(hit), local: { x: x - start.x, y: y - start.y } };
+        }
+        let control = null;
+        for (let node = hit; node && node.nodeType === 1; node = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : node.parentNode && node.parentNode.host) {
+          if (isControl(node)) { control = node; break; }
+        }
+        const el = control || hit;
+        return { el, role: roleOf(el) || tagOf(el), origin };
       }
-      if (!hit) return { problem: "offscreen" };
-      if (tagOf(hit) === "iframe" || tagOf(hit) === "frame") return { problem: "inFrame", cover: describe(hit) };
-      let control = null;
-      for (let node = hit; node && node.nodeType === 1; node = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : node.parentNode && node.parentNode.host) {
-        if (isControl(node)) { control = node; break; }
-      }
-      const el = control || hit;
-      return { el, role: roleOf(el) || tagOf(el) };
+      return { problem: "offscreen" };
     }
 
     function elementAt() {
       const found = targetAt(op.point);
-      if (!found.el) return { url: location.href, problem: found.problem, cover: found.cover || null };
+      if (!found.el) return { url: location.href, problem: found.problem, cover: found.cover || null, path: found.path || null, local: found.local || null, visual: visual() };
       const facts = factsOf(found.el, found.role, 0, offsetOf(found.el));
       return Object.assign({ url: location.href, facts, viewport: { w: innerWidth, h: innerHeight }, visual: visual() }, unusable(found.el) || {});
     }
@@ -941,7 +1079,9 @@ public enum AgentPageScripts {
         while (el && (tagOf(el) === "iframe" || tagOf(el) === "frame")) {
           let inner = null;
           try { inner = el.contentDocument; } catch (error) { inner = null; }
-          if (!inner || !inner.activeElement) break;
+          // Focus in a frame of another site: that frame's own script reads its focused element.
+          if (!inner) return { url: location.href, focusPath: childPath(el), viewport: { w: innerWidth, h: innerHeight } };
+          if (!inner.activeElement) break;
           el = inner.activeElement;
         }
         if (!el || el === document.body || el === document.documentElement) return { url: location.href, viewport: { w: innerWidth, h: innerHeight } };
@@ -982,16 +1122,90 @@ public enum AgentPageScripts {
     const KEY_CODES = { Enter: "Enter", Escape: "Escape", Tab: "Tab", Backspace: "Backspace", Delete: "Delete", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
       ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Space: "Space" };
 
-    function pointer(el, kinds, modifiers, detail, at) {
+    /// The DOM's `button` and `buttons` of each mouse button.
+    const BUTTONS = { left: { button: 0, buttons: 1 }, middle: { button: 1, buttons: 4 }, right: { button: 2, buttons: 2 } };
+
+    /// Dispatches pointer and mouse events on the element, at its center or at `at`; `held` names the button that a move or a press holds.
+    function pointer(el, kinds, modifiers, detail, at, button, held) {
       const win = windowOf(el);
       const rect = el.getBoundingClientRect();
+      const press = BUTTONS[button || "left"], hold = held ? BUTTONS[held].buttons : 0;
       const init = Object.assign({ bubbles: true, cancelable: true, composed: true, view: win, clientX: at ? at.x : rect.left + rect.width / 2, clientY: at ? at.y : rect.top + rect.height / 2,
-        button: 0, detail: detail || 1, pointerId: 1, pointerType: "mouse", isPrimary: true }, modifiers);
+        button: press.button, detail: detail || 1, pointerId: 1, pointerType: "mouse", isPrimary: true }, modifiers);
+      let proceed = true;
       for (const kind of kinds) {
         const bubbles = !kind.endsWith("enter");
         const Event = kind.startsWith("pointer") && win.PointerEvent ? win.PointerEvent : win.MouseEvent;
-        el.dispatchEvent(new Event(kind, Object.assign({}, init, { bubbles, buttons: kind.endsWith("down") ? 1 : 0 })));
+        proceed = el.dispatchEvent(new Event(kind, Object.assign({}, init, { bubbles, buttons: kind.endsWith("down") ? press.buttons : hold }))) && proceed;
       }
+      return proceed;
+    }
+
+    /// Whether a press on the element starts the page's HTML drag and drop: it, or an element it is in, is draggable, as links and images are by default.
+    function startsDrag(el) {
+      for (let node = el; node && node.nodeType === 1; node = node.parentElement || (node.getRootNode && node.getRootNode().host)) {
+        if (node.draggable === true) return true;
+        if (node.getAttribute && node.getAttribute("draggable") === "false") return false;
+      }
+      return false;
+    }
+
+    /// The element under a point of the document's viewport, through open shadow roots.
+    function hitAt(doc, p) {
+      if (!p) return null;
+      let hit = doc.elementFromPoint(p.x, p.y);
+      for (let depth = 0; hit && hit.shadowRoot && depth < 32; depth += 1) {
+        const inner = hit.shadowRoot.elementFromPoint(p.x, p.y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+      }
+      return hit;
+    }
+
+    /// A drag through DOM events, from the element at `from` to the point `to`, in `steps` moves: pointer and mouse events with the button held, and for an element that starts the page's drag and drop, its drag events with one DataTransfer from `dragstart` to `drop`.
+    function dragThrough(source, from, to, steps) {
+      const win = windowOf(source), doc = source.ownerDocument;
+      const path = [];
+      for (let index = 1; index <= steps; index += 1) path.push({ x: from.x + (to.x - from.x) * index / steps, y: from.y + (to.y - from.y) * index / steps });
+      pointer(source, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown"], {}, 1, from, "left", "left");
+      const html = startsDrag(source) && win.DragEvent && win.DataTransfer;
+      let data = null, over = null, dropped = false;
+      const drag = (el, kind, at) => {
+        const init = { bubbles: true, cancelable: kind !== "dragleave" && kind !== "dragend", composed: true, view: win, clientX: at.x, clientY: at.y, dataTransfer: data };
+        return el.dispatchEvent(new win.DragEvent(kind, init));
+      };
+      if (html) {
+        data = new win.DataTransfer();
+        if (!drag(source, "dragstart", from)) return { hit: describe(source), html: true, cancelled: true };
+      }
+      let last = source;
+      for (const p of path) {
+        const el = hitAt(doc, p) || last;
+        if (html) {
+          if (el !== over) {
+            if (over) drag(over, "dragleave", p);
+            drag(el, "dragenter", p);
+            over = el;
+          }
+          drag(el, "dragover", p);
+        } else {
+          if (el !== last) {
+            pointer(last, ["pointerout", "pointerleave", "mouseout", "mouseleave"], {}, 0, p, "left", "left");
+            pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter"], {}, 0, p, "left", "left");
+          }
+          pointer(el, ["pointermove", "mousemove"], {}, 0, p, "left", "left");
+        }
+        last = el;
+      }
+      const target = hitAt(doc, to) || last;
+      if (html) {
+        // A drop goes only where the page took the drag, as its `dragover` handler does by preventing the event's default action.
+        const accepts = !drag(target, "dragover", to);
+        if (accepts) { drag(target, "drop", to); dropped = true; } else drag(target, "dragleave", to);
+        drag(source, "dragend", to);
+      }
+      pointer(target, ["pointerup", "mouseup"], {}, 1, to, "left", null);
+      return { hit: describe(source), target: describe(target), html: !!html, dropped };
     }
 
     function press(el, keys) {
@@ -1065,10 +1279,15 @@ public enum AgentPageScripts {
       let el = null;
       if (action.point) {
         const found = targetAt(action.point);
-        if (!found.el) return Object.assign(reply, { problem: found.problem, cover: found.cover || null });
+        if (!found.el) return Object.assign(reply, { problem: found.problem, cover: found.cover || null, path: found.path || null, local: found.local || null });
         el = found.el;
         const reason = unusable(el);
         if (reason) return Object.assign(reply, reason);
+        // Events in a frame of the page's origin carry the point in that frame's viewport.
+        if (found.origin && (found.origin.x || found.origin.y)) {
+          action.point = { x: action.point.x - found.origin.x, y: action.point.y - found.origin.y };
+          if (action.to) action.to = { x: action.to.x - found.origin.x, y: action.to.y - found.origin.y };
+        }
       } else if (action.ref) {
         const resolved = resolve(action.ref);
         if (!resolved.found) return Object.assign(reply, { problem: resolved.problem });
@@ -1085,6 +1304,15 @@ public enum AgentPageScripts {
       switch (action.kind) {
         case "click": {
           const at = action.point || null;
+          // Another button fires `contextmenu` or `auxclick`, never `click`.
+          if (action.button === "right" || action.button === "middle") {
+            for (let count = 1; count <= (action.count || 1); count += 1) {
+              pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown"], modifiers, count, at, action.button, action.button);
+              if (action.button === "right") pointer(el, ["contextmenu"], modifiers, count, at, "right", "right");
+              pointer(el, ["pointerup", "mouseup", "auxclick"], modifiers, count, at, action.button, null);
+            }
+            break;
+          }
           for (let count = 1; count <= (action.count || 1); count += 1) {
             pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown"], modifiers, count, at);
             if (el.focus) el.focus();
@@ -1096,6 +1324,16 @@ public enum AgentPageScripts {
           break;
         }
         case "hover": pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"], {}, 0, action.point || null); break;
+        case "drag": {
+          const rect = el.getBoundingClientRect();
+          const from = action.point || { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+          const to = action.to;
+          if (!to || to.x < 0 || to.y < 0 || to.x >= innerWidth || to.y >= innerHeight) return Object.assign(reply, { problem: "offscreen" });
+          const dragged = dragThrough(el, from, to, Math.max(1, Math.min(action.steps || 12, 60)));
+          reply.target = dragged.target || null;
+          reply.dropped = dragged.html ? dragged.dropped : null;
+          break;
+        }
         case "type": {
           if (!isEditable(el)) return Object.assign(reply, { problem: "notEditable" });
           typeInto(el, action.text || "", !!action.replace);
@@ -1192,43 +1430,54 @@ public enum AgentPageScripts {
       return false;
     }
 
-    /// Readies trusted input (docs/agents.md, Actions): the element passes `act`'s checks, and a click's has no other control at its center; for `type`, and `press` with a ref, the element itself takes focus; for `press` without a ref, the element the policy read still has focus. Then the target check is armed in the same task, so no page script runs between the checks and the arming, and the reply carries its token. A scroll without a ref arms the check to count the wheel turn.
+    /// Readies trusted input (docs/agents.md, Actions): the element passes `act`'s checks, and a click's has no other control at its center; for `type`, and `press` with a ref, the element itself takes focus; for `press` without a ref, the element the policy read still has focus. Then the target check of the element's own document is armed in the same task, so no page script runs between the checks and the arming, and the reply carries its token. A scroll without a ref arms the check to count the wheel turn. An element in a frame, of this origin or another, is `inFrame`, with the frame's path and the point in its viewport, since that frame's own script readies the input there; a drag of an element that starts the page's HTML drag and drop is `htmlDrag`, which goes as DOM events, since the engine's own drag would follow the hardware's pointer.
     function prepare() {
       const action = op.action;
       const reply = { url: location.href, viewport: visual() };
       const check = globalThis.\#(AgentPageScripts.targetCheckName);
       if (!check) return Object.assign(reply, { problem: "noCheck" });
       if (action.kind === "scroll" && !action.ref) {
-        reply.token = check.arm(document.documentElement, false, action.kinds, action.need, action.holdMs);
+        reply.token = check.arm(document.documentElement, false, action.kinds, action.need, action.holdMs, false);
         return reply;
       }
       let el = null, exact = false;
       if (action.point) {
         const found = targetAt(action.point);
-        if (!found.el) return Object.assign(reply, { problem: found.problem, cover: found.cover || null });
+        if (!found.el) {
+          if (found.problem === "inOtherFrame") return Object.assign(reply, { problem: "inFrame", path: found.path || null, local: found.local || null });
+          return Object.assign(reply, { problem: found.problem, cover: found.cover || null });
+        }
         el = found.el;
+        if (windowOf(el) !== window) return Object.assign(reply, { problem: "inFrame", path: framePathOf(windowOf(el)), local: { x: action.point.x - found.origin.x, y: action.point.y - found.origin.y } });
         const reason = unusable(el);
         if (reason) return Object.assign(reply, reason);
         // The control under the point must still be the one the policy read.
         if (!action.expect || tagOf(el) !== action.expect.tag || found.role !== action.expect.role || nameOf(el, found.role) !== action.expect.name) return Object.assign(reply, { problem: "stale" });
+        if (action.kind === "drag" && startsDrag(el)) return Object.assign(reply, { problem: "htmlDrag" });
         reply.hit = describe(el);
         reply.editable = false;
         reply.point = { x: action.point.x, y: action.point.y };
-        reply.token = check.arm(el, false, action.kinds, action.need, action.holdMs);
+        reply.token = check.arm(el, false, action.kinds, action.need, action.holdMs, !!action.menu);
         return reply;
       }
       if (action.ref) {
         const resolved = resolve(action.ref);
         if (!resolved.found) return Object.assign(reply, { problem: resolved.problem });
-        if (resolved.found.frame !== 0) return Object.assign(reply, { problem: "inFrame" });
+        if (resolved.found.frame !== 0) return Object.assign(reply, { problem: "inFrame", path: framePathOf(windowOf(resolved.found.el)) });
         el = resolved.found.el;
         // A key goes to the focused element whatever lies over it, as after typed text that shows the page's suggestions.
         const reason = action.kind === "press" ? unusable(el) : blocked(el);
         if (reason) return Object.assign(reply, reason);
+        if (action.kind === "click" && isHiddenFileInput(el)) return Object.assign(reply, { problem: "invisible" });
         if (action.kind === "click" && controlAtCenter(el)) return Object.assign(reply, { problem: "inner" });
+        if (action.kind === "drag" && startsDrag(el)) return Object.assign(reply, { problem: "htmlDrag" });
       } else {
         el = focusedElement();
-        if (el && (tagOf(el) === "iframe" || tagOf(el) === "frame")) return Object.assign(reply, { problem: "inFrame" });
+        if (el && (tagOf(el) === "iframe" || tagOf(el) === "frame")) {
+          let inner = null;
+          try { inner = el.contentDocument; } catch (error) { inner = null; }
+          return Object.assign(reply, { problem: "inFrame", path: inner ? framePathOf(inner.defaultView) : childPath(el) });
+        }
         const none = !el || el === document.body || el === document.documentElement;
         if (!action.focus !== none) return Object.assign(reply, { problem: "stale" });
         if (none) {
@@ -1250,14 +1499,46 @@ public enum AgentPageScripts {
         const after = focusedElement();
         // A page whose focus handler moved focus on is stale; an element that takes no focus itself, or hands it into its own shadow tree, gets DOM events.
         if (after !== el) return Object.assign(reply, { problem: after === before || (el.shadowRoot && contains(el.shadowRoot, after)) ? "noFocus" : "stale" });
-        if (action.kind === "type" && !placeSelection(el, !!action.replace)) return Object.assign(reply, { problem: "noSelection" });
+        // A later line of the text goes on where the earlier one ended.
+        if (action.kind === "type" && !action.keep && !placeSelection(el, !!action.replace)) return Object.assign(reply, { problem: "noSelection" });
       }
       const keyTarget = exact ? null : focusedElement();
       reply.editable = !!keyTarget && isEditable(keyTarget);
       const rect = el.getBoundingClientRect();
       reply.point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      reply.token = check.arm(el, exact, action.kinds, action.need, action.holdMs);
+      reply.token = check.arm(el, exact, action.kinds, action.need, action.holdMs, !!action.menu);
       return reply;
+    }
+
+    /// Where a frame's document starts in this document's viewport: down the path of frame indexes, through the frames of this origin, which this script can read. `consumed` says how many steps it took; a frame of another site stops it, and that frame's own script goes on from there. A frame element outside this document's viewport scrolls into view first, as far as it must.
+    function frameOrigin() {
+      let doc = document, x = 0, y = 0, consumed = 0;
+      const steps = op.path || [];
+      while (consumed < steps.length) {
+        const el = frameElementAt(doc, steps[consumed]);
+        if (!el) return { url: location.href, problem: "notFound", visual: visual() };
+        const win = doc.defaultView;
+        let rect = el.getBoundingClientRect();
+        if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= win.innerHeight || rect.left >= win.innerWidth) {
+          try { el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }); } catch (error) { el.scrollIntoView(false); }
+        }
+        const start = contentOrigin(el);
+        x += start.x;
+        y += start.y;
+        consumed += 1;
+        let inner = null;
+        try { inner = el.contentDocument; } catch (error) { inner = null; }
+        if (!inner || !inner.documentElement) break;
+        doc = inner;
+      }
+      return { url: location.href, x, y, consumed, visual: visual() };
+    }
+
+    /// This document's frame path, which tells a frame's script apart from another's.
+    function framePath() {
+      let sameOrigin = false;
+      try { sameOrigin = window.top.location.href !== undefined && window.top.document !== undefined; } catch (error) { sameOrigin = false; }
+      return { url: location.href, path: framePathOf(window), topOrigin: sameOrigin };
     }
 
     function inputState() {
@@ -1326,7 +1607,7 @@ public enum AgentPageScripts {
       return { url: location.href, fields };
     }
 
-    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput, frameText, signInFields };
+    const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput, frameText, signInFields, frameOrigin, framePath };
     return JSON.stringify(operations[op.op]());
     """#
 }

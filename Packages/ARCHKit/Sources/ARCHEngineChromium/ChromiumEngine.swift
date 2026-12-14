@@ -42,7 +42,7 @@ public final class ChromiumEngine: Engine {
         // A removal that a quit cut short leaves a renamed profile, which goes here even when no list names its Persona any more, as after a session that did not load.
         Self.deleteRemovedProfiles(in: configuration.chromiumProfileRoots)
         Self.linkNativeMessagingHosts(configuration)
-        // Pages see the languages WebKit's pages see: the app's preferred languages, which Settings ▸ General ▸ Language sets for the next launch.
+        // Pages see the languages WebKit's pages see: the app's preferred languages, which Settings ▸ General ▸ Browser and Language sets for the next launch.
         let languages = Locale.preferredLanguages
         guard ARCHCEFRuntime.initialize(withFrameworkPath: frameworkPath, helperPath: helperPath, cachePath: configuration.chromiumRootCache.path,
                                         acceptLanguageList: ChromiumLanguages.acceptLanguageList(from: languages), locale: ChromiumLanguages.locale(from: languages)) else {
@@ -195,6 +195,8 @@ public final class ChromiumApplication: EngineApplication {
     public func createEphemeralBrowserContext(completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
         if extensionFreeParent == nil {
             extensionFreeParent = ARCHCEFRequestContext(cachePath: configuration.chromiumRootCache.appendingPathComponent(Self.extensionFreeProfileName).path)
+            // Its off-the-record profiles take its pop-up default, which lets every window reach the app, as a Persona's profile does (`ChromiumBrowserContext.init(requestContext:allowsExtensions:isOffTheRecord:)`).
+            extensionFreeParent?.setPermissionSetting(.allow, forPermissions: .popups, origin: "")
         }
         guard let parent = extensionFreeParent, let requestContext = ARCHCEFRequestContext.makeOffTheRecord(of: parent) else {
             return completion(.failure(EngineBrowserContextError.ephemeralStorageUnavailable))
@@ -248,13 +250,15 @@ public final class ChromiumBrowserContext: NSObject, EngineBrowserContext, ARCHC
         self.isOffTheRecord = isOffTheRecord
         super.init()
         requestContext.delegate = self
+        // Chromium's popup blocker would drop a window a page opens without a gesture before the app hears of it, so the profile's default lets every one through to `cefBrowserCanAdoptPopup`, and the app decides: it holds such a window until the user opens it, or refuses it on a site the user blocked. Empty addresses set the default (`CefRequestContext::SetContentSetting`); an off-the-record profile cannot take one and inherits its own profile's, with that profile's per-site settings beneath its own, so the app allows pop-ups in a private profile on each site its Persona blocks them on, since a private tab keeps no answer and asks.
+        if !isOffTheRecord { requestContext.setPermissionSetting(.allow, forPermissions: .popups, origin: "") }
     }
 
     public var downloads: any EngineDownloads { chromiumDownloads }
     public var extensions: (any EngineExtensions)? { allowsExtensions ? chromiumExtensions : nil }
     private lazy var chromiumExtensions = ChromiumExtensions(context: self)
 
-    /// Chromium keeps every answer its own prompt gives, such as one for geolocation or notifications, and gives it without asking again, so the kept answers follow the app's. Pop-ups follow the app's answer the same way: Allow turns Chromium's popup blocker off for the site, and Block or no answer leaves its default, which blocks windows opened without a gesture.
+    /// Chromium keeps every answer its own prompt gives, such as one for geolocation or notifications, and gives it without asking again, so the kept answers follow the app's. Pop-ups follow the app's answer the same way: Block turns Chromium's popup blocker on for the site, which then blocks windows opened without a gesture, and Allow or no answer leaves the profile's default, which lets them reach the app (`init(requestContext:allowsExtensions:isOffTheRecord:)`).
     public func setRememberedPermission(_ allowed: Bool?, for type: EnginePermissionType, origin: URL) {
         let permission: ARCHCEFPermission = switch type {
         case .camera: .camera
@@ -674,6 +678,21 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
             completion(succeeded ? .success(result) : .failure(ScriptError.failed))
         }
     }
+    public func subframes(completion: @escaping ([EngineFrame]) -> Void) {
+        completion((browser?.subframes ?? []).map { EngineFrame(id: $0.identifier, url: URL(string: $0.url)) })
+    }
+    /// The frame's own renderer calls the function, in the frame's process whatever its site. The DevTools activation that `executeJavaScriptWithUserGesture(_:inWorld:completion:)` gives reaches the main frame and the frames of its origin, so a frame of another site runs the function without the user's gesture.
+    public func executeJavaScript(_ script: String, inWorld world: String, inFrame frame: String, withUserGesture: Bool, completion: @escaping (Result<String?, Error>) -> Void) {
+        guard let browser else { return completion(.failure(EngineFrameError())) }
+        let call = { [weak self] in
+            guard let browser = self?.browser else { return completion(.failure(EngineFrameError())) }
+            browser.callPageScriptFunction(script, inWorld: world, frame: frame) { succeeded, result in
+                completion(succeeded ? .success(result) : .failure(EngineFrameError()))
+            }
+        }
+        guard withUserGesture else { return call() }
+        browser.evaluateInIsolatedWorld(withUserGesture: "true") { _ in call() }
+    }
     /// The helper's renderer calls the function as for `executeJavaScript(_:inWorld:completion:)`, not from the user's input, so it should give the page no user activation, which check 76 of `docs/agents.md` is to confirm.
     public func executeJavaScriptWithoutUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {
         executeJavaScript(script, inWorld: world, completion: completion)
@@ -725,10 +744,13 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     public func captureViewport(completion: @escaping (NSImage?) -> Void) {
         captureScreenshot(beyondViewport: false, completion: completion)
     }
-    /// The DevTools protocol's evaluation with `userGesture`, in an isolated world, gives the page's click the user's gesture.
-    public func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) {
-        guard let browser else { return completion(false) }
-        browser.evaluateInIsolatedWorld(withUserGesture: Self.gestureClickExpression(at: point)) { completion($0) }
+    /// The DevTools protocol's evaluation with `userGesture`, in an isolated world, gives the main frame the user's activation, which Blink extends to the frames of the same origin and keeps for five seconds; the function then runs as `executeJavaScript(_:inWorld:completion:)` runs it, so that the page's handlers for the events it dispatches have that activation.
+    public func executeJavaScriptWithUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {
+        guard let browser else { return completion(.failure(ScriptError.failed)) }
+        browser.evaluateInIsolatedWorld(withUserGesture: "true") { [weak self] _ in
+            guard let self else { return completion(.failure(ScriptError.failed)) }
+            self.executeJavaScript(script, inWorld: world, completion: completion)
+        }
     }
     public func captureFullPage(completion: @escaping (NSImage?) -> Void) {
         captureScreenshot(beyondViewport: true, completion: completion)
@@ -1036,7 +1058,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
             guard let self, let uiDelegate = self.uiDelegate else { return }
             let opened = ChromiumWebContents(context: context, requestContext: requestContext,
                                              configuration: EngineWebContentsConfiguration(initialURL: target, pageScripts: pageScripts), referrer: referrer)
-            uiDelegate.webContents(self, didCreateNewWebContents: opened, targetURL: target, disposition: disposition, isUserInitiatedLink: isUserInitiatedLink)
+            uiDelegate.webContents(self, didCreateNewWebContents: opened, targetURL: target, disposition: disposition, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: true)
         }
     }
 
@@ -1061,8 +1083,8 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         action.isLinkActivation = isLinkActivation
         return navigationDelegate.webContents(self, decidePolicyFor: action) == .allow
     }
-    /// A popup keeps its native opener and referrer, with the link evidence recorded when it was requested.
-    public func cefBrowserDidOpenPopup(_ popup: ARCHCEFBrowser, targetURL: String, disposition: ARCHCEFPopupDisposition, isUserInitiatedLink: Bool) {
+    /// A popup keeps its native opener and referrer, with the link evidence and CEF's user gesture recorded when it was requested.
+    public func cefBrowserDidOpenPopup(_ popup: ARCHCEFBrowser, targetURL: String, disposition: ARCHCEFPopupDisposition, isUserInitiatedLink: Bool, userGesture: Bool) {
         guard let uiDelegate else { return }
         let engineDisposition: EngineNavigationDisposition = switch disposition {
         case .backgroundTab: .newBackgroundTab
@@ -1071,7 +1093,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         default: .newForegroundTab
         }
         uiDelegate.webContents(self, didCreateNewWebContents: ChromiumWebContents(popup: popup, opener: self), targetURL: URL(engineString: targetURL),
-                               disposition: engineDisposition, isUserInitiatedLink: isUserInitiatedLink)
+                               disposition: engineDisposition, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: userGesture)
     }
     public func cefBrowserDidClose() {
         contextMenu?.cancelTracking()
@@ -1385,7 +1407,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         guard let uiDelegate else { return false }
         let popup = ChromiumWebContents(context: context, requestContext: requestContext, configuration: EngineWebContentsConfiguration(initialURL: nil, pageScripts: pageScripts))
         signInPopups.add(popup)
-        uiDelegate.webContents(self, didCreateNewWebContents: popup, targetURL: URL(engineString: url), disposition: .newPopup, isUserInitiatedLink: false)
+        uiDelegate.webContents(self, didCreateNewWebContents: popup, targetURL: URL(engineString: url), disposition: .newPopup, isUserInitiatedLink: false, isUserInitiated: true)
         completion(popup.browser)
         return true
     }

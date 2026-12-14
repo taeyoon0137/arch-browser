@@ -139,13 +139,36 @@ public protocol EngineWebContents: AnyObject {
     var devTools: (any EngineDevTools)? { get }
     /// Tier 2 capability: input that reaches the page as the user's own. nil when the engine offers none.
     var input: (any EngineInput)? { get }
-    /// Clicks the element at a point of the main frame's viewport, in CSS pixels, with the user's gesture, as the user's own click would, so that a page's file input opens its chooser where trusted input cannot reach the page, as in a tab no window shows. `completion` says whether an element was there and the click ran.
-    func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void)
+    /// Runs as `executeJavaScript(_:inWorld:completion:)` does, with the user's gesture, so that the page's handlers for the events the function dispatches get the user's activation, as from the user's own click: a page's upload button, or its file input, hidden or not and in the main frame or a same-origin frame, then opens the page's chooser where trusted input cannot reach the page, as in a tab no window shows.
+    func executeJavaScriptWithUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void)
+    /// The frames of the page other than its main frame, across every site, as far as the engine knows them, for `executeJavaScript(_:inWorld:inFrame:withUserGesture:completion:)`. An identifier names one frame until it goes or, on Chromium, until another site's document replaces its own. An engine that runs scripts only in the main frame lists none (the default implementation).
+    func subframes(completion: @escaping ([EngineFrame]) -> Void)
+    /// Runs as `executeJavaScript(_:inWorld:completion:)` does in the current document of the frame that `frame` names, whatever its site, and with `withUserGesture` as `executeJavaScriptWithUserGesture(_:inWorld:completion:)` does where the engine can give that frame the user's gesture. Fails when the frame is gone or has no document to run in, and on an engine that runs scripts only in the main frame (the default implementation).
+    func executeJavaScript(_ script: String, inWorld world: String, inFrame frame: String, withUserGesture: Bool, completion: @escaping (Result<String?, Error>) -> Void)
+}
+
+/// A frame of a page other than its main frame (`EngineWebContents.subframes(completion:)`).
+public struct EngineFrame: Hashable, Sendable {
+    public var id: String
+    /// The address of the frame's document, as far as the engine knows it.
+    public var url: URL?
+
+    public init(id: String, url: URL?) {
+        self.id = id
+        self.url = url
+    }
+}
+
+/// Why a script did not run in a frame: the frame is gone, or the engine runs scripts only in the main frame.
+public struct EngineFrameError: Error, Equatable, Sendable {
+    public init() {}
 }
 
 public extension EngineWebContents {
-    /// A web contents that cannot run a click with the user's gesture runs none.
-    func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) { completion(false) }
+    /// A web contents that cannot give the user's gesture runs the function without it.
+    func executeJavaScriptWithUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {
+        executeJavaScript(script, inWorld: world, completion: completion)
+    }
     func readableContentIncludingEnginePages(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {
         readableContent(limit: limit, completion: completion)
     }
@@ -164,13 +187,12 @@ public extension EngineWebContents {
     func setAutomaticPictureInPicture(_ enabled: Bool, sourceWindow: NSWindow?, completion: @escaping (Bool) -> Void) { completion(false) }
     /// A web contents without trusted input, such as a stand-in that has no page yet, offers none.
     var input: (any EngineInput)? { nil }
+    func subframes(completion: @escaping ([EngineFrame]) -> Void) { completion([]) }
+    func executeJavaScript(_ script: String, inWorld world: String, inFrame frame: String, withUserGesture: Bool, completion: @escaping (Result<String?, Error>) -> Void) {
+        completion(.failure(EngineFrameError()))
+    }
     /// A web contents keeps its own page scripts unless its engine shares them.
     var pageScriptListID: ObjectIdentifier { ObjectIdentifier(self) }
-
-    /// The expression the engines evaluate for `clickWithUserGesture(atCSSPoint:completion:)`: true when an element was at the point and took the click.
-    static func gestureClickExpression(at point: CGPoint) -> String {
-        "(() => { const element = document.elementFromPoint(\(point.x), \(point.y)); if (!element) return false; element.click(); return true; })()"
-    }
 }
 
 /// The script that `togglePictureInPicture` runs, in an isolated world so that the page cannot replace the functions it calls. It looks in the page and its same-origin frames: a video already in picture in picture leaves it; otherwise the playing video, or else the largest one with data, enters it.
@@ -335,14 +357,38 @@ public protocol EngineDevTools: AnyObject {
 public protocol EngineInput: AnyObject {
     /// Moves the pointer to `point` with no button pressed.
     func movePointer(to point: CGPoint, modifiers: EngineInputModifiers) throws
-    /// Presses and releases the primary button at `point` `count` times, from 1 to 3, as a single, double, or triple click does. No pointer move goes first, so the page gets no event between a caller's check of what lies at the point and the press; the press itself makes the element under it the hovered one. Engines refuse Control, with which a click opens the context menu.
+    /// Presses and releases the primary button at `point` `count` times, from 1 to 3, as a single, double, or triple click does. No pointer move goes first, so the page gets no event between a caller's check of what lies at the point and the press; the press itself makes the element under it the hovered one. A click with Control fires the page's `contextmenu` event, as on a Mac.
     func click(at point: CGPoint, count: Int, modifiers: EngineInputModifiers) throws
+    /// Presses and releases `button` at `point` `count` times, as `click(at:count:modifiers:)` does for the primary button. The secondary button, and the primary one with Control, fire the page's `contextmenu` event, after which the engine opens its context menu unless the page, or a listener of the caller's that runs before the page's, prevents the event's default action; the middle button fires `auxclick`. Each event goes to the frame under the point, whatever its site.
+    func click(at point: CGPoint, count: Int, button: EngineMouseButton, modifiers: EngineInputModifiers) throws
+    /// Presses `button` at `point` and holds it, for a drag that `dragPointer(to:button:modifiers:)` moves and `releaseButton(_:at:modifiers:)` ends.
+    func pressButton(_ button: EngineMouseButton, at point: CGPoint, modifiers: EngineInputModifiers) throws
+    /// Moves the pointer to `point` with `button` held, as after `pressButton(_:at:modifiers:)`.
+    func dragPointer(to point: CGPoint, button: EngineMouseButton, modifiers: EngineInputModifiers) throws
+    /// Releases `button` at `point`.
+    func releaseButton(_ button: EngineMouseButton, at point: CGPoint, modifiers: EngineInputModifiers) throws
     /// Turns the wheel with the pointer at `point` by `deltaX` and `deltaY` points, signed as DOM's `WheelEvent`: positive values scroll right and down. Each delta is rounded to whole points and clamped to `EngineWheelTurn.maximumDelta` either way; engines refuse a delta that is not finite.
     func scroll(at point: CGPoint, deltaX: Double, deltaY: Double, modifiers: EngineInputModifiers) throws
-    /// Presses and releases a key in the page's focused element, or in its document when no element has focus.
+    /// Presses and releases a key in the page's focused element, or in its document when no element has focus. With Command, a key that the page leaves unhandled runs the editing command the key names on a Mac, such as Select All, Copy, Cut, Paste, Undo, Redo, Bold, Italic, or Underline, in the page's focused frame, and reaches no menu of the app.
     func press(_ key: EngineKey, modifiers: EngineInputModifiers) throws
-    /// Inserts text at the selection of the page's focused element, as an input method commits it: the page receives input events, and on Chromium a keypress for each character, but no keydown or keyup. Engines refuse text with a line break or a control character, which can submit a form as Enter does; `press(.enter, modifiers:)` types one. Nothing is inserted while no editable element has focus.
+    /// Inserts text at the selection of the page's focused element, as an input method commits it: the page receives input events, and on Chromium a keypress for each character, but no keydown or keyup. Text outside the Basic Multilingual Plane, such as most emoji, goes whole. Engines refuse text with a line break or a control character, which can submit a form as Enter does; `press(.enter, modifiers:)` types one. Nothing is inserted while no editable element has focus.
     func insertText(_ text: String) throws
+}
+
+/// A mouse button that `EngineInput` presses.
+public enum EngineMouseButton: String, Hashable, Sendable {
+    case primary, secondary, middle
+}
+
+public extension EngineInput {
+    /// An input that has only the primary button refuses the others.
+    func click(at point: CGPoint, count: Int, button: EngineMouseButton, modifiers: EngineInputModifiers) throws {
+        guard button == .primary else { throw EngineInputError.unsupported }
+        try click(at: point, count: count, modifiers: modifiers)
+    }
+    func pressButton(_ button: EngineMouseButton, at point: CGPoint, modifiers: EngineInputModifiers) throws { throw EngineInputError.unsupported }
+    func dragPointer(to point: CGPoint, button: EngineMouseButton, modifiers: EngineInputModifiers) throws { throw EngineInputError.unsupported }
+    func releaseButton(_ button: EngineMouseButton, at point: CGPoint, modifiers: EngineInputModifiers) throws { throw EngineInputError.unsupported }
 }
 
 /// Why an `EngineInput` method sent nothing.
@@ -355,7 +401,7 @@ public enum EngineInputError: Error, Equatable, Sendable {
     case noPage
     /// The input needs the page's window to be the key window, or a key needs the page to have its window's keyboard focus, and it does not.
     case notFocused
-    /// The engine does not deliver this input as the user's own, such as a key combination, a character without a key, text with a line break or a control character, a click with Control or a count outside 1 to 3, or a wheel delta that is not finite.
+    /// The engine does not deliver this input as the user's own, such as a character without a key, text with a line break or a control character, a click count outside 1 to 3, a button the engine has no event for, or a wheel delta that is not finite.
     case unsupported
 }
 

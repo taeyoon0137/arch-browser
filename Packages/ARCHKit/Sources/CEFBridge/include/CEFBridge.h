@@ -291,6 +291,13 @@ typedef NS_ENUM(NSInteger, ARCHCEFKeyEventKind) {
     ARCHCEFKeyEventKindUp,
 };
 
+/// A mouse button that the bridge presses in a page.
+typedef NS_ENUM(NSInteger, ARCHCEFMouseButton) {
+    ARCHCEFMouseButtonLeft,
+    ARCHCEFMouseButtonMiddle,
+    ARCHCEFMouseButtonRight,
+};
+
 /// Where a page asked a popup to open, from Chromium's window open disposition.
 typedef NS_ENUM(NSInteger, ARCHCEFPopupDisposition) {
     /// A new tab in front, as for a link to a new browsing context.
@@ -400,6 +407,13 @@ typedef NS_ENUM(NSInteger, ARCHCEFRequestAction) {
 @property (nonatomic, readonly) NSInteger index;
 @property (nonatomic, readonly, copy) NSString *url;
 @property (nonatomic, readonly, copy) NSString *title;
+@end
+
+/// A frame of a browser's page other than its main frame, as CEF knows it when asked.
+@interface ARCHCEFFrame : NSObject
+/// CEF's identifier of the frame, which names it until it goes or a document of another site replaces its own.
+@property (nonatomic, readonly, copy) NSString *identifier;
+@property (nonatomic, readonly, copy) NSString *url;
 @end
 
 /// What a context menu opened on, copied from CEF, whose own object lasts only for its callback.
@@ -580,10 +594,10 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)cefBrowserDidChangeFaviconURLs:(NSArray<NSString *> *)urls;
 /// Reports the search started by `findText:forward:matchCase:findNext:`. `finalUpdate` marks its last report.
 - (void)cefBrowserDidFindMatches:(NSInteger)count activeMatchOrdinal:(NSInteger)activeMatchOrdinal finalUpdate:(BOOL)finalUpdate;
-/// Asks whether a native popup may open and be adopted through `cefBrowserDidOpenPopup:targetURL:disposition:`. `isLinkActivation` identifies a trusted anchor default action; a user gesture alone can belong to `window.open`. Return NO before CEF creates the popup.
+/// Asks whether a native popup may open and be adopted through `cefBrowserDidOpenPopup:targetURL:disposition:isUserInitiatedLink:userGesture:`. `isLinkActivation` identifies a trusted anchor default action; a user gesture alone can belong to `window.open`. Return NO before CEF creates the popup.
 - (BOOL)cefBrowserCanAdoptPopupAtURL:(NSString *)url disposition:(ARCHCEFPopupDisposition)disposition userGesture:(BOOL)userGesture isLinkActivation:(BOOL)isLinkActivation NS_SWIFT_NAME(cefBrowserCanAdoptPopup(atURL:disposition:userGesture:isLinkActivation:));
-/// Reports a popup the page opened, which CEF has created in this browser's browsing context, so the page reaches it through the window `window.open` returned and the popup reaches the page through `window.opener`. `targetURL` is the address the page opened, empty when it gave none. Set the popup's `delegate` to keep it. A popup that has none when this returns closes on the next turn of the run loop: CEF owns its page only once the opener shows it, after this callback.
-- (void)cefBrowserDidOpenPopup:(ARCHCEFBrowser *)popup targetURL:(NSString *)targetURL disposition:(ARCHCEFPopupDisposition)disposition isUserInitiatedLink:(BOOL)isUserInitiatedLink;
+/// Reports a popup the page opened, which CEF has created in this browser's browsing context, so the page reaches it through the window `window.open` returned and the popup reaches the page through `window.opener`. `targetURL` is the address the page opened, empty when it gave none. `userGesture` tells whether the page opened it during the user's click or key, as CEF's `OnBeforePopup` reported. Set the popup's `delegate` to keep it. A popup that has none when this returns closes on the next turn of the run loop: CEF owns its page only once the opener shows it, after this callback.
+- (void)cefBrowserDidOpenPopup:(ARCHCEFBrowser *)popup targetURL:(NSString *)targetURL disposition:(ARCHCEFPopupDisposition)disposition isUserInitiatedLink:(BOOL)isUserInitiatedLink userGesture:(BOOL)userGesture;
 /// Asks whether a navigation or popup to `url` belongs to another app. Return YES to stop it; the delegate then offers the link to that app. `userGesture` is true when the user clicked the link.
 - (BOOL)cefBrowserShouldOpenExternallyURL:(NSString *)url userGesture:(BOOL)userGesture;
 /// Asks whether a main frame navigation to `url` may go ahead: each one that does not belong to another app, and again before the request of each server redirect, with `isRedirect` set and the redirect's address. Return NO to stop it before its request. `userGesture` is true when the user clicked a link.
@@ -699,7 +713,7 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 + (int)runHelperWithArgc:(int)argc argv:(char *_Nonnull *_Nonnull)argv;
 @end
 
-/// One browser embedded as a child of `parentView`. CEF adds its own view inside `parentView`. Each popup a page opens is a browser of its own, which the bridge makes and the opener's delegate adopts through `cefBrowserDidOpenPopup:targetURL:disposition:`.
+/// One browser embedded as a child of `parentView`. CEF adds its own view inside `parentView`. Each popup a page opens is a browser of its own, which the bridge makes and the opener's delegate adopts through `cefBrowserDidOpenPopup:targetURL:disposition:isUserInitiatedLink:userGesture:`.
 ///
 /// CEF creates and closes a browser on later tasks. The bridge keeps the object, and with it `parentView` and the view CEF adds, from creation until CEF has created the browser, and from `close` or `tryCloseWithCompletion:` until CEF has closed it, so the app may release the object at any time. Releasing an open browser that the app did not close closes it. CEF never closes the window that shows the browser.
 @interface ARCHCEFBrowser : NSObject
@@ -762,6 +776,13 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)callPageScriptFunction:(NSString *)function
                        inWorld:(NSString *)world
                     completion:(void (^)(BOOL succeeded, NSString *_Nullable result))completion NS_SWIFT_NAME(callPageScriptFunction(_:inWorld:completion:));
+/// The browser's frames other than its main frame, of every site and process; none before CEF has created the browser.
+@property (nonatomic, readonly) NSArray<ARCHCEFFrame *> *subframes;
+/// Calls a function expression as `callPageScriptFunction:inWorld:completion:` does, in the current document of the frame that `frameIdentifier` names, whatever its site and process. Calls `completion` with NO when no such frame exists.
+- (void)callPageScriptFunction:(NSString *)function
+                       inWorld:(NSString *)world
+                         frame:(NSString *)frameIdentifier
+                    completion:(void (^)(BOOL succeeded, NSString *_Nullable result))completion NS_SWIFT_NAME(callPageScriptFunction(_:inWorld:frame:completion:));
 /// Delivers a value, as JSON text, to the listeners of a world's channel in the main frame's current document.
 - (void)postPageScriptMessage:(NSString *)json toWorld:(NSString *)world NS_SWIFT_NAME(postPageScriptMessage(_:toWorld:));
 /// Sends a media action to the frame that reported media through `cefBrowserDidChangeMedia:frame:`. Nothing happens once the frame is gone.
@@ -815,9 +836,13 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (BOOL)sendMouseMoveTo:(NSPoint)point modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseMove(to:modifiers:));
 /// A press, with the primary button down, or a release of that button. `clickCount` counts the presses of a double or triple click from 1.
 - (BOOL)sendMouseClickAt:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseClick(at:mouseUp:clickCount:modifiers:));
+/// A press of `button`, held until its release, or that release, as `sendMouseClickAt:…` sends one for the primary button. A press of the right button fires the page's `contextmenu` event, as on a Mac.
+- (BOOL)sendMouseButton:(ARCHCEFMouseButton)button at:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseButton(_:at:mouseUp:clickCount:modifiers:));
+/// A pointer move with `button` held, for a drag between its press and its release.
+- (BOOL)sendMouseDragTo:(NSPoint)point button:(ARCHCEFMouseButton)button modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseDrag(to:button:modifiers:));
 /// `deltaX` and `deltaY` are in points, signed as DOM's `WheelEvent`: positive values scroll right and down. CEF takes each as an `int`, so callers keep them within its range, as `EngineWheelTurn` does.
 - (BOOL)sendMouseWheelAt:(NSPoint)point deltaX:(NSInteger)deltaX deltaY:(NSInteger)deltaY modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseWheel(at:deltaX:deltaY:modifiers:));
-/// `keyCode` is the macOS virtual key code, and the characters are AppKit's, one UTF-16 unit each; CEF builds an AppKit key event from them. A character event alone types its character as an input method's text does, with a keypress.
+/// `keyCode` is the macOS virtual key code, and the characters are AppKit's, one UTF-16 unit each; CEF builds an AppKit key event from them. A character event alone types its character as an input method's text does, with a keypress. A key down with Command that the page leaves unhandled runs the editing command that Chromium leaves to a Mac browser's menu, Select All, Copy, Cut, Paste, Undo, or Redo, in the focused frame; Chromium's page runs Bold, Italic, and Underline itself.
 - (BOOL)sendKeyEvent:(ARCHCEFKeyEventKind)kind keyCode:(int)keyCode character:(unichar)character unmodifiedCharacter:(unichar)unmodifiedCharacter modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendKeyEvent(_:keyCode:character:unmodifiedCharacter:modifiers:));
 /// Adds `word` to the profile's custom dictionary and to the system's spelling dictionary, which clears its marks in the page (`CefBrowserHost::AddWordToDictionary`).
 - (void)addWordToDictionary:(NSString *)word NS_SWIFT_NAME(addWordToDictionary(_:));

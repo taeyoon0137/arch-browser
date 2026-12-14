@@ -62,6 +62,8 @@ final class RecordingInput: EngineInput {
     enum Call: Equatable {
         case move(CGPoint)
         case click(CGPoint, count: Int, modifiers: EngineInputModifiers)
+        case buttonClick(CGPoint, EngineMouseButton)
+        case pressButton(CGPoint)
         case scroll(CGPoint, deltaX: Double, deltaY: Double)
         case press(EngineKey, EngineInputModifiers)
         case text(String)
@@ -83,6 +85,15 @@ final class RecordingInput: EngineInput {
 
     func click(at point: CGPoint, count: Int, modifiers: EngineInputModifiers) throws {
         try send(.click(point, count: count, modifiers: modifiers)) { try $0.click(at: point, count: count, modifiers: modifiers) }
+    }
+
+    func click(at point: CGPoint, count: Int, button: EngineMouseButton, modifiers: EngineInputModifiers) throws {
+        guard button != .primary else { return try click(at: point, count: count, modifiers: modifiers) }
+        try send(.buttonClick(point, button)) { try $0.click(at: point, count: count, button: button, modifiers: modifiers) }
+    }
+
+    func pressButton(_ button: EngineMouseButton, at point: CGPoint, modifiers: EngineInputModifiers) throws {
+        try send(.pressButton(point)) { try $0.pressButton(button, at: point, modifiers: modifiers) }
     }
 
     func scroll(at point: CGPoint, deltaX: Double, deltaY: Double, modifiers: EngineInputModifiers) throws {

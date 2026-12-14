@@ -1,11 +1,13 @@
-// Trusted input in the action tools (docs/agents.md, Actions; Risks 18 and 19): in a tab the client may act in, whose engine offers `EngineWebContents.input`, `click`, `type`, `press`, `scroll` in a direction, and `hover` go as the user's own input, at the point in the view that the element's box from the page script maps to, with the target check armed before each call, one action at a time per tab, and the result says `inputKind: trusted`. The action keeps DOM events for an element in a frame, for select boxes and color, date, and time inputs, whose native controls can track modally on the main thread, for text with a line break or a control character, which the engines refuse because it can submit a form, for keys the engines have no key for, for a character key without Command or Control, which would type its character past the rules that read typing from `type` alone (P2 and P5), for a click whose element has another control at its center, for a `scroll` to an element, which no input event expresses, after an `EngineInputError`, and in a tab whose input once reached no check. A pointer move or a wheel turn that reaches no check goes again as DOM events.
+// Trusted input in the action tools (docs/agents.md, Actions; Risks 18 and 19): in a tab the client may act in, whose engine offers `EngineWebContents.input`, `click` with any button, `type`, `press`, `scroll` in a direction, `hover`, and `drag` go as the user's own input, at the point in the main frame's view that the element's box from the page script maps to, in the main frame or in a frame of any site, with the target check of the element's own document armed before each call, one action at a time per tab, and the result says `inputKind: trusted`. Text with line breaks goes line by line with Shift-Return between the lines in a text area or an editable area. The action keeps DOM events for select boxes and color, date, and time inputs, whose native controls can track modally on the main thread, for text with a line break in a single-line field or with another control character, for keys the engines have no key for, for a character key without Command or Control, which would type its character past the rules that read typing from `type` alone (P2 and P5), for a click whose element has another control at its center, for a drag of an element that starts the page's HTML drag and drop, which the engine's own drag would run with the hardware's pointer, for a `scroll` to an element, which no input event expresses, and after an `EngineInputError`. A pointer move or a wheel turn that reaches no check goes again as DOM events; any other action whose events reach no check is `stale`, and the next action tries trusted input again.
 import AgentControl
 import ARCHEngine
 import Foundation
 
 /// One call of an authorized tab's trusted input.
 enum AgentInputCall: Equatable {
-    case click(count: Int, modifiers: EngineInputModifiers)
+    case click(count: Int, modifiers: EngineInputModifiers, button: EngineMouseButton = .primary)
+    /// A drag's press, after which its moves and its release go unchecked, since they pass over other elements.
+    case drag
     case move
     case text(String)
     case key(EngineKey, EngineInputModifiers)
@@ -35,19 +37,43 @@ extension AgentToolHost {
     /// The input types whose native controls can track modally on the main thread. A file input is not one of them: its chooser comes to Arch's own handling (P7), so a trusted click opens it as the user's would, which a DOM click without the user's gesture does not.
     static let nativeControlTypes: Set<String> = ["color", "date", "datetime-local", "month", "time", "week"]
 
-    /// The calls of an action as trusted input, or nil when it keeps DOM events.
+    /// The mouse button that `click`'s `button` names, or nil for a name the engines have none for.
+    static func button(_ name: String?) -> EngineMouseButton? {
+        switch name ?? "left" {
+        case "left": .primary
+        case "right": .secondary
+        case "middle": .middle
+        default: nil
+        }
+    }
+
+    /// The calls of an action as trusted input, or nil when it keeps DOM events. Text with line breaks, in a text area or an editable area, goes line by line with Shift-Return between the lines, the line break that text areas, editors, and chat fields alike take as a new line and not as a send; a single-line field takes no line break, so its text keeps DOM events.
     static func inputCalls(_ tool: String, _ arguments: [String: AgentJSON], facts: AgentElementFacts?) -> [AgentInputCall]? {
         if let facts, facts.isSelect || facts.inputType.map(nativeControlTypes.contains) == true { return nil }
         switch tool {
         case "click":
-            guard let modifiers = modifiers(strings(arguments["modifiers"]) ?? []) else { return nil }
-            return [.click(count: arguments["count"].flatMap(integer) ?? 1, modifiers: modifiers)]
+            guard let modifiers = modifiers(strings(arguments["modifiers"]) ?? []), let button = button(arguments["button"]?.stringValue) else { return nil }
+            return [.click(count: arguments["count"].flatMap(integer) ?? 1, modifiers: modifiers, button: button)]
         case "hover":
             return [.move]
+        case "drag":
+            return [.drag]
         case "type":
-            guard let text = arguments["text"]?.stringValue, !text.isEmpty, !text.contains(where: \.isNewline),
-                  !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else { return nil }
-            return [.text(text)] + (arguments["submit"] == .bool(true) ? [.key(.enter, [])] : [])
+            guard let text = arguments["text"]?.stringValue?.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"), !text.isEmpty,
+                  !text.unicodeScalars.contains(where: { $0 != "\n" && $0.properties.generalCategory == .control }) else { return nil }
+            var calls: [AgentInputCall] = []
+            if text.contains("\n") {
+                // A field that holds one line takes no line break, and text whose first line is empty would replace nothing before its break.
+                guard let facts, facts.tag == "textarea" || (facts.isEditable && facts.tag != "input"), !(arguments["replace"] == .bool(true) && text.hasPrefix("\n")) else { return nil }
+                let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+                for (index, line) in lines.enumerated() {
+                    if !line.isEmpty { calls.append(.text(String(line))) }
+                    if index < lines.count - 1 { calls.append(.key(.enter, [.shift])) }
+                }
+            } else {
+                calls = [.text(text)]
+            }
+            return calls + (arguments["submit"] == .bool(true) ? [.key(.enter, [])] : [])
         case "press":
             guard let (key, modifiers) = key(arguments["keys"]?.stringValue ?? "") else { return nil }
             // A character key without Command or Control types its character into the focused field, where only `type`'s text meets P2 and P5; DOM key events type nothing.
@@ -89,22 +115,32 @@ extension AgentToolHost {
         CGPoint(x: (point.x - viewport.left) * viewport.scale * zoomFactor, y: (point.y - viewport.top) * viewport.scale * zoomFactor)
     }
 
-    /// Runs an action as trusted input where the tab offers it, after any trusted action that still runs in the tab. Each call's preparation checks the element again, as `act` does, and arms the target check; the call then waits until the check has the call's events, cancelled ones included, so that an action whose events the check cancelled is `stale`, and one whose first event does not come within `inputCheckWait` is `stale` too, after which the tab acts through DOM events; a pointer move or a wheel turn that does not come goes again as DOM events instead. Once `type`'s text went, `didType` records the form for P5 at once, and a failure after it says that the field may hold the text.
+    /// Runs an action as trusted input where the tab offers it, after any trusted action that still runs in the tab. Each call's preparation checks the element again, as `act` does, in the document that holds it, the main frame's or a frame's of any site (`AgentPageDocument`), and arms that document's target check; the call then waits until the check has the call's events, cancelled ones included, so that an action whose events the check cancelled is `stale`, and one whose first event does not come within `inputCheckWait` is `stale` too; a pointer move or a wheel turn that does not come goes again as DOM events instead. The next action tries trusted input again. A point in a frame is the point in the main frame's view, with the frame's place added (`frameOrigin(of:in:handle:)`). Once `type`'s text went, `didType` records the form for P5 at once, and a failure after it says that the field may hold the text. `type` into a field in a frame of another site clicks the field first, since a page may not move focus into such a frame by script. A `drag` presses at its element and then moves to `dragTo`, a point of the main frame's viewport, and releases there, with the moves and the release unchecked, since they pass over other elements.
     func trustedAction(_ tool: String, _ arguments: [String: AgentJSON], tab: AgentTabInfo, handle: String, access: AgentTabAccess, target: AgentRefTarget?, facts: AgentElementFacts?,
-                       point: AgentPoint? = nil, visual: AgentVisualViewport? = nil, state: AgentGrantState, mayAct: () -> Bool, didType: () -> Void) async -> TrustedInputOutcome {
-        guard access == .agentTab || access == .shared(acting: true), (target?.frame ?? 0) == 0, let calls = Self.inputCalls(tool, arguments, facts: facts) else { return .useDOM }
+                       point: AgentPoint? = nil, visual: AgentVisualViewport? = nil, document: AgentPageDocument = .main, dragTo: AgentPoint? = nil,
+                       state: AgentGrantState, mayAct: () -> Bool, didType: () -> Void) async -> TrustedInputOutcome {
+        guard access == .agentTab || access == .shared(acting: true), var calls = Self.inputCalls(tool, arguments, facts: facts) else { return .useDOM }
+        // Without the frame's own script, the main frame's script reads a frame of its origin, and its events go as DOM events.
+        if document.frame == nil, (target?.frame ?? 0) != 0 { return .useDOM }
+        if tool == "type", document.isRemote { calls.insert(.click(count: 1, modifiers: []), at: 0) }
         // The target check holds one action's check, which another action's arming would replace while the first one's events still come.
         while state.inputTabs.contains(tab.id) {
             try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled { return .ended(Self.ended) }
         }
         guard mayAct() else { return .ended(Self.ended) }
-        guard !state.domInputTabs.contains(tab.id), let input = host.trustedInput(of: tab.id) else { return .useDOM }
+        guard let input = host.trustedInput(of: tab.id) else { return .useDOM }
         state.inputTabs.insert(tab.id)
         defer { state.inputTabs.remove(tab.id) }
+        var document = document
+        var target = target
+        var point = point
         // A click or hover at a point glides the pointer there first, as a hand moves a mouse, before the target check is armed, so the moves over other elements on the way do not count against it. An engine that moves no pointer now, as WebKit outside the key window, skips the glide, and the click still goes.
         if let point, let visual {
-            let end = Self.viewPoint(point, in: visual, zoomFactor: input.zoomFactor)
+            var end = Self.viewPoint(point, in: visual, zoomFactor: input.zoomFactor)
+            if !document.path.isEmpty, let (origin, main) = await frameOrigin(of: document.path, in: tab, handle: handle) {
+                end = Self.viewPoint(AgentPoint(x: point.x + origin.x, y: point.y + origin.y), in: main, zoomFactor: input.zoomFactor)
+            }
             let start = state.pointerPoints[tab.id] ?? Self.glideStart(toward: end, viewport: visual, zoomFactor: input.zoomFactor)
             for step in Self.glidePath(from: start, to: end) {
                 guard mayAct() else { return .ended(Self.ended) }
@@ -115,6 +151,7 @@ extension AgentToolHost {
         }
         var hit: String?
         var typed = false
+        var firstText = true
         func end(_ outcome: Outcome) -> TrustedInputOutcome {
             guard typed, case .text(let text)? = outcome.result.content.first else { return .ended(outcome) }
             var outcome = outcome
@@ -123,65 +160,121 @@ extension AgentToolHost {
         }
         func enterThroughDOM() async -> TrustedInputOutcome {
             guard mayAct() else { return end(Self.ended) }
-            let outcome = await pressEnterThroughDOM(target, tab: tab, handle: handle, hit: hit)
+            let outcome = await pressEnterThroughDOM(target, tab: tab, handle: handle, hit: hit, document: document)
             if case .ended(let failure) = outcome { return end(failure) }
             return outcome
         }
         for (index, call) in calls.enumerated() {
-            let reply: AgentInputReply
-            var prepared = preparation(for: call, tool: tool, arguments: arguments, target: target, facts: facts)
-            if let point, let facts {
-                prepared.point = point
-                prepared.expect = AgentFocusedElement(facts)
+            var reply: AgentInputReply?
+            // A preparation that finds its element in a frame goes again in that frame's own document, once.
+            for _ in 0 ..< 2 {
+                var prepared = preparation(for: call, tool: tool, arguments: arguments, target: target, facts: facts, firstText: firstText)
+                if let point, let facts, Self.pointCall(call) {
+                    prepared.point = point
+                    prepared.expect = AgentFocusedElement(facts)
+                }
+                let answer: AgentInputReply
+                switch await pageScript(.prepare(prepared), in: tab, as: AgentInputReply.self, handle: handle, frame: document.frame) {
+                case .outcome(let failure): return end(failure)
+                case .value(let value): answer = value
+                }
+                if answer.problem == "inFrame", let path = answer.path, document.path != path, let moved = await self.document(at: path, in: tab, handle: handle) {
+                    document = moved
+                    if let local = answer.local { point = local }
+                    if let ref = target { target = AgentRefTarget(frame: 0, index: ref.index, fingerprint: ref.fingerprint) }
+                    if tool == "type", moved.isRemote, index == 0, case .text = call { return .useDOM }
+                    continue
+                }
+                reply = answer
+                break
             }
-            switch await pageScript(.prepare(prepared), in: tab, as: AgentInputReply.self, handle: handle) {
-            case .outcome(let failure): return end(failure)
-            case .value(let value): reply = value
-            }
+            guard var reply else { return index == 0 ? .useDOM : await enterThroughDOM() }
             guard mayAct() else {
-                if let token = reply.token { endCheckLater(token, in: tab) }
+                if let token = reply.token { endCheckLater(token, in: tab, frame: document.frame) }
                 return end(Self.ended)
             }
             if let problem = reply.problem {
-                if ["noCheck", "inFrame", "noFocus", "noSelection", "readOnly", "inner"].contains(problem) { return index == 0 ? .useDOM : await enterThroughDOM() }
+                if ["noCheck", "inFrame", "noFocus", "noSelection", "readOnly", "inner", "invisible", "htmlDrag"].contains(problem) { return index == 0 ? .useDOM : await enterThroughDOM() }
                 return end(Self.unreachable(problem, cover: reply.cover, ref: target?.ref ?? "", handle: handle, tool: tool) ?? Self.error("notInteractable", "\(handle) could not \(tool) there."))
             }
             guard let token = reply.token else { return index == 0 ? .useDOM : await enterThroughDOM() }
+            // The frame's point in the main frame's view.
+            if !document.path.isEmpty {
+                guard let (origin, main) = await frameOrigin(of: document.path, in: tab, handle: handle) else {
+                    await endCheck(token, in: tab, handle: handle, frame: document.frame)
+                    return index == 0 ? .useDOM : await enterThroughDOM()
+                }
+                reply.point = reply.point.map { AgentPoint(x: $0.x + origin.x, y: $0.y + origin.y) }
+                reply.viewport = main
+            }
             hit = hit ?? reply.hit
             do {
                 try send(call, through: input, reply: reply)
             } catch EngineInputError.unsupported where call == .key(.space, []) && reply.editable == true {
                 // An engine that presses no Space types one into the field that would receive it.
-                guard case .value = await pageScript(.inputState(token: token, need: AgentInputNeed(text: 1), cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle),
+                guard case .value = await pageScript(.inputState(token: token, need: AgentInputNeed(text: 1), cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle, frame: document.frame),
                       mayAct(),
                       (try? input.input.insertText(" ")) != nil else {
-                    await endCheck(token, in: tab, handle: handle)
+                    await endCheck(token, in: tab, handle: handle, frame: document.frame)
                     return .useDOM
                 }
             } catch {
-                await endCheck(token, in: tab, handle: handle)
+                await endCheck(token, in: tab, handle: handle, frame: document.frame)
                 return index == 0 ? .useDOM : await enterThroughDOM()
             }
             if case .text = call {
                 typed = true
+                firstText = false
                 didType()
             }
-            switch await awaitInput(call, token: token, in: tab, handle: handle) {
+            switch await awaitInput(call, token: token, in: tab, handle: handle, frame: document.frame) {
             case .outcome(let failure): return end(failure)
-            case .value(.delivered): continue
+            case .value(.delivered): break
             case .value(.moved):
+                if call == .drag, let start = reply.point { try? input.input.releaseButton(.primary, at: Self.viewPoint(start, in: reply.viewport, zoomFactor: input.zoomFactor), modifiers: []) }
                 return end(Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The page in \(handle) put another element under the input, or moved focus, so Arch cancelled it. Take a new snapshot.",
                                                            structured: ["tab": .string(handle)])))
             case .value(.unseen) where Self.activatesNothing(call):
                 return .useDOM
             case .value(.unseen):
-                state.domInputTabs.insert(tab.id)
+                if call == .drag, let start = reply.point { try? input.input.releaseButton(.primary, at: Self.viewPoint(start, in: reply.viewport, zoomFactor: input.zoomFactor), modifiers: []) }
                 return end(Outcome(result: AgentToolResult(status: .stale, code: "stale",
-                                                           text: "No event of the input reached the element in \(handle), as when the page puts another site's frame over it. Take a new snapshot; Arch acts in \(handle) through DOM events from now on.",
+                                                           text: "No event of the input reached the element in \(handle), as when the page puts another site's frame over it. Take a new snapshot; Arch tries the user's input again on the next action.",
                                                            structured: ["tab": .string(handle)])))
+            }
+            if call == .drag, let start = reply.point, let dragTo {
+                // The moves and the release go along the same eased path as a glide.
+                let from = Self.viewPoint(start, in: reply.viewport, zoomFactor: input.zoomFactor), to = Self.viewPoint(dragTo, in: reply.viewport, zoomFactor: input.zoomFactor)
+                let steps = max(1, min(arguments["steps"].flatMap(Self.integer) ?? 12, 60))
+                let hold = max(0, min(arguments["hold_ms"].flatMap(Self.integer) ?? 0, 5000))
+                if hold > 0 { try? await Task.sleep(for: .milliseconds(hold)) }
+                do {
+                    for step in 1 ... steps {
+                        guard mayAct() else {
+                            try? input.input.releaseButton(.primary, at: from, modifiers: [])
+                            return .ended(Self.ended)
+                        }
+                        let t = Double(step) / Double(steps), eased = t * t * (3 - 2 * t)
+                        try input.input.dragPointer(to: CGPoint(x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased), button: .primary, modifiers: [])
+                        try? await Task.sleep(for: .milliseconds(30))
+                    }
+                    try input.input.releaseButton(.primary, at: to, modifiers: [])
+                } catch {
+                    try? input.input.releaseButton(.primary, at: from, modifiers: [])
+                    return .ended(Self.error("notInteractable", "\(handle) could not move the drag there."))
+                }
+                state.pointerPoints[tab.id] = to
             }
         }
         return .done(AgentActionReply(url: tab.url?.absoluteString ?? "", hit: hit), trusted: true)
+    }
+
+    /// Whether a call goes at the action's point, for `click`, `hover`, and `drag` with x and y.
+    private static func pointCall(_ call: AgentInputCall) -> Bool {
+        switch call {
+        case .click, .move, .drag: true
+        default: false
+        }
     }
 
     /// Where a glide starts in a tab the pointer has not been in yet: a third of the way in from the viewport's corner farther from the target, so the pointer still travels.
@@ -227,18 +320,24 @@ extension AgentToolHost {
         }
     }
 
-    /// What `prepare` readies for one call: the element, the events the check looks at, and the counts after which the call's events have all come.
-    private func preparation(for call: AgentInputCall, tool: String, arguments: [String: AgentJSON], target: AgentRefTarget?, facts: AgentElementFacts?) -> AgentInputPreparation {
+    /// What `prepare` readies for one call: the element, the events the check looks at, and the counts after which the call's events have all come. A click of another button than the primary one ends with `auxclick`, and one that fires `contextmenu`, of the secondary button or with Control, keeps the engine's menu shut; a drag's press ends with its `mousedown`. Only the first line of `type`'s text replaces the field's text or moves the selection.
+    private func preparation(for call: AgentInputCall, tool: String, arguments: [String: AgentJSON], target: AgentRefTarget?, facts: AgentElementFacts?, firstText: Bool) -> AgentInputPreparation {
         let pointer = ["pointerover", "mouseover"]
         let keys = ["keydown", "keypress", "keyup", "beforeinput"]
         let hold = Int(((inputCheckWait * 3) + 1) * 1000)
         switch call {
-        case .click(let count, _):
-            return AgentInputPreparation(kind: "click", ref: target, kinds: pointer + ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"], need: AgentInputNeed(clicks: count), holdMs: hold)
+        case .click(let count, let modifiers, let button):
+            let menu = button == .secondary || (button == .primary && modifiers.contains(.control))
+            let need = button == .primary ? AgentInputNeed(clicks: menu ? nil : count, presses: menu ? count : nil) : AgentInputNeed(auxclicks: count)
+            return AgentInputPreparation(kind: "click", ref: target, kinds: pointer + ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu"], need: need, holdMs: hold,
+                                         menu: menu ? true : nil)
+        case .drag:
+            return AgentInputPreparation(kind: "drag", ref: target, kinds: pointer + ["pointerdown", "mousedown"], need: AgentInputNeed(presses: 1), holdMs: hold)
         case .move:
             return AgentInputPreparation(kind: "hover", ref: target, kinds: pointer + ["pointermove", "mousemove"], need: AgentInputNeed(moves: 1), holdMs: hold)
         case .text(let text):
-            return AgentInputPreparation(kind: "type", ref: target, replace: arguments["replace"] == .bool(true), kinds: keys, need: AgentInputNeed(text: text.utf16.count), holdMs: hold)
+            return AgentInputPreparation(kind: "type", ref: target, replace: firstText && arguments["replace"] == .bool(true), kinds: keys, need: AgentInputNeed(text: text.utf16.count), holdMs: hold,
+                                         keep: firstText ? nil : true)
         case .key:
             return AgentInputPreparation(kind: "press", ref: target, focus: target == nil ? facts.map(AgentFocusedElement.init) : nil, kinds: keys, need: AgentInputNeed(keyups: 1), holdMs: hold)
         case .wheel:
@@ -254,7 +353,9 @@ extension AgentToolHost {
             return Self.viewPoint(point, in: reply.viewport, zoomFactor: zoom)
         }
         switch call {
-        case .click(let count, let modifiers): try input.click(at: point(), count: count, modifiers: modifiers)
+        case .click(let count, let modifiers, let button):
+            if button == .primary { try input.click(at: point(), count: count, modifiers: modifiers) } else { try input.click(at: point(), count: count, button: button, modifiers: modifiers) }
+        case .drag: try input.pressButton(.primary, at: point(), modifiers: [])
         case .move: try input.movePointer(to: point(), modifiers: [])
         case .text(let text): try input.insertText(text)
         case .key(let key, let modifiers): try input.press(key, modifiers: modifiers)
@@ -268,16 +369,16 @@ extension AgentToolHost {
     }
 
     /// Reads the target check that `token` armed until it has the call's events, cancelled ones included. A check that the page's next document replaced counts as delivered. One that has seen no event after `inputCheckWait` cancels the input's events still to come while it holds, or for a pointer move or a wheel turn ends; one that has seen some but not all after three times that ends, or keeps cancelling when it cancelled one.
-    private func awaitInput(_ call: AgentInputCall, token: Int, in tab: AgentTabInfo, handle: String) async -> Resolved<InputCheck> {
+    private func awaitInput(_ call: AgentInputCall, token: Int, in tab: AgentTabInfo, handle: String, frame: String?) async -> Resolved<InputCheck> {
         let start = Date()
         while true {
             try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled {
-                endCheckLater(token, in: tab)
+                endCheckLater(token, in: tab, frame: frame)
                 return .outcome(Self.ended)
             }
             let current: AgentInputState
-            switch await pageScript(.inputState(token: token, need: nil, cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle) {
+            switch await pageScript(.inputState(token: token, need: nil, cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle, frame: frame) {
             case .outcome(let failure): return .outcome(failure)
             case .value(let value): current = value
             }
@@ -285,33 +386,40 @@ extension AgentToolHost {
             let waited = Date().timeIntervalSince(start)
             if current.seen == 0, waited >= inputCheckWait {
                 let ends = Self.activatesNothing(call)
-                _ = await pageScript(.inputState(token: token, need: nil, cancelRest: !ends, disarm: ends), in: tab, as: AgentInputState.self, handle: handle)
+                _ = await pageScript(.inputState(token: token, need: nil, cancelRest: !ends, disarm: ends), in: tab, as: AgentInputState.self, handle: handle, frame: frame)
                 return .value(.unseen)
             }
             if waited >= inputCheckWait * 3 {
-                if !current.cancelled { await endCheck(token, in: tab, handle: handle) }
+                if !current.cancelled { await endCheck(token, in: tab, handle: handle, frame: frame) }
                 return .value(current.cancelled ? .moved : .delivered)
             }
         }
     }
 
-    private func endCheck(_ token: Int, in tab: AgentTabInfo, handle: String) async {
-        _ = await pageScript(.inputState(token: token, need: nil, cancelRest: false, disarm: true), in: tab, as: AgentInputState.self, handle: handle)
+    private func endCheck(_ token: Int, in tab: AgentTabInfo, handle: String, frame: String?) async {
+        _ = await pageScript(.inputState(token: token, need: nil, cancelRest: false, disarm: true), in: tab, as: AgentInputState.self, handle: handle, frame: frame)
     }
 
     /// Ends the check of a call that was cancelled, without waiting for the page.
-    private func endCheckLater(_ token: Int, in tab: AgentTabInfo) {
-        host.runPageScript(AgentPageScripts.source(for: .inputState(token: token, need: nil, cancelRest: false, disarm: true)), world: AgentPageScripts.world, in: tab.id) { _ in }
+    private func endCheckLater(_ token: Int, in tab: AgentTabInfo, frame: String?) {
+        let source = AgentPageScripts.source(for: .inputState(token: token, need: nil, cancelRest: false, disarm: true))
+        if let frame { return host.runPageScript(source, world: AgentPageScripts.world, in: tab.id, frame: frame, userGesture: false) { _ in } }
+        host.runPageScript(source, world: AgentPageScripts.world, in: tab.id) { _ in }
     }
 
-    /// Ends whatever the tab's target check holds, without waiting for the page, once the user acts in the tab: at Take Over, at `hand_to_user`, and when the tab leaves its agent folder, so that the check of an action that ended `stale` cancels none of the user's own input.
+    /// Ends whatever the target checks of the tab's documents hold, without waiting for the page, once the user acts in the tab: at Take Over, at `hand_to_user`, and when the tab leaves its agent folder, so that the check of an action that ended `stale` cancels none of the user's own input.
     func releaseInputCheck(in tabID: UUID) {
-        host.runPageScript(AgentPageScripts.source(for: .releaseInput), world: AgentPageScripts.world, in: tabID) { _ in }
+        let source = AgentPageScripts.source(for: .releaseInput)
+        host.runPageScript(source, world: AgentPageScripts.world, in: tabID) { _ in }
+        let host = host
+        host.pageFrames(of: tabID) { frames in
+            for frame in frames { host.runPageScript(source, world: AgentPageScripts.world, in: tabID, frame: frame.id, userGesture: false) { _ in } }
+        }
     }
 
     /// The Enter of `type` with `submit` through DOM events, once its text went as trusted input and the engine refused the key, as WebKit does while the tab's window is not key.
-    private func pressEnterThroughDOM(_ target: AgentRefTarget?, tab: AgentTabInfo, handle: String, hit: String?) async -> TrustedInputOutcome {
-        switch await pageScript(.act(AgentPageAction(kind: "press", ref: target, keys: "Enter")), in: tab, as: AgentActionReply.self, handle: handle) {
+    private func pressEnterThroughDOM(_ target: AgentRefTarget?, tab: AgentTabInfo, handle: String, hit: String?, document: AgentPageDocument) async -> TrustedInputOutcome {
+        switch await pageScript(.act(AgentPageAction(kind: "press", ref: target, keys: "Enter")), in: tab, as: AgentActionReply.self, handle: handle, frame: document.frame) {
         case .outcome(let failure): return .ended(failure)
         case .value(let reply):
             if let problem = reply.problem {

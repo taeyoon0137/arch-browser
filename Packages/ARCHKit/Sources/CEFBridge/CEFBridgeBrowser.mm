@@ -173,6 +173,24 @@ const int64_t kScriptReplyTimeout = 10 * NSEC_PER_SEC;
 - (instancetype)initWithIndex:(NSInteger)index url:(NSString *)url title:(NSString *)title;
 @end
 
+@interface ARCHCEFFrame ()
+- (instancetype)initWithIdentifier:(NSString *)identifier url:(NSString *)url;
+@end
+
+@implementation ARCHCEFFrame
+
+- (instancetype)initWithIdentifier:(NSString *)identifier url:(NSString *)url {
+    self = [super init];
+    if (!self) {
+        return nil;
+    }
+    _identifier = [identifier copy];
+    _url = [url copy];
+    return self;
+}
+
+@end
+
 @implementation ARCHCEFNavigationEntry
 
 - (instancetype)initWithIndex:(NSInteger)index url:(NSString *)url title:(NSString *)title {
@@ -681,6 +699,7 @@ static NSImage *SignInImage(CefRefPtr<CefImage> image) {
                       url:(NSString *)url
               disposition:(cef_window_open_disposition_t)disposition
       isUserInitiatedLink:(BOOL)isUserInitiatedLink
+              userGesture:(BOOL)userGesture
                windowInfo:(CefWindowInfo &)windowInfo
                    client:(CefRefPtr<CefClient> &)client
                 extraInfo:(CefRefPtr<CefDictionaryValue> &)extraInfo;
@@ -771,6 +790,8 @@ struct PendingPopup {
     NSString *targetURL;
     ARCHCEFPopupDisposition disposition;
     bool isUserInitiatedLink;
+    // Whether the page opened it during the user's click or key (CEF's user gesture).
+    bool userGesture;
 };
 
 // The popups that CEF has yet to create, by their opener browser's identifier and CEF's popup ID. No app object owns them yet, so each entry holds the popup's browser object, with the client CEF calls and the container view CEF adds the popup's view to, from `OnBeforePopup` until CEF creates the popup or aborts it. CEF calls both on the UI thread, which is the main thread here.
@@ -866,9 +887,26 @@ public:
     void OnFrameCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) override { [owner_ handleFrameCreated:frame]; }
 
     // A key that the page leaves unhandled comes here before CEF offers it to the app's main menu. CEF builds the AppKit event of a key that `sendKeyEvent:…` sent without a window, while AppKit's keys carry the key window's number, so a key the bridge sent stops here and never runs a menu item.
+    // A sent key down with Command that the page left unhandled runs the editing command that a Mac browser's Edit menu would, in the focused frame: Chromium's page leaves these to the menu.
     bool OnKeyEvent(CefRefPtr<CefBrowser> browser, const CefKeyEvent &event, CefEventHandle os_event) override {
         NSEvent *nsEvent = CAST_CEF_EVENT_HANDLE_TO_NSEVENT(os_event);
-        return nsEvent && nsEvent.windowNumber == 0;
+        if (!nsEvent || nsEvent.windowNumber != 0) {
+            return false;
+        }
+        const uint32_t held = event.modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN | EVENTFLAG_COMMAND_DOWN);
+        CefRefPtr<CefFrame> frame = browser->GetFocusedFrame() ?: browser->GetMainFrame();
+        if (event.type == KEYEVENT_RAWKEYDOWN && frame && (held == EVENTFLAG_COMMAND_DOWN || held == (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_SHIFT_DOWN))) {
+            const bool shift = held & EVENTFLAG_SHIFT_DOWN;
+            switch (event.native_key_code) {
+            case 0x00: if (!shift) frame->SelectAll(); break;
+            case 0x08: if (!shift) frame->Copy(); break;
+            case 0x07: if (!shift) frame->Cut(); break;
+            case 0x09: if (!shift) frame->Paste(); break;
+            case 0x06: if (shift) frame->Redo(); else frame->Undo(); break;
+            default: break;
+            }
+        }
+        return true;
     }
 
     // The app shows its own menu once CEF's current work returns, so Chromium's menu never shows. CEF's model is left as it is, because CEF asks only when the model has items.
@@ -1104,6 +1142,7 @@ public:
                               url:url
                       disposition:target_disposition
               isUserInitiatedLink:isLink && user_gesture
+                      userGesture:user_gesture
                        windowInfo:windowInfo
                            client:client
                         extraInfo:extra_info];
@@ -1652,7 +1691,7 @@ private:
     _pendingReferrer = nil;
     ExtensionsBrowserDidCreate(self);
     if (popup) {
-        [popup->opener.delegate cefBrowserDidOpenPopup:self targetURL:popup->targetURL disposition:popup->disposition isUserInitiatedLink:popup->isUserInitiatedLink];
+        [popup->opener.delegate cefBrowserDidOpenPopup:self targetURL:popup->targetURL disposition:popup->disposition isUserInitiatedLink:popup->isUserInitiatedLink userGesture:popup->userGesture];
         // CEF activates a page, which document.hasFocus() needs, only after an address the app loads (LoadMainFrameURL) or when its window becomes key while the page holds the first responder, so a popup that opens in the key window gets neither. A UI delegate that gives the popup the keys, as a small window does through focusPage, queues that before this block, so on this turn the page holds the first responder only if it should take the keys.
         __weak ARCHCEFBrowser *weakPopup = self;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1885,6 +1924,7 @@ private:
                       url:(NSString *)url
               disposition:(cef_window_open_disposition_t)disposition
       isUserInitiatedLink:(BOOL)isUserInitiatedLink
+              userGesture:(BOOL)userGesture
                windowInfo:(CefWindowInfo &)windowInfo
                    client:(CefRefPtr<CefClient> &)client
                 extraInfo:(CefRefPtr<CefDictionaryValue> &)extraInfo {
@@ -1894,7 +1934,7 @@ private:
     popup->_client->RequestRules()->SetRules(_client->RequestRules()->Rules());
     // The popup uses this browser's context, so its rules take this browser's storage key for storage in memory.
     popup->_client->RequestRules()->SetMemoryStorageKey(_client->RequestRules()->MemoryStorageKey());
-    gPendingPopups[{browserIdentifier, popupID}] = {popup, self, url, PopupDisposition(disposition), static_cast<bool>(isUserInitiatedLink)};
+    gPendingPopups[{browserIdentifier, popupID}] = {popup, self, url, PopupDisposition(disposition), static_cast<bool>(isUserInitiatedLink), static_cast<bool>(userGesture)};
     [popup placeInWindowInfo:windowInfo];
     client = popup->_client;
     extraInfo = [popup creationExtraInfo];
@@ -2543,6 +2583,40 @@ static CefMouseEvent InputMouseEvent(NSPoint point, uint32_t flags) {
     return YES;
 }
 
+static CefBrowserHost::MouseButtonType InputMouseButton(ARCHCEFMouseButton button) {
+    switch (button) {
+    case ARCHCEFMouseButtonMiddle: return MBT_MIDDLE;
+    case ARCHCEFMouseButtonRight: return MBT_RIGHT;
+    default: return MBT_LEFT;
+    }
+}
+
+static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
+    switch (button) {
+    case ARCHCEFMouseButtonMiddle: return EVENTFLAG_MIDDLE_MOUSE_BUTTON;
+    case ARCHCEFMouseButtonRight: return EVENTFLAG_RIGHT_MOUSE_BUTTON;
+    default: return EVENTFLAG_LEFT_MOUSE_BUTTON;
+    }
+}
+
+- (BOOL)sendMouseButton:(ARCHCEFMouseButton)button at:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers {
+    if (!_browser) {
+        return NO;
+    }
+    uint32_t flags = InputEventFlags(modifiers) | (mouseUp ? 0 : InputButtonFlag(button));
+    _browser->GetHost()->SendMouseClickEvent(InputMouseEvent(point, flags), InputMouseButton(button), mouseUp, (int)clickCount);
+    return YES;
+}
+
+/// CEF reads the held button of a move from its flags, as AppKit's drags carry it.
+- (BOOL)sendMouseDragTo:(NSPoint)point button:(ARCHCEFMouseButton)button modifiers:(ARCHCEFInputModifiers)modifiers {
+    if (!_browser) {
+        return NO;
+    }
+    _browser->GetHost()->SendMouseMoveEvent(InputMouseEvent(point, InputEventFlags(modifiers) | InputButtonFlag(button)), false);
+    return YES;
+}
+
 /// CEF's deltas follow AppKit's scrolling deltas, which are positive toward the top and the left.
 - (BOOL)sendMouseWheelAt:(NSPoint)point deltaX:(NSInteger)deltaX deltaY:(NSInteger)deltaY modifiers:(ARCHCEFInputModifiers)modifiers {
     if (!_browser) {
@@ -2662,12 +2736,38 @@ static CefMouseEvent InputMouseEvent(NSPoint point, uint32_t flags) {
 }
 
 - (void)callPageScriptFunction:(NSString *)function inWorld:(NSString *)world completion:(void (^)(BOOL, NSString *_Nullable))completion {
-    [self requestScript:function world:world completion:completion];
+    [self requestScript:function world:world inFrame:(_browser ? _browser->GetMainFrame() : nullptr) completion:completion];
 }
 
-/// Asks the main frame's renderer to evaluate `script`, or, with a world, to call it with that world's channel, and passes on the reply.
+- (void)callPageScriptFunction:(NSString *)function inWorld:(NSString *)world frame:(NSString *)frameIdentifier completion:(void (^)(BOOL, NSString *_Nullable))completion {
+    CefRefPtr<CefFrame> frame = _browser ? _browser->GetFrameByIdentifier(CefString(frameIdentifier.UTF8String)) : nullptr;
+    [self requestScript:function world:world inFrame:(frame && frame->IsValid() ? frame : nullptr) completion:completion];
+}
+
+// Each frame's own renderer process answers, so a frame of another site, in a process of its own, runs the script as the main frame does.
+- (NSArray<ARCHCEFFrame *> *)subframes {
+    if (!_browser) {
+        return @[];
+    }
+    NSMutableArray<ARCHCEFFrame *> *frames = [NSMutableArray array];
+    std::vector<CefString> identifiers;
+    _browser->GetFrameIdentifiers(identifiers);
+    for (const CefString &identifier : identifiers) {
+        CefRefPtr<CefFrame> frame = _browser->GetFrameByIdentifier(identifier);
+        if (!frame || !frame->IsValid() || frame->IsMain()) {
+            continue;
+        }
+        [frames addObject:[[ARCHCEFFrame alloc] initWithIdentifier:ToNSString(identifier) url:ToNSString(frame->GetURL())]];
+    }
+    return frames;
+}
+
 - (void)requestScript:(NSString *)script world:(nullable NSString *)world completion:(void (^)(BOOL, NSString *_Nullable))completion {
-    CefRefPtr<CefFrame> frame = _browser ? _browser->GetMainFrame() : nullptr;
+    [self requestScript:script world:world inFrame:(_browser ? _browser->GetMainFrame() : nullptr) completion:completion];
+}
+
+/// Asks the frame's renderer to evaluate `script`, or, with a world, to call it with that world's channel, and passes on the reply.
+- (void)requestScript:(NSString *)script world:(nullable NSString *)world inFrame:(CefRefPtr<CefFrame>)frame completion:(void (^)(BOOL, NSString *_Nullable))completion {
     if (!frame) {
         completion(NO, nil);
         return;

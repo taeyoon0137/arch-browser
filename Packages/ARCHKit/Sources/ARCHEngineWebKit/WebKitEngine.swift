@@ -28,6 +28,7 @@ public final class WebKitEngine: Engine {
             WebKitPictureInPictureAPI.register()
             WebKitAudioMutingAPI.register()
             WebKitAudibleStateAPI.register()
+            WebKitPopupGestureAPI.register()
         }
     }
 
@@ -35,6 +36,11 @@ public final class WebKitEngine: Engine {
     /// The application would pass it to local monitors in unspecified order, menus, and the window and view then in focus, perhaps the address field. Its `sendEvent(_:)` drops this key first.
     @MainActor public static func isTrustedInputKey(_ event: NSEvent) -> Bool {
         event.type == .keyDown && WebKitSentKeys.contains(event)
+    }
+
+    /// Ends a key down that trusted input sent and WebKit handed back unhandled: a key with Command first runs the editing command the Edit or Format menu gives it, Select All, Copy, Cut, Paste, Undo, Redo, Bold, Italic, or Underline, in the web view it went to, once. Returns whether the event was such a key, which the application then drops.
+    @MainActor public static func endTrustedInputKey(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && WebKitSentKeys.end(event)
     }
 
     public func makeApplication(configuration: EngineApplicationConfiguration) throws -> any EngineApplication {
@@ -117,18 +123,28 @@ public final class WebKitBrowserContext: EngineBrowserContext {
 
     /// The origins whose pages may open windows without the user's click or key, which the app allows through `setRememberedPermission(_:for:origin:)`.
     private(set) var popupOrigins: Set<String> = []
+    /// The origins the app blocks pop-ups on, whose pages open no window without a gesture.
+    private(set) var blockedPopupOrigins: Set<String> = []
     /// The profile's web contents, which take a change of `popupOrigins` at once.
     let webContentsTable = NSHashTable<WebKitWebContents>.weakObjects()
 
-    /// WebKit keeps no answers of its own, so only pop-ups take the app's answer here: Allow lets the site's pages open windows without a gesture, and Block or no answer keeps the profile's rule that they open none (`WebKitWebContents.applyPopupSetting(for:)`).
+    /// WebKit keeps no answers of its own, so only pop-ups take the app's answer here: Block keeps the profile's rule that the site's pages open no window without a gesture, and Allow or no answer lets them open such windows, which reach the app as the page's new web contents without the user's gesture, so that the app can hold them (`WebKitWebContents.applyPopupSetting(for:)`).
     public func setRememberedPermission(_ allowed: Bool?, for type: EnginePermissionType, origin: URL) {
         guard type == .popups, let key = Self.popupOrigin(of: origin) else { return }
         if allowed == true { popupOrigins.insert(key) } else { popupOrigins.remove(key) }
+        if allowed == false { blockedPopupOrigins.insert(key) } else { blockedPopupOrigins.remove(key) }
         for webContents in webContentsTable.allObjects { webContents.applyPopupSetting() }
     }
 
-    /// Whether the page at `url` may open windows without a gesture.
+    /// Whether the page at `url` may open windows without a gesture: on a site the app allows, and on a site without an answer while the flags let the adapter tell such windows from the user's (`WebKitPopupGestureAPI`). A page without a web address opens none.
     func allowsPopups(at url: URL?) -> Bool {
+        guard let url, let key = Self.popupOrigin(of: url) else { return false }
+        if popupOrigins.contains(key) { return true }
+        return !blockedPopupOrigins.contains(key) && WebKitPopupGestureAPI.isAllowed
+    }
+
+    /// Whether the user allowed pop-ups on the site of the page at `url`.
+    func allowsAllPopups(at url: URL?) -> Bool {
         guard let url, let key = Self.popupOrigin(of: url) else { return false }
         return popupOrigins.contains(key)
     }
@@ -325,6 +341,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     var pendingReplacement: (url: URL, state: Data?)?
     /// The address of the app's last load through the navigation controller, as the address field's or `tabs.update`'s, until the navigation policy sees a main frame navigation to it. WebKit asks about the app's loads as about a page's own navigations, so this tells the policy which navigations the app started.
     var appLoadURL: URL?
+    /// The frames of the page other than its main frame that reported their documents (`WebKitFrameReporter`), newest last, each with the identifier `subframes(completion:)` gives it, since WebKit lists no frames itself. A frame whose document changed reports again under a new identifier; the main frame's next document empties the list.
+    var reportedSubframes: [(id: String, frame: WKFrameInfo)] = []
 
     /// Version and engine tokens a full browser on this system adds to its user agent. `WKWebView` omits them, so some sites send pages for old browsers. The system's WebKit uses the system's version number.
     static let applicationNameForUserAgent: String = {
@@ -341,7 +359,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         // The Fullscreen API then works as in the system's browser: WebKit moves the element into its own full-screen window.
         webConfiguration.preferences.isElementFullscreenEnabled = true
         WebKitPictureInPictureAPI.enable(in: webConfiguration.preferences)
-        // A page opens a window only from the user's click or key, as Chromium's popup blocker holds its pages to. WebKit on macOS lets a script open windows without one by default, so a page, or an extension's script in it, could open tab after tab, each with a first download of its own. Popups start with the rule too. A site the user allows pop-ups on is let through as each of its pages loads (`applyPopupSetting(for:)`).
+        // A page opens a window only from the user's click or key, as Chromium's popup blocker holds its pages to. WebKit on macOS lets a script open windows without one by default, so a page, or an extension's script in it, could open tab after tab, each with a first download of its own. Popups start with the rule too. A site the user allows pop-ups on, and one without an answer while the app can tell its windows from the user's, is let through as each of its pages loads (`applyPopupSetting(for:)`).
         webConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = false
         if WebKitInspectorAPI.isAllowed { WebKitInspectorAPI.enableDeveloperExtras(in: webConfiguration.preferences) }
         if #available(macOS 15.4, *) { webConfiguration.webExtensionController = context.webExtensions?.controller }
@@ -414,7 +432,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         allowInspection()
     }
 
-    /// Lets the page at `url`, the page that is about to load or by default the current one, open windows without a gesture when the user allowed pop-ups on its site, and otherwise keeps the rule that it opens none. The navigation delegate calls it with each main frame response, before the page's scripts run, and again at the commit; the context calls it when the user's answer changes. A popup has preferences of its own, so its page leaves its opener's rule alone.
+    /// Lets the page at `url`, the page that is about to load or by default the current one, open windows without a gesture as `WebKitBrowserContext.allowsPopups(at:)` says, and otherwise keeps the rule that it opens none. The navigation delegate calls it with each main frame response, before the page's scripts run, and again at the commit; the context calls it when the user's answer changes. A popup has preferences of its own, so its page leaves its opener's rule alone.
     func applyPopupSetting(for url: URL? = nil) {
         let allows = context.allowsPopups(at: url ?? webView.url)
         let preferences = webView.configuration.preferences
@@ -616,12 +634,6 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
 
     public func captureViewport(completion: @escaping (NSImage?) -> Void) {
         webView.takeSnapshot(with: nil) { image, _ in completion(image) }
-    }
-    /// Public evaluation runs as though the user clicked, which gives the page's click the user's gesture, in a content world of its own.
-    public func clickWithUserGesture(atCSSPoint point: CGPoint, completion: @escaping (Bool) -> Void) {
-        webView.evaluateJavaScript(Self.gestureClickExpression(at: point), in: nil, in: WKContentWorld.world(name: "arch.gesture")) { result in
-            completion((try? result.get()) as? Bool == true)
-        }
     }
     /// `takeSnapshot` draws only what is on screen and leaves the rest of a larger rectangle blank, so the whole page comes from `createPDF`, which draws the document from its top-left corner at the current zoom as one page. The page is drawn off the main thread at the window's backing scale, or lower when a side would otherwise pass `maximumCaptureSide` pixels.
     public func captureFullPage(completion: @escaping (NSImage?) -> Void) {
@@ -831,6 +843,40 @@ final class WebKitBackForwardListItem: EngineBackForwardListItem {
 
     var url: URL { item.url }
     var title: String { item.title ?? "" }
+}
+
+/// The private navigation action property that tells whether a window a page opens comes from the user's click or key, behind its flags on `flags://`. With it, a site without a pop-up answer may open windows without a gesture, which reach the app marked as not the user's; without it, WebKit refuses them as it does on a blocked site.
+enum WebKitPopupGestureAPI {
+    static let apiID = "webkit.navigationActionIsUserInitiated"
+    static let featureID = "webkit.popupGesture"
+    static let getter = NSSelectorFromString("_isUserInitiated")
+
+    @MainActor static func register() {
+        let flags = PrivateAPIFlags.shared
+        flags.register(PrivateAPI(id: apiID, name: "WKNavigationAction._isUserInitiated", framework: "WebKit") {
+            WKNavigationAction.instancesRespond(to: getter)
+        })
+        flags.register(PrivateAPIFeature(id: featureID, name: "Held pop-ups on WebKit", apiIDs: [apiID]))
+    }
+
+    /// Whether the feature may run now. WebKit asks on the main thread, where the flags live.
+    static var isAllowed: Bool { MainActor.assumeIsolated { PrivateAPIFlags.shared.allows(featureID) } }
+
+    /// Whether the user's click or key opened the window that `action` asks for from `webView`'s page, whose site the user allowed pop-ups on when `siteAllows` is true (`isUserInitiated(canOpenWindowsAutomatically:isAllowed:recorded:siteAllows:)`).
+    static func isUserInitiated(_ action: WKNavigationAction, from webView: WKWebView, siteAllows: Bool) -> Bool {
+        let canOpen = webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically
+        let allowed = canOpen && isAllowed
+        // Key-value coding finds the underscored getter the availability check looked for.
+        let recorded = allowed && action.responds(to: getter) ? action.value(forKey: "_isUserInitiated") as? Bool : nil
+        return isUserInitiated(canOpenWindowsAutomatically: canOpen, isAllowed: allowed, recorded: recorded, siteAllows: siteAllows)
+    }
+
+    /// Always true while the page may open no window on its own, since WebKit then opens none without the user's click or key; otherwise as the action records it, while the flags allow reading it. Without the flags, or without a record, the window counts as the user's only on a site the user allowed pop-ups on, whose windows all open: a page that loaded while the flags were on keeps its leave to open windows on its own after they go off, until its next page, and its windows then wait for the user rather than open.
+    static func isUserInitiated(canOpenWindowsAutomatically: Bool, isAllowed: Bool, recorded: Bool?, siteAllows: Bool) -> Bool {
+        guard canOpenWindowsAutomatically else { return true }
+        guard isAllowed, let recorded else { return siteAllows }
+        return recorded
+    }
 }
 
 /// The private WebKit preference that allows picture in picture, behind its flags on `flags://`.

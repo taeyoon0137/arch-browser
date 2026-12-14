@@ -1,4 +1,4 @@
-// Trusted input on WebKit: a page in a window receives the input's clicks, keys, and text with `isTrusted` true, as the user's own, and text also reaches a page that no window shows; a key down that the page leaves unhandled comes back through the application as the same event, which the adapter knows as the input's, and one that comes back to the web view goes neither to the page again nor up the responder chain; input that could reach the app's menus or pass through the user's input source, or that needs the key window or a window at all, is refused; and a wheel delta is clamped or, when it is not finite, refused. The windows are never ordered in, so none is key and none is on screen; wheel turns and pointer moves, which WebKit delivers only to a window on screen or the key window, are checked from the bundle (`docs/agents.md`, check 84). Every wait ends with a failure after a few seconds. The tests use a private profile and load no page from the network.
+// Trusted input on WebKit: a page in a window receives the input's clicks of each button, keys, also with Command or Control and while another view is the window's first responder, and text with `isTrusted` true, as the user's own, and text also reaches a page that no window shows; a key down that the page leaves unhandled comes back through the application as the same event, which the adapter knows as the input's and whose editing command, such as Select All or Bold, then runs, and one that comes back to the web view goes neither to the page again nor up the responder chain; a script runs in a frame of another origin; input that could pass through the user's input source, a drag, which WebKit reads from the hardware's buttons, and input that needs the key window or a window at all, are refused; and a wheel delta is clamped or, when it is not finite, refused. The windows are never ordered in, so none is key and none is on screen; wheel turns and pointer moves, which WebKit delivers only to a window on screen or the key window, are checked from the bundle (`docs/agents.md`, check 84). Every wait ends with a failure after a few seconds. The tests use a private profile and load no page from the network.
 import AppKit
 import ARCHEngine
 @testable import ARCHEngineWebKit
@@ -26,11 +26,17 @@ import Testing
           #button { position: absolute; left: 10px; top: 60px; width: 120px; height: 40px; }
         </style>
         <input id="field"><button id="button">Go</button>
+        <div id="editor" contenteditable style="position: absolute; left: 10px; top: 120px; width: 200px; height: 40px;">plain</div>
+        <iframe id="frame" sandbox="allow-scripts" style="position: absolute; left: 240px; top: 10px; width: 140px; height: 100px; border: 0;"
+          srcdoc="<body style='margin:0'><input id='inner' style='width:100px'></body>"></iframe>
         <script>
           window.events = [];
-          for (const type of ["mouseover", "mousemove", "mousedown", "mouseup", "click", "dblclick", "keydown", "keyup", "beforeinput", "input"]) {
-            document.addEventListener(type, (event) => events.push({ type, trusted: event.isTrusted, target: event.target.id, key: event.key ?? null }), true);
+          for (const type of ["mouseover", "mousemove", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "keydown", "keyup", "beforeinput", "input"]) {
+            document.addEventListener(type, (event) => events.push({ type, trusted: event.isTrusted, target: event.target.id, key: event.key ?? null,
+              button: event.button ?? null, buttons: event.buttons ?? null }), true);
           }
+          // The engine's context menu would track modally; the agents' target check prevents it the same way.
+          document.addEventListener("contextmenu", (event) => event.preventDefault());
         </script>
         """
 
@@ -88,9 +94,6 @@ import Testing
         _ = try await events(in: tab, until: "click")
         // Focusing the field made the web view the window's first responder.
         #expect(window.firstResponder === webView)
-        window.makeFirstResponder(nil)
-        #expect(throws: EngineInputError.notFocused) { try input.press(.escape, modifiers: []) }
-        window.makeFirstResponder(webView)
         let sent = try sentKeyDown { try input.press(.escape, modifiers: [.shift]) }
         let keys = try await events(in: tab, until: "keyup").filter { $0.type.hasPrefix("key") }
         #expect(keys.map(\.type) == ["keydown", "keyup"])
@@ -121,6 +124,96 @@ import Testing
         #expect(!WebKitEngine.isTrustedInputKey(other))
     }
 
+    /// A key goes to the web view itself, so it reaches the page's focused element while another view, such as the agent panel's field, is the window's first responder; the window keeps its first responder.
+    @Test func aKeyReachesThePageWhileAnotherViewHasTheWindowsKeys() async throws {
+        let (tab, window) = try await loadedTab()
+        let input = try #require(tab.input)
+        try input.click(at: CGPoint(x: 110, y: 25), count: 1, modifiers: [])
+        _ = try await events(in: tab, until: "click")
+        let other = NSTextField(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        window.contentView?.addSubview(other, positioned: .below, relativeTo: nil)
+        window.makeFirstResponder(other)
+        let responder = window.firstResponder
+        try input.press(.escape, modifiers: [])
+        let keys = try await events(in: tab, until: "keyup", key: "Escape").filter { $0.type == "keydown" }
+        #expect(keys.count == 1 && keys.allSatisfy { $0.trusted && $0.target == "field" })
+        #expect(window.firstResponder === responder)
+    }
+
+    /// The page receives a key with Command or Control, and one it leaves unhandled runs its editing command once WebKit hands it back, as the app's `sendEvent(_:)` does with `WebKitEngine.endTrustedInputKey(_:)`: Select All in a field, Bold in an editable area. A local monitor stands in for the app here.
+    @Test func aKeyWithCommandReachesThePageAndRunsItsEditingCommand() async throws {
+        let (tab, window) = try await loadedTab()
+        let input = try #require(tab.input)
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in WebKitEngine.endTrustedInputKey(event) ? nil : event }
+        defer { monitor.map(NSEvent.removeMonitor) }
+        try input.click(at: CGPoint(x: 110, y: 25), count: 1, modifiers: [])
+        _ = try await events(in: tab, until: "click")
+        try input.insertText("select me")
+        _ = try await events(in: tab, until: "input")
+        try input.press(.character("a"), modifiers: [.command])
+        let keys = try await events(in: tab, until: "keyup", key: "a").filter { $0.type == "keydown" && $0.key == "a" }
+        #expect(keys.count == 1 && keys.allSatisfy { $0.trusted && $0.target == "field" })
+        try await eventually { try await self.evaluate("(() => { const f = document.getElementById('field'); return f.selectionStart === 0 && f.selectionEnd === f.value.length })()", in: tab) as? Bool == true }
+        try input.press(.character("z"), modifiers: [.control])
+        _ = try await events(in: tab, until: "keyup", key: "z")
+        try input.click(at: CGPoint(x: 20, y: 140), count: 1, modifiers: [])
+        _ = try await events(in: tab, until: "click", count: 2)
+        try input.press(.character("a"), modifiers: [.command])
+        try input.press(.character("b"), modifiers: [.command])
+        try await eventually { try await self.evaluate("document.getElementById('editor').innerHTML.includes('<b>')", in: tab) as? Bool == true }
+    }
+
+    @Test func theSecondaryAndMiddleButtonsAndControlClickReachThePage() async throws {
+        let (tab, _) = try await loadedTab()
+        let input = try #require(tab.input)
+        try input.click(at: CGPoint(x: 70, y: 80), count: 1, button: .secondary, modifiers: [])
+        let menu = try await events(in: tab, until: "contextmenu")
+        #expect(menu.filter { $0.type == "contextmenu" }.allSatisfy { $0.trusted && $0.target == "button" && $0.button == 2 })
+        #expect(menu.contains { $0.type == "mousedown" && $0.button == 2 && $0.trusted })
+        try input.click(at: CGPoint(x: 70, y: 80), count: 1, modifiers: [.control])
+        _ = try await events(in: tab, until: "contextmenu", count: 2)
+        try input.click(at: CGPoint(x: 70, y: 80), count: 1, button: .middle, modifiers: [])
+        // The secondary button's click fired an `auxclick` too.
+        let middle = try await events(in: tab, until: "auxclick", count: 2)
+        #expect(middle.last { $0.type == "auxclick" }.map { $0.trusted && $0.button == 1 } == true)
+    }
+
+    /// WebKit reads a move's held buttons from the hardware, so it delivers no drag: the input refuses one.
+    @Test func aDragIsRefused() async throws {
+        let (tab, _) = try await loadedTab()
+        let input = try #require(tab.input)
+        #expect(throws: EngineInputError.unsupported) { try input.pressButton(.primary, at: CGPoint(x: 30, y: 80), modifiers: []) }
+        #expect(throws: EngineInputError.unsupported) { try input.dragPointer(to: CGPoint(x: 40, y: 80), button: .primary, modifiers: []) }
+    }
+
+    /// WebKit lists no frames, so each frame reports its document as it starts; a script then runs in a frame of another origin, here a sandboxed one, which the main frame's scripts cannot read.
+    @Test func aScriptRunsInAFrameOfAnotherOrigin() async throws {
+        let (tab, _) = try await loadedTab()
+        var frames: [EngineFrame] = []
+        for _ in 0..<50 {
+            frames = await withCheckedContinuation { continuation in tab.subframes { continuation.resume(returning: $0) } }
+            if !frames.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let frame = try #require(frames.first)
+        let value: String? = try await withCheckedThrowingContinuation { continuation in
+            tab.executeJavaScript("() => document.getElementById('inner') ? 'inner' : 'none'", inWorld: "arch.test", inFrame: frame.id, withUserGesture: false) { continuation.resume(with: $0) }
+        }
+        #expect(value == "inner")
+        let gone: Result<String?, Error> = await withCheckedContinuation { continuation in
+            tab.executeJavaScript("() => 'x'", inWorld: "arch.test", inFrame: "none", withUserGesture: false) { continuation.resume(returning: $0) }
+        }
+        #expect(throws: EngineFrameError.self) { try gone.get() }
+    }
+
+    private func eventually(_ condition: () async throws -> Bool) async throws {
+        for _ in 0..<50 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        Issue.record("The condition did not hold within 5 seconds.")
+    }
+
     /// Runs a press and returns the key down it sent. The test then holds the key, so the adapter keeps it among its sent keys (`WebKitSentKeys`).
     private func sentKeyDown(_ press: () throws -> Void) throws -> NSEvent {
         let before = WebKitSentKeys.sent
@@ -148,17 +241,16 @@ import Testing
         }
     }
 
-    @Test func inputThatCouldReachTheAppOrAMenuIsRefused() async throws {
+    @Test func inputThatCouldPassThroughTheInputSourceIsRefused() async throws {
         let (tab, window) = try await loadedTab()
         let input = try #require(tab.input)
         window.makeFirstResponder(tab.webView)
-        #expect(throws: EngineInputError.unsupported) { try input.press(.character("w"), modifiers: [.command]) }
-        #expect(throws: EngineInputError.unsupported) { try input.press(.tab, modifiers: [.control]) }
         #expect(throws: EngineInputError.unsupported) { try input.press(.character("a"), modifiers: []) }
+        #expect(throws: EngineInputError.unsupported) { try input.press(.character("a"), modifiers: [.shift]) }
         // The user's input source could type Space as a full-width space; `insertText(" ")` types one.
         #expect(throws: EngineInputError.unsupported) { try input.press(.space, modifiers: []) }
-        #expect(throws: EngineInputError.unsupported) { try input.click(at: CGPoint(x: 70, y: 80), count: 1, modifiers: [.control]) }
         #expect(throws: EngineInputError.unsupported) { try input.click(at: CGPoint(x: 70, y: 80), count: 4, modifiers: []) }
+        // WebKit fires `mousemove` without a button held only in the key window.
         #expect(throws: EngineInputError.notFocused) { try input.movePointer(to: CGPoint(x: 70, y: 80), modifiers: []) }
         // A line break of its own would submit the field's form.
         #expect(throws: EngineInputError.unsupported) { try input.insertText("a\nb") }
@@ -190,6 +282,7 @@ import Testing
         #expect(throws: EngineInputError.notInWindow) { try input.scroll(at: CGPoint(x: 70, y: 80), deltaX: 0, deltaY: 10, modifiers: []) }
         #expect(throws: EngineInputError.notInWindow) { try input.movePointer(to: CGPoint(x: 70, y: 80), modifiers: []) }
         #expect(throws: EngineInputError.notInWindow) { try input.press(.enter, modifiers: []) }
+        #expect(throws: EngineInputError.notInWindow) { try input.click(at: CGPoint(x: 70, y: 80), count: 1, button: .secondary, modifiers: []) }
     }
 
     /// A tab whose view fills a window that is never ordered in, once the page has loaded. The window's content view records the key downs that reach it.
@@ -229,6 +322,8 @@ import Testing
         var trusted: Bool
         var target: String
         var key: String?
+        var button: Int?
+        var buttons: Int?
     }
 
     /// The events the page recorded, once `count` of `type`, for `key` when it names one, are among them; fails after 5 seconds with fewer.

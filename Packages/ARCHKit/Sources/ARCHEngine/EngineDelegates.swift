@@ -149,6 +149,8 @@ public protocol EngineWebContentsUIDelegate: AnyObject {
     func webContentsDidChangeAudibleState(_ webContents: any EngineWebContents)
     /// `isUserInitiatedLink` marks an engine-reported user-initiated link request. Chromium requires a gesture on its modified-link path and excludes native popup creation; CEF reports activation, not DOM event trust.
     func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool)
+    /// The same report with `isUserInitiated`: whether the page opened the new web contents during the user's click or key (a user gesture), as a sign-in button does, rather than on its own, as a timer does. A link the user opened and a page that Arch's own card opened count as the user's. The adapters report through this member; its default passes the report on to the one without the gesture.
+    func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, isUserInitiated: Bool)
     /// The engine cannot load a main frame navigation in this web contents and made `replacement`, in the same browser context and with the same page scripts, which loads it instead with a back-forward list of its own, as WebKit does for a navigation into or out of a web extension's pages. The delegate puts `replacement` in this web contents' place, hands it to its browser with `takeOwnership(of:)`, and closes this one, which keeps its page until then. Without a delegate, or with one that drops `replacement`, the navigation loads nothing.
     func webContents(_ webContents: any EngineWebContents, didCreateReplacement replacement: any EngineWebContents)
     func webContentsDidClose(_ webContents: any EngineWebContents)
@@ -196,6 +198,9 @@ public extension EngineWebContentsUIDelegate {
     func webContentsDidChangeFavicon(_ webContents: any EngineWebContents) {}
     func webContentsDidChangeAudibleState(_ webContents: any EngineWebContents) {}
     func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool) {}
+    func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, isUserInitiated: Bool) {
+        self.webContents(webContents, didCreateNewWebContents: newWebContents, targetURL: targetURL, disposition: disposition, isUserInitiatedLink: isUserInitiatedLink)
+    }
     func webContents(_ webContents: any EngineWebContents, didCreateReplacement replacement: any EngineWebContents) {}
     func webContentsDidClose(_ webContents: any EngineWebContents) {}
     func webContentsDidRequestActivation(_ webContents: any EngineWebContents) {}

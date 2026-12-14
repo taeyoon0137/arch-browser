@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Input fixture</title>
-<!-- The page of the trusted input tests and of regression check 84 (docs/agents.md, Actions): it logs each event's type, isTrusted, and target; "Continue (over)" and "Continue (move)" move the "Order" button over themselves on mouseover and mousemove, and with "Move Order on a timer" checked a timer moves it over "Continue (timer)" and back; the coupon field's focus handler moves focus to the gift note; "Attach a receipt" calls the file input's click(); the grid cell "Row 1" holds a Delete button at its center, and the tests put buttons under the point inside "Row 2" and inside the label of "Remember me"; the search field's input handler puts a suggestion before it; the page is taller than its window. -->
+<!-- The page of the trusted input tests and of regression check 84 (docs/agents.md, Actions): it logs each event's type, isTrusted, and target; "Continue (over)" and "Continue (move)" move the "Order" button over themselves on mouseover and mousemove, and with "Move Order on a timer" checked a timer moves it over "Continue (timer)" and back; the coupon field's focus handler moves focus to the gift note; "Attach a receipt" calls the file input's click(); the grid cell "Row 1" holds a Delete button at its center, and the tests put buttons under the point inside "Row 2" and inside the label of "Remember me"; the search field's input handler puts a suggestion before it; "Card" starts the page's drag and drop, which "Bin" takes, and the "Volume" knob follows a press dragged along its track; the sandboxed frame "Pay", of an origin of its own, holds a field and a button; the page is taller than its window. -->
 <style>
   body { margin: 0; padding: 16px; font: 14px -apple-system, sans-serif; }
   section, form { margin-bottom: 16px; }
@@ -56,6 +56,13 @@
 <form id="find" action="/find">
   <input id="search" aria-label="Search">
 </form>
+<section>
+  <div id="card" draggable="true" style="display:inline-block;width:80px;height:30px;background:#cde">Card</div>
+  <div id="bin" style="display:inline-block;width:120px;height:30px;margin-left:40px;background:#edc">Bin</div>
+  <div id="track" style="display:inline-block;width:160px;height:20px;margin-left:40px;background:#ddd;position:relative"><div id="knob" role="slider" aria-label="Volume" aria-valuenow="0" style="position:absolute;left:0;top:0;width:20px;height:20px;background:#888"></div></div>
+</section>
+<iframe title="Pay" sandbox="allow-scripts" style="width:300px;height:60px;border:0"
+  srcdoc="<label>Card number <input id=cardno></label> <button id=payGo>Pay</button><script>window.frameLog=[];for(const k of ['mousedown','click','keydown','input'])document.addEventListener(k,e=>frameLog.push(k+' '+e.isTrusted+' '+(e.target.id||'')),true)</script>"></iframe>
 <div id="spacer"></div>
 <button id="order" type="button">Order</button>
 <pre id="log"></pre>
@@ -64,14 +71,30 @@
   window.inputLog = log;
   const out = document.getElementById("log");
   const order = document.getElementById("order");
-  for (const kind of ["pointerover", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "pointermove", "mousemove", "keydown", "keypress",
-                      "keyup", "beforeinput", "input", "wheel", "scroll", "submit"]) {
+  for (const kind of ["pointerover", "mouseover", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "pointermove", "mousemove", "keydown", "keypress",
+                      "keyup", "beforeinput", "input", "wheel", "scroll", "submit", "dragstart", "drop"]) {
     document.addEventListener(kind, (event) => {
       const target = event.target;
       log.push({ type: kind, trusted: event.isTrusted, target: target.id || (target.nodeName || "document").toLowerCase() });
       out.textContent = log.slice(-16).map((entry) => entry.type + " " + entry.trusted + " " + entry.target).join("\n");
     }, true);
   }
+  // The bin takes a dropped card; the knob follows a press and moves with the button held.
+  const bin = document.getElementById("bin");
+  bin.addEventListener("dragover", (event) => event.preventDefault());
+  bin.addEventListener("drop", (event) => { event.preventDefault(); document.body.dataset.dropped = event.dataTransfer ? "card" : "none"; });
+  document.getElementById("card").addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", "card"));
+  const knob = document.getElementById("knob");
+  let pressed = false;
+  knob.addEventListener("mousedown", () => { pressed = true; });
+  document.addEventListener("mousemove", (event) => {
+    if (!pressed || !(event.buttons & 1)) return;
+    const track = document.getElementById("track").getBoundingClientRect();
+    const left = Math.max(0, Math.min(140, event.clientX - track.left - 10));
+    knob.style.left = left + "px";
+    knob.setAttribute("aria-valuenow", String(Math.round(left)));
+  });
+  document.addEventListener("mouseup", () => { pressed = false; });
   function moveOrderOver(button) {
     const box = button.getBoundingClientRect();
     Object.assign(order.style, { left: box.left + scrollX + "px", top: box.top + scrollY + "px", width: box.width + "px", height: box.height + "px" });

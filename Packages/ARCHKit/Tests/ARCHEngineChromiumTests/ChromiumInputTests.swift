@@ -1,4 +1,4 @@
-// The key events that the Chromium adapter's input sends through the bridge for a press and for text, which need no engine: a key's down and up with the character it types between them, text as a character event per character with its key's code, and the presses and text it refuses. Delivery to a page needs the engine and the app (`docs/agents.md`, check 84).
+// The key events that the Chromium adapter's input sends through the bridge for a press and for text, which need no engine: a key's down and up with the character it types between them, text as a character event per UTF-16 unit with its key's code, a surrogate pair's halves included, and the presses and text it refuses. Delivery to a page in a window that is never ordered in is checked by `scripts/check_engine_input.py`.
 import ARCHEngine
 import CEFBridge
 import Testing
@@ -38,11 +38,16 @@ import Testing
         ])
     }
 
-    /// A line break would submit a single-line field's form, and a character event carries one UTF-16 unit.
-    @Test func textWithALineBreakOrOutsideTheBasicPlaneIsRefused() {
+    /// A character event carries one UTF-16 unit, so a character outside the Basic Multilingual Plane goes as its surrogate pair, one event for each half.
+    @Test func textOutsideTheBasicPlaneGoesAsSurrogatePairs() throws {
+        let events = try ChromiumInput.textEvents(for: "👍")
+        #expect(events.map(\.character) == [0xD83D, 0xDC4D] && events.allSatisfy { $0.kind == .character && $0.keyCode == ChromiumInput.noKeyCode })
+    }
+
+    /// A line break would submit a single-line field's form.
+    @Test func textWithALineBreakOrAControlCharacterIsRefused() {
         #expect(throws: EngineInputError.unsupported) { try ChromiumInput.textEvents(for: "a\nb") }
         #expect(throws: EngineInputError.unsupported) { try ChromiumInput.textEvents(for: "a\r\nb") }
-        #expect(throws: EngineInputError.unsupported) { try ChromiumInput.textEvents(for: "ok 👍") }
         // A control character could go out with Return's key code.
         #expect(throws: EngineInputError.unsupported) { try ChromiumInput.textEvents(for: "a\u{3}") }
         #expect(throws: EngineInputError.unsupported) { try ChromiumInput.textEvents(for: "a\tb") }
