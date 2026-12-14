@@ -137,6 +137,19 @@ final class SitePermissionAnswers {
             .store(in: &cancellables)
     }
 
+    /// Allows pop-ups in `context`, a private profile that keeps the per-site settings of a profile of the Persona `personaID` beneath its own, as Chromium's does, on each site where the Persona blocks them, now and after each change of the Persona's pop-up answers, until the returned subscription ends. A private tab keeps no answer, so its site asks (`PopupPolicy`), which needs the engine to let every window reach the app.
+    func liftPopupBlocks(of personaID: UUID, in context: any EngineBrowserContext) -> AnyCancellable {
+        let store = store
+        let apply = { [weak context] (origin: String) in
+            guard let context, let url = URL(string: origin) else { return }
+            context.setRememberedPermission(store.decision(for: .popups, origin: origin, in: personaID) == .deny ? true : nil, for: .popups, origin: url)
+        }
+        for (origin, answers) in store.decisions(in: personaID) where answers[.popups] == .deny { apply(origin) }
+        return store.didChange
+            .filter { $0.personaID == personaID && $0.types.contains(.popups) }
+            .sink { apply($0.origin) }
+    }
+
     /// The card that asks, under the site that asks, with the symbol of the first of its types in the order screen, camera, microphone, location, notifications, clipboard, and MIDI. The engine asks from inside its own message loop, so the card never blocks, and the answer reaches the engine once. Allow waits for the card to arm. `notificationStatus`, Arch's notification permission for a request for notifications, adds a note on what macOS does with them, and while the permission is off a third button, Open System Settings, apart from the answers at the leading edge, which takes no key, opens it there.
     static func content(for request: EnginePermissionRequest, remembersAnswer: Bool, identity: PromptIdentity, persona: String? = nil, notificationStatus: NotificationAuthorization.Status? = nil) -> PromptContent {
         var notes: [PromptNote] = []

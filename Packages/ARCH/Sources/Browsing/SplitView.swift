@@ -248,6 +248,8 @@ private struct PagePaneView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bottom edge of the tab-in-use banner over the pane, or 0 without one (`PaneTopClearances`).
     @State private var topClearance: CGFloat = 0
+    /// Whether the tab holds windows its page opened, whose notice then takes the page frame's top center from the Google account tab.
+    @State private var hasHeldPopups = false
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
     private var cornerRadius: CGFloat { isPageFullscreen ? 0 : PageFrameShape.cornerRadius }
@@ -274,10 +276,17 @@ private struct PagePaneView: View {
             // On a Google service page, the account tab hangs from the page frame's top center, under the find bar and the prompt card, and hides while a card or the tab-in-use banner is over the pane. Fullscreen drops it. In the pane under the agents indicator, it keeps clear of the indicator at both sides, so it stays centered.
             .overlay {
                 if !isPageFullscreen {
-                    GoogleAccountTabLayer(accounts: session.googleAccounts, tab: tab, isSuppressed: showsCard || hasTopBanner,
+                    GoogleAccountTabLayer(accounts: session.googleAccounts, tab: tab, isSuppressed: showsCard || hasTopBanner || hasHeldPopups,
                                           sideClearance: max(isSplit ? PaneCloseButton.clearance : 0, hasAgentIndicator ? AgentActivityIndicator.reach : 0)) {
                         session.switchGoogleAccount(of: tab, to: $0)
                     }
+                }
+            }
+            // The windows the tab's page opened without the user's click or key that the site's Ask holds: a notice hangs from the same place, under the find bar and the prompt card, and slides away while a card or the tab-in-use banner is over the pane.
+            .overlay {
+                if !isPageFullscreen {
+                    HeldPopupsLayer(session: session, tab: tab, isSuppressed: showsCard || hasTopBanner,
+                                    sideClearance: max(isSplit ? PaneCloseButton.clearance : 0, hasAgentIndicator ? AgentActivityIndicator.reach : 0))
                 }
             }
             // The find bar, the zoom indicator, and the question popover act on the selected tab, so they float over that pane's top trailing corner in that order. In a narrow pane they keep clear of its leading edge and of a split view pane's close control. A region capture hides them without closing them, so that their fields do not take the focus again when it ends, and so does a prompt card, under which they wait, going and coming back with its dimming.
@@ -319,6 +328,7 @@ private struct PagePaneView: View {
                 }
             }
             .onReceive(windowModel.paneTopClearances.$bottoms.map { [id = tab.id] in $0[id] ?? 0 }.removeDuplicates()) { topClearance = $0 }
+            .onReceive(tab.heldPopups.$entries.map { !$0.isEmpty }.removeDuplicates()) { hasHeldPopups = $0 }
     }
 
     /// The ring that marks the focused pane of a split view, or the faint edge of any other page frame, which fullscreen drops.

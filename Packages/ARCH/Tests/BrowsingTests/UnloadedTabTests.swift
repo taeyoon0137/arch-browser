@@ -290,6 +290,9 @@ final class PageStub: EngineWebContents {
     var canGoBack = false
     var canGoForward = false
     var isAudible = false
+    /// Whether the page can mute its sound, which tests turn on; without it, `setAudioMuted(_:)` does nothing, as on an engine that cannot.
+    var canSetAudioMuted = false
+    private(set) var isAudioMuted = false
     var isInPictureInPicture = false
     var pictureInPictureRequests = 0
     var pictureInPictureRequested: (() -> Bool)?
@@ -327,6 +330,11 @@ final class PageStub: EngineWebContents {
         else { isInPictureInPicture = enabled; completion(true) }
     }
     func tryToClose(completion: @escaping (Bool) -> Void) {}
+    @discardableResult func setAudioMuted(_ muted: Bool) -> Bool {
+        guard canSetAudioMuted else { return false }
+        isAudioMuted = muted
+        return true
+    }
 }
 
 private final class MediaStub: EngineMediaSession {

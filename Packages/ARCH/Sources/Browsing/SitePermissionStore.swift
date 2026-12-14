@@ -30,7 +30,7 @@ public final class SitePermissionStore: ObservableObject {
     public let didChange = PassthroughSubject<(personaID: UUID, origin: String, types: [EnginePermissionType]), Never>()
     private let fileURL: URL
 
-    /// The file's layout. Version 2 keys each Persona's answers by its UUID; version 1 had one app-wide `sites` and `removed`. Answers and removed types are keyed by the permission type's raw value.
+    /// The file's layout. Version 2 keys each Persona's answers by its UUID; version 1 had one app-wide `sites` and `removed`. Answers and removed types are keyed by the permission type's raw value. `popupsVersion` marks the meaning of the pop-up answers: without it, Don't Allow was the old Block, which still let windows the user's click opened through, so loading such a file turns those answers into none (Ask) once (`PopupPolicy`).
     private struct File: Codable {
         /// One Persona's answers in the file, and the types the user removed from them.
         struct Entry: Codable {
@@ -41,6 +41,9 @@ public final class SitePermissionStore: ObservableObject {
         var personas: [String: Entry]?
         var sites: [String: [String: Decision]]?
         var removed: [String: [String]]?
+        var popupsVersion: Int? = File.currentPopupsVersion
+
+        static let currentPopupsVersion = 1
     }
 
     /// Loads known permission answers and removals from the profile directory.
@@ -56,6 +59,23 @@ public final class SitePermissionStore: ObservableObject {
             let loaded = Self.answers(sites: sites, removed: file.removed)
             if !loaded.isEmpty { appWideAnswers = loaded }
         }
+        if (file.popupsVersion ?? 0) < File.currentPopupsVersion {
+            answers = answers.compactMapValues { Self.droppingPopupBlocks(from: $0) }
+            appWideAnswers = appWideAnswers.flatMap(Self.droppingPopupBlocks)
+            // A file of app-wide answers is saved in the new layout, with the mark, once `adoptAppWideAnswers(into:)` copies them.
+            if appWideAnswers == nil { save() }
+        }
+    }
+
+    /// The answers without their pop-up Don't Allow answers, which the old Block gave, listed as removed so that each engine profile forgets its copy; nil when nothing is left.
+    private static func droppingPopupBlocks(from answers: Answers) -> Answers? {
+        var result = answers
+        for (origin, decisions) in answers.decisions where decisions[.popups] == .deny {
+            result.decisions[origin]?[.popups] = nil
+            if result.decisions[origin]?.isEmpty == true { result.decisions[origin] = nil }
+            result.removed[origin, default: []].insert(.popups)
+        }
+        return result.isEmpty ? nil : result
     }
 
     /// Reads one set of answers. Types this version does not know are dropped.

@@ -744,7 +744,7 @@ import Testing
                 #expect(tab.webContents(page, decidePolicyFor: action) == .allow)
             }
             // Command or middle-button clicks, also with Shift, use the tab-opening path rather than explicit Peek.
-            tab.openNewTab = { _, _, _, _ in }
+            tab.openNewTab = { _, _, _, _, _ in }
             for disposition in [EngineNavigationDisposition.newBackgroundTab, .newForegroundTab] {
                 let action = EngineNavigationAction(url: link, disposition: disposition, isUserInitiated: true,
                                                     isLinkActivation: true, opensLinkInNewTab: true)
