@@ -1,6 +1,6 @@
 // Each WebKit page script world has separate globals that the page and other worlds cannot see.
 // A reply-capable message handler in that world carries its channel to the app.
-// `executeJavaScript` uses private evaluation without a user gesture when the private API flags allow it; otherwise public evaluation carries WebKit's gesture.
+// `executeJavaScript` uses private evaluation without a user gesture when the private API flags allow it; otherwise public evaluation carries WebKit's gesture. `executeJavaScriptWithUserGesture` always uses public evaluation.
 // `executeJavaScriptWithoutUserGesture` and `postPageScriptMessage` require their own flags and that private member. Otherwise they run nothing.
 import ARCHEngine
 import ARCHPrivateAPI
@@ -37,6 +37,18 @@ final class WebKitUserContentController: WKUserContentController {
                                            forMainFrameOnly: script.mainFrameOnly, in: contentWorld))
             }
         }
+    }
+
+    override init() {
+        super.init()
+        let world = WKContentWorld.world(name: WebKitFrameReporter.worldName)
+        add(WebKitFrameReporter(), contentWorld: world, name: WebKitFrameReporter.handlerName)
+        addUserScript(WKUserScript(source: WebKitFrameReporter.source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        return nil
     }
 
     /// The world's content world, with the message handler of its channel.
@@ -108,7 +120,42 @@ final class WebKitPageScriptHandler: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
+/// Records each frame of a page other than its main frame as its document starts, with the `WKFrameInfo` its message carries, which `evaluateJavaScript(_:in:in:completionHandler:)` takes: WebKit has no public list of a page's frames. The script runs in a world of the adapter's own, apart from the page's and the page scripts' worlds, and sends nothing but the report.
+final class WebKitFrameReporter: NSObject, WKScriptMessageHandler {
+    static let worldName = "ARCHFrames"
+    static let handlerName = "archFrame"
+    /// The most frames a page keeps; older reports go first.
+    static let limit = 64
+    static let source = "window.webkit.messageHandlers.\(handlerName).postMessage(null);"
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let frame = message.frameInfo
+        guard !frame.isMainFrame, let contents = (message.webView as? WebKitWebView)?.contents else { return }
+        contents.reportedSubframes.append((UUID().uuidString, frame))
+        if contents.reportedSubframes.count > Self.limit { contents.reportedSubframes.removeFirst(contents.reportedSubframes.count - Self.limit) }
+    }
+}
+
 extension WebKitWebContents {
+    public func subframes(completion: @escaping ([EngineFrame]) -> Void) {
+        completion(reportedSubframes.map { EngineFrame(id: $0.id, url: $0.frame.request.url) })
+    }
+
+    /// Evaluates in the frame's current document: a frame whose document changed since its report runs the function in its new document, and a frame that went away fails, and leaves the list. Without the gesture, the evaluation is the private one while the private API flags allow it, as for the main frame.
+    public func executeJavaScript(_ script: String, inWorld world: String, inFrame frame: String, withUserGesture: Bool, completion: @escaping (Result<String?, Error>) -> Void) {
+        guard let info = reportedSubframes.first(where: { $0.id == frame })?.frame else { return completion(.failure(EngineFrameError())) }
+        let source = Self.runSource(calling: script)
+        let contentWorld = userContent.openChannel(inWorld: world)
+        let finish: (Result<Any?, Error>) -> Void = { [weak self] result in
+            if case .failure = result { self?.reportedSubframes.removeAll { $0.id == frame } }
+            completion(result.map { $0 as? String })
+        }
+        if !withUserGesture, WebKitUserGestureAPI.isAllowed {
+            return WebKitUserGestureAPI.evaluateWithoutUserGesture(source, in: webView, frame: info, world: contentWorld, completion: finish)
+        }
+        webView.evaluateJavaScript(source, in: info, in: contentWorld) { result in finish(result.map { $0 }) }
+    }
+
     public func setPageScripts(_ scripts: [EnginePageScript]) {
         userContent.setPageScripts(scripts)
     }
@@ -124,6 +171,13 @@ extension WebKitWebContents {
             return WebKitUserGestureAPI.evaluateWithoutUserGesture(source, in: webView, world: contentWorld) { completion($0.map { $0 as? String }) }
         }
         webView.evaluateJavaScript(source, in: nil, in: contentWorld) { result in
+            completion(result.map { $0 as? String })
+        }
+    }
+
+    /// Public evaluation runs as though the user clicked, which gives the page's handlers for the events the function dispatches the user's gesture while it runs, whatever the private API flags say.
+    public func executeJavaScriptWithUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {
+        webView.evaluateJavaScript(Self.runSource(calling: script), in: nil, in: userContent.openChannel(inWorld: world)) { result in
             completion(result.map { $0 as? String })
         }
     }
@@ -174,11 +228,11 @@ enum WebKitUserGestureAPI {
     /// Whether plugins' page runs and messages may run now.
     static var allowsPluginRuns: Bool { MainActor.assumeIsolated { PrivateAPIFlags.shared.allows(pluginRunsFeatureID) } }
 
-    /// Evaluates `source` in the main frame in `world` with no user gesture, through the member the availability check looked up.
-    static func evaluateWithoutUserGesture(_ source: String, in webView: WKWebView, world: WKContentWorld, completion: @escaping (Result<Any?, Error>) -> Void) {
+    /// Evaluates `source` in the main frame, or in `frame`, in `world` with no user gesture, through the member the availability check looked up.
+    static func evaluateWithoutUserGesture(_ source: String, in webView: WKWebView, frame: WKFrameInfo? = nil, world: WKContentWorld, completion: @escaping (Result<Any?, Error>) -> Void) {
         typealias Method = @convention(c) (WKWebView, Selector, NSString, NSURL?, WKFrameInfo?, WKContentWorld, Bool, @escaping @convention(block) (Any?, (any Error)?) -> Void) -> Void
         let method = unsafeBitCast(webView.method(for: selector), to: Method.self)
-        method(webView, selector, source as NSString, nil, nil, world, false) { value, error in
+        method(webView, selector, source as NSString, nil, frame, world, false) { value, error in
             completion(error.map { .failure($0) } ?? .success(value))
         }
     }

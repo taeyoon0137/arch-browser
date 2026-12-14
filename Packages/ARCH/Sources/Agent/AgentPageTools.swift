@@ -6,8 +6,8 @@ import Foundation
 extension AgentToolHost {
     // MARK: Running the script
 
-    /// The page script's reply to an operation in the tab, decoded, or the outcome that ends the call: `timeout` when the page does not answer, as while it shows a dialog, and an error when the script fails or its reply does not read.
-    func pageScript<Reply: Decodable>(_ operation: AgentPageOperation, in tab: AgentTabInfo, as type: Reply.Type, handle: String = "") async -> Resolved<Reply> {
+    /// The page script's reply to an operation in the tab, decoded, or the outcome that ends the call: `timeout` when the page does not answer, as while it shows a dialog, and an error when the script fails or its reply does not read. With `userGesture`, the script runs with the user's gesture (`AgentBrowserHost.runPageScriptWithUserGesture`). With `frame`, it runs in that frame's document (`AgentPageDocument`).
+    func pageScript<Reply: Decodable>(_ operation: AgentPageOperation, in tab: AgentTabInfo, as type: Reply.Type, handle: String = "", userGesture: Bool = false, frame: String? = nil) async -> Resolved<Reply> {
         guard !Task.isCancelled else { return .outcome(Self.ended) }
         let activity = beginActing(on: tab.id)
         defer { acting?.finish(activity) }
@@ -20,10 +20,24 @@ extension AgentToolHost {
             pending.resume(with: nil)
         }
         defer { timeout.cancel() }
+        // A question the action made the page ask, as an alert or a prompt, holds the script until it is answered, so the call ends once it shows and says how to answer it.
+        let dialogWatch = Task {
+            while !Task.isCancelled {
+                try await Task.sleep(for: .milliseconds(100))
+                if host.waitingDialog(in: tab.id) != nil { pending.resume(with: .failure(PageQuestionShown())) }
+            }
+        }
+        defer { dialogWatch.cancel() }
         let answer = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard pending.begin(continuation) else { return }
-                host.runPageScript(source, world: AgentPageScripts.world, in: tab.id) { pending.resume(with: $0) }
+                if let frame {
+                    host.runPageScript(source, world: AgentPageScripts.world, in: tab.id, frame: frame, userGesture: userGesture) { pending.resume(with: $0) }
+                } else if userGesture {
+                    host.runPageScriptWithUserGesture(source, world: AgentPageScripts.world, in: tab.id) { pending.resume(with: $0) }
+                } else {
+                    host.runPageScript(source, world: AgentPageScripts.world, in: tab.id) { pending.resume(with: $0) }
+                }
             }
         } onCancel: {
             pending.resume(with: nil)
@@ -31,7 +45,12 @@ extension AgentToolHost {
         guard !Task.isCancelled else { return .outcome(Self.ended) }
         switch answer {
         case nil:
-            return .outcome(Outcome(result: AgentToolResult(status: .timeout, code: "notResponding", text: "\(handle.isEmpty ? "The tab" : handle) shows a dialog or does not respond. It waits for the user.")))
+            return .outcome(Outcome(result: AgentToolResult(status: .timeout, code: "notResponding", text: "\(handle.isEmpty ? "The tab" : handle) shows a dialog or does not respond. If it shows a dialog, answer it with answer_dialog; otherwise call wait_for and try again.")))
+        case .failure(let error as PageQuestionShown)?:
+            _ = error
+            let name = handle.isEmpty ? "The tab" : handle
+            let kind = host.waitingDialog(in: tab.id).map { "a \($0.kind.rawValue) dialog" } ?? "a dialog"
+            return .outcome(Outcome(result: AgentToolResult(status: .ok, code: "dialogShown", text: "Done. \(name) now shows \(kind), which holds the page until it is answered. Answer it with answer_dialog; the event below gives its text.")))
         case .failure?, .success(nil)?:
             return .outcome(Self.error("unreadable", "\(handle.isEmpty ? "The tab" : handle) has no document Arch can read, as while it shows an engine's error page."))
         case .success(let text?)?:
@@ -168,22 +187,28 @@ extension AgentToolHost {
             }
             target = resolved
         }
-        let reply: AgentSnapshotReply
-        switch await pageScript(.snapshot(full: full, ref: target, shared: access != .owned, reveal: reveal), in: tab, as: AgentSnapshotReply.self, handle: handle) {
+        let prior = store.current(tab, pages: pages)
+        // A subtree in a frame comes from that frame's own document.
+        var document = AgentPageDocument.main
+        var local = target
+        if let target, let prior, let place = await place(of: target, record: prior, in: tab, handle: handle) { (document, local) = place }
+        var reply: AgentSnapshotReply
+        switch await pageScript(.snapshot(full: full, ref: local, shared: access != .owned, reveal: reveal), in: tab, as: AgentSnapshotReply.self, handle: handle, frame: document.frame) {
         case .value(let value): reply = value
         case .outcome(var failure):
             failure.site = site
             return failure
         }
         guard !Task.isCancelled else { return Self.ended }
-        if let refusal = stillReadable(tab, handle: handle, reportedURL: reply.url, mayRead: mayRead) { return refusal }
+        if let refusal = stillReadable(tab, handle: handle, reportedURL: document == .main ? reply.url : tab.url?.absoluteString ?? "", mayRead: mayRead) { return refusal }
         if reply.stale == true { return Self.stale(handle) }
-        guard let url = URL(string: reply.url) else { return Self.error("unreadable", "\(handle) has no document Arch can read.") }
-        let lines = outline(reply.nodes, full: full, access: access, pageURL: url)
+        guard let url = document == .main ? URL(string: reply.url) : tab.url else { return Self.error("unreadable", "\(handle) has no document Arch can read.") }
         // A new page's snapshot starts the record again; a subtree's adds its refs to the record of the same page.
-        let prior = store.current(tab, pages: pages)
         var record = prior ?? AgentSnapshotRecord(url: url, documentID: tab.documentID, ownerID: tab.agentOwnerID, document: pages, refs: [:], lines: [])
         if target == nil { record.refs = [:] }
+        if target == nil, prior?.documentID != tab.documentID { record.frames = [:] }
+        reply.nodes = await joinFrames(reply.nodes, path: document.path, isMain: document == .main, full: full, shared: access != .owned, reveal: reveal, tab: tab, handle: handle, routes: &record.frames)
+        let lines = outline(reply.nodes, full: full, access: access, pageURL: url)
         for node in reply.nodes {
             guard let ref = node.ref, let fingerprint = node.fingerprint else { continue }
             record.refs[ref] = AgentSnapshotRecord.Ref(fingerprint: fingerprint, href: node.href.flatMap(URL.init(string:)))
@@ -239,6 +264,55 @@ extension AgentToolHost {
         return outcome
     }
 
+    /// The outline's nodes of one document with the frames of other sites in it joined in, each read by its own document's script, and every frame's refs numbered for the whole page: a frame keeps the number its path had in the page's record, and a new one takes the next, so that a ref names the same element in every document's walk (`AgentFrameRoute`). A frame whose script does not answer stays listed as not read.
+    private func joinFrames(_ nodes: [AgentOutlineNode], path: [Int], isMain: Bool, full: Bool, shared: Bool, reveal: Bool, tab: AgentTabInfo, handle: String,
+                            routes: inout [Int: AgentFrameRoute]) async -> [AgentOutlineNode] {
+        var others: [[Int]: AgentSnapshotReply] = [:]
+        if nodes.contains(where: { $0.otherSite == true && $0.path != nil }) {
+            let host = host
+            let frames = await withCheckedContinuation { continuation in host.pageFrames(of: tab.id) { continuation.resume(returning: $0) } }
+            for frame in frames.prefix(Self.frameLookupLimit) {
+                guard case .value(let reply) = await pageScript(.snapshot(full: full, ref: nil, shared: shared, reveal: reveal), in: tab, as: AgentSnapshotReply.self, handle: handle, frame: frame.id),
+                      let framePath = reply.path, !framePath.isEmpty, others[framePath] == nil, reply.stale != true else { continue }
+                others[framePath] = reply
+            }
+        }
+        func number(_ framePath: [Int], mainFrame: Int?) -> Int {
+            if let known = routes.first(where: { $0.value.path == framePath })?.key { return known }
+            let next = (routes.keys.max() ?? 0) + 1
+            routes[next] = AgentFrameRoute(path: framePath, mainFrame: mainFrame)
+            return next
+        }
+        func join(_ nodes: [AgentOutlineNode], path: [Int], isMain: Bool, depth: Int, level: Int) -> [AgentOutlineNode] {
+            // The document's own frame numbers, by path.
+            var paths: [Int: [Int]] = [0: path]
+            for node in nodes where node.role == "frame" { if let frame = node.frame, let framePath = node.path { paths[frame] = framePath } }
+            var joined: [AgentOutlineNode] = []
+            for var node in nodes {
+                node.depth += depth
+                if node.role == "frame", let frame = node.frame, let framePath = node.path { _ = number(framePath, mainFrame: isMain && node.otherSite != true ? frame : nil) }
+                if let ref = node.ref, let target = AgentRefTarget(ref), !(target.frame == 0 && path.isEmpty) {
+                    if let framePath = paths[target.frame] {
+                        node.ref = AgentRefTarget(frame: number(framePath, mainFrame: isMain ? target.frame : nil), index: target.index, fingerprint: target.fingerprint).ref
+                    } else if isMain {
+                        // A frame whose path its script could not read is reached through the main frame's walk alone.
+                        node.ref = AgentRefTarget(frame: number([-1, target.frame], mainFrame: target.frame), index: target.index, fingerprint: target.fingerprint).ref
+                    } else {
+                        node.ref = nil
+                    }
+                }
+                let inner = node.otherSite == true ? node.path.flatMap { others[$0] } : nil
+                if inner != nil { node.read = true }
+                joined.append(node)
+                if let inner, let framePath = node.path, level < 8 {
+                    joined += join(inner.nodes, path: framePath, isMain: false, depth: node.depth + 1, level: level + 1)
+                }
+            }
+            return joined
+        }
+        return join(nodes, path: path, isMain: isMain, depth: 0, level: 0)
+    }
+
     /// The outline's lines from the script's nodes, with the policy's annotations. Interactive mode leaves out landmarks that hold nothing; a subtree starts at depth 0.
     private func outline(_ nodes: [AgentOutlineNode], full: Bool, access: OutlineAccess, pageURL: URL) -> [String] {
         let base = nodes.first?.depth ?? 0
@@ -271,7 +345,7 @@ extension AgentToolHost {
         if node.submits == true { line += " submits form" }
         if node.role == "frame" {
             if let frame = node.frameURL.flatMap(URL.init(string:)), AgentPolicy.isChallengeFrame(frame) { return line + " (a CAPTCHA or bot check frame; solving it follows the session's mode, as any step does)" }
-            if node.otherSite == true { line += " (another site; not read)" }
+            if node.otherSite == true { line += node.read == true ? " (another site)" : " (another site; not read)" }
         }
         if let annotation = annotation(for: node, access: access) { line += " " + annotation }
         return line
@@ -418,9 +492,20 @@ extension AgentToolHost {
         let site = tab.url.flatMap(AgentActivityEntry.site(of:))
         if tool == "scroll", (arguments["ref"] == nil) == (arguments["direction"] == nil) { return Self.error("invalidArguments", "scroll takes ref or direction.") }
         if tool == "scroll", arguments["amount"] != nil, arguments["direction"] == nil { return Self.error("invalidArguments", "scroll takes amount only with direction.") }
-        // `click` and `hover` take a ref, or a point of the viewport.
+        if tool == "click", Self.button(arguments["button"]?.stringValue) == nil { return Self.error("invalidArguments", "button must be left, right, or middle.") }
+        // `drag` ends at to_ref, or at the point to_x, to_y of the viewport.
+        var dragToPoint: AgentPoint?
+        var dragToRef: String?
+        if tool == "drag" {
+            let x = arguments["to_x"].flatMap(Self.integer), y = arguments["to_y"].flatMap(Self.integer)
+            guard (x == nil) == (y == nil) else { return Self.error("invalidArguments", "drag takes to_x and to_y together.") }
+            if let x, let y { dragToPoint = AgentPoint(x: Double(x), y: Double(y)) }
+            dragToRef = arguments["to_ref"]?.stringValue
+            guard (dragToPoint == nil) == (dragToRef != nil) else { return Self.error("invalidArguments", "drag takes to_ref, or to_x and to_y.") }
+        }
+        // `click`, `hover`, and `drag` take a ref, or a point of the viewport.
         var point: AgentPoint?
-        if tool == "click" || tool == "hover" {
+        if tool == "click" || tool == "hover" || tool == "drag" {
             let x = arguments["x"].flatMap(Self.integer), y = arguments["y"].flatMap(Self.integer)
             guard (x == nil) == (y == nil) else { return Self.error("invalidArguments", "\(tool) takes x and y together.") }
             if let x, let y { point = AgentPoint(x: Double(x), y: Double(y)) }
@@ -432,48 +517,106 @@ extension AgentToolHost {
         }
         guard afterRate.documentID == tab.documentID, afterRate.url == tab.url else { return Self.stale(handle) }
         var target: AgentRefTarget?
+        // The document that holds the element, and the element's ref and point in that document (`AgentPageDocument`).
+        var frameDocument = AgentPageDocument.main
+        var local: AgentRefTarget?
+        var localPoint: AgentPoint?
         if let ref = arguments["ref"]?.stringValue {
             guard let record = currentSnapshot(of: tab, state: state), let entry = record.refs[ref], let resolved = AgentRefTarget(ref, fingerprint: entry.fingerprint) else { return Self.stale(handle) }
             target = resolved
+            guard let place = await place(of: resolved, record: record, in: tab, handle: handle) else { return Self.stale(handle) }
+            (frameDocument, local) = place
         }
         let access = self.access(to: tab, client, state: state)
-        // In Act in Agent Tabs and Always Allow, a tab the user shared for acting takes actions as an agent tab does: scrolled into view, and a file input's click with the user's gesture, whose chooser comes to an in-app session as in its agent tabs (P7). All tabs run the target check needed for trusted input, which begins only after the mode allows the action.
+        // In Act in Agent Tabs and Always Allow, a tab the user shared for acting takes actions as an agent tab does: scrolled into view. In every tab, a page's file chooser that the client's click opens comes to the client as in its agent tabs (P7). All tabs run the target check needed for trusted input, which begins only after the mode allows the action.
         let actsAsOwn = access == .agentTab || (access == .shared(acting: true) && reveals(client))
         let shared = !actsAsOwn
         // The element's facts, which the policy reads; `press` without a ref reads the focused element. An agent tab scrolls the element into view to check that nothing covers it; a tab the user shared does not move before the user decides, and the action checks the cover once allowed.
         var facts: AgentElementFacts?
         var visual: AgentVisualViewport?
         if let point {
-            switch await pageScript(.elementAt(point), in: tab, as: AgentElementReply.self, handle: handle) {
-            case .outcome(var failure):
-                failure.site = site
-                return failure
-            case .value(let reply):
+            localPoint = point
+            var answer: AgentElementReply?
+            // A point in a frame of another site: that frame's own script reads what lies there, down as many frames as the point is in.
+            for _ in 0 ..< 6 {
+                switch await pageScript(.elementAt(localPoint!), in: tab, as: AgentElementReply.self, handle: handle, frame: frameDocument.frame) {
+                case .outcome(var failure):
+                    failure.site = site
+                    return failure
+                case .value(let reply):
+                    if visual == nil { visual = reply.visual }
+                    if reply.problem == "inOtherFrame", let path = reply.path, let inner = reply.local, let found = await self.document(at: path, in: tab, handle: handle) {
+                        frameDocument = found
+                        localPoint = inner
+                        continue
+                    }
+                    answer = reply
+                }
+                break
+            }
+            if let reply = answer {
                 if let problem = reply.problem {
                     let place = "(\(Self.number(Int(point.x))), \(Self.number(Int(point.y))))"
                     let text = switch problem {
                     case "offscreen": "\(place) is outside \(handle)'s viewport. Take a viewport screenshot for its size."
-                    case "inFrame": "\(place) in \(handle) is in a frame (\(reply.cover.map { AgentUntrusted.wrap($0, url: nil) } ?? "a frame")), which Arch does not click by position."
+                    case "inOtherFrame": "\(place) in \(handle) is in a frame of another site (\(reply.cover.map { AgentUntrusted.wrap($0, url: nil) } ?? "a frame")) whose page Arch cannot read now. Take a new snapshot."
                     case "disabled": "What lies at \(place) in \(handle) is disabled."
                     default: "Nothing Arch can reach lies at \(place) in \(handle)."
                     }
                     return Outcome(result: AgentToolResult(status: .error, code: "notInteractable", text: text, structured: ["tab": .string(handle)]), site: site)
                 }
                 facts = reply.facts
-                visual = reply.visual
             }
         } else if target != nil || tool == "press" {
-            switch await pageScript(.element(target, scroll: !shared), in: tab, as: AgentElementReply.self, handle: handle) {
-            case .outcome(var failure):
-                failure.site = site
-                return failure
-            case .value(let reply):
+            var answer: AgentElementReply?
+            for _ in 0 ..< 6 {
+                switch await pageScript(.element(local, scroll: !shared), in: tab, as: AgentElementReply.self, handle: handle, frame: frameDocument.frame) {
+                case .outcome(var failure):
+                    failure.site = site
+                    return failure
+                case .value(let reply):
+                    // Focus in a frame of another site: that frame's own script reads its focused element.
+                    if local == nil, let path = reply.focusPath, let found = await self.document(at: path, in: tab, handle: handle) {
+                        frameDocument = found
+                        continue
+                    }
+                    answer = reply
+                }
+                break
+            }
+            if let reply = answer {
                 if let problem = reply.problem, let failure = Self.unreachable(problem, cover: reply.cover, ref: target?.ref ?? "", handle: handle, tool: tool) {
                     var outcome = failure
                     outcome.site = site
                     return outcome
                 }
                 facts = reply.facts
+            }
+        }
+        // A frame's boxes are in its own viewport; the card marks the element in the main frame's.
+        if !frameDocument.path.isEmpty, var box = facts?.box, let (origin, _) = await frameOrigin(of: frameDocument.path, in: tab, handle: handle) {
+            box.x += origin.x
+            box.y += origin.y
+            facts?.box = box
+        }
+        // Where a drag ends, in the main frame's viewport.
+        var dragTo = dragToPoint
+        if let dragToRef {
+            guard let record = currentSnapshot(of: tab, state: state), let entry = record.refs[dragToRef], let resolved = AgentRefTarget(dragToRef, fingerprint: entry.fingerprint),
+                  let (toDocument, toLocal) = await place(of: resolved, record: record, in: tab, handle: handle) else { return Self.stale(handle) }
+            switch await pageScript(.element(toLocal, scroll: false), in: tab, as: AgentElementReply.self, handle: handle, frame: toDocument.frame) {
+            case .outcome(var failure):
+                failure.site = site
+                return failure
+            case .value(let reply):
+                if let problem = reply.problem, let failure = Self.unreachable(problem, cover: reply.cover, ref: dragToRef, handle: handle, tool: tool) { return failure }
+                guard let box = reply.facts?.box else { return Self.stale(handle) }
+                var end = AgentPoint(x: box.x + box.w / 2, y: box.y + box.h / 2)
+                if !toDocument.path.isEmpty {
+                    guard let (origin, _) = await frameOrigin(of: toDocument.path, in: tab, handle: handle) else { return Self.stale(handle) }
+                    end = AgentPoint(x: end.x + origin.x, y: end.y + origin.y)
+                }
+                dragTo = end
             }
         }
         if Task.isCancelled { return Self.ended }
@@ -540,6 +683,8 @@ extension AgentToolHost {
         tab = beforeAction
         let activity = beginActing(on: tab.id)
         defer { acting?.finish(activity) }
+        // A page may open its file chooser some time after the click, as after a request; until then the chooser of a user's tab goes to this client (P7).
+        if clicks { expectFileChooser(after: tab) }
         var reply: AgentActionReply
         var trusted = false
         // The form `type` typed into, for P5: also when the action fails once trusted text went, since the field may hold it.
@@ -551,7 +696,8 @@ extension AgentToolHost {
             guard !Task.isCancelled, let current = host.tabs(withIDs: [tabID]).first else { return false }
             return mayStillRead(current, as: tab, handle: handle, client, state: state) && current.documentID == document && current.url == address
         }
-        switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: target, facts: facts, point: point, visual: visual, state: state, mayAct: mayAct, didType: recordTyping) {
+        switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: local, facts: facts, point: localPoint, visual: visual, document: frameDocument, dragTo: dragTo,
+                                   state: state, mayAct: mayAct, didType: recordTyping) {
         case .ended(var failure):
             failure.site = site
             return failure
@@ -560,14 +706,8 @@ extension AgentToolHost {
             trusted = isTrusted
         case .useDOM:
             guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
-            // A file input opens its chooser only for the user's gesture, which a DOM click lacks; where trusted input cannot reach the tab, as when no window shows it, Arch clicks it with the gesture, and the chooser comes to P7.
-            if tool == "click", actsAsOwn, facts?.isFileInput == true, let box = facts?.box,
-               await host.clickWithUserGesture(in: tab.id, at: CGPoint(x: box.x + box.w / 2, y: box.y + box.h / 2)) {
-                let text = "Clicked the file input in \(handle), which opens the page's file chooser. Answer it with choose_files, or the user picks where the session's mode asks."
-                return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "inputKind": "gesture"]), site: site)
-            }
-            // Through DOM events too, a click or hover at a point glides the pointer there first, one move event per step, as the page would see a hand move the mouse.
-            if let point, let visual {
+            // Through DOM events too, a click or hover at a point of the main frame glides the pointer there first, one move event per step, as the page would see a hand move the mouse.
+            if let point, let visual, frameDocument == .main, tool != "drag" {
                 let end = CGPoint(x: point.x, y: point.y)
                 let start = state.domPointerPoints[tab.id] ?? Self.glideStart(toward: end, viewport: AgentVisualViewport(left: 0, top: 0, scale: 1, w: visual.w, h: visual.h), zoomFactor: 1)
                 var previous = start
@@ -581,12 +721,21 @@ extension AgentToolHost {
                 state.domPointerPoints[tab.id] = end
                 guard mayAct() else { return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site) }
             }
-            let action = AgentPageAction(kind: tool == "select_option" ? "select" : tool, ref: target, text: arguments["text"]?.stringValue, replace: arguments["replace"] == .bool(true) ? true : nil,
+            // A drag through DOM events stays in the document that holds its element, where its end is in that document's viewport.
+            var domTo = dragTo
+            if let end = dragTo, !frameDocument.path.isEmpty {
+                guard let (origin, _) = await frameOrigin(of: frameDocument.path, in: tab, handle: handle) else { return Self.stale(handle) }
+                domTo = AgentPoint(x: end.x - origin.x, y: end.y - origin.y)
+            }
+            let button = arguments["button"]?.stringValue
+            let action = AgentPageAction(kind: tool == "select_option" ? "select" : tool, ref: local, text: arguments["text"]?.stringValue, replace: arguments["replace"] == .bool(true) ? true : nil,
                                          submit: arguments["submit"] == .bool(true) ? true : nil, keys: arguments["keys"]?.stringValue,
                                          values: Self.strings(arguments["values"]), count: arguments["count"].flatMap(Self.integer),
                                          modifiers: Self.strings(arguments["modifiers"]), direction: arguments["direction"]?.stringValue,
-                                         amount: arguments["amount"].flatMap(Self.integer), point: point)
-            switch await pageScript(.act(action), in: tab, as: AgentActionReply.self, handle: handle) {
+                                         amount: arguments["amount"].flatMap(Self.integer), point: localPoint,
+                                         button: button == "right" || button == "middle" ? button : nil, to: domTo, steps: arguments["steps"].flatMap(Self.integer))
+            // A page opens its file chooser only for the user's gesture, which DOM events lack: where trusted input cannot reach the tab, as when no window shows it, for an element in a frame, or for a hidden file input, a click runs with the gesture, so that a file input, or an upload button whose handler clicks one, opens the chooser for P7. The mode already allowed the click.
+            switch await pageScript(.act(action), in: tab, as: AgentActionReply.self, handle: handle, userGesture: tool == "click" || tool == "drag", frame: frameDocument.frame) {
             case .value(let value): reply = value
             case .outcome(var failure):
                 failure.site = site
@@ -615,6 +764,18 @@ extension AgentToolHost {
         var acted = actionOutcome(tool, reply: reply, handle: handle, ref: target?.ref, tab: tab, site: site, step: sentence, decision: decision, trusted: trusted)
         acted.shownStep = shownSentence
         return acted
+    }
+
+    /// The document that holds the element a snapshot's ref names, and the ref in that document: the main frame's for its own elements; for a frame's, that frame's own document where the engine runs scripts in frames, else, for a frame of the main frame's origin, the main frame's walk. Nil when the frame is gone.
+    func place(of target: AgentRefTarget, record: AgentSnapshotRecord, in tab: AgentTabInfo, handle: String) async -> (AgentPageDocument, AgentRefTarget)? {
+        guard target.frame > 0 else { return (.main, target) }
+        // A record without the frame's route came from the main frame's walk alone.
+        guard let route = record.frames[target.frame] else { return (.main, target) }
+        if let document = await document(at: route.path, in: tab, handle: handle) {
+            return (document, AgentRefTarget(frame: 0, index: target.index, fingerprint: target.fingerprint))
+        }
+        guard let main = route.mainFrame else { return nil }
+        return (.main, AgentRefTarget(frame: main, index: target.index, fingerprint: target.fingerprint))
     }
 
     /// Waits for a load the action started to finish, at most `settleWait`, then `settlePause`, so that the result's events include what followed.
@@ -653,6 +814,7 @@ extension AgentToolHost {
         case "press": return "Press \u{201C}\(quoted(arguments["keys"]?.stringValue ?? ""))\u{201D} in \(element)\(place)\(submission)"
         case "select_option": return "Choose \((strings(arguments["values"]) ?? []).map { "\u{201C}\(quoted($0))\u{201D}" }.joined(separator: ", ")) in \(element)\(place)"
         case "scroll": return facts == nil ? "Scroll \(arguments["direction"]?.stringValue ?? "the page")\(place)" : "Scroll to \(element)\(place)"
+        case "drag": return "Drag \(element)\(place)"
         default: return "Hover over \(element)\(place)"
         }
     }
@@ -676,6 +838,11 @@ extension AgentToolHost {
             structured["scrollX"] = .number(reply.scrollX ?? 0)
             structured["scrollY"] = .number(reply.scrollY ?? 0)
             done = "Scrolled \(handle) to \(Self.number(Int(reply.scrollX ?? 0))), \(Self.number(Int(reply.scrollY ?? 0)))."
+        case "drag":
+            let target = reply.target.map { AgentUntrusted.wrap($0, url: tab.url) }
+            if let target { structured["target"] = .string(target) }
+            if let dropped = reply.dropped { structured["dropped"] = .bool(dropped) }
+            done = "Dragged \(hit) to \(target ?? "the point") in \(handle)." + (reply.dropped == false ? " The page did not take the drop." : "")
         default: done = "Moved the pointer over \(hit) in \(handle)."
         }
         let text = done + (trusted ? " Arch sent it as the user's own input (inputKind trusted)." : " Arch sent DOM events (inputKind dom), which some sites ignore.")
@@ -847,3 +1014,6 @@ enum AgentScreenshot {
         NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: quality])
     }
 }
+
+/// The page asked a question while a page script ran, which ends the script's wait.
+struct PageQuestionShown: Error {}

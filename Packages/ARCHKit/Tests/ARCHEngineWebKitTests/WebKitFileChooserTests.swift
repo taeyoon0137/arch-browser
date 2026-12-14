@@ -152,26 +152,38 @@ import WebKit
         #expect(recorder.requests.map(\.mode) == [.openFile])
     }
 
-    /// The click with the user's gesture at a file input's point opens its chooser, which a click without the gesture does not; a point with no element runs no click.
-    @Test func aGestureClickAtAFileInputsPointOpensItsChooser() async throws {
+    /// A function run with the user's gesture opens the chooser of a hidden file input that a visible button's handler clicks, as a page's own upload button does, which the agents' page script without the gesture does not while the private API flags allow it.
+    @Test func aFunctionRunWithTheUsersGestureOpensAHiddenInputsChooserThroughItsButton() async throws {
         let tab = try await loadedTab()
         let recorder = ChooserRecorder(answer: [file("a.txt")])
         tab.uiDelegate = recorder
-        let box = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
-            tab.webView.evaluateJavaScript("(() => { const r = document.getElementById('one').getBoundingClientRect(); return (r.left + r.width / 2) + ',' + (r.top + r.height / 2); })()",
-                                           in: nil, in: .defaultClient) { continuation.resume(with: $0.map { $0 as? String }) }
+        _ = try await evaluate("""
+            const input = document.createElement("input");
+            input.type = "file"; input.id = "hidden"; input.style.display = "none";
+            input.addEventListener("change", () => log.push("hidden:" + [...input.files].map((file) => file.name).join(",")));
+            const button = document.createElement("button");
+            button.id = "attach"; button.textContent = "Attach";
+            button.addEventListener("click", () => input.click());
+            document.body.append(input, button);
+            true
+            """, in: tab)
+        let click = "(channel) => { document.getElementById('attach').click(); return 'clicked'; }"
+        if WebKitUserGestureAPI.isAllowed {
+            let ran = try await withCheckedThrowingContinuation { continuation in
+                tab.executeJavaScript(click, inWorld: "arch.test") { continuation.resume(with: $0) }
+            }
+            #expect(ran == "clicked")
+            // A chooser would reach the delegate within the click's turn.
+            // Give it a second.
+            try await Task.sleep(for: .seconds(1))
+            #expect(recorder.requests.isEmpty)
         }
-        let parts = try #require(box?.split(separator: ",").compactMap { Double($0) })
-        let clicked = await withCheckedContinuation { continuation in
-            tab.clickWithUserGesture(atCSSPoint: CGPoint(x: parts[0], y: parts[1])) { continuation.resume(returning: $0) }
+        let ran = try await withCheckedThrowingContinuation { continuation in
+            tab.executeJavaScriptWithUserGesture(click, inWorld: "arch.test") { continuation.resume(with: $0) }
         }
-        #expect(clicked)
-        #expect(try await logEntry(startingWith: "one:", in: tab) == "one:a.txt")
+        #expect(ran == "clicked")
+        #expect(try await logEntry(startingWith: "hidden:", in: tab) == "hidden:a.txt")
         #expect(recorder.requests.map(\.mode) == [.openFile])
-        let nothing = await withCheckedContinuation { continuation in
-            tab.clickWithUserGesture(atCSSPoint: CGPoint(x: -10, y: -10)) { continuation.resume(returning: $0) }
-        }
-        #expect(!nothing)
     }
 
     /// A plugin's page run uses only the evaluation without a user gesture.

@@ -24,7 +24,7 @@ import Terminal
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     /// Scripting reads it through the application.
     private(set) var session: BrowserSession!
-    /// The agents' control endpoint and grants, which Settings ▸ AI ▸ Agents shows.
+    /// The agents' control endpoint and grants, which Settings ▸ Automation ▸ Other Programs shows.
     private var agents: AgentService?
     /// The hooks of `hooks.json`, which run on the session's browser events in the AI hook center's scheduler.
     private var hooks: HookRegistry?
@@ -44,7 +44,7 @@ import Terminal
     private var spaceMoveMenu: NSMenu?
     /// Names Undo Close Tab in its Undo item while ⌘Z reopens closed tabs.
     private var editMenu: NSMenu?
-    /// Edit ▸ Undo, and File ▸ Close Tab, Close Other Tabs, and Reopen Last Closed Tab, whose shortcuts, which Settings ▸ Shortcuts can change, the undo close monitor reads.
+    /// Edit ▸ Undo, and File ▸ Close Tab, Close Other Tabs, and Reopen Last Closed Tab, whose shortcuts, which Settings ▸ Keyboard Shortcuts can change, the undo close monitor reads.
     private var undoItem: NSMenuItem?
     private var closingItems: [NSMenuItem] = []
     private static let recentPageTag = 9_100
@@ -287,11 +287,11 @@ import Terminal
         installShortcuts()
         installDoublePressShortcuts()
         installPluginsMenu()
-        // Set after the shortcut settings list the menu bar, so that the window list AppKit adds to the Window menu, the services it lists in the Services menu, and the search field it puts in the Help menu stay out of Settings ▸ Shortcuts.
+        // Set after the shortcut settings list the menu bar, so that the window list AppKit adds to the Window menu, the services it lists in the Services menu, and the search field it puts in the Help menu stay out of Settings ▸ Keyboard Shortcuts.
         NSApp.windowsMenu = windowMenu
         NSApp.servicesMenu = servicesMenu
         NSApp.helpMenu = helpMenu
-        // The sidebar's and the small window's buttons name their command's shortcut, which Settings ▸ Shortcuts can change, in their tooltips.
+        // The sidebar's and the small window's buttons name their command's shortcut, which Settings ▸ Keyboard Shortcuts can change, in their tooltips.
         session.menuShortcut = { name in
             NSApp.mainMenu.flatMap { Self.visibleItem(withAction: name, in: $0) }.flatMap(KeyShortcut.init(menuItem:))?.displayName
         }
@@ -581,7 +581,7 @@ import Terminal
         self.editMenu = editMenu
         mainMenu.addItem(submenu(editMenu, title: localized("Edit")))
 
-        // The panels' toggles name what they will do, as the sidebar's button does; Settings ▸ Shortcuts lists them by these launch titles. The library item keeps its `toggleDownloads` action, by which saved shortcuts know it.
+        // The panels' toggles name what they will do, as the sidebar's button does; Settings ▸ Keyboard Shortcuts lists them by these launch titles. The library item keeps its `toggleDownloads` action, by which saved shortcuts know it.
         let viewMenu = NSMenu(title: localized("View"))
         viewMenu.addItem(withTitle: localized("Show Sidebar"), action: #selector(toggleSidebar), keyEquivalent: "s")
         let collapseFoldersItem = viewMenu.addItem(withTitle: localized("Collapse All Folders"), action: #selector(collapseAllFolders), keyEquivalent: "l")
@@ -602,7 +602,7 @@ import Terminal
         viewMenu.addItem(.separator())
         // Targeted, so that a focused web view, which answers `reload:` itself, cannot take it past the window's rules.
         viewMenu.addItem(withTitle: localized("Reload Page"), action: #selector(reload), keyEquivalent: "r").target = self
-        // Without a shortcut of its own: ⌘. stays the terminal's, the sheets', and the prompt cards' cancel key. Settings ▸ Shortcuts can give it one.
+        // Without a shortcut of its own: ⌘. stays the terminal's, the sheets', and the prompt cards' cancel key. Settings ▸ Keyboard Shortcuts can give it one.
         viewMenu.addItem(withTitle: localized("Stop Loading"), action: #selector(stopLoading), keyEquivalent: "").target = self
         viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: localized("Actual Size"), action: #selector(resetZoom), keyEquivalent: "0")
@@ -641,7 +641,7 @@ import Terminal
         let splitViewItem = tabMenu.addItem(withTitle: localized("Open in Split View"), action: #selector(openInSplitView), keyEquivalent: "=")
         splitViewItem.keyEquivalentModifierMask = [.command, .option]
         tabMenu.addItem(.separator())
-        // The saved page items have no default shortcuts; Settings ▸ Shortcuts can give them one.
+        // The saved page items have no default shortcuts; Settings ▸ Keyboard Shortcuts can give them one.
         tabMenu.addItem(withTitle: localized("Go Back to Saved Page"), action: #selector(goBackToSavedPage), keyEquivalent: "")
         tabMenu.addItem(withTitle: localized("Use Current Page as Saved Page"), action: #selector(useCurrentPageAsSavedPage), keyEquivalent: "")
         tabMenu.addItem(withTitle: localized("Edit Saved Address\u{2026}"), action: #selector(editSavedAddress), keyEquivalent: "")
@@ -654,7 +654,7 @@ import Terminal
         moveUpItem.keyEquivalentModifierMask = [.command, .option]
         let moveDownItem = tabMenu.addItem(withTitle: localized("Move Tab Down"), action: #selector(moveTabDown), keyEquivalent: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)))
         moveDownItem.keyEquivalentModifierMask = [.command, .option]
-        // Filled each time it opens (`menuWillOpen(_:)`), so Settings ▸ Shortcuts lists none of its items.
+        // Filled each time it opens (`menuWillOpen(_:)`), so Settings ▸ Keyboard Shortcuts lists none of its items.
         let spaceMoveMenu = NSMenu(title: localized("Move Tab to Space"))
         spaceMoveMenu.autoenablesItems = false
         spaceMoveMenu.delegate = self
@@ -686,7 +686,7 @@ import Terminal
         spacesMenu.addItem(withTitle: localized("Merge Persona Into\u{2026}"), action: #selector(mergePersona), keyEquivalent: "")
         mainMenu.addItem(submenu(spacesMenu, title: localized("Spaces")))
 
-        // Filled each time it opens (`menuWillOpen(_:)`). Until then it holds only No Bookmarks, so Settings ▸ Shortcuts, which lists the menu bar at launch, lists none of its items.
+        // Filled each time it opens (`menuWillOpen(_:)`). Until then it holds only No Bookmarks, so Settings ▸ Keyboard Shortcuts, which lists the menu bar at launch, lists none of its items.
         let bookmarksMenu = NSMenu(title: localized("Bookmarks"))
         bookmarksMenu.addItem(withTitle: localized("No Bookmarks"), action: nil, keyEquivalent: "")
         bookmarksMenu.delegate = self
@@ -836,7 +836,7 @@ import Terminal
     }
     @objc private func reload() { session.activeWindow?.reload() }
     @objc private func stopLoading() { session.activeWindow?.stopLoading() }
-    /// Named for what it first did: Settings ▸ Shortcuts keeps a shortcut under the action's name.
+    /// Named for what it first did: Settings ▸ Keyboard Shortcuts keeps a shortcut under the action's name.
     @objc private func startPictureInPicture() {
         guard let window = session.activeWindow, let tab = window.selectedTab else { return NSSound.beep() }
         window.togglePictureInPicture(tab)
@@ -1259,7 +1259,7 @@ import Terminal
 
     // MARK: Undo close
 
-    /// Edit ▸ Undo's shortcut, ⌘Z unless Settings ▸ Shortcuts changed it, reopens the tabs the user just closed, newest first, until the user presses a different key or clicks in the page. It runs before the focused page can handle the shortcut as its own undo. The monitor reads each item's shortcut when a key is pressed, so it follows changes in Settings ▸ Shortcuts.
+    /// Edit ▸ Undo's shortcut, ⌘Z unless Settings ▸ Keyboard Shortcuts changed it, reopens the tabs the user just closed, newest first, until the user presses a different key or clicks in the page. It runs before the focused page can handle the shortcut as its own undo. The monitor reads each item's shortcut when a key is pressed, so it follows changes in Settings ▸ Keyboard Shortcuts.
     private func installUndoCloseShortcut() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let session = self.session, session.activeWindow?.isPrivate != true, session.undoableCloseCount > 0 else { return event }
@@ -1289,7 +1289,7 @@ import Terminal
         }
     }
 
-    /// Edit ▸ Find…, whose shortcut Settings ▸ Shortcuts can change.
+    /// Edit ▸ Find…, whose shortcut Settings ▸ Keyboard Shortcuts can change.
     private var findItem: NSMenuItem?
     /// Tab ▸ Select Tab 1 through 8 and Select Last Tab, whose shortcuts pressed twice switch spaces.
     private var tabNumberItems: [NSMenuItem] = []
@@ -1318,7 +1318,7 @@ import Terminal
         case number(Int)
     }
 
-    /// The shortcut `event` presses, matched as the menu matches it, by the character the keyboard layout gives the key, so a shortcut changed in Settings ▸ Shortcuts follows.
+    /// The shortcut `event` presses, matched as the menu matches it, by the character the keyboard layout gives the key, so a shortcut changed in Settings ▸ Keyboard Shortcuts follows.
     private func doublePressShortcut(of event: NSEvent) -> DoublePressShortcut? {
         guard let pressed = KeyShortcut(event: event) else { return nil }
         if findItem.flatMap(KeyShortcut.init(menuItem:)) == pressed { return .find }
@@ -1462,7 +1462,7 @@ import Terminal
 
     // MARK: Shortcuts
 
-    /// Applies the shortcuts chosen in Settings ▸ Shortcuts to the menu bar and registers the global shortcut.
+    /// Applies the shortcuts chosen in Settings ▸ Keyboard Shortcuts to the menu bar and registers the global shortcut.
     private func installShortcuts() {
         let shortcuts = ShortcutSettings.shared
         shortcuts.onGlobalShortcut = { [weak self] in self?.openNewTabFromAnyApp() }

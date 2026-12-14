@@ -111,6 +111,7 @@ let package = Package(
         .executableTarget(name: "ArchCLI", dependencies: ["AgentControl"], path: "Packages/ARCHApp/Sources/ArchCLI"),
         // A disposable app bundle starts this test executable with the real renderer and helper processes.
         .executableTarget(name: "ARCHEngineReadCheck", dependencies: ["ARCHEngineChromium", "CEFBridge"], path: "Packages/ARCHKit/Tests/ARCHEngineReadCheck"),
+        .executableTarget(name: "ARCHEngineInputCheck", dependencies: ["ARCHEngineChromium", "CEFBridge"], path: "Packages/ARCHKit/Tests/ARCHEngineInputCheck"),
         // Needs no CEF framework: the bridge loads it at run time, and these tests start no Chromium engine. The WebKit adapter is there for the context menu parity tests, which make WebKit web views without a page.
         .testTarget(name: "ARCHEngineChromiumTests", dependencies: ["ARCHEngineChromium", "ARCHEngineWebKit"], path: "Packages/ARCHKit/Tests/ARCHEngineChromiumTests"),
         // `Fixtures/Agent` holds the Claude Code and Codex streams that the agent session decoders are written against.

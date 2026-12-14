@@ -306,7 +306,8 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
     func webExtensionController(_ controller: WKWebExtensionController, presentActionPopup action: WKWebExtension.Action, for context: WKWebExtensionContext,
                                 completionHandler: @escaping ((any Error)?) -> Void) {
         let tab = (action.associatedTab as? WebKitExtensionTab)?.contents
-        guard let popover = action.popupPopover, delegate?.extensions(self, present: .popover(popover), ofExtension: context.uniqueIdentifier, for: tab) == true else {
+        let page = action.popupWebView.map { WebKitExtensionPopupPage(webView: $0, action: action) }
+        guard let popover = action.popupPopover, delegate?.extensions(self, present: .popover(popover, page: page), ofExtension: context.uniqueIdentifier, for: tab) == true else {
             action.closePopup()
             return completionHandler(WebKitExtensionError.popupNotShown)
         }

@@ -21,9 +21,9 @@ final class ArchApplication: ARCHCEFApplication {
         (delegate as? AppDelegate)?.quitDidReturn()
     }
 
-    /// A key down of a WebKit page's trusted input that WebKit hands back unhandled goes no further: AppKit would offer it to the event monitors and the menus and send it to the key window, whichever window and view are key by then.
+    /// A key down of a WebKit page's trusted input that WebKit hands back unhandled goes no further, once its editing command ran in the page's web view: AppKit would offer it to the event monitors and the menus and send it to the key window, whichever window and view are key by then.
     override func sendEvent(_ event: NSEvent) {
-        guard !WebKitEngine.isTrustedInputKey(event) else { return }
+        guard !WebKitEngine.endTrustedInputKey(event) else { return }
         super.sendEvent(event)
     }
 }

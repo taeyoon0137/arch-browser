@@ -13,16 +13,16 @@ final class WebKitWebView: WKWebView {
     /// The clicked image's box that the script reported for the next menu.
     var pendingImageRect: CGRect?
 
-    /// Sends a key event that `WebKitInput` made to WebKit. When WebKit hands the key down back to the application, the application drops it (`WebKitEngine.isTrustedInputKey(_:)`), so it reaches neither the app's monitors and menus nor any view.
+    /// Sends a key event that `WebKitInput` made to WebKit. When WebKit hands the key down back to the application, the application drops it after running its editing command (`WebKitEngine.endTrustedInputKey(_:)`), so it reaches neither the app's monitors and menus nor any view.
     func sendKeyEvent(_ event: NSEvent) {
         guard event.type == .keyDown else { return super.keyUp(with: event) }
-        WebKitSentKeys.add(event)
+        WebKitSentKeys.add(event, to: self)
         super.keyDown(with: event)
     }
 
-    /// A sent key down that comes back to the web view through its window, not through the application, goes no further either.
+    /// A sent key down that comes back to the web view through its window, not through the application, goes no further either, once its editing command ran.
     override func keyDown(with event: NSEvent) {
-        guard !WebKitSentKeys.contains(event) else { return }
+        guard !WebKitSentKeys.end(event) else { return }
         super.keyDown(with: event)
     }
 

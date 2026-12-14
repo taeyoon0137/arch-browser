@@ -100,7 +100,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
                 decisionHandler(.cancel)
                 // Use WebKit's own request, including its effective referrer. A new browsing context with a nil target frame is created by WebKit's popup delegate instead.
                 let child = WebKitWebContents(context: owner.context, configuration: EngineWebContentsConfiguration(pageScripts: owner.userContent.pageScripts))
-                ui.webContents(owner, didCreateNewWebContents: child, targetURL: url, disposition: linkTab ?? .newForegroundTab, isUserInitiatedLink: isUserInitiatedLink)
+                ui.webContents(owner, didCreateNewWebContents: child, targetURL: url, disposition: linkTab ?? .newForegroundTab, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: true)
                 child.webView.load(navigationAction.request)
                 return
             }
@@ -215,6 +215,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         isProvisional = false
         provisionalNavigation = nil
         committedURL = webView.url
+        owner.reportedSubframes.removeAll()
         owner.applyPopupSetting()
         owner.uiDelegate?.webContents(owner, didCommitDocumentAt: webView.url)
     }
@@ -254,6 +255,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
                                    toolbars: windowFeatures.toolbarsVisibility, menuBar: windowFeatures.menuBarVisibility,
                                    statusBar: windowFeatures.statusBarVisibility, resizing: windowFeatures.allowsResizing) ? .newPopup : .newForegroundTab)
         let isUserInitiatedLink = Self.isUserInitiatedLink(navigationType: navigationAction.navigationType, buttonNumber: navigationAction.buttonNumber, shouldPerformDownload: navigationAction.shouldPerformDownload, requiresOpener: requiresNativeOpener(navigationAction))
+        let isUserInitiated = WebKitPopupGestureAPI.isUserInitiated(navigationAction, from: webView, siteAllows: owner.context.allowsAllPopups(at: webView.url))
         // A new window for a link that belongs to another app opens no tab, as on the Chromium engine.
         if let url = navigationAction.request.url, Self.opensExternally(url) {
             delegate.webContents(owner, openExternally: url, isUserInitiated: navigationAction.navigationType == .linkActivated)
@@ -264,12 +266,12 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
             let child = WebKitWebContents(context: owner.context,
                                           configuration: EngineWebContentsConfiguration(initialURL: url, pageScripts: owner.userContent.pageScripts))
             delegate.webContents(owner, didCreateNewWebContents: child, targetURL: url, disposition: disposition,
-                                 isUserInitiatedLink: isUserInitiatedLink)
+                                 isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: isUserInitiated)
             return nil
         }
         guard let child = WebKitWebContents.makePopup(parentConfiguration: configuration, extensionBaseURL: owner.extensionBaseURL, context: owner.context) else { return nil }
         delegate.webContents(owner, didCreateNewWebContents: child, targetURL: navigationAction.request.url, disposition: disposition,
-                             isUserInitiatedLink: isUserInitiatedLink)
+                             isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: isUserInitiated)
         return child.webView
     }
 

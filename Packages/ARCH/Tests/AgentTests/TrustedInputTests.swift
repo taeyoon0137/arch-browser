@@ -2,6 +2,7 @@
 import AgentControl
 import AppKit
 import ARCHEngine
+import ARCHEngineWebKit
 import Foundation
 import Testing
 @testable import Agent
@@ -99,8 +100,17 @@ import Testing
         for keys in ["a", "Shift+2", "Alt+e", "/"] { #expect(AgentToolHost.inputCalls("press", ["keys": .string(keys)], facts: nil) == nil, "\(keys)") }
         #expect(AgentToolHost.inputCalls("press", ["keys": "Meta+A"], facts: nil) == [.key(.character("a"), [.command])])
         #expect(AgentToolHost.inputCalls("press", ["keys": "Shift+Enter"], facts: nil) == [.key(.enter, [.shift])])
-        // Text with a line break or a control character, which can submit a form, keeps DOM events, and so does empty text.
+        // Text with a line break goes line by line in a text area or an editable area, with Shift-Return between the lines; in a single-line field, or without the element's facts, it keeps DOM events, as do a control character and empty text.
         for text in ["a\nb", "a\r\nb", "a\u{7}b", ""] { #expect(AgentToolHost.inputCalls("type", ["text": .string(text)], facts: nil) == nil, "\(text)") }
+        let area = AgentElementFacts(tag: "textarea", role: "textbox", name: "Notes", isEditable: true)
+        #expect(AgentToolHost.inputCalls("type", ["text": "a\r\n\nb 👍"], facts: area) == [.text("a"), .key(.enter, [.shift]), .key(.enter, [.shift]), .text("b 👍")])
+        #expect(AgentToolHost.inputCalls("type", ["text": "a\nb"], facts: AgentElementFacts(tag: "input", role: "textbox", name: "Name", isEditable: true)) == nil)
+        #expect(AgentToolHost.inputCalls("type", ["text": "a\tb"], facts: area) == nil)
+        // A click names its button; a drag is one press, after which its moves go unchecked.
+        #expect(AgentToolHost.inputCalls("click", ["button": "right"], facts: nil) == [.click(count: 1, modifiers: [], button: .secondary)])
+        #expect(AgentToolHost.inputCalls("click", ["button": "middle"], facts: nil) == [.click(count: 1, modifiers: [], button: .middle)])
+        #expect(AgentToolHost.inputCalls("click", ["button": "fourth"], facts: nil) == nil)
+        #expect(AgentToolHost.inputCalls("drag", [:], facts: nil) == [.drag])
         #expect(AgentToolHost.inputCalls("type", ["text": "Héllo 가", "submit": true], facts: nil) == [.text("Héllo 가"), .key(.enter, [])])
         // Select boxes and color, date, and time inputs keep DOM events for every action, as does a scroll to an element.
         for facts in [AgentElementFacts(tag: "select", role: "combobox", name: "Size", isSelect: true)]
@@ -154,9 +164,10 @@ import Testing
         #expect(submitted.status == .ok && submitted.structured?["inputKind"] == "trusted", "\(submitted.text)")
         #expect(Array(input.calls.suffix(2)) == [.text("!"), .press(.enter, [])])
         #expect(try await fixture.page.evaluate("document.body.dataset.saved") as? String == "Sam Lee !")
+        // A key goes to the web view itself, also once it is not its window's first responder.
         _ = fixture.page.window?.makeFirstResponder(nil)
-        let refused = await fixture.call("type", ["tab": "t1", "ref": name, "text": "?", "submit": true])
-        #expect(refused.status == .ok && refused.structured?["inputKind"] == "dom", "\(refused.text)")
+        let unfocused = await fixture.call("type", ["tab": "t1", "ref": name, "text": "?", "submit": true])
+        #expect(unfocused.status == .ok && unfocused.structured?["inputKind"] == "trusted", "\(unfocused.text)")
         #expect(try await fixture.page.evaluate("document.body.dataset.saved") as? String == "Sam Lee !?")
         let spaceOnButton = await fixture.call("press", ["tab": "t1", "ref": try ref("Go", fixture, in: lines), "keys": "Space"])
         #expect(spaceOnButton.status == .ok && spaceOnButton.structured?["inputKind"] == "dom", "\(spaceOnButton.text)")
@@ -207,20 +218,26 @@ import Testing
         let select = await fixture.call("select_option", ["tab": "t1", "ref": try ref("Size", fixture, in: lines), "values": ["Large"]])
         #expect(select.status == .ok && select.structured?["inputKind"] == "dom")
         #expect(try await value(of: "size", in: fixture) == "l")
-        let lineBreak = await fixture.call("type", ["tab": "t1", "ref": try ref("Notes", fixture, in: lines), "text": "one\ntwo"])
-        #expect(lineBreak.status == .ok && lineBreak.structured?["inputKind"] == "dom")
-        #expect(try await value(of: "notes", in: fixture) == "one\ntwo")
+        // Lines go as text with Shift-Return between them in a text area, and emoji as typed; a single-line field takes no line break, and a control character keeps DOM events.
+        let lineBreak = await fixture.call("type", ["tab": "t1", "ref": try ref("Notes", fixture, in: lines), "text": "one 👍\ntwo"])
+        #expect(lineBreak.status == .ok && lineBreak.structured?["inputKind"] == "trusted", "\(lineBreak.text)")
+        #expect(input.calls == [.text("one 👍"), .press(.enter, [.shift]), .text("two")], "\(input.calls)")
+        #expect(try await value(of: "notes", in: fixture) == "one 👍\ntwo")
+        let calls = input.calls.count
+        let singleLine = await fixture.call("type", ["tab": "t1", "ref": try ref("Name", fixture, in: lines), "text": "a\nb"])
+        #expect(singleLine.status == .ok && singleLine.structured?["inputKind"] == "dom")
         let control = await fixture.call("type", ["tab": "t1", "ref": try ref("Name", fixture, in: lines), "text": "a\u{7}b"])
         #expect(control.status == .ok && control.structured?["inputKind"] == "dom")
-        #expect(input.calls.isEmpty, "\(input.calls)")
+        #expect(input.calls.count == calls, "\(input.calls)")
         // A file input's click goes as the user's own, so that the page opens its chooser for Arch (P7).
         let receipt = await fixture.call("click", ["tab": "t1", "ref": try ref("Receipt", fixture, in: lines)])
         #expect(receipt.status == .ok && receipt.structured?["inputKind"] == "trusted", "\(receipt.text)")
-        // A field in a same-origin frame gets DOM events.
+        // A field in a same-origin frame gets trusted input at the main view's point, in the frame's own document's check.
         let framed = try await PageFixture("form", trustedInput: true)
         _ = await framed.outline()
         let coupon = await framed.call("type", ["tab": "t1", "ref": "f1e1", "text": "X", "replace": true])
-        #expect(coupon.status == .ok && coupon.structured?["inputKind"] == "dom" && framed.input?.calls.isEmpty == true, "\(coupon.text)")
+        #expect(coupon.status == .ok && coupon.structured?["inputKind"] == "trusted" && framed.input?.calls == [.text("X")], "\(coupon.text)")
+        #expect(try await framed.page.evaluate("document.querySelector('iframe').contentDocument.querySelector('[name=coupon]').value") as? String == "X")
         // A shared user tab uses the same target check and trusted input once the mode allows the step.
         let shared = try await PageFixture("input", level: .askBeforeActing, shared: true, trustedInput: true)
         shared.toolHost.approvals.authenticator = FakeAuthenticator()
@@ -270,17 +287,101 @@ import Testing
         #expect(press.status == .stale && focusing.input?.calls.count == calls, "\(press.text)")
     }
 
-    @Test func inputThatReachesNoCheckIsStaleAndTheTabKeepsDOMEventsAfterward() async throws {
+    @Test func inputThatReachesNoCheckIsStaleAndTheNextActionTriesTrustedInputAgain() async throws {
         let fixture = try await PageFixture("input", trustedInput: true)
         let input = try #require(fixture.input)
         let go = try ref("Go", fixture, in: await fixture.outline())
         input.sendsNothing = true
         let unseen = await fixture.call("click", ["tab": "t1", "ref": go])
-        #expect(unseen.status == .stale && unseen.text.contains("through DOM events from now on"), "\(unseen.text)")
-        #expect(fixture.state.domInputTabs == [fixture.tabID] && input.calls.count == 1)
+        #expect(unseen.status == .stale && unseen.text.contains("tries the user's input again"), "\(unseen.text)")
+        #expect(input.calls.count == 1)
         input.sendsNothing = false
         let next = await fixture.call("click", ["tab": "t1", "ref": go])
-        #expect(next.status == .ok && next.structured?["inputKind"] == "dom" && input.calls.count == 1, "\(next.text)")
+        #expect(next.status == .ok && next.structured?["inputKind"] == "trusted" && input.calls.count == 2, "\(next.text)")
+    }
+
+    /// A right click fires the page's own trusted `contextmenu`, whose default the target check prevents, so no menu of WebKit's opens and tracks; Control-click does the same, and a middle click fires `auxclick`.
+    @Test func otherButtonsFireThePagesEventsWithoutAnEngineMenu() async throws {
+        let fixture = try await PageFixture("input", trustedInput: true)
+        let input = try #require(fixture.input)
+        let go = try ref("Go", fixture, in: await fixture.outline())
+        try await clearLog(fixture)
+        let right = await fixture.call("click", ["tab": "t1", "ref": go, "button": "right"])
+        #expect(right.status == .ok && right.structured?["inputKind"] == "trusted", "\(right.text)")
+        #expect(try await log(fixture).contains(Logged(type: "contextmenu", trusted: true, target: "go")))
+        #expect(input.calls.contains { if case .buttonClick(_, .secondary) = $0 { true } else { false } })
+        let control = await fixture.call("click", ["tab": "t1", "ref": go, "modifiers": ["Control"]])
+        #expect(control.status == .ok && control.structured?["inputKind"] == "trusted", "\(control.text)")
+        let middle = await fixture.call("click", ["tab": "t1", "ref": go, "button": "middle"])
+        #expect(middle.status == .ok && middle.structured?["inputKind"] == "trusted", "\(middle.text)")
+        #expect(try await log(fixture).filter { $0.type == "auxclick" }.count >= 2)
+        // Through DOM events, a right click sends the button's events and no click.
+        input.failure = .unsupported
+        try await clearLog(fixture)
+        let dom = await fixture.call("click", ["tab": "t1", "ref": go, "button": "right"])
+        #expect(dom.status == .ok && dom.structured?["inputKind"] == "dom", "\(dom.text)")
+        let events = try await log(fixture)
+        #expect(events.contains(Logged(type: "contextmenu", trusted: false, target: "go")) && !events.contains { $0.type == "click" })
+    }
+
+    /// WebKit refuses a drag, so `drag` goes as DOM events: the page's drag and drop with one DataTransfer from dragstart to drop, and a press moved with the button held, which the knob follows.
+    @Test func aDragGoesAsTheEnginesInputOrAsDOMEvents() async throws {
+        let fixture = try await PageFixture("input", trustedInput: true)
+        _ = try await fixture.page.evaluate("document.getElementById('card').scrollIntoView({block: 'center'}); 0")
+        let card = try await center(of: "card", in: fixture), bin = try await center(of: "bin", in: fixture)
+        let dropped = await fixture.call("drag", ["tab": "t1", "x": .number(card.x.rounded()), "y": .number(card.y.rounded()), "to_x": .number(bin.x.rounded()), "to_y": .number(bin.y.rounded())])
+        #expect(dropped.status == .ok && dropped.structured?["inputKind"] == "dom" && dropped.structured?["dropped"] == true, "\(dropped.text)")
+        #expect(try await fixture.page.evaluate("document.body.dataset.dropped") as? String == "card")
+        let knob = try await center(of: "knob", in: fixture)
+        let moved = await fixture.call("drag", ["tab": "t1", "ref": try ref("Volume", fixture, in: await fixture.outline()), "to_x": .number((knob.x + 100).rounded()), "to_y": .number(knob.y.rounded())])
+        #expect(moved.status == .ok && moved.structured?["inputKind"] == "dom", "\(moved.text)")
+        #expect((try await fixture.page.evaluate("Number(document.getElementById('knob').getAttribute('aria-valuenow'))") as? Double ?? 0) > 80)
+    }
+
+    /// A field and a button in a frame of another origin, which the main frame's script cannot read, take refs from the frame's own script and trusted input at the main view's point: `type` clicks the field first, since no script may move focus into such a frame, and a click at a point inside the frame reaches its button.
+    @Test func aFrameOfAnotherSiteTakesRefsAndTrustedInput() async throws {
+        let fixture = try await PageFixture("input", trustedInput: true)
+        let input = try #require(fixture.input)
+        let lines = await fixture.outline()
+        #expect(lines.contains { $0.contains("frame \u{201C}Pay\u{201D} (another site)") }, "\(lines)")
+        let field = try ref("Card number", fixture, in: lines)
+        #expect(field.stringValue?.hasPrefix("f") == true)
+        let typed = await fixture.call("type", ["tab": "t1", "ref": field, "text": "4242"])
+        #expect(typed.status == .ok && typed.structured?["inputKind"] == "trusted", "\(typed.text)")
+        #expect(input.calls.suffix(2).first.map { if case .click = $0 { true } else { false } } == true && input.calls.last == .text("4242"))
+        let frames = await withCheckedContinuation { continuation in fixture.page.contents.subframes { continuation.resume(returning: $0) } }
+        var value: String?
+        for frame in frames {
+            let read: String? = try? await withCheckedThrowingContinuation { continuation in
+                fixture.page.contents.executeJavaScript("() => { const f = document.getElementById('cardno'); return f ? f.value : null }", inWorld: "arch.test", inFrame: frame.id, withUserGesture: false) { continuation.resume(with: $0) }
+            }
+            if let read { value = read }
+        }
+        #expect(value == "4242")
+        // A point inside the frame: the frame's own script reads what lies there.
+        let box = try #require(try await fixture.page.evaluate("(() => { const b = document.querySelector('iframe[title=Pay]').getBoundingClientRect(); return b.left + ' ' + b.top })()") as? String)
+        let corner = box.split(separator: " ").compactMap { Double($0) }
+        let origin = CGPoint(x: corner[0], y: corner[1])
+        let payButton: String? = try? await withCheckedThrowingContinuation { continuation in
+            fixture.page.contents.executeJavaScript("() => { const b = document.getElementById('payGo').getBoundingClientRect(); return (b.left + b.width / 2) + ' ' + (b.top + b.height / 2) }", inWorld: "arch.test",
+                                                    inFrame: frames.first { _ in true }?.id ?? "", withUserGesture: false) { continuation.resume(with: $0) }
+        }
+        let parts = (payButton ?? "").split(separator: " ").compactMap { Double($0) }
+        try #require(parts.count == 2)
+        let clicked = await fixture.call("click", ["tab": "t1", "x": .number((origin.x + parts[0]).rounded()), "y": .number((origin.y + parts[1]).rounded())])
+        #expect(clicked.status == .ok && clicked.structured?["inputKind"] == "trusted" && clicked.text.contains("Pay"), "\(clicked.text)")
+    }
+
+    /// Command-A goes as the user's key on WebKit, and its editing command selects the field's text once the page leaves the key unhandled.
+    @Test func aKeyWithCommandGoesAsTrustedInput() async throws {
+        let fixture = try await PageFixture("input", trustedInput: true)
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in WebKitEngine.endTrustedInputKey(event) ? nil : event }
+        defer { monitor.map(NSEvent.removeMonitor) }
+        let name = try ref("Name", fixture, in: await fixture.outline())
+        _ = await fixture.call("type", ["tab": "t1", "ref": name, "text": "Sam"])
+        let selectAll = await fixture.call("press", ["tab": "t1", "ref": name, "keys": "Meta+A"])
+        #expect(selectAll.status == .ok && selectAll.structured?["inputKind"] == "trusted", "\(selectAll.text)")
+        #expect(try await fixture.page.evaluate("(() => { const f = document.getElementById('name'); return f.selectionStart === 0 && f.selectionEnd === 3 })()") as? Bool == true)
     }
 
     /// A click or a key reaches the element and no other control inside it or its label (docs/agents.md, Actions): a click on a grid cell whose center holds a Delete button goes as DOM events to the cell; Enter on the cell while its button has focus goes to the cell, which takes focus itself; and a button that the page puts under the point inside a cell, or inside the label of a checkbox, gets no click, and the action is stale.
@@ -331,7 +432,7 @@ import Testing
         let scrolled = await fixture.call("scroll", ["tab": "t1", "direction": "down", "amount": 100])
         #expect(scrolled.status == .ok && scrolled.structured?["inputKind"] == "dom", "\(scrolled.text)")
         #expect(try await fixture.page.evaluate("scrollY") as? Double == 100)
-        #expect(fixture.state.domInputTabs.isEmpty && input.calls.count == 2)
+        #expect(input.calls.count == 2)
         input.sendsNothing = false
         fixture.state.inputTabs.insert(fixture.tabID)
         async let waiting = fixture.call("click", ["tab": "t1", "ref": go])

@@ -234,14 +234,15 @@ import Testing
         let text = lines.joined(separator: "\n")
         // Hidden elements and aria-hidden subtrees are left out, as are extension frames, such as a password manager's menu.
         #expect(!text.contains("Hidden by ARIA") && !text.contains("Hidden by style") && !text.contains("Saved logins"))
-        // An open shadow root's button, a same-origin frame walked with its own refs, and another site's frame listed but not read.
+        // An open shadow root's button, and a same-origin frame walked with its own refs.
         #expect(lines.contains("  - button \u{201C}Shadow button\u{201D} [e19]"))
         #expect(lines.contains("  - frame \u{201C}Coupon\u{201D}"))
         #expect(lines.contains("    - textbox \u{201C}Coupon\u{201D} [f1e1] value=\u{201C}SAVE10\u{201D}"))
         #expect(lines.contains("    - button \u{201C}Apply\u{201D} [f1e3]"))
-        #expect(lines.contains("  - frame \u{201C}Payments\u{201D} (another site; not read)"))
-        #expect(!text.contains("4111"))
-        // The outline's only annotation is a file input's, whose files the user picks; a CAPTCHA and controls that read as a step that cannot be undone carry none, since whether a step asks follows the mode.
+        // Another site's frame comes from its own document's script, with refs numbered after the page's other frames, its fields as the mode shows the page's own.
+        #expect(lines.contains("  - frame \u{201C}Payments\u{201D} (another site)"))
+        #expect(lines.contains("    - textbox [f2e1] value=\u{201C}4111\u{201D}"))
+        // The outline's only annotation is a file input's, whose chooser choose_files answers; a CAPTCHA and controls that read as a step that cannot be undone carry none, since whether a step asks follows the mode.
         #expect(lines.contains("  - button \u{201C}Receipt\u{201D} [e15] (click, then choose_files)"))
         #expect(lines.contains("  - checkbox \u{201C}I'm not a robot\u{201D} [e16] not checked"))
         #expect(lines.contains("    - button \u{201C}Accept\u{201D} [e22]"))
@@ -395,12 +396,12 @@ import Testing
         #expect(covered.text.contains("e21 in t1 is covered by <untrusted source=\"page\">dialog \u{201C}Cookie banner\u{201D}</untrusted>"))
         #expect(try await fixture.page.evaluate("document.body.dataset.covered ?? ''") as? String == "")
         #expect(await fixture.call("click", ["tab": "t1", "ref": "e18"]).text == "e18 in t1 is disabled.")
-        // A click toggles a checkbox, with DOM events and the input kind, and the page's handlers get no user activation from it, nor from a hover, which Read Only allows too.
+        // A click toggles a checkbox, with DOM events and the input kind, and runs with the user's gesture, so that the page's handlers get the activation a trusted click gives, as an upload button needs; a hover, which Read Only allows too, gives none.
         let click = await fixture.call("click", ["tab": "t1", "ref": "e12"])
         #expect(click.status == .ok && click.structured?["inputKind"] == "dom")
         #expect(click.text.hasPrefix("Clicked <untrusted source=\"page\" url=\"https://fixture.example/form.html\">checkbox \u{201C}Gift wrap\u{201D}</untrusted> in t1."))
         #expect(try await fixture.page.evaluate("document.querySelector('[name=gift]').checked") as? Bool == true)
-        #expect(try await fixture.page.evaluate("document.body.dataset.clickActivation") as? String == "false")
+        #expect(try await fixture.page.evaluate("document.body.dataset.clickActivation") as? String == "true")
         #expect(await fixture.call("hover", ["tab": "t1", "ref": "e12"]).status == .ok)
         #expect(try await fixture.page.evaluate("document.body.dataset.hoverActivation") as? String == "false")
         // Typing into a field a framework controls through its own value tracker changes the framework's state.

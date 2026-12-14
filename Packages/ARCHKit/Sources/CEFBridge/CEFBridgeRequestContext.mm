@@ -621,7 +621,7 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
         if (!self->_context) {
             return;
         }
-        // The content settings in which the profile keeps each answer that the prompt (see `PermissionsFromPrompt`) gives, and the pop-up setting, which Chromium's popup blocker reads for windows opened without a gesture and whose default blocks them.
+        // The content settings in which the profile keeps each answer that the prompt (see `PermissionsFromPrompt`) gives, and the pop-up setting, which Chromium's popup blocker reads for windows opened without a gesture. Chromium's own default blocks them; the app sets each profile's default to allow, so every window reaches it, and blocks only on the sites the user blocks.
         struct Mapping {
             ARCHCEFPermission permission;
             cef_content_setting_types_t type;
