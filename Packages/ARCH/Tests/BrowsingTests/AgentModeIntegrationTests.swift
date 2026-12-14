@@ -198,15 +198,25 @@ import Testing
         #expect(Date().timeIntervalSince(started) < 20)
     }
 
-    /// Ask Before Acting leaves both to the user: the chooser asks on a card, and the sign-in waits for the user's answer.
-    @Test func askBeforeActingLeavesThemToTheUser() async throws {
+    /// Ask Before Acting leaves the chooser to the agent, whose choose_files asks once on a card that Allow Once answers with the agent's files, and lets the agent answer a sign-in, which asks once too.
+    @Test func askBeforeActingAsksOnceAboutTheFilesAndLetsTheAgentAnswerTheSignIn() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("arch-receipt-\(UUID().uuidString).pdf")
+        try Data("%PDF".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
         let fixture = try Fixture(mode: .askBeforeActing)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let (handle, tab) = try await fixture.openAgentTab()
-        tab.webContents(tab.webContents, runFileChooser: EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://upload.example/"))) { _ in }
-        #expect(fixture.tools.approvals.pending.contains { $0.kind == .fileChooser })
-        #expect(await fixture.run("choose_files", ["tab": .string(handle), "paths": ["/tmp"]]).code == "userChooses")
-        #expect(await fixture.run("answer_sign_in", ["tab": .string(handle), "user": "a", "password": "b"]).code == "userAnswers")
+        var received: [URL]?? = .none
+        tab.webContents(tab.webContents, runFileChooser: EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://upload.example/"))) { received = .some($0) }
+        #expect(fixture.tools.approvals.pending.isEmpty && received == nil)
+        let call = Task { await fixture.run("choose_files", ["tab": .string(handle), "paths": [.string(file.path)]]) }
+        for _ in 0 ..< 500 where !fixture.tools.approvals.pending.contains(where: { $0.kind == .fileChooser }) { try await Task.sleep(for: .milliseconds(10)) }
+        let card = try #require(fixture.tools.approvals.pending.first { $0.kind == .fileChooser })
+        _ = await fixture.tools.approvals.answer(card.id, with: .allowOnce)
+        #expect(await call.value.structured?["received"] == 1)
+        #expect(received == .some([file]))
+        // The agent may answer a sign-in in this mode too, once one waits (AgentDialogIntegrationTests).
+        #expect(await fixture.run("answer_sign_in", ["tab": .string(handle), "user": "a", "password": "b"]).code == "noSignIn")
     }
 }
 

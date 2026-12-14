@@ -146,8 +146,16 @@ final class SessionWebExtensionHost: WebExtensionHost {
         if session.closeTab(tab, reason: .webExtension), remembers { session.forgetUndoableCloses() }
     }
 
-    func present(_ popup: EngineExtensionPopup, for tab: (any EngineWebContents)?) -> Bool {
+    /// A popup the user's own click or command opens is the user's, even while an agent expects one of the extension on the tab.
+    func userWillRunAction(of plugins: Set<PluginID>, for tab: any EngineWebContents) {
+        guard let session, let tab = self.tab(tab) else { return }
+        session.agentExtensionPopups.userWillRunAction(of: plugins, on: tab)
+    }
+
+    func present(_ popup: EngineExtensionPopup, of plugin: PluginID?, for tab: (any EngineWebContents)?) -> Bool {
         guard let session else { return false }
+        // A popup that an agent's action opened stays out of sight for the agent to use.
+        if session.agentExtensionPopups.claim(popup, of: plugin, for: tab.flatMap { self.tab($0) }) { return true }
         let window = if let tab { self.tab(tab).flatMap { tab in tab.privateSessionID.flatMap { id in session.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == tab.id } } } ?? session.window(showing: tab) } } else { session.windows.first }
         guard let window, let anchor = window.siteControlAnchor(window.siteSettingsButtonView) else { return false }
         ExtensionPopupPresenter.present(popup, relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
@@ -211,7 +219,7 @@ final class SessionWebExtensionHost: WebExtensionHost {
         session.enqueuePrompt(content, for: tab) { completion(TabPromptContent.extensionAnswer($0)) }
     }
 
-    /// Opens the store sheet in Settings ▸ Plugins through the session's `installFromWebStore`, as the site settings popover's Web Store row does: in the Persona, with the tab's space, or for a favorite's tab the space of the window that shows it, which the review names with the Persona (Persona rule 7). A tab that has closed starts nothing.
+    /// Opens the store sheet in Settings ▸ Extensions through the session's `installFromWebStore`, as the site settings popover's Web Store row does: in the Persona, with the tab's space, or for a favorite's tab the space of the window that shows it, which the review names with the Persona (Persona rule 7). A tab that has closed starts nothing.
     func installFromWebStore(_ id: String, persona: PersonaID, tab webContents: any EngineWebContents) {
         guard let session, session.personas.contains(where: { $0.id == persona }), let tab = self.tab(webContents) else { return }
         let space = session.window(showing: tab).flatMap { window in

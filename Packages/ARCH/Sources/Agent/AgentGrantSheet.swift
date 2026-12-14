@@ -2,7 +2,7 @@
 // It names the client and executable, explains when programs in its shell share access, and describes what the grant lets them read.
 // Persona, space, access, extra scopes, and duration start at their safe defaults. Allow is the default button.
 // Allow requires a tracked click or Return that passes `AgentPointerCheck`. A background notification contains no page content.
-// An unanswered sheet closes as Don't Allow after the outside-client approval window the user chose in Settings ▸ AI ▸ Agents.
+// An unanswered sheet closes as Don't Allow after the outside-client approval window the user chose in Settings ▸ Automation ▸ Other Programs.
 import AgentControl
 import AppKit
 import SwiftUI
@@ -229,7 +229,7 @@ struct AgentGrantSheetView: View {
                     }
                     Text(choice.duration == .once
                          ? text("Once lasts for this client connection.")
-                         : text("Revoke access in Settings ▸ AI ▸ Agents at any time."))
+                         : text("Revoke access in Settings ▸ Automation ▸ Other Programs at any time."))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }.padding(10)
             }

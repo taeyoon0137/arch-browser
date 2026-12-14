@@ -64,7 +64,7 @@ public final class AgentRunner: ObservableObject {
     /// Deletes the kept runs of these hook runs: Delete Session, and runs that left their hook's last runs.
     public func deleteKeptRuns(ofHookRuns runs: Set<UUID>) { keptRuns.removeAll { $0.hookRun.map(runs.contains) ?? false } }
 
-    /// Clear Activity in Settings ▸ AI ▸ Hooks, which empties every row's last runs.
+    /// Clear Activity in Settings ▸ Automation, which empties every row's last runs.
     public func deleteAllKeptRuns() { keptRuns.removeAll() }
 
     /// Cancels active runs.
@@ -332,6 +332,7 @@ public final class AgentRunner: ObservableObject {
             if case .outsideClient = run.request.origin {} else {
                 host.releaseAgentTabs(of: run.ownerID)
                 host.endSignIns(of: run.ownerID)
+                host.endExtensionPopups(of: run.ownerID)
             }
         }
         if cli {

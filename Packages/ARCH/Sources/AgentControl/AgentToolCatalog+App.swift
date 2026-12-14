@@ -3,7 +3,7 @@ import Foundation
 
 extension AgentToolCatalog {
     /// What the session's instructions say about these tools.
-    static let appGuide = "list_windows, list_personas, list_remote_tabs, and list_plugin_commands read Arch's windows, Personas with their spaces, tabs from the user's other Macs, and plugin commands. The other app tools do what the user does with Arch's menus, buttons, and sidebar: open and close windows, show the sidebar, make, rename, delete, and merge Personas, style, reorder, and merge spaces and set their home pages, duplicate, rename, and delete tabs, return a pinned tab to its saved page, run a page's commands (stop, reload, zoom, developer tools, print), save a page or a PDF, close other tabs, move small windows, open links as Arch routes them, manage pinned tabs and folders, open remote tabs, and run plugin commands, as the mode allows: Read Only does not offer them, Ask Before Acting asks the user, and Act in Agent Tabs and Always Allow run them without asking. They reach the Personas, spaces, and tabs of the session's tab range. No tool changes the session's own mode or tab range, which are the user's settings."
+    static let appGuide = "list_windows, list_personas, list_remote_tabs, list_plugin_commands, and read_clipboard read Arch's windows, Personas with their spaces, tabs from the user's other Macs, plugin commands, and the clipboard, in every mode. The other app tools do what the user does with Arch's menus, buttons, and sidebar: open and close windows, show the sidebar, make, rename, delete, and merge Personas, style, reorder, and merge spaces and set their home pages, duplicate, rename, and delete tabs, return a pinned tab to its saved page, run a page's commands (stop, reload, zoom, developer tools, print), print a page without the print panel to a printer or a PDF file, save a page or a PDF, read and write the clipboard, close other tabs, move small windows, open links as Arch routes them, manage pinned tabs and folders, open remote tabs, and run plugin commands, as the mode allows: Read Only does not offer them, Ask Before Acting asks the user, and Act in Agent Tabs and Always Allow run them without asking. They reach the Personas, spaces, and tabs of the session's tab range. No tool changes the session's own mode or tab range, which are the user's settings."
 
     /// Windows, Personas, spaces, tabs, favorites, folders, remote tabs, and plugin commands.
     public static let appTools: [AgentTool] = [
@@ -57,7 +57,7 @@ extension AgentToolCatalog {
             AgentToolParameter("address", .string, "The saved address, for set_address."),
         ]),
         AgentTool("delete_pinned_tab", .interacts, [.waitsForUser, .destructive], "Takes a pinned tab out of its list into the closed tabs, as Delete Tab does; closing one only unloads it.", [tab(required: true, "A pinned tab's handle.")]),
-        AgentTool("page_command", .interacts, [.waitsForUser], "Runs a page command on a tab in the window that shows it, as the View and File menus do: stop, reload, hard_reload (Reload Ignoring Cache), empty_cache_and_reload, zoom_in, zoom_out, zoom_reset, set_zoom with zoom_percent, toggle_developer_tools, or print (the print panel opens for the user).", [
+        AgentTool("page_command", .interacts, [.waitsForUser], "Runs a page command on a tab in the window that shows it, as the View and File menus do: stop, reload, hard_reload (Reload Ignoring Cache), empty_cache_and_reload, zoom_in, zoom_out, zoom_reset, set_zoom with zoom_percent, toggle_developer_tools, or print, which prints to the default printer without the print panel, as print_page does.", [
             tab(required: true, "A tab's handle."),
             AgentToolParameter("command", .choice(["stop", "reload", "hard_reload", "empty_cache_and_reload", "zoom_in", "zoom_out", "zoom_reset", "set_zoom", "toggle_developer_tools", "print"]), required: true, "The command."),
             AgentToolParameter("zoom_percent", .integer, "The zoom for set_zoom, in percent.", minimum: 25, maximum: 500),
@@ -65,7 +65,13 @@ extension AgentToolCatalog {
         AgentTool("save_page", .interacts, [.waitsForUser], "Saves a tab's page to a file, as Save Page As… does with page, or as Export as PDF… does with pdf. The page downloads as the downloads list shows it; the PDF is written at once.", [
             tab(required: true, "A tab's handle."),
             AgentToolParameter("format", .choice(["page", "pdf"]), required: true, "page saves the page's file; pdf renders it as PDF."),
-            AgentToolParameter("path", .string, required: true, "The file's absolute path, or a path under the home folder starting with ~/."),
+            AgentToolParameter("path", .string, required: true, "The file's absolute path, or a path under the home folder starting with ~/; ~/Downloads unless the user names another folder."),
+        ]),
+        AgentTool("print_page", .interacts, [.waitsForUser], "Prints a tab's page as File ▸ Print… does, without the print panel and whether or not a window shows the tab: to the printer named, or the Mac's default printer, or into a PDF file at pdf, as the panel's Save as PDF does.", [
+            tab(required: true, "A tab's handle."),
+            AgentToolParameter("printer", .string, "A printer's name, as the print panel lists it; the default printer when left out."),
+            AgentToolParameter("copies", .integer, "How many copies; one when left out.", minimum: 1, maximum: 99),
+            AgentToolParameter("pdf", .string, "Instead of a printer, the PDF file's absolute path, or a path under the home folder starting with ~/."),
         ]),
         AgentTool("close_other_tabs", .interacts, [.waitsForUser, .destructive], "Closes the other open tabs of a tab's space, keeping pinned tabs and agents' tabs, as Close Other Tabs does. They join the closed tabs.", [tab(required: true, "The tab to keep.")]),
         AgentTool("move_tab_out_of_folder", .interacts, [.waitsForUser], "Moves a tab one level up out of its folder, as Move Out of Folder does.", [tab(required: true, "A tab's handle.")]),
@@ -108,6 +114,13 @@ extension AgentToolCatalog {
         AgentTool("open_remote_tab", .interacts, [.waitsForUser], "Opens a tab from another Mac in its space, as clicking its row does, and returns the tab's handle.", [
             appSpace(), AgentToolParameter("group", .string, required: true, "The device group's id from list_remote_tabs."),
             AgentToolParameter("index", .integer, required: true, "The tab's index from list_remote_tabs.", minimum: 0),
+        ]),
+        // Clipboard
+        AgentTool("read_clipboard", .reads, [], "Reads the clipboard as Paste would: its text, and its HTML and web address when it holds them.", []),
+        AgentTool("write_clipboard", .interacts, [.waitsForUser], "Puts text on the clipboard as Copy does, replacing what it held, with an HTML version and a web address when given, so that a paste into a page or another app gets it.", [
+            AgentToolParameter("text", .string, required: true, "The plain text."),
+            AgentToolParameter("html", .string, "The same content as HTML, which rich text fields paste."),
+            AgentToolParameter("url", .string, "A web address the clipboard also holds as a link."),
         ]),
         // Plugin commands
         AgentTool("list_plugin_commands", .reads, [], "Lists a Persona's plugin commands: plugin, command id, title, whether it takes text, and where the menus show it (plugins_menu, tab_menu, space_menu, sidebar, palette).", [appPersona(required: false)]),

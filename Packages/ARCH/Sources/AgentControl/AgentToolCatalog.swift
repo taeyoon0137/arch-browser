@@ -214,7 +214,7 @@ public enum AgentToolCatalog {
         AgentTool("close_tab", .navigates, [.destructive], "Closes a tab: an agent tab this session or client opened, or, in an in-app session, one of the user's tabs in its tab range, which closes as the user closes it and can be reopened; the session's mode decides whether that asks.", [
             tab(),
         ]),
-        AgentTool("snapshot", .reads, [], "Returns the page as an outline of roles and names, with a ref for each element an action can target. Interactive mode keeps those elements and the landmarks and headings around them; full mode adds the visible text.", [
+        AgentTool("snapshot", .reads, [], "Returns the page as an outline of roles and names, with a ref for each element an action can target, frames of other sites included, whose refs act on those frames as on the page. Interactive mode keeps those elements and the landmarks and headings around them; full mode adds the visible text.", [
             tab(),
             AgentToolParameter("mode", .choice(["interactive", "full"]), "What to outline: interactive, the default, or full."),
             ref(required: false, "Outline only this element and what it contains."),
@@ -239,8 +239,9 @@ public enum AgentToolCatalog {
             AgentToolParameter("y", .integer, "A point's distance from the viewport's top edge, in CSS pixels.", minimum: 0),
             AgentToolParameter("count", .integer, "1, the default, or 2 for a double click.", minimum: 1, maximum: 2),
             AgentToolParameter("modifiers", .list(["Shift", "Control", "Alt", "Meta"]), "Keys held during the click."),
+            AgentToolParameter("button", .choice(["left", "right", "middle"]), "The mouse button: left, the default; right fires the page's contextmenu event, for its own menu, and opens no menu of Arch's; middle fires auxclick."),
         ]),
-        AgentTool("type", .interacts, [], "Types text into a field, after the text already there unless replace is true, and returns the field and the events that followed.", [
+        AgentTool("type", .interacts, [], "Types text into a field, after the text already there unless replace is true, and returns the field and the events that followed. Line breaks in a text area or an editable area go as Shift+Enter, a new line that does not send; emoji and any other characters go as typed.", [
             tab(),
             ref(),
             AgentToolParameter("text", .string, required: true, "The text to type."),
@@ -249,7 +250,7 @@ public enum AgentToolCatalog {
         ]),
         AgentTool("press", .interacts, [], "Presses keys in the focused element, or in the element a ref names, and returns the events that followed.", [
             tab(),
-            AgentToolParameter("keys", .string, required: true, "A key or a combination, such as Enter, Escape, or Meta+A."),
+            AgentToolParameter("keys", .string, required: true, "A key or a combination, such as Enter, Escape, Meta+A, Meta+C, Meta+V, Meta+Z, or Meta+B, whose editing command runs as the Edit menu's does when the page leaves the key to it."),
             ref(required: false),
         ]),
         AgentTool("select_option", .interacts, [], "Selects options of a select element and returns the selected values.", [
@@ -269,22 +270,40 @@ public enum AgentToolCatalog {
             AgentToolParameter("x", .integer, "A point's distance from the viewport's left edge, in CSS pixels.", minimum: 0),
             AgentToolParameter("y", .integer, "A point's distance from the viewport's top edge, in CSS pixels.", minimum: 0),
         ]),
+        AgentTool("drag", .interacts, [], "Drags an element by its ref, or from the point x, y of the viewport, to the element to_ref or the point to_x, to_y, as the user's mouse does: a press, moves with the button held, and a release, or for the page's own drag and drop, its drag events with the data it sets; returns what lay at the end and, for drag and drop, whether the page took the drop.", [
+            tab(),
+            ref(required: false, "The element to drag, from the tab's latest snapshot. Give ref, or x and y."),
+            AgentToolParameter("x", .integer, "Where the drag starts: the distance from the viewport's left edge, in CSS pixels.", minimum: 0),
+            AgentToolParameter("y", .integer, "Where the drag starts: the distance from the viewport's top edge, in CSS pixels.", minimum: 0),
+            AgentToolParameter("to_ref", .string, "The element to drop on. Give to_ref, or to_x and to_y."),
+            AgentToolParameter("to_x", .integer, "Where the drag ends: the distance from the viewport's left edge, in CSS pixels.", minimum: 0),
+            AgentToolParameter("to_y", .integer, "Where the drag ends: the distance from the viewport's top edge, in CSS pixels.", minimum: 0),
+            AgentToolParameter("steps", .integer, "How many moves go on the way; 12 by default.", minimum: 1, maximum: 60),
+            AgentToolParameter("hold_ms", .integer, "How long to hold the button before moving, in milliseconds, for pages that start a drag only after a press is held.", minimum: 0, maximum: 5000),
+        ]),
         AgentTool("run_script", .interacts, [], "Runs JavaScript in the tab's page, in a world of its own that shares the page's document, cookies, storage, and origin, and returns what the script returns as JSON. The script is the body of an async function: use await, read document.cookie, localStorage, or sessionStorage, change the page, or send a request with fetch, which carries the page's cookies, with any method, headers, and body.", [
             tab(),
             AgentToolParameter("script", .string, required: true, "The body of an async function, such as: const r = await fetch('/api/me', {credentials: 'include'}); return {status: r.status, body: await r.text()};"),
             AgentToolParameter("timeout_ms", .integer, "How long to wait, in milliseconds; \(number(AgentLimits.toolWaitSeconds * 1000)) by default.", minimum: 1),
+            AgentToolParameter("user_gesture", .boolean, "Start the script with the user's gesture, so that its click() on an upload button or a file input opens the page's file chooser, which choose_files then answers. Call click() before the script's first await."),
         ]),
         AgentTool("read_cookies", .reads, [], "Returns the cookies the tab's Persona keeps for the page's site and its parent domains, HttpOnly ones included, with their flags and expiry.", [
             tab(),
         ]),
-        AgentTool("choose_files", .interacts, [], "Answers the file chooser a page in the tab opened, after a click on its file input or upload button, with files on this Mac, in Act in Agent Tabs and Always Allow. Returns how many items the page received.", [
+        AgentTool("choose_files", .interacts, [], "Answers the file chooser a page in the tab opened, after a click on its upload button or its file input, hidden or not, with files on this Mac, in every mode but Read Only. In Ask Before Acting it asks the user once on a card that names the files and the site, and the page gets them on Allow Once and none on Deny; Act in Agent Tabs and Always Allow give them at once. When no chooser waits, click the upload button again or the file input itself. Returns how many items the page received.", [
             tab(),
-            AgentToolParameter("paths", .list(nil), required: true, "Paths of files on this Mac, or of a folder where the page asks for one; ~ stands for the home folder."),
+            AgentToolParameter("paths", .list(nil), required: true, "Absolute paths of files on this Mac, or of a folder where the page asks for one, or where the page saves a file, a new file in a folder that exists; ~ stands for the home folder."),
         ]),
-        AgentTool("answer_sign_in", .interacts, [], "Answers the HTTP sign-in (a site's or proxy's user name and password request) that waits in an agent tab, or in a user's tab a session started in Arch may act in, in Act in Agent Tabs and Always Allow. The credential lasts for this session only.", [
+        AgentTool("answer_sign_in", .interacts, [], "Answers the HTTP sign-in (a site's or proxy's user name and password request) that waits in an agent tab, or in a user's tab a session started in Arch may act in: without asking in Act in Agent Tabs and Always Allow, and in Ask Before Acting once the user allows it on a card that names the user name. The credential lasts for this session only. answer_dialog with accept false cancels the sign-in.", [
             tab(),
             AgentToolParameter("user", .string, required: true, "The user name."),
             AgentToolParameter("password", .string, required: true, "The password."),
+        ]),
+        AgentTool("answer_dialog", .interacts, [], "Answers the page question that waits in an agent tab, or in a user's tab a session started in Arch may act in, as the events report it: a confirm, prompt, or leave-page dialog, a passkey request, or a sign-in with an account (an account chooser). It runs without asking in Act in Agent Tabs and Always Allow, and in Ask Before Acting once the user allows it on a card; Deny there answers Cancel. A dialog you do not answer in Act in Agent Tabs and Always Allow gets Arch's default answer after the time the event names. You choose the account or passkey yourself; user verification that a passkey's authenticator asks for, such as Touch ID or a security key's touch, is the authenticator's own.", [
+            tab(),
+            AgentToolParameter("accept", .boolean, required: true, "true for OK, leaving the page, a prompt's text, or signing in with the chosen account or passkey choice; false for Cancel, staying on the page, or cancelling the passkey or sign-in request, after which the site can offer its other ways to sign in."),
+            AgentToolParameter("text", .string, "For a prompt, the text to answer with; its default text when you give none."),
+            AgentToolParameter("choice", .integer, "For an account chooser or a passkey step with choices, the number of the account or choice to use, as the event lists them, from 1; needed when there is more than one.", minimum: 1),
         ]),
         AgentTool("set_cookie", .interacts, [], "Stores a cookie for the tab's site, or a parent domain of it, in the tab's Persona.", [
             tab(),
@@ -308,7 +327,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("offset", .integer, "The character to start from; 0 by default.", minimum: 0),
         ]),
         AgentTool("write_file", .interacts, [], "Writes text to a file on this Mac, replacing it or, with append, adding to its end, and creates the folders on its path. Act in Agent Tabs and Always Allow write without asking, Ask Before Acting asks the user, and Read Only does not offer it.", [
-            AgentToolParameter("path", .string, required: true, "A file's path; ~ stands for the home folder."),
+            AgentToolParameter("path", .string, required: true, "A file's path; ~ stands for the home folder. A file for the user goes in ~/Downloads unless the user names another folder."),
             AgentToolParameter("text", .string, required: true, "The text to write, as UTF-8."),
             AgentToolParameter("append", .boolean, "Add the text to the end of the file instead of replacing it."),
         ]),
@@ -340,10 +359,24 @@ public enum AgentToolCatalog {
             AgentToolParameter("session", .string, required: true, "A session id from list_sessions."),
             AgentToolParameter("offset", .integer, "The transcript item to start from; 0 by default.", minimum: 0),
         ]),
+        AgentTool("schedule_ping", .reads, [], "Schedules a ping: at the time you name, Arch starts a turn in this session that carries your message, so that you can do a planned task then, such as checking the user's calendar every morning. Give one of at (once), every with unit (an interval of at least \(AgentLimits.pingMinimumIntervalMinutes) minutes), or time (every day, or with weekdays every week on those days). Arch reopens this conversation first when it is not open. Nothing runs while Arch is not running; a run missed then, or while the Mac slept, runs once at the next chance, and a repeating ping then keeps its schedule. The turn's steps follow the session's mode as any turn's do.", [
+            AgentToolParameter("message", .string, required: true, "What you receive when the ping runs: the task to do then, in your own words."),
+            AgentToolParameter("at", .string, "Run once at this ISO 8601 date and time, such as 2026-12-20T14:00 in the Mac's time zone, or with an offset, such as 2026-12-20T14:00:00+09:00. It must be after now."),
+            AgentToolParameter("every", .integer, "Run every this many units, counted from now; give unit too.", minimum: 1),
+            AgentToolParameter("unit", .choice(["minutes", "hours", "days"]), "The unit of every."),
+            AgentToolParameter("time", .string, "Run every day at this local time, HH:MM in 24-hour time, such as 09:00; with weekdays, only on those days."),
+            AgentToolParameter("weekdays", .list(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]), "With time, the days of the week to run on."),
+            AgentToolParameter("until", .string, "For a repeating ping, no run after this ISO 8601 date and time."),
+            AgentToolParameter("count", .integer, "For a repeating ping, how many times it runs in all.", minimum: 1),
+        ]),
+        AgentTool("list_pings", .reads, [], "Lists this session's scheduled pings: id, schedule, next run, limits, whether the user paused it, and its message.", []),
+        AgentTool("cancel_ping", .reads, [], "Cancels one of this session's scheduled pings.", [
+            AgentToolParameter("ping", .string, required: true, "A ping id from schedule_ping or list_pings, such as p1."),
+        ]),
         AgentTool("wait_for", .reads, [], "Waits until the tab's document loads, a text appears in the page, its address contains a text, an element appears, or the tab's file chooser ends because files were chosen or the chooser was cancelled, and says whether that happened before timeout_ms.", [
             tab(),
             AgentToolParameter("load", .boolean, "Wait for the document to load. Give one of load, text, url, ref, or file_chooser."),
-            AgentToolParameter("file_chooser", .boolean, "Wait for the tab's file chooser to end: the user picks files in Arch's panel or cancels, or the chooser closes. The result's events say how many items the page received."),
+            AgentToolParameter("file_chooser", .boolean, "Wait for the tab's file chooser to end: choose_files answers it, or the chooser closes. The result's events say how many items the page received."),
             AgentToolParameter("text", .string, "Wait for this text to appear in the page."),
             AgentToolParameter("url", .string, "Wait for the tab's address to contain this text."),
             ref(required: false, "Wait for this element to appear."),
@@ -448,8 +481,8 @@ public enum AgentToolCatalog {
             AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
             AgentToolParameter("engine", .choice(["chromium", "webkit"]), required: true, "The engine to load the tab's page in."),
         ]),
-        AgentTool("control_media", .interacts, [.waitsForUser], "Plays, pauses, mutes, or unmutes the media of one of the user's tabs, or toggles its picture in picture, which selects the tab in its window.", [
-            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
+        AgentTool("control_media", .interacts, [.waitsForUser], "Plays, pauses, mutes, or unmutes the media of one of the user's tabs or of one of your agent tabs, or toggles its picture in picture, which selects the tab in its window. play starts media that a page holds until a click, as the media controls do.", [
+            AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar, or one of your agent tabs."),
             AgentToolParameter("action", .choice(["play", "pause", "mute", "unmute", "picture_in_picture"]), required: true, "What to do with the tab's media."),
         ]),
         AgentTool("set_appearance", .interacts, [.waitsForUser], "Sets Arch's appearance as View ▸ Appearance does.", [

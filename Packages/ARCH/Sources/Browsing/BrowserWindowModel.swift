@@ -787,6 +787,17 @@ public enum BrowserWindowKind {
             guard let window = session.window(holding: preview) ?? unlisted else { return session.openPageWithoutWindow(page, from: preview, runtime: runtime) }
             window.openPage(page, from: preview, disposition: disposition, targetURL: targetURL, runtime: runtime)
         }
+        let isPrivate = isPrivate
+        preview.popupChoice = { [weak session, weak preview] in
+            guard let session, let preview, !isPrivate, personaID != session.agentOnlyPersonaID,
+                  let origin = SitePermissionStore.origin(of: preview.committedURL ?? preview.url) else { return .ask }
+            return PopupPolicy.Choice(session.sitePermissions.decision(for: .popups, origin: origin, in: personaID))
+        }
+        // The engine is still in its callback, so the window closes on the next turn.
+        preview.refusePopup = { page in
+            runtime.browser.takeOwnership(of: page)
+            DispatchQueue.main.async { runtime.browser.closeWebContents(page) }
+        }
         preview.didClose = { [weak self, weak session, weak preview] in
             guard let session, let preview else { return }
             guard let window = session.window(holding: preview) ?? self else { return session.dropParkedPopup(preview) }

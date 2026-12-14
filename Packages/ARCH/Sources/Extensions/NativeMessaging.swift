@@ -1,4 +1,4 @@
-// Native messaging: what web extensions send to apps on the Mac. Arch finds an app through its host manifest in `NativeMessagingHosts/` in the app's Application Support folder, in the format Chromium reads, starts the executable that the manifest names for each message or connection with the calling extension's origin as its argument, and exchanges JSON with it over its standard input and output: each message is a 32-bit length in the Mac's byte order followed by that many bytes of UTF-8 JSON. Under one of Arch's links to another browser's host manifest, only a version whose identifier Arch can prove reaches the app (`NativeMessagingHostLinks`). What each plugin's calls last met is kept for the run, which Settings ▸ Plugins shows (`NativeAppOutcomes`).
+// Native messaging: what web extensions send to apps on the Mac. Arch finds an app through its host manifest in `NativeMessagingHosts/` in the app's Application Support folder, in the format Chromium reads, starts the executable that the manifest names for each message or connection with the calling extension's origin as its argument, and exchanges JSON with it over its standard input and output: each message is a 32-bit length in the Mac's byte order followed by that many bytes of UTF-8 JSON. Under one of Arch's links to another browser's host manifest, only a version whose identifier Arch can prove reaches the app (`NativeMessagingHostLinks`). What each plugin's calls last met is kept for the run, which Settings ▸ Extensions shows (`NativeAppOutcomes`).
 import ARCHEngine
 import Foundation
 import Plugins
@@ -117,7 +117,7 @@ final class NativeMessaging {
     }
 }
 
-/// What a plugin's last native message or port met on WebKit tabs, as Settings ▸ Plugins says it. Arch does not see Chromium's native messages.
+/// What a plugin's last native message or port met on WebKit tabs, as Settings ▸ Extensions says it. Arch does not see Chromium's native messages.
 public enum NativeAppOutcome: Hashable, Sendable {
     /// The native app with the description sent a message.
     case answered(String)
@@ -189,7 +189,7 @@ struct NativeMessagingHostManifest: Decodable {
     }
 }
 
-/// Why a native message or connection failed, with the sentence that Settings ▸ Plugins shows as the plugin's last outcome.
+/// Why a native message or connection failed, with the sentence that Settings ▸ Extensions shows as the plugin's last outcome.
 enum NativeMessagingError: LocalizedError, Equatable {
     case invalidName(String)
     case notFound(String)

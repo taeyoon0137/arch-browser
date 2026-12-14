@@ -1,4 +1,4 @@
-// The grant tools (docs/agents.md, Tools ▸ Settings): an agent lists, changes, and revokes outside programs' grants through the calls the grant rows of Settings ▸ AI ▸ Agents make on the agents' service: `setAccess(_:scopes:for:)`, `setRunsPerDay(_:for:)`, `setScope(personaIDs:spaceIDs:for:)`, and `revoke(_:)`.
+// The grant tools (docs/agents.md, Tools ▸ Settings): an agent lists, changes, and revokes outside programs' grants through the calls the grant rows of Settings ▸ Automation ▸ Other Programs make on the agents' service: `setAccess(_:scopes:for:)`, `setRunsPerDay(_:for:)`, `setScope(personaIDs:spaceIDs:for:)`, and `revoke(_:)`.
 // The mode alone decides each change: Read Only lists only, Ask Before Acting asks once on the change's card, and Act in Agent Tabs and Always Allow change at once; the scope change asks for no Touch ID, as the hook tools do. The tab range decides which grants are in reach: a grant whose Personas or spaces it does not all reach is not listed or changed, and a new scope stays within it (P17).
 import AgentControl
 import Foundation

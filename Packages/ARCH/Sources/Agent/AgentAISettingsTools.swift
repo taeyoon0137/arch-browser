@@ -1,9 +1,9 @@
-// The settings tools for Settings ▸ AI ▸ Providers (docs/agents.md, Tools ▸ Settings): providers with their models, limits, prices, capabilities, and command lines. The app's settings host makes each change through the calls the provider sheets make; the session's mode alone decides whether it asks. Routes and the sites where AI is off are settings of the registry.
+// The settings tools for Settings ▸ AI ▸ Connections (docs/agents.md, Tools ▸ Settings): providers with their models, limits, prices, capabilities, and command lines. The app's settings host makes each change through the calls the provider sheets make; the session's mode alone decides whether it asks. Routes and the sites where AI is off are settings of the registry.
 import AgentControl
 import AI
 import Foundation
 
-/// The app's side of the AI provider tools: the store and calls Settings ▸ AI ▸ Providers uses.
+/// The app's side of the AI provider tools: the store and calls Settings ▸ AI ▸ Connections uses.
 @MainActor public protocol AgentAISettingsHost: AnyObject {
     /// The providers as `ai.json` holds them, which holds no keys.
     func aiProviders() -> [AIProviderConfiguration]

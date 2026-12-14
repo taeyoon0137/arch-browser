@@ -1,4 +1,4 @@
-// Native app status and guidance in Settings ▸ Plugins (`docs/password-managers.md`, Status and guidance in Settings ▸ Plugins): for a web extension whose grant has `nativeMessaging`, which native apps on this Mac accept it, which of their known conditions Arch does not meet, the user's step for the vendors Arch knows, and what the app last did on WebKit tabs. The lines name no Persona, since Settings shows one Persona's plugins and Arch's folder serves every Persona, and no host folder, since those folders name other browser products. Nothing here shows or keeps Arch's team.
+// Native app status and guidance in Settings ▸ Extensions (`docs/password-managers.md`, Status and guidance in Settings ▸ Extensions): for a web extension whose grant has `nativeMessaging`, which native apps on this Mac accept it, which of their known conditions Arch does not meet, the user's step for the vendors Arch knows, and what the app last did on WebKit tabs. The lines name no Persona, since Settings shows one Persona's plugins and Arch's folder serves every Persona, and no host folder, since those folders name other browser products. Nothing here shows or keeps Arch's team.
 import Foundation
 import Plugins
 import Security
@@ -41,7 +41,7 @@ public struct ArchInstallation: Equatable, Sendable {
     }
 }
 
-/// The native app lines of a web extension plugin's section in Settings ▸ Plugins, from what the run's passes found (`NativeMessagingHostLinks`), where Arch runs from (`ArchInstallation`), and what the plugin's calls last met on WebKit tabs (`NativeAppOutcomes`).
+/// The native app lines of a web extension plugin's section in Settings ▸ Extensions, from what the run's passes found (`NativeMessagingHostLinks`), where Arch runs from (`ArchInstallation`), and what the plugin's calls last met on WebKit tabs (`NativeAppOutcomes`).
 @MainActor
 public enum NativeAppGuide {
     /// The user's step for each vendor's native app that Arch knows, by host name.

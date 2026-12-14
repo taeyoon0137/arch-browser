@@ -104,8 +104,14 @@ import Foundation
     /// Rules decide explicit new-tab links before the source engine creates their pages.
     var routeNewTabLink: ((EngineNavigationAction) -> EngineNavigationPolicy)?
     var pendingSiteRuleOpenings: [(url: URL, disposition: EngineNavigationDisposition, destination: SiteRuleDestination, sourceWindowID: UUID?)] = []
-    /// The session sets this callback so popups from this tab open as new tabs, with the address the page opened when the engine reports one.
-    var openNewTab: ((any EngineWebContents, URL?, EngineNavigationDisposition, Bool) -> Void)?
+    /// The session sets this callback so popups from this tab open as new tabs, with the address the page opened when the engine reports one, whether the user opened it as a link (`isUserInitiatedLink`), and whether the user's click or key opened it (`isUserInitiated`); a held window the user opens from the notice counts as the user's.
+    var openNewTab: ((_ page: any EngineWebContents, _ targetURL: URL?, _ disposition: EngineNavigationDisposition, _ isUserInitiatedLink: Bool, _ isUserInitiated: Bool) -> Void)?
+    /// The windows the tab's page opened without the user's click or key that the site's Ask holds until the user opens them from the pane's notice.
+    let heldPopups = HeldPopups()
+    /// The site's Pop-ups answer for the tab's page, which the session sets; without it the tab asks, as a site without an answer does.
+    var popupChoice: (() -> PopupPolicy.Choice)?
+    /// Takes a window that the site's Pop-ups answer keeps from opening: the session closes a refused one and holds a held one in `heldPopups`. Without it, every window opens through `openNewTab`.
+    var keepPopup: ((any EngineWebContents, URL?, EngineNavigationDisposition, PopupPolicy.Action) -> Void)?
     /// The session sets this callback to put in the tab's place a web contents that the engine made to load a page the tab's web contents cannot, as WebKit does for a web extension's pages.
     var takeReplacement: ((any EngineWebContents) -> Void)?
     /// The page that opened this tab, which the window returns to when the tab's page closes itself, as a sign-in popup does once it has reported back. The session sets it for a tab a page opens.
@@ -202,6 +208,16 @@ import Foundation
     weak var agentSignIns: AgentSignIns?
     /// The page questions an agent's mode left to the user, which a later mode decides again (`agentModeDidChange(owner:)`), until each ends.
     private var modeQuestions: [UUID: ModeQuestion] = [:]
+    /// The page question that waits for the agent's answer (`answer_dialog`, rule P9): the token of its answer, the agent whose mode decided it, what it asks, and what gives the agent's answer, which says whether it fit.
+    private var agentDialog: (token: UUID, owner: UUID, dialog: AgentWaitingDialog, answer: (AgentDialogAnswer) -> Bool)? {
+        // A question that ends, however it ends, or gives way to its request's next step, takes the panel's waiting card about it along (rule P9).
+        didSet {
+            guard let old = oldValue, old.token != agentDialog?.token else { return }
+            reportDialog(.dialogEnded(old.dialog.kind), to: old.owner)
+        }
+    }
+    /// How long a confirm, prompt, or leave-page question waits for the agent where its mode answers without a card, before Arch gives the default answer.
+    var agentDialogWait = AgentWaitingDialog.defaultAnswerSeconds
     /// The session sets this callback to end the tab's own prompts of the kinds that match.
     var dismissPromptKinds: ((@escaping (PromptKind) -> Bool) -> Void)?
     /// Called after the page reports a new icon, which the session stores for its site (`SiteIconStore`).
@@ -468,6 +484,8 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     /// Starts a new document identity, clears typed-input state, and ends old requests.
     public func webContents(_ webContents: any EngineWebContents, didCommitDocumentAt url: URL?) {
         guard webContents === self.webContents else { return }
+        // The windows the old document opened go with it.
+        heldPopups.discardAll()
         documentID = UUID()
         hasTypedInput = false
         engineCommittedURL = url
@@ -497,20 +515,41 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if let address, let suggested = suggestedTitle, !suggested.isFor(address) { suggestedTitle = nil }
     }
 
+    /// A report without the gesture counts as the user's, so it opens unless the site blocks pop-ups.
     public func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool = false) {
+        self.webContents(webContents, didCreateNewWebContents: newWebContents, targetURL: targetURL, disposition: disposition, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: true)
+    }
+    /// A window the page opened opens, waits in `heldPopups`, or closes, as the site's Pop-ups answer says (`PopupPolicy`); an agent's tab opens every one, as its session's mode decides its steps.
+    public func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, isUserInitiated: Bool) {
         guard webContents === self.webContents else { return }
-        openNewTab?(newWebContents, targetURL, disposition, isUserInitiatedLink)
+        let action = PopupPolicy.action(for: popupChoice?() ?? .ask, isAgentTab: agentOwnerID != nil, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: isUserInitiated)
+        if action != .open, let keepPopup {
+            keepPopup(newWebContents, targetURL, disposition, action)
+        } else {
+            openNewTab?(newWebContents, targetURL, disposition, isUserInitiatedLink, isUserInitiated)
+        }
+    }
+
+    /// Opens the held window `id` as the page's window would have opened with the user's click: in Peek for a popup window, as a tab otherwise, with the page as its opener.
+    func openHeldPopup(_ id: HeldPopups.Entry.ID) {
+        guard let entry = heldPopups.take(id) else { return }
+        openNewTab?(entry.page, entry.targetURL, entry.disposition, false, true)
+    }
+
+    /// Opens every held window, oldest first.
+    func openHeldPopups() {
+        for entry in heldPopups.takeAll() { openNewTab?(entry.page, entry.targetURL, entry.disposition, false, true) }
     }
     public func webContents(_ webContents: any EngineWebContents, didCreateReplacement replacement: any EngineWebContents) {
         guard webContents === self.webContents else { return }
         takeReplacement?(replacement)
     }
-    /// An agent's tab follows its session's mode (rule P8): Act in Agent Tabs and Always Allow grant the request for this page, Ask Before Acting asks the user as for any tab, and Read Only denies it without asking, which leaves the Persona's kept answers as they were (`denyPermission`). The agent hears what happened.
+    /// An agent's tab, and a user's tab while an in-app session that may act there acts in it, follows the session's mode (rule P8): Act in Agent Tabs and Always Allow grant the request for this page, Ask Before Acting asks the user as for any tab, and Read Only denies it without asking, which leaves the Persona's kept answers as they were (`denyPermission`). The agent hears what happened.
     public func webContents(_ webContents: any EngineWebContents, requestPermission request: EnginePermissionRequest, completion: @escaping (Bool) -> Void) {
-        if let owner = agentOwnerID {
+        if let owner = dialogOwnerID {
             switch agentMonitor?.agentTab(self, owner: owner, decides: .permissionRequest) {
             case .allow?:
-                reportToAgent(.permissionGranted(request.types))
+                reportDialog(.permissionGranted(request.types), to: owner)
                 return completion(true)
             case .ask?:
                 if let requestPermission {
@@ -520,10 +559,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
                         switch decision {
                         case .ask: return false
                         case .allow:
-                            self?.reportToAgent(.permissionGranted(request.types))
+                            self?.reportDialog(.permissionGranted(request.types), to: owner)
                             answer(true)
                         default:
-                            self?.reportToAgent(.permissionDenied(request.types))
+                            self?.reportDialog(.permissionDenied(request.types), to: owner)
                             answer(false)
                         }
                         return true
@@ -532,7 +571,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
                 }
             default: break
             }
-            reportToAgent(.permissionDenied(request.types))
+            reportDialog(.permissionDenied(request.types), to: owner)
             guard let denyPermission else { return completion(false) }
             return denyPermission(request, completion)
         }
@@ -540,7 +579,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         requestPermission(request, completion)
     }
 
-    /// A tab that opened straight onto a file closes once its download starts. A restored tab like that does not fetch the file again, and a tab that a script plugin opened onto a file, or that a page of such a tab opened onto one, before the user acted in it or loaded an address there, downloads nothing and closes at once (`PageDownloadGate.isHeldUntilUserActs`). An agent's tab downloads only what the user allowed (rule P6): any other download stops, and the user's card about it asks for the address again after Allow.
+    /// A tab that opened straight onto a file closes once its download starts. A restored tab like that does not fetch the file again, and a tab that a script plugin opened onto a file, or that a page of such a tab opened onto one, before the user acted in it or loaded an address there, downloads nothing and closes at once (`PageDownloadGate.isHeldUntilUserActs`). An agent's tab downloads only what the session's mode allows (rule P6): any other download stops, and the user's card about it asks for the address again after Allow. A user's tab while an in-app session that may act there acts in it follows that session's mode the same way, then downloads as the user's tab would, without the page's download card or a save panel (`BrowserSession.agentDecidesDownloads(of:)`).
     public func webContents(_ webContents: any EngineWebContents, shouldDownload url: URL, hasPage: Bool) -> Bool {
         if let owner = agentOwnerID {
             guard agentMonitor?.agentTab(self, owner: owner, mayDownload: url) == true else {
@@ -549,6 +588,13 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             }
             reportToAgent(.downloadStarted(url))
             return true
+        }
+        if let owner = actingSessionOwner?() {
+            guard agentMonitor?.agentTab(self, owner: owner, mayDownload: url) == true else {
+                reportDialog(.downloadAsked(url), to: owner)
+                return false
+            }
+            reportDialog(.downloadStarted(url), to: owner)
         }
         // The engine can report no current document while a link to an attachment navigates away.
         guard !hasPage, engineCommittedURL == nil else { return true }
@@ -619,7 +665,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         agentOwnerID ?? actingSessionOwner?()
     }
 
-    /// What the owner's mode decides about the page's dialogs: accept them without asking, close them without showing them (Read Only), or leave them to the user (rule P9).
+    /// What the owner's mode decides about the page's dialogs (rule P9): let the agent answer them without asking, close them without showing them (Read Only), or ask once about the agent's answer while the user's card shows (Ask Before Acting).
     private func dialogDecision(of owner: UUID?) -> AgentDecision? {
         guard let owner else { return nil }
         return agentMonitor?.agentTab(self, owner: owner, decides: .dialog)
@@ -630,100 +676,108 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         return false
     }
 
+    private static func asks(_ decision: AgentDecision?) -> Bool {
+        if case .ask = decision { return true }
+        return false
+    }
+
     /// Reports what a dialog did to the agent whose mode decided it.
     private func reportDialog(_ report: AgentTabReport, to owner: UUID?) {
         guard let owner else { return }
         agentMonitor?.agentTab(self, owner: owner, didReport: report)
     }
 
-    /// In an agent's tab, as for `prompt`, the user answers on this card and the agent hears that it waits (rule P9), unless the session's mode accepts it, or, in Read Only, closes it as Cancel. A user's tab that an in-app session acts in follows the session's mode the same way.
+    /// A confirm follows the mode of the agent that decides the page's dialogs (rule P9), as `askPageQuestion` says; without one, the user answers on this card.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptConfirm message: String, frameOrigin: URL?, completion: @escaping (Bool) -> Void) {
-        let owner = dialogOwnerID
-        let decision = dialogDecision(of: owner)
-        if Self.refuses(decision) {
-            reportDialog(.dialogDismissed(.confirm, message: message, frame: frameOrigin), to: owner)
-            return completion(false)
-        }
-        if decision == .allow {
-            reportDialog(.dialogAccepted(.confirm, message: message, frame: frameOrigin), to: owner)
-            return completion(true)
-        }
-        reportDialog(.dialogWaiting(.confirm, message: message, frame: frameOrigin), to: owner)
-        let (token, answer) = answeredOnce(completion)
-        awaitMode(token, owner: owner, kind: .pageConfirm, in: webContents) { [weak self] decision in
-            if Self.refuses(decision) {
-                self?.reportDialog(.dialogDismissed(.confirm, message: message, frame: frameOrigin), to: owner)
-                answer(false)
-                return true
-            }
-            guard decision == .allow else { return false }
-            self?.reportDialog(.dialogAccepted(.confirm, message: message, frame: frameOrigin), to: owner)
-            answer(true)
-            return true
-        }
-        showPrompt(TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) { answer(TabPromptContent.confirmResult($0)) }
+        let card = TabPromptContent.confirm(message: message, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents))
+        askPageQuestion(AgentWaitingDialog(kind: .confirm, message: message, frame: frameOrigin), card: card, kind: .pageConfirm, in: webContents, refused: false,
+                        value: { $0.accepts }, cardValue: TabPromptContent.confirmResult, completion: completion)
     }
 
-    /// Shows a page's text prompt under its committed site's identity and reports an agent wait.
+    /// Shows a page's text prompt under its committed site's identity, or hands it to the agent that decides the page's dialogs (rule P9), as `askPageQuestion` says. The agent's answer gives its text, or the prompt's default text when it gives none.
     public func webContents(_ webContents: any EngineWebContents, runJavaScriptPrompt message: String, defaultText: String?, frameOrigin: URL?, completion: @escaping (String?) -> Void) {
-        let owner = dialogOwnerID
-        let decision = dialogDecision(of: owner)
-        if Self.refuses(decision) {
-            reportDialog(.dialogDismissed(.prompt, message: message, frame: frameOrigin), to: owner)
-            return completion(nil)
-        }
-        if decision == .allow {
-            reportDialog(.dialogAccepted(.prompt, message: message, frame: frameOrigin), to: owner)
-            return completion(defaultText ?? "")
-        }
-        reportDialog(.dialogWaiting(.prompt, message: message, frame: frameOrigin), to: owner)
-        let (token, answer) = answeredOnce(completion)
-        awaitMode(token, owner: owner, kind: .pageTextInput, in: webContents) { [weak self] decision in
-            if Self.refuses(decision) {
-                self?.reportDialog(.dialogDismissed(.prompt, message: message, frame: frameOrigin), to: owner)
-                answer(nil)
-                return true
-            }
-            guard decision == .allow else { return false }
-            self?.reportDialog(.dialogAccepted(.prompt, message: message, frame: frameOrigin), to: owner)
-            answer(defaultText ?? "")
-            return true
-        }
-        showPrompt(TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents)), in: webContents) {
-            answer(TabPromptContent.textInputResult($0))
-        }
+        let card = TabPromptContent.textInput(message: message, defaultText: defaultText, embeddedFrame: embeddedFrame(of: frameOrigin, in: webContents), identity: dialogIdentity(frameOrigin, in: webContents))
+        askPageQuestion(AgentWaitingDialog(kind: .prompt, message: message, frame: frameOrigin, defaultText: defaultText), card: card, kind: .pageTextInput, in: webContents, refused: nil,
+                        value: { $0.accepts ? ($0.text ?? defaultText ?? "") : nil }, cardValue: TabPromptContent.textInputResult, completion: completion)
     }
 
-    /// Asks before the page is left. A page cannot choose this card's text, so the message is ignored, as in other browsers. Closing a background tab brings it forward so the question can show; an agent's tab stays where it is, and the agent hears that the question waits for the user (rule P9). Only Stay keeps the page, so a card that ends without the user, as when Arch quits, leaves it. An automatic unload stays without asking.
+    /// Asks before the page is left. A page cannot choose this card's text, so the message is ignored, as in other browsers. Closing a background tab brings it forward so the question can show, unless the agent whose mode decides the page's dialogs answers it without a card; an agent's tab stays where it is (rule P9). Only Stay keeps the page, so a card that ends without the user, as when Arch quits, leaves it. An automatic unload stays without asking.
     public func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
         let popup = popup(of: webContents)
         if answersBeforeUnloadWithStay, popup == nil { return completion(false) }
+        if agentOwnerID == nil, popup == nil, dialogDecision(of: dialogOwnerID) != .allow { requestSelection?() }
+        // Read Only leaves the page, as on a card that ends without the user.
+        askPageQuestion(AgentWaitingDialog(kind: .leavePage, message: ""), card: TabPromptContent.leavePage(identity: pageIdentity(of: webContents)), kind: .leavePage, in: webContents,
+                        refused: true, value: { $0.accepts }, cardValue: TabPromptContent.leavePageResult, completion: completion)
+    }
+
+    /// A confirm, prompt, or leave-page question under the mode of the agent that decides the page's dialogs (rule P9). Read Only closes it without a card as `refused`. Act in Agent Tabs and Always Allow show no card: the question waits for the agent's `answer_dialog` for `agentDialogWait` seconds, then takes the default answer, accept or the prompt's default text, and the agent hears what was answered. Ask Before Acting shows the user's card as for any tab, and the agent may answer too, once the user allows its answer on a card in the panel. The first answer counts and ends the card. A later mode decides the question again (`agentModeDidChange(owner:)`): Read Only closes it, a mode that answers without a card starts the wait for the default answer of a question Ask Before Acting showed, its card staying until the first answer, and another mode leaves it waiting. Without an agent, the user's card shows.
+    private func askPageQuestion<Value>(_ dialog: AgentWaitingDialog, card: PromptContent, kind: PromptKind, in webContents: any EngineWebContents, refused: Value,
+                                        value: @escaping (AgentDialogAnswer) -> Value, cardValue: @escaping (PromptResponse) -> Value, completion: @escaping (Value) -> Void) {
         let owner = dialogOwnerID
         let decision = dialogDecision(of: owner)
         if Self.refuses(decision) {
-            reportDialog(.dialogDismissed(.leavePage, message: ""), to: owner)
-            return completion(true)
+            reportDialog(.dialogDismissed(dialog.kind, message: dialog.message, frame: dialog.frame), to: owner)
+            return completion(refused)
         }
-        if decision == .allow {
-            reportDialog(.dialogAccepted(.leavePage, message: ""), to: owner)
-            return completion(true)
-        }
-        reportDialog(.dialogWaiting(.leavePage, message: ""), to: owner)
-        if agentOwnerID == nil, popup == nil { requestSelection?() }
         let (token, answer) = answeredOnce(completion)
-        awaitMode(token, owner: owner, kind: .leavePage, in: webContents) { [weak self] decision in
-            // Read Only and the modes that accept dialogs both leave the page, as on the check's arrival.
-            if Self.refuses(decision) {
-                self?.reportDialog(.dialogDismissed(.leavePage, message: ""), to: owner)
-            } else if decision == .allow {
-                self?.reportDialog(.dialogAccepted(.leavePage, message: ""), to: owner)
-            } else {
-                return false
-            }
-            answer(true)
-            return true
+        var showsCard = false
+        let showCard = { [weak self, weak webContents] in
+            guard let self, let webContents, !showsCard else { return }
+            showsCard = true
+            self.showPrompt(card, in: webContents) { answer(cardValue($0)) }
         }
-        showPrompt(TabPromptContent.leavePage(identity: pageIdentity(of: webContents)), in: webContents) { answer(TabPromptContent.leavePageResult($0)) }
+        var waiting = dialog
+        var timerStarted = false
+        // The wait's end decides again: the mode that answers without a card gives the default answer, and Ask Before Acting, lowered to meanwhile, shows the user's card unless it shows already.
+        let startTimer = { [weak self, weak webContents] in
+            guard let self, !timerStarted, let owner else { return }
+            timerStarted = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + self.agentDialogWait) { [weak self, weak webContents] in
+                guard let self, self.agentDialog?.token == token else { return }
+                let now = self.dialogDecision(of: owner)
+                if now == .allow {
+                    let fallback = AgentDialogAnswer(accepts: true)
+                    self.reportDialog(.dialogAnswered(waiting, fallback, byAgent: false), to: owner)
+                    answer(value(fallback))
+                    // The user's card, which shows when Ask Before Acting was raised meanwhile, goes with the answer.
+                    if showsCard, let webContents { self.dismissCards(kind, of: webContents) }
+                } else if Self.asks(now) {
+                    showCard()
+                }
+            }
+        }
+        awaitMode(token, owner: owner, kind: kind, in: webContents) { [weak self] decision in
+            guard let self else { return false }
+            if Self.refuses(decision) {
+                self.reportDialog(.dialogDismissed(dialog.kind, message: dialog.message, frame: dialog.frame), to: owner)
+                answer(refused)
+                return true
+            }
+            // Ask Before Acting raised to a mode that answers without a card: the question now takes the default answer at the wait's end unless the agent, or the user on the card that shows, answers first.
+            if decision == .allow, !timerStarted, let owner, var current = self.agentDialog, current.token == token {
+                waiting.defaultAfter = self.agentDialogWait
+                current.dialog = waiting
+                self.agentDialog = current
+                self.reportDialog(.dialogForAgent(waiting), to: owner)
+                startTimer()
+            }
+            return false
+        }
+        guard let owner, decision == .allow || Self.asks(decision) else {
+            reportDialog(.dialogWaiting(dialog.kind, message: dialog.message, frame: dialog.frame), to: owner)
+            return showCard()
+        }
+        if decision == .allow { waiting.defaultAfter = agentDialogWait }
+        agentDialog = (token, owner, waiting, { [weak self, weak webContents] reply in
+            self?.reportDialog(.dialogAnswered(waiting, reply, byAgent: true), to: owner)
+            answer(value(reply))
+            if let self, let webContents { self.dismissCards(kind, of: webContents) }
+            return true
+        })
+        reportDialog(.dialogForAgent(waiting), to: owner)
+        guard decision == .allow else { return showCard() }
+        startTimer()
     }
 
     public func webContentsDidCancelDialogs(_ webContents: any EngineWebContents) {
@@ -953,13 +1007,14 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: HTTP authentication
 
-    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The user's answer lasts for this app session only and is never saved. In an agent's tab, and in a user's tab while an in-app session that may act there acts in it, the agent hears that the question waits (rule P9); where the session's mode accepts dialogs, the agent may answer it with `answer_sign_in` before the user does (`answerAgentSignIn`), and the first answer counts. The agent's answer lasts for its session at most (`AgentSignIns`): a later challenge of the same space where the same agent's mode accepts dialogs gets it again without a card, unless the challenge says that an earlier answer failed.
+    /// Asks for a user name and password for a site or proxy, in a card whose password field is secure. The user's answer lasts for this app session only and is never saved. In an agent's tab, and in a user's tab while an in-app session that may act there acts in it, the agent hears that the question waits (rule P9); where the session's mode lets the agent answer dialogs, in Ask Before Acting once the user allows the answer on a card in the panel, the agent may answer it with `answer_sign_in`, or cancel it with `answer_dialog`, before the user does (`answerAgentSignIn`), and the first answer counts. The agent's answer lasts for its session at most (`AgentSignIns`): a later challenge of the same space where the same agent may answer gets it again without a card, unless the challenge says that an earlier answer failed.
     public func webContents(_ webContents: any EngineWebContents, didReceiveAuthenticationChallenge challenge: URLAuthenticationChallenge, completion: @escaping (URLCredential?) -> Void) {
         let space = challenge.protectionSpace
         let owner = dialogOwnerID
         let decision = dialogDecision(of: owner)
-        // A remembered answer counts only while the owner's mode accepts dialogs now.
-        if let owner, decision == .allow, let agentSignIns {
+        // A remembered answer counts only while the owner's mode lets the agent answer now.
+        let forAgent = decision == .allow || Self.asks(decision)
+        if let owner, forAgent, let agentSignIns {
             if challenge.previousFailureCount > 0 {
                 agentSignIns.forget(space, owner: owner)
             } else if let credential = agentSignIns.credential(for: space, owner: owner) {
@@ -971,8 +1026,16 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             self?.agentSignIn = nil
             completion(credential)
         }
-        if let owner, decision == .allow {
+        // answer_dialog cancels the sign-in; only answer_sign_in gives a user name and password.
+        let cancelling = { [weak self, weak webContents] (_: AgentDialogAnswer) -> Bool in
+            answerOnce(nil)
+            if let self, let webContents { self.dismissCards(.signIn, of: webContents) }
+            return true
+        }
+        let dialog = AgentWaitingDialog(kind: .signInForAgent, message: space.host, canAccept: false)
+        if let owner, forAgent {
             agentSignIn = (space, owner, answerOnce)
+            agentDialog = (token, owner, dialog, cancelling)
             reportDialog(.dialogWaiting(.signInForAgent, message: space.host), to: owner)
         } else {
             reportDialog(.dialogWaiting(.signIn, message: space.host), to: owner)
@@ -980,9 +1043,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         // The card waits for the user in every mode; a later mode decides only whether the agent may answer it too, as on its arrival.
         awaitMode(token, owner: owner, kind: .signIn, in: webContents) { [weak self] decision in
             guard let self, let owner else { return false }
-            let forAgent = decision == .allow
+            let forAgent = decision == .allow || Self.asks(decision)
             if forAgent != (self.agentSignIn != nil) {
                 self.agentSignIn = forAgent ? (space, owner, answerOnce) : nil
+                if forAgent { self.agentDialog = (token, owner, dialog, cancelling) } else if self.agentDialog?.token == token { self.agentDialog = nil }
                 self.reportDialog(.dialogWaiting(forAgent ? .signInForAgent : .signIn, message: space.host), to: owner)
             }
             return false
@@ -995,7 +1059,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: Passkeys
 
-    /// Shows a step of the page's passkey request on the Chromium engine in a card under the page's identity, in place of the step before. A PIN the card's own check refuses shows the step again with what was wrong. The card ends with the request; one that ends without the user, as when the tab closes or its page is replaced, cancels the request. Read Only cancels the request without showing it; in other modes an agent hears that it waits for the user, who alone can use a passkey (rule P9). The tab takes every step.
+    /// Shows a step of the page's passkey request on the Chromium engine in a card under the page's identity, in place of the step before. A PIN the card's own check refuses shows the step again with what was wrong. The card ends with the request; one that ends without the user, as when the tab closes or its page is replaced, cancels the request. Read Only cancels the request without showing it. In other modes the card shows, and the agent whose mode decides the page's dialogs hears of the request and of each step with choices, and may answer the step with `answer_dialog` before the user does, in Ask Before Acting once the user allows the answer on a card in the panel (rule P9): it cancels the request, picks one of the step's choices, or moves a WebKit tab to Chromium for it. User verification that the chosen authenticator then asks for, such as Touch ID or a security key's touch, is the authenticator's own. The tab takes every step.
     public func webContents(_ webContents: any EngineWebContents, showPasskeyStep step: EnginePasskeyStep, answer: @escaping (EnginePasskeyAnswer) -> Void) -> Bool {
         let requests = requests(of: webContents)
         requests.passkeyStepCount += 1
@@ -1010,13 +1074,13 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             answer(.cancel)
             return true
         }
-        if !requests.isPasskeyRequestShown {
-            requests.isPasskeyRequestShown = true
-            reportDialog(.dialogWaiting(.passkey, message: step.relyingPartyID), to: owner)
-        }
-        // Lowered to Read Only, the request is cancelled as on its arrival: the step's card ends, which cancels it. The other modes leave it to the user.
+        let isNewRequest = !requests.isPasskeyRequestShown
+        requests.isPasskeyRequestShown = true
+        offerPasskeyStep(step, isNewRequest: isNewRequest, owner: owner, count: requests.passkeyStepCount, in: webContents, answer: answer)
+        // Lowered to Read Only, the request is cancelled as on its arrival: the step's card ends, which cancels it, and the agent can no longer answer it. The other modes leave the card and the agent's answer as they were.
         awaitMode(UUID(), owner: owner, kind: .passkey, in: webContents) { [weak self] decision in
             guard Self.refuses(decision) else { return false }
+            if self?.agentDialog?.dialog.kind == .passkey { self?.agentDialog = nil }
             self?.reportDialog(.dialogDismissed(.passkey, message: step.relyingPartyID), to: owner)
             return true
         }
@@ -1024,7 +1088,62 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         return true
     }
 
+    /// Lets the agent answer the passkey step where its mode lets it answer dialogs, and tells it of a new request, or of a step whose choices differ from the one before.
+    private func offerPasskeyStep(_ step: EnginePasskeyStep, isNewRequest: Bool, owner: UUID?, count: Int, in webContents: any EngineWebContents, answer: @escaping (EnginePasskeyAnswer) -> Void) {
+        let decision = dialogDecision(of: owner)
+        let previous = agentDialog?.dialog.kind == .passkey ? agentDialog?.dialog : nil
+        if agentDialog?.dialog.kind == .passkey { agentDialog = nil }
+        guard let owner, decision == .allow || Self.asks(decision) else {
+            if isNewRequest { reportDialog(.dialogWaiting(.passkey, message: step.relyingPartyID), to: owner) }
+            return
+        }
+        let movesToChromium = step.kind == .unavailable && webContents === self.webContents && !isPrivate && handPasskeyToChromium != nil
+        let choices = movesToChromium ? ["Continue in Chromium"] : Self.passkeyChoiceNames(step)
+        // A PIN, a security key's touch, a phone's scan, and a wait offer no answer but cancelling: they need the key or the device itself.
+        let dialog = AgentWaitingDialog(kind: .passkey, message: step.relyingPartyID, choices: choices, canAccept: !choices.isEmpty)
+        let requests = requests(of: webContents)
+        agentDialog = (UUID(), owner, dialog, { [weak self, weak webContents] reply in
+            guard let self, let webContents, requests.passkeyStepCount == count else { return false }
+            if reply.accepts, movesToChromium {
+                guard self.handPasskeyToChromium?() == true else { return false }
+                self.reportDialog(.dialogAnswered(dialog, reply, byAgent: true), to: owner)
+                return true
+            }
+            // The step's card ends without answering again.
+            requests.passkeyStepCount += 1
+            self.agentDialog = nil
+            self.endPasskeyPrompts(of: webContents)
+            self.reportDialog(.dialogAnswered(dialog, reply, byAgent: true), to: owner)
+            if reply.accepts, let choice = reply.choice ?? (dialog.choices.count == 1 ? 0 : nil) {
+                answer(.select(choice))
+            } else {
+                if !reply.accepts, webContents === self.webContents { self.passkeyRequestCancelled = true }
+                requests.isPasskeyRequestShown = false
+                answer(.cancel)
+            }
+            return true
+        })
+        if isNewRequest || previous?.choices != choices { reportDialog(.dialogForAgent(dialog), to: owner) }
+    }
+
+    /// The names of a passkey step's choices, as the agent reads them.
+    private static func passkeyChoiceNames(_ step: EnginePasskeyStep) -> [String] {
+        guard step.kind == .selectAccount || step.kind == .selectMechanism else { return [] }
+        return step.choices.map { choice in
+            switch choice.kind {
+            case .passkey: "A passkey for \(choice.name)" + (choice.store == .iCloudKeychain ? " in iCloud Keychain" : choice.store == .device ? " on a phone or tablet" : "")
+            case .password: "The saved password for \(choice.name)"
+            case .securityKey: "A security key"
+            case .device: "A phone or tablet"
+            case .browserProfile: "A passkey in this browser profile"
+            case .iCloudKeychain: "iCloud Keychain"
+            case .cloudService, .other: choice.name
+            }
+        }
+    }
+
     public func webContentsDidEndPasskeyRequest(_ webContents: any EngineWebContents) {
+        if agentDialog?.dialog.kind == .passkey { agentDialog = nil }
         let requests = requests(of: webContents)
         requests.passkeyStepCount += 1
         requests.isPasskeyRequestShown = false
@@ -1056,6 +1175,8 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         let offersChromium = step.kind == .unavailable && webContents === self.webContents && !isPrivate && handPasskeyToChromium != nil
         showPrompt(TabPromptContent.passkey(step, problem: problem, identity: pageIdentity(of: webContents), offersChromium: offersChromium), in: webContents) { [weak self, weak webContents] response in
             guard let self, let webContents, requests.passkeyStepCount == count else { return }
+            // The user's answer is the step's, so the agent's can no longer be.
+            if self.agentDialog?.dialog.kind == .passkey { self.agentDialog = nil }
             // A card that ends without the user cancels the request, so the next request is new to an agent.
             if response == .dismissed { requests.isPasskeyRequestShown = false }
             if let problem = TabPromptContent.passkeyPINProblem(response, step: step) {
@@ -1071,7 +1192,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: Federated sign-in
 
-    /// Shows a step of the page's federated sign-in request (FedCM) on the Chromium engine in a card under the page's identity, in place of the step before. A request that the user's click on the page's button started dims the page as other prompts do; one that the page started by itself, as it loads, shows at the pane's top trailing corner and leaves the page working (`PromptContent.blocksPage`). Signing in to another account of a provider opens the provider's page in a popup and shows the step again, so the user may still choose an account. The card ends with the request. The user closing it ends the request as a close, after which the engine holds back a site that asked by itself for a while, except for the error step, which closes as acknowledged, and the step that signs in by itself, which only hides; one that ends without the user, as when the tab closes or its page is replaced, dismisses the request without holding the site back. Read Only declines every step without showing it, the one that signs in by itself included, which ends the request without holding the site back; in other modes an agent hears that it waits for the user, who alone chooses which of their accounts signs in, as for a passkey (rule P9).
+    /// Shows a step of the page's federated sign-in request (FedCM) on the Chromium engine in a card under the page's identity, in place of the step before. A request that the user's click on the page's button started dims the page as other prompts do; one that the page started by itself, as it loads, shows at the pane's top trailing corner and leaves the page working (`PromptContent.blocksPage`). Signing in to another account of a provider opens the provider's page in a popup and shows the step again, so the user may still choose an account. The card ends with the request. The user closing it ends the request as a close, after which the engine holds back a site that asked by itself for a while, except for the error step, which closes as acknowledged, and the step that signs in by itself, which only hides; one that ends without the user, as when the tab closes or its page is replaced, dismisses the request without holding the site back. Read Only declines every step without showing it, the one that signs in by itself included, which ends the request without holding the site back; in other modes the card shows, and the agent whose mode decides the page's dialogs hears of the request and may answer each step with `answer_dialog` before the user does, in Ask Before Acting once the user allows the answer on a card in the panel (rule P9): it signs in with one of the accounts, signs in to the provider where no account is signed in, or cancels the request.
     public func webContents(_ webContents: any EngineWebContents, showSignInStep step: EngineSignInStep, answer: @escaping (EngineSignInAnswer) -> Void) -> Bool {
         signInStepCount += 1
         endSignInPrompts?()
@@ -1081,15 +1202,56 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             reportDialog(.dialogDismissed(.federatedSignIn, message: step.relyingParty), to: owner)
             return false
         }
-        if !isSignInRequestShown {
-            isSignInRequestShown = true
-            reportDialog(.dialogWaiting(.federatedSignIn, message: step.relyingParty), to: owner)
-        }
+        let isNewRequest = !isSignInRequestShown
+        isSignInRequestShown = true
+        offerSignInStep(step, isNewRequest: isNewRequest, owner: owner, count: signInStepCount, answer: answer)
         showSignInStep(step, count: signInStepCount, answer: answer)
         return true
     }
 
+    /// Lets the agent answer the federated sign-in step where its mode lets it answer dialogs, and tells it of a new request, or of a step whose accounts differ from the one before.
+    private func offerSignInStep(_ step: EngineSignInStep, isNewRequest: Bool, owner: UUID?, count: Int, answer: @escaping (EngineSignInAnswer) -> Void) {
+        let decision = dialogDecision(of: owner)
+        let previous = agentDialog?.dialog.kind == .federatedSignIn ? agentDialog?.dialog : nil
+        if agentDialog?.dialog.kind == .federatedSignIn { agentDialog = nil }
+        guard let owner, decision == .allow || Self.asks(decision) else {
+            if isNewRequest { reportDialog(.dialogWaiting(.federatedSignIn, message: step.relyingParty), to: owner) }
+            return
+        }
+        let accounts: [String] = step.kind == .accounts ? step.accounts.map { account in
+            let provider = step.providers.indices.contains(account.provider) ? " with \(step.providers[account.provider].name)" : ""
+            return "\(account.name) (\(account.identifier))\(provider)"
+        } : []
+        // An account to choose, or a provider to sign in to where none is signed in; the other steps can only be cancelled.
+        let canAccept = !accounts.isEmpty || (step.kind == .signedOut && step.providers.first?.canSignIn == true)
+        let dialog = AgentWaitingDialog(kind: .federatedSignIn, message: step.relyingParty, choices: accounts, canAccept: canAccept)
+        agentDialog = (UUID(), owner, dialog, { [weak self] reply in
+            guard let self, self.signInStepCount == count else { return false }
+            let engineAnswer: EngineSignInAnswer
+            if !reply.accepts {
+                engineAnswer = .cancel
+            } else if step.kind == .signedOut {
+                engineAnswer = .signIn(provider: 0)
+            } else if let choice = reply.choice ?? (accounts.count == 1 ? 0 : nil) {
+                engineAnswer = .selectAccount(choice)
+            } else {
+                return false
+            }
+            // The step's card ends without answering again; signing in to the provider shows the step again, as the card does.
+            self.signInStepCount += 1
+            self.agentDialog = nil
+            self.endSignInPrompts?()
+            if !reply.accepts { self.isSignInRequestShown = false }
+            self.reportDialog(.dialogAnswered(dialog, reply, byAgent: true), to: owner)
+            answer(engineAnswer)
+            return true
+        })
+        // The same accounts again, as after the user signed in to a provider on the card, are nothing new to the agent.
+        if isNewRequest || (previous.map { $0.choices != accounts } ?? false) { reportDialog(.dialogForAgent(dialog), to: owner) }
+    }
+
     public func webContentsDidEndSignInRequest(_ webContents: any EngineWebContents) {
+        if agentDialog?.dialog.kind == .federatedSignIn { agentDialog = nil }
         signInStepCount += 1
         isSignInRequestShown = false
         endSignInPrompts?()
@@ -1098,12 +1260,15 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     private func showSignInStep(_ step: EngineSignInStep, count: Int, answer: @escaping (EngineSignInAnswer) -> Void) {
         showPrompt(TabPromptContent.signIn(step, identity: pageIdentity), in: self.webContents) { [weak self] response in
             guard let self, self.signInStepCount == count else { return }
+            // The user's answer is the step's, so the agent's can no longer be, until the step shows again.
+            if self.agentDialog?.dialog.kind == .federatedSignIn { self.agentDialog = nil }
             // A card that ends without the user dismisses the request, so the next request is new to an agent.
             if response == .dismissed { self.isSignInRequestShown = false }
             let reply = TabPromptContent.signInAnswer(response)
             answer(reply)
             // The accounts stay on offer while the provider's page signs in to another account.
             if case .signIn = reply, step.kind == .accounts {
+                self.offerSignInStep(step, isNewRequest: false, owner: self.dialogOwnerID, count: count, answer: answer)
                 self.showSignInStep(step, count: count, answer: answer)
             }
         }
@@ -1142,6 +1307,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             guard !isAnswered else { return }
             isAnswered = true
             self?.modeQuestions[token] = nil
+            if self?.agentDialog?.token == token { self?.agentDialog = nil }
             completion(value)
         })
     }
@@ -1154,6 +1320,23 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             if let page { return page.dismissPrompts?({ $0 == kind }) ?? () }
             self?.dismissPromptKinds?({ $0 == kind })
         }
+    }
+
+    /// The page question that waits for the agent's answer, if any (rule P9).
+    var waitingAgentDialog: AgentWaitingDialog? { agentDialog?.dialog }
+
+    /// Gives the agent's answer to the page question that waits for it; false when none waits or the answer does not fit it, as accepting a step that offers nothing to accept.
+    func answerAgentDialog(_ answer: AgentDialogAnswer) -> Bool {
+        guard let agentDialog else { return false }
+        if answer.accepts, !agentDialog.dialog.canAccept { return false }
+        if let choice = answer.choice, !agentDialog.dialog.choices.indices.contains(choice) { return false }
+        return agentDialog.answer(answer)
+    }
+
+    /// Ends the tab's own cards of `kind`, or a popup's when `webContents` is its page.
+    private func dismissCards(_ kind: PromptKind, of webContents: any EngineWebContents) {
+        if let page = popup(of: webContents) { return page.dismissPrompts?({ $0 == kind }) ?? () }
+        dismissPromptKinds?({ $0 == kind })
     }
 
     /// Answers the waiting HTTP sign-in with the agent's user name and password, for the agent's session at most (`AgentSignIns`); false when none waits for the agent.
@@ -1257,6 +1440,8 @@ extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
         guard webContents === self.webContents else { return .cancel }
         let kind: AgentLoadKind = action.disposition != .currentTab ? .popup : action.isRedirect ? .redirect : .navigation
         if let owner = agentOwnerID, agentMonitor?.agentTab(self, owner: owner, mayLoad: action.url, kind: kind) == false { return .cancel }
+        // A site that blocks pop-ups opens no window but a link the user opens, before the engine makes it; WebKit makes a page's window without asking, which the tab then refuses (`keepPopup`).
+        if PopupPolicy.refuses(action, choice: popupChoice?() ?? .ask, isAgentTab: agentOwnerID != nil) { return .cancel }
         if agentOwnerID == nil, action.disposition == .currentTab, !action.isRedirect,
            shouldPreviewNavigation?(action) == true { return .openLinkInNewTab }
         // A Google service address that would lose the Persona's account loads again under it, as the app's own load, which then goes ahead. A link that opens in Peek is the preview's to keep (`PagePreview`).

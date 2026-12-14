@@ -22,4 +22,13 @@ public enum SoundEffects {
         sound.volume = volume
         sound.play()
     }
+
+    /// Plays a sound file at `volume` when sound effects are on, as `play(_:volume:)` plays a named one. False when the file does not open as a sound, so the caller can play another.
+    @MainActor @discardableResult
+    public static func play(contentsOf url: URL, volume: Float) -> Bool {
+        guard areEnabled() else { return true }
+        guard let sound = NSSound(contentsOf: url, byReference: true) else { return false }
+        sound.volume = volume
+        return sound.play()
+    }
 }

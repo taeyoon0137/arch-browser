@@ -2,7 +2,7 @@
 import AgentControl
 import Foundation
 
-/// The choices the user makes in Settings ▸ Plugins, or that install_plugin makes from the installing session's mode. Broad access is never a default, and no choice waits for Touch ID: the grant alone decides what the plugin's agent work may do.
+/// The choices the user makes in Settings ▸ Extensions, or that install_plugin makes from the installing session's mode. Broad access is never a default, and no choice waits for Touch ID: the grant alone decides what the plugin's agent work may do.
 public struct AgentPluginGrantChoice: Codable, Equatable, Sendable {
     public enum PersonaScope: Codable, Hashable, Sendable {
         case own

@@ -6,7 +6,7 @@ import Combine
 import Controls
 import SwiftUI
 
-/// The favorites grid's saved tile counts and metrics. Each row shares its width among its favorites; automatic additions use the column count from Settings ▸ Sidebar.
+/// The favorites grid's saved tile counts and metrics. Each row shares its width among its favorites; automatic additions use the column count from Settings ▸ Tabs & Appearance.
 public enum FavoriteTileLayout {
     public static let columnsKey = "ARCHFavoriteColumns"
     /// Read only when migrating snapshots that predate per-Persona layouts.

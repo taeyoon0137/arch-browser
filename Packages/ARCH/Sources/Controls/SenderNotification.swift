@@ -69,6 +69,26 @@ public enum SenderNotification {
         }
     }
 
+    /// An app's icon, which macOS draws in its own shape, as the picture at the size the other pictures use.
+    @MainActor public static func picture(ofAppIcon icon: NSImage) -> NSImage {
+        let side: CGFloat = 128
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            icon.draw(in: rect)
+            return true
+        }
+    }
+
+    /// Artwork in its own colors on a white circle, as `picture(ofMark:)` draws a template mark in black.
+    @MainActor public static func picture(ofArtwork artwork: NSImage) -> NSImage {
+        let side: CGFloat = 128
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            artwork.draw(in: rect.insetBy(dx: side * 0.12, dy: side * 0.12))
+            return true
+        }
+    }
+
     private static func pngData(of image: NSImage) -> Data? {
         guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
         return bitmap.representation(using: .png, properties: [:])

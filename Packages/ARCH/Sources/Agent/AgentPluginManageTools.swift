@@ -1,4 +1,4 @@
-// Plugin and web extension management (docs/agents.md, Tools ▸ Plugins from agents): an agent lists, switches on and off, removes, and changes the access and settings of the plugins and web extensions of the Personas its tab range reaches, and installs extensions from the Web Store, through the code paths Settings ▸ Plugins and the site settings popover use.
+// Plugin and web extension management (docs/agents.md, Tools ▸ Plugins from agents): an agent lists, switches on and off, removes, and changes the access and settings of the plugins and web extensions of the Personas its tab range reaches, and installs extensions from the Web Store, through the code paths Settings ▸ Extensions and the site settings popover use.
 // The mode alone decides each change: Read Only lists only, Ask Before Acting asks once on the change's card, and Act in Agent Tabs and Always Allow change at once. The removal and the switch revoke the plugin's agent grant as the manager does for the user.
 import AgentControl
 import Foundation
@@ -66,17 +66,17 @@ public struct AgentPluginSettingInfo: Equatable, Sendable {
     }
 }
 
-/// The browser's side of the plugin tools, which runs the same manager calls as Settings ▸ Plugins and the site settings popover.
+/// The browser's side of the plugin tools, which runs the same manager calls as Settings ▸ Extensions and the site settings popover.
 @MainActor public protocol AgentPluginHost: AnyObject {
-    /// The Persona's installed plugins and web extensions in Settings ▸ Plugins order.
+    /// The Persona's installed plugins and web extensions in Settings ▸ Extensions order.
     func installedPlugins(inPersona personaID: UUID) -> [AgentPluginInfo]
-    /// Switches the plugin, and the other version of a pair, on or off, as the switch in Settings ▸ Plugins does.
+    /// Switches the plugin, and the other version of a pair, on or off, as the switch in Settings ▸ Extensions does.
     func setPluginEnabled(_ id: String, _ isEnabled: Bool, inPersona personaID: UUID) -> Result<Void, AgentPluginRefusal>
-    /// Removes the plugin and every version of it from the Persona, as Remove in Settings ▸ Plugins does.
+    /// Removes the plugin and every version of it from the Persona, as Remove in Settings ▸ Extensions does.
     func removePlugin(_ id: String, inPersona personaID: UUID) -> Result<Void, AgentPluginRefusal>
     /// Allow in Private Windows.
     func setPluginAllowsPrivateWindows(_ id: String, _ isAllowed: Bool, inPersona personaID: UUID) -> Result<Void, AgentPluginRefusal>
-    /// Takes a granted site pattern or permission from the plugin, as Settings ▸ Plugins does.
+    /// Takes a granted site pattern or permission from the plugin, as Settings ▸ Extensions does.
     func revokePluginAccess(_ id: String, site: String?, permission: String?, inPersona personaID: UUID) -> Result<Void, AgentPluginRefusal>
     /// Allow on This Site: lets the extension run on the tab's site where the engine kept it from running.
     func allowExtensionOnSite(_ id: String, tab tabID: UUID) -> Result<Void, AgentPluginRefusal>
@@ -88,6 +88,24 @@ public struct AgentPluginSettingInfo: Equatable, Sendable {
     func pluginOwnerID(ofTab tabID: UUID) -> UUID?
     /// Downloads and installs the extension from the Web Store, enabled, granted what it asks for, as Install with Arch's review would.
     func installFromWebStore(_ extensionID: String, inPersona personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>
+    /// Runs the extension's action on the tab for an agent, and gives the popup it opened, when the engine gives access to the popup's page, as one of the owner's tabs that Arch hosts out of sight.
+    func runExtensionAction(_ id: String, tab tabID: UUID, for ownerID: UUID) async -> Result<AgentExtensionActionPopup, AgentPluginRefusal>
+}
+
+/// What became of the popup of an action an agent ran.
+public enum AgentExtensionActionPopup {
+    /// The popup opened while the call waited, as one of the owner's tabs.
+    case opened(AgentTabInfo)
+    /// None opened yet; one that opens within `seconds` still goes to the owner, which hears of it as an event of the tab (`AgentTabReport.extensionPopupOpened`).
+    case mayFollow(seconds: Int)
+    /// The engine gives agents no access to a popup's page, so a popup shows for the user.
+    case forTheUser
+}
+
+public extension AgentPluginHost {
+    func runExtensionAction(_ id: String, tab tabID: UUID, for ownerID: UUID) async -> Result<AgentExtensionActionPopup, AgentPluginRefusal> {
+        runExtensionAction(id, tab: tabID).map { .forTheUser }
+    }
 }
 
 extension AgentToolHost {
@@ -197,8 +215,24 @@ extension AgentToolHost {
             text = "\u{201C}\(title)\u{201D} may now run on the tab's site."
         case "run_extension_action":
             guard let tabID else { return Self.error("invalidArguments", "run_extension_action needs tab.") }
-            result = plugins.runExtensionAction(id, tab: tabID)
             text = "Ran the action of \u{201C}\(title)\u{201D} on the tab."
+            switch await plugins.runExtensionAction(id, tab: tabID, for: client.id) {
+            case .success(let popup):
+                result = .success(())
+                switch popup {
+                case .opened(let popup):
+                    client.runScope?.opened(popup)
+                    let handle = state.handles.tabs.handle(for: popup.id)
+                    structured["popup"] = .string(handle)
+                    text += " Its popup is open as \(handle), out of the user's sight: read and act in it with snapshot, read_text, screenshot, click, type, press, and select_option, and close it with close_tab when done."
+                case .mayFollow(let seconds):
+                    text += " No popup opened yet. One that opens within \(seconds) seconds is yours, out of the user's sight, and a later result names its tab handle among its events."
+                case .forTheUser:
+                    text += " An action with a popup shows it for the user; this engine gives agents no access to a popup's page."
+                }
+            case .failure(let refusal):
+                result = .failure(refusal)
+            }
         case "set_plugin_setting":
             let key = arguments["setting"]?.stringValue ?? ""
             result = await plugins.setPluginSetting(id, key: key, value: arguments["value"]?.stringValue, inPersona: personaID)

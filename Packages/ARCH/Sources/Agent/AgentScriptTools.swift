@@ -64,7 +64,10 @@ extension AgentToolHost {
           return "started";
         }
         """
-        guard case .success("started")? = await evaluate(start, in: tab) else {
+        // With user_gesture, the script starts with the user's gesture, so that its click() on an upload button or a file input opens the page's chooser (P7).
+        let userGesture = arguments["user_gesture"] == .bool(true)
+        if userGesture { expectFileChooser(after: tab) }
+        guard case .success("started")? = await evaluate(start, in: tab, userGesture: userGesture) else {
             return Outcome(result: AgentToolResult(status: .error, code: "scriptFailed", text: "The script did not start in \(handle): it has a syntax error, or the tab has no document a script can run in.",
                                                    structured: ["tab": .string(handle)]), site: site, decision: decision)
         }
@@ -185,8 +188,8 @@ extension AgentToolHost {
         await withCheckedContinuation { continuation in host.cookies(of: tab.id) { continuation.resume(returning: $0) } }
     }
 
-    /// Runs a function expression in the script world, nil when the page does not answer within `scriptWait`.
-    private func evaluate(_ source: String, in tab: AgentTabInfo) async -> Result<String?, any Error>? {
+    /// Runs a function expression in the script world, with the user's gesture when asked, nil when the page does not answer within `scriptWait`.
+    private func evaluate(_ source: String, in tab: AgentTabInfo, userGesture: Bool = false) async -> Result<String?, any Error>? {
         let host = host
         let pending = AgentOnce<Result<String?, any Error>>()
         let timeout = Task {
@@ -196,7 +199,11 @@ extension AgentToolHost {
         defer { timeout.cancel() }
         return await withCheckedContinuation { continuation in
             guard pending.begin(continuation) else { return }
-            host.runPageScript(source, world: Self.scriptWorld, in: tab.id) { pending.resume(with: $0) }
+            if userGesture {
+                host.runPageScriptWithUserGesture(source, world: Self.scriptWorld, in: tab.id) { pending.resume(with: $0) }
+            } else {
+                host.runPageScript(source, world: Self.scriptWorld, in: tab.id) { pending.resume(with: $0) }
+            }
         }
     }
 }

@@ -12,9 +12,9 @@ extension AIFeature {
 }
 
 /// Makes the hook registrations of the built-in Tab Names and Download Names features.
-enum BuiltInHooks {
+public enum BuiltInHooks {
     /// The characters of page text the tab name hook reads and sends.
-    static let tabNamePageText = 2_000
+    public static let tabNamePageText = 2_000
     /// Room for a short name, and for models that think before they reply.
     private static let replyTokens = 256
 

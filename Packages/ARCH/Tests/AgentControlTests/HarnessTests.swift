@@ -109,6 +109,7 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
             ("request_approval", "kind", ["purchase", "send", "delete", "download", "other"]),
             ("hand_to_user", nil, []),
             ("answer_sign_in", nil, []),
+            ("answer_dialog", "choice", []),
             ("run_script", nil, []),
             ("read_cookies", nil, []),
             ("set_cookie", nil, []),
@@ -159,7 +160,7 @@ private func checkSkill(_ skill: AgentSkill) throws -> String {
         #expect(skill.name == AgentHarness.entrySkillName)
         _ = try checkSkill(skill)
         #expect(skill.body.contains("/Applications/Arch.app/Contents/Helpers/arch-cli guide"))
-        #expect(skill.body.contains("Allow Outside Clients"))
+        #expect(skill.body.contains("Allow Other Programs to Use Arch"))
         #expect(skill.body.contains("<untrusted source=\"page\""))
         for topic in AgentGuideTopic.allCases { #expect(skill.body.contains(topic.rawValue), "\(topic)") }
         // Write a path with spaces and quotes as the shell reads it.

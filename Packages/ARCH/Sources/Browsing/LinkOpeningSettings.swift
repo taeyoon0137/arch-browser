@@ -1,19 +1,38 @@
 import Controls
 import SwiftUI
 
-/// Link-opening rows shared with Settings ▸ General's Links group, using Browsing's string catalog: Peek for links from pinned tabs, and the sites whose links from other apps always open in a regular window, folded under Exceptions.
-public struct LinkOpeningSettings: View {
+/// Settings ▸ Tabs & Appearance ▸ Opening Links' Peek switch, using Browsing's string catalog: links from pinned and favorite tabs to another site open in Peek.
+public struct AutomaticPeekToggle: View {
     @AppStorage(PeekPolicy.automaticPeekKey) private var automaticPeek = PeekPolicy.automaticPeekByDefault
-    @State private var sites = RegularWindowSites()
-    @State private var site = ""
 
     public init() {}
 
     public var body: some View {
-        Toggle(localized("Open links from pinned and favorite tabs in Peek"), isOn: $automaticPeek)
-        DisclosureGroup {
+        Toggle(isOn: $automaticPeek) {
+            Text(localized("Preview Links from Pinned and Favorite Tabs"))
+            Text(localized("Links to another site open in Peek, a temporary page preview."))
+        }
+    }
+}
+
+/// The rows inside Settings ▸ Tabs & Appearance ▸ Sites That Open in a Regular Window, using Browsing's string catalog: each site whose links from other apps always open in a regular window, with Remove, then a field and Add. The list stays editable while the small-window switch is off.
+public struct RegularWindowSitesEditor: View {
+    @State private var sites = RegularWindowSites()
+    @State private var site = ""
+    /// Wraps each site's row, as Settings marks it for its search.
+    private let decorate: (String, AnyView) -> AnyView
+
+    public init(row decorate: @escaping (String, AnyView) -> AnyView = { $1 }) {
+        self.decorate = decorate
+    }
+
+    /// The number of saved sites, which the disclosure's label shows.
+    public static var count: Int { RegularWindowSites().hosts.count }
+
+    public var body: some View {
+        Group {
             ForEach(sites.hosts, id: \.self) { host in
-                HStack {
+                decorate(host, AnyView(HStack {
                     Text(verbatim: host)
                     Spacer()
                     Button {
@@ -23,9 +42,9 @@ public struct LinkOpeningSettings: View {
                         Image(systemName: "minus.circle")
                     }
                     .buttonStyle(.arch(.icon(), size: .small))
-                    .help(localized("Remove"))
+                    .help(String(format: localized("Remove %@"), host))
                     .accessibilityLabel(String(format: localized("Remove %@"), host))
-                }
+                }))
             }
             HStack {
                 TextField(localized("Site or URL"), text: $site)
@@ -33,13 +52,11 @@ public struct LinkOpeningSettings: View {
                 Button(localized("Add"), action: addSite)
                     .disabled(!canAdd)
             }
-            Text(localized("Links from other apps to these sites open in a regular window. Add *. to include subdomains."))
+            Text(localized("Links from other apps to these sites open in a regular window. A site matches itself with or without www.; add *. to include subdomains."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Text(localized("Sites That Open in a Regular Window"))
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             sites = RegularWindowSites()

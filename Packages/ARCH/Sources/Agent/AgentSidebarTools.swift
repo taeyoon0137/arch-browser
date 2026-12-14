@@ -350,9 +350,12 @@ extension AgentToolHost {
             guard sidebar.switchUserTab(tab.info.id, to: engine) else { return Self.error("notChanged", "Arch could not switch the tab's engine.") }
             return Self.changed("The tab loads its page in \(engine == .webKit ? "WebKit" : "Chromium").")
         case "control_media":
-            guard let tab = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state) else { return Self.sidebarTabNotFound(arguments["tab"]) }
+            // The user's tab, or one of the client's own agent tabs, whose media may wait for a gesture the agent gives this way.
+            let ownTab = arguments["tab"]?.stringValue.flatMap { state.handles.tabs.id(for: $0) }.flatMap { host.tabs(withIDs: [$0]).first }
+                .flatMap { $0.agentOwnerID == client.id && isInScope($0, client) ? $0 : nil }
+            guard let tabID = userTab(arguments["tab"], spaces: spaces, sidebar: sidebar, state: state)?.info.id ?? ownTab?.id else { return Self.sidebarTabNotFound(arguments["tab"]) }
             let action = arguments["action"]?.stringValue ?? ""
-            guard sidebar.controlUserMedia(tab.info.id, action) else { return Self.error("notChanged", "The tab's media did not take \(action).") }
+            guard sidebar.controlUserMedia(tabID, action) else { return Self.error("notChanged", "The tab's media did not take \(action).") }
             return Self.changed("The tab's media took \(action).")
         case "set_appearance":
             let value = arguments["appearance"]?.stringValue ?? ""

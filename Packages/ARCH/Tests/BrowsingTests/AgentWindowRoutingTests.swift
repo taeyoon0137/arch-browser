@@ -237,7 +237,7 @@ import Testing
         // A popup renders in the engine that created it and saves its opener's engine choice.
         main.selectTab(pin.id)
         let popupContents = browser.makeWebContents(url: address, engine: .webKit, state: nil, in: persona.id)
-        pin.openNewTab?(popupContents, address, .newForegroundTab, false)
+        pin.openNewTab?(popupContents, address, .newForegroundTab, false, true)
         let popup = try #require(main.selectedTab)
         let requested = [pin, externalTab, agentLink, readerLink, research, backgroundLink, search, backgroundSearch, promotedPreview]
         #expect(Set(requested.map(\.id)).count == requested.count)

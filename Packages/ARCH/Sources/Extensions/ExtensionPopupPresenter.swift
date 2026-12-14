@@ -17,7 +17,7 @@ public enum ExtensionPopupPresenter {
     /// Shows the popup from `rect` in `view`. A page's popover closes on a click outside it, and Escape reaches the page, which closes itself.
     public static func present(_ popup: EngineExtensionPopup, relativeTo rect: NSRect, of view: NSView, preferredEdge edge: NSRectEdge) {
         switch popup {
-        case let .popover(popover):
+        case let .popover(popover, _):
             popover.show(relativeTo: rect, of: view, preferredEdge: edge)
         case let .view(page):
             let controller = PopupPageController(page: page)

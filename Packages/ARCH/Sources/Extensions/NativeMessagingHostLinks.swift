@@ -59,7 +59,7 @@ struct NativeMessagingCaller {
     }
 }
 
-/// Arch's links to the host manifests that vendors install for other browsers, one for the app, which the session makes with Arch's folder and the folders the app shell lists (`BrowserSource.nativeMessagingHostFolders`). A pass reads the folders off the main thread. The runtimes ask for a pass before their first load of an extension whose grant has `nativeMessaging` in a run and after installing or updating one, staging before reviewing a package that asks for it, and Settings ▸ Plugins as it first shows such an extension's section in a run, on or off (`NativeAppGuide`), so a Mac without such an extension never reads the folders.
+/// Arch's links to the host manifests that vendors install for other browsers, one for the app, which the session makes with Arch's folder and the folders the app shell lists (`BrowserSource.nativeMessagingHostFolders`). A pass reads the folders off the main thread. The runtimes ask for a pass before their first load of an extension whose grant has `nativeMessaging` in a run and after installing or updating one, staging before reviewing a package that asks for it, and Settings ▸ Extensions as it first shows such an extension's section in a run, on or off (`NativeAppGuide`), so a Mac without such an extension never reads the folders.
 @MainActor
 public final class NativeMessagingHostLinks: ObservableObject {
     /// The longest host manifest a pass reads.

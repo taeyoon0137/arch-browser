@@ -79,6 +79,8 @@ import Testing
     var beforeReturningContent: (() -> Void)?
     var onPageScript: (() -> Void)?
     var pageScriptReplies: [String] = []
+    /// How many page scripts ran with the user's gesture.
+    var gestureScripts = 0
     var history: [AgentHistoryPage] = []
     private(set) var openedOwners: [AgentTabOwner] = []
     private(set) var closedTabIDs: [UUID] = []
@@ -193,6 +195,28 @@ import Testing
         }
         guard let contents = webContents[tabID] else { return completion(.failure(EngineReadableContentError.unreadable)) }
         contents.executeJavaScript(source, inWorld: world, completion: completion)
+    }
+
+    /// The frames of a tab's real web contents, which its page script reaches as the browser's do.
+    func pageFrames(of tabID: UUID, completion: @escaping ([EngineFrame]) -> Void) {
+        guard let contents = webContents[tabID], !silentTabIDs.contains(tabID) else { return completion([]) }
+        contents.subframes(completion: completion)
+    }
+
+    func runPageScript(_ source: String, world: String, in tabID: UUID, frame: String, userGesture: Bool, completion: @escaping (Result<String?, any Error>) -> Void) {
+        onPageScript?()
+        guard !silentTabIDs.contains(tabID) else { return }
+        guard let contents = webContents[tabID] else { return completion(.failure(EngineFrameError())) }
+        if userGesture { gestureScripts += 1 }
+        contents.executeJavaScript(source, inWorld: world, inFrame: frame, withUserGesture: userGesture, completion: completion)
+    }
+
+    /// Runs as `runPageScript` does, through the web view's evaluation with the user's gesture where the tab has one.
+    func runPageScriptWithUserGesture(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void) {
+        guard let contents = webContents[tabID], pageScriptReplies.isEmpty, !silentTabIDs.contains(tabID) else { return runPageScript(source, world: world, in: tabID, completion: completion) }
+        onPageScript?()
+        gestureScripts += 1
+        contents.executeJavaScriptWithUserGesture(source, inWorld: world, completion: completion)
     }
 
     func capture(_ tabID: UUID, fullPage: Bool, completion: @escaping (NSImage?) -> Void) {
@@ -329,7 +353,7 @@ import Testing
     @discardableResult
     func chooseFiles(_ request: EngineFileChooserRequest, asker: String, in tabID: UUID, panel: FakeChooserPanel) -> AgentFileChooser? {
         guard let owner = tabs.first(where: { $0.id == tabID })?.agentOwnerID else { return nil }
-        let chooser = AgentFileChooser(request: request, asker: asker, present: panel.present, answer: { panel.received.append($0) })
+        let chooser = AgentFileChooser(request: request, asker: asker, answer: { panel.received.append($0) })
         agentTabChoosesFiles?(owner, tabID, chooser)
         return chooser
     }
@@ -369,25 +393,13 @@ import Testing
     }
 }
 
-/// Arch's panel for a file chooser as the tests see it: the windows it showed on, the answer the test gives in it, and what the page received.
+/// What a file chooser's page received in the tests, with the windows and closes a panel would have had, which no chooser shows now.
 @MainActor final class FakeChooserPanel {
     private(set) var windows: [NSWindow] = []
     private(set) var closed = 0
     /// What the page received from each chooser: file addresses, or nil for no file.
     var received: [[URL]?] = []
     private var answer: (([URL]?) -> Void)?
-
-    var present: (NSWindow, @escaping ([URL]?) -> Void) -> () -> Void {
-        { [self] window, answer in
-            windows.append(window)
-            self.answer = answer
-            return { [self] in
-                closed += 1
-                self.answer?(nil)
-                self.answer = nil
-            }
-        }
-    }
 
     /// The user's pick in the panel, or Cancel for nil.
     func pick(_ urls: [URL]?) {

@@ -65,9 +65,9 @@ public enum AgentPolicyStep: Equatable, Sendable {
     case download
     /// A file input or a file chooser in an agent tab (P7).
     case fileChooser
-    /// A permission request from an agent tab (P8).
+    /// A permission request from an agent tab, or from a user's tab while an in-app session that may act there acts in it (P8).
     case permissionRequest
-    /// A `confirm`, `prompt`, or leave-page dialog, or HTTP authentication, in an agent tab (P9).
+    /// A `confirm`, `prompt`, or leave-page dialog, HTTP authentication, a passkey request, or a federated sign-in, in an agent tab or a user's tab a session acts in, or the agent's answer to one (P9).
     case dialog
     /// An `alert` in an agent tab (P10).
     case alert
@@ -200,12 +200,12 @@ public enum AgentPolicy {
                        sentence: "In Ask Before Acting, submitting what the agent typed to another site asks the user."),
         AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false),
                        sentence: "A download from an agent tab follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes allow it."),
-        AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, whatever started it", effect: .asks(sensitive: false),
-                       sentence: "A page's file chooser follows the session's mode: Read Only refuses it, in Ask Before Acting the user picks in Arch's panel, and in Act in Agent Tabs and Always Allow the agent answers it with choose_files."),
-        AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab", effect: .followsMode,
-                       sentence: "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
-        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, or HTTP authentication, in an agent tab", effect: .followsMode,
-                       sentence: "Read Only refuses the dialog; in Ask Before Acting it waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first."),
+        AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, or in a user's tab the agent may act in, whatever started it", effect: .asks(sensitive: false),
+                       sentence: "A page's file chooser follows the session's mode: Read Only refuses it, in Ask Before Acting the agent's choose_files asks the user once about the files, and in Act in Agent Tabs and Always Allow the agent answers it with choose_files."),
+        AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab, or from a user's tab while an in-app session that may act there acts in it", effect: .followsMode,
+                       sentence: "A permission request in an agent tab, or in a user's tab while a session acts there, follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
+        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, HTTP authentication, a passkey request, or a federated sign-in, in an agent tab, or in a user's tab while an in-app session that may act there acts in it", effect: .followsMode,
+                       sentence: "Read Only refuses the dialog; the agent answers it with answer_dialog, or a sign-in with answer_sign_in: in Ask Before Acting after the user allows the answer once on a card, and in the other modes without asking."),
         AgentRuleEntry(rule: .p10, trigger: "An alert in an agent tab", effect: .dismisses, sentence: "Arch dismissed the alert."),
         AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true),
                        sentence: "Opening another app follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes open it."),
@@ -266,8 +266,9 @@ public enum AgentPolicy {
             case .actInAgentTabs, .alwaysAllow: return .allow
             }
         case .dialog:
+            // Ask Before Acting asks once about the agent's answer, which Arch then gives; the page's own card shows the question to the user meanwhile.
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
-            return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .leaveToUser(.p9)
+            return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p9], isSensitive: false))
         case .alert: return .dismiss(.p10)
         case .externalApp:
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
@@ -458,5 +459,5 @@ public enum AgentPolicy {
     static let permissionSentence = entry(.p8).sentence
 
     /// P7's refusal of `type` into a file input, whose value would name a file.
-    static let fileInputSentence = "type does not fill a file input. Click it to open the page's file chooser; in Act in Agent Tabs and Always Allow answer the chooser with choose_files, and in Ask Before Acting the user picks in Arch's panel."
+    static let fileInputSentence = "type does not fill a file input. Click it, or the page's upload button, to open the page's file chooser, then answer the chooser with choose_files and the files' paths; in Ask Before Acting choose_files asks the user once."
 }

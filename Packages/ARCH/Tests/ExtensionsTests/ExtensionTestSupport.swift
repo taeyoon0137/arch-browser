@@ -95,9 +95,11 @@ final class RecordingHost: WebExtensionHost {
     func activate(_ tab: any EngineWebContents) {}
     func close(_ tab: any EngineWebContents) {}
 
-    func present(_ popup: EngineExtensionPopup, for tab: (any EngineWebContents)?) -> Bool {
+    func userWillRunAction(of plugins: Set<PluginID>, for tab: any EngineWebContents) {}
+
+    func present(_ popup: EngineExtensionPopup, of plugin: PluginID?, for tab: (any EngineWebContents)?) -> Bool {
         switch popup {
-        case let .popover(popover): popups.append(popover)
+        case let .popover(popover, _): popups.append(popover)
         case let .view(page): popupPages.append(page)
         }
         return true

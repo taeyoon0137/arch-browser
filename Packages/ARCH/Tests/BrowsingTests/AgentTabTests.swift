@@ -457,8 +457,8 @@ import Testing
         #expect(monitor.reports.count == 6)
     }
 
-    /// Where the session's mode acts, an agent tab grants permission requests, accepts its page's dialogs, and lets the agent answer an HTTP sign-in before the user does; the first answer counts and the card goes.
-    @Test func anAgentTabFollowsAModeThatActs() {
+    /// Where the session's mode acts, an agent tab grants permission requests, hands its page's dialogs to the agent without a card, and lets the agent answer an HTTP sign-in before the user does; the first answer counts and the card goes. A dialog the agent leaves unanswered gets the default answer once its wait ends.
+    @Test func anAgentTabFollowsAModeThatActs() async throws {
         let folders = Folders()
         let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
         folders.folders = [agentFolder]
@@ -476,27 +476,47 @@ import Testing
         var granted: Bool?
         agentTab.webContents(page, requestPermission: EnginePermissionRequest(origin: URL(string: "https://example.org")!, types: [.camera]), completion: { granted = $0 })
         #expect(granted == true)
+        // The agent decides the confirm: Cancel here.
         var confirmed: Bool?
         agentTab.webContents(page, runJavaScriptConfirm: "Sure?", frameOrigin: nil, completion: { confirmed = $0 })
+        let confirm = AgentWaitingDialog(kind: .confirm, message: "Sure?", defaultAfter: agentTab.agentDialogWait)
+        #expect(confirmed == nil && cards == 0 && agentTab.waitingAgentDialog == confirm)
+        #expect(agentTab.answerAgentDialog(.cancel))
+        #expect(confirmed == false && agentTab.waitingAgentDialog == nil && !agentTab.answerAgentDialog(.cancel))
+        // The agent's text answers the prompt; a choice does not fit it.
         var typed: String??
         agentTab.webContents(page, runJavaScriptPrompt: "Name?", defaultText: "Ada", frameOrigin: nil, completion: { typed = .some($0) })
-        #expect(confirmed == true && typed == .some("Ada") && cards == 0)
+        let prompt = AgentWaitingDialog(kind: .prompt, message: "Name?", defaultText: "Ada", defaultAfter: agentTab.agentDialogWait)
+        #expect(!agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true, choice: 0)))
+        #expect(agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true, text: "Grace")))
+        #expect(typed == .some("Grace") && cards == 0)
 
         let space = URLProtectionSpace(host: "intranet.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
         let challenge = URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil, error: nil, sender: AgentChallengeSender())
         var credentials: [URLCredential?] = []
         agentTab.webContents(page, didReceiveAuthenticationChallenge: challenge) { credentials.append($0) }
-        #expect(cards == 1)
+        #expect(cards == 1 && agentTab.waitingAgentDialog?.kind == .signInForAgent)
         #expect(agentTab.answerAgentSignIn(user: "ada", password: "secret"))
         // The card's later answer, as its dismissal, changes nothing.
         cardAnswer?(.dismissed)
         #expect(credentials.count == 1 && credentials.first??.user == "ada" && credentials.first??.password == "secret")
-        #expect(!agentTab.answerAgentSignIn(user: "ada", password: "again"))
-        #expect(monitor.reports == [.permissionGranted([.camera]), .dialogAccepted(.confirm, message: "Sure?"), .dialogAccepted(.prompt, message: "Name?"),
+        #expect(!agentTab.answerAgentSignIn(user: "ada", password: "again") && agentTab.waitingAgentDialog == nil)
+        #expect(monitor.reports == [.permissionGranted([.camera]), .dialogForAgent(confirm), .dialogAnswered(confirm, .cancel, byAgent: true),
+                                    .dialogForAgent(prompt), .dialogAnswered(prompt, AgentDialogAnswer(accepts: true, text: "Grace"), byAgent: true),
                                     .dialogWaiting(.signInForAgent, message: "intranet.example")])
+
+        // A leave-page question the agent does not answer leaves the page once the wait ends, and the agent hears that Arch answered.
+        agentTab.agentDialogWait = 0.01
+        var left: Bool?
+        agentTab.webContents(page, runBeforeUnloadPanel: "", completion: { left = $0 })
+        #expect(left == nil)
+        for _ in 0 ..< 200 where left == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let leave = AgentWaitingDialog(kind: .leavePage, message: "", defaultAfter: 0.01)
+        #expect(left == true && cards == 1)
+        #expect(monitor.reports.suffix(2) == [.dialogForAgent(leave), .dialogAnswered(leave, AgentDialogAnswer(accepts: true), byAgent: false)])
     }
 
-    /// The page questions that Ask Before Acting left to the user follow a later mode as on their arrival (docs/agents.md, Modes): raised to a mode that acts, the waiting permission request is granted, the confirm and the prompt are accepted, and their cards go, while the sign-in card stays and the agent may now answer it; lowered to Read Only, a waiting confirm is dismissed. Another owner's change leaves them alone.
+    /// Ask Before Acting shows a page question's card to the user and lets the agent answer it too, after its card in the panel; the first answer counts and the card goes. A later mode decides the questions again as on their arrival (docs/agents.md, Modes): raised to a mode that acts, the waiting permission request is granted, while the dialogs and the sign-in stay for the agent's answer or the user's; lowered to Read Only, a waiting confirm is dismissed. Another owner's change leaves them alone.
     @Test func anAgentTabsWaitingQuestionsFollowAModeChange() {
         let folders = Folders()
         let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
@@ -504,6 +524,7 @@ import Testing
         let (agentTab, page) = tab(in: agentFolder, folders: folders)
         let monitor = MonitorDouble()
         monitor.permissionDecision = .ask(AgentAsk(rules: [.p8], isSensitive: false))
+        monitor.dialogDecision = .ask(AgentAsk(rules: [.p9], isSensitive: false))
         agentTab.agentMonitor = monitor
         var permissionCards: [(Bool) -> Void] = []
         agentTab.requestPermission = { _, completion in permissionCards.append(completion) }
@@ -526,35 +547,36 @@ import Testing
         agentTab.webContents(page, requestPermission: EnginePermissionRequest(origin: URL(string: "https://example.org")!, types: [.camera]), completion: { granted = $0 })
         var confirmed: Bool?
         agentTab.webContents(page, runJavaScriptConfirm: "Sure?", frameOrigin: nil, completion: { confirmed = $0 })
+        // The user's card shows, and the agent hears that it may answer, with no default answer.
+        #expect(cards.map(\.kind) == [.pageConfirm] && monitor.reports.last == .dialogForAgent(AgentWaitingDialog(kind: .confirm, message: "Sure?")))
+        #expect(agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true)))
+        #expect(confirmed == true && dismissed == [.pageConfirm] && cards.isEmpty)
+        dismissed = []
         var typed: String??
         agentTab.webContents(page, runJavaScriptPrompt: "Name?", defaultText: "Ada", frameOrigin: nil, completion: { typed = .some($0) })
         let protectionSpace = URLProtectionSpace(host: "intranet.example", port: 443, protocol: "https", realm: "Staff", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
         let challenge = URLAuthenticationChallenge(protectionSpace: protectionSpace, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil, error: nil, sender: AgentChallengeSender())
         var credentials: [URLCredential?] = []
         agentTab.webContents(page, didReceiveAuthenticationChallenge: challenge) { credentials.append($0) }
-        #expect(granted == nil && confirmed == nil && typed == nil && permissionCards.count == 1 && cards.count == 3)
-        #expect(!agentTab.answerAgentSignIn(user: "ada", password: "secret"))
+        #expect(granted == nil && typed == nil && permissionCards.count == 1 && cards.count == 2)
 
         // Another owner's mode leaves them waiting.
         monitor.permissionDecision = .allow
         monitor.dialogDecision = .allow
         agentTab.agentModeDidChange(owner: UUID())
-        #expect(granted == nil && confirmed == nil && dismissed.isEmpty)
+        #expect(granted == nil && dismissed.isEmpty)
 
         agentTab.agentModeDidChange(owner: owner)
-        #expect(granted == true && confirmed == true && typed == .some("Ada"))
-        #expect(Set(dismissed) == [.sitePermission, .pageConfirm, .pageTextInput])
+        #expect(granted == true && typed == nil && Set(dismissed) == [.sitePermission])
         #expect(credentials.isEmpty)
+        // The user's card answers the prompt; the agent answers the sign-in.
+        cards.first { $0.kind == .pageTextInput }?.completion(.answered(PromptAnswer(buttonID: "ok", fieldValues: ["text": "Grace"])))
+        #expect(typed == .some("Grace"))
         #expect(agentTab.answerAgentSignIn(user: "ada", password: "secret"))
         #expect(credentials.count == 1)
-        // The questions are decided in no set order.
-        for report in [AgentTabReport.permissionGranted([.camera]), .dialogAccepted(.confirm, message: "Sure?"), .dialogAccepted(.prompt, message: "Name?"),
-                       .dialogWaiting(.signInForAgent, message: "intranet.example")] {
-            #expect(monitor.reports.suffix(4).contains(report), "\(report)")
-        }
 
         // Lowered to Read Only, a confirm that waits is dismissed as on its arrival.
-        monitor.dialogDecision = .leaveToUser(.p9)
+        monitor.dialogDecision = .ask(AgentAsk(rules: [.p9], isSensitive: false))
         cards = []
         dismissed = []
         var second: Bool?
@@ -562,7 +584,7 @@ import Testing
         #expect(second == nil && cards.count == 1)
         monitor.dialogDecision = .refuse(nil, AgentPolicy.readOnlySentence)
         agentTab.agentModeDidChange(owner: owner)
-        #expect(second == false && dismissed == [.pageConfirm])
+        #expect(second == false && dismissed == [.pageConfirm] && agentTab.waitingAgentDialog == nil)
         #expect(monitor.reports.last == .dialogDismissed(.confirm, message: "Again?"))
     }
 
@@ -669,6 +691,50 @@ extension AgentTabTests {
         let registry = EngineRegistry()
         registry.register(SessionTestEngine())
         return (try BrowserSession(testRegistry: registry, directory: directory), directory)
+    }
+
+    /// A popup from an agent tab joins its folder, and one the user's click or key opened shows where the user sees the opener: a new tab as the pane's selected tab, a popup window, or anything from the panel's block, in a small window; out of sight it stays behind. One the page opened on its own stays behind in the folder too, without taking the selection, the keys, or a window, while the agent still reaches it.
+    @Test func anAgentTabsPopupShowsWhereTheUserSeesTheOpener() throws {
+        let (session, directory) = try handOffSession("ArchAgentPopupShown")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let window = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let host = BrowserAgentHost(session: session)
+        // The session's mode lets the agent's pages load.
+        host.agentTabMayLoad = { _, _, _, _ in true }
+        let handed = try #require(host.openAgentTab(at: URL(string: "https://example.org/sign-in")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
+        let opener = try #require(session.tabs.first { $0.id == handed.id })
+        let address = URL(string: "https://accounts.example.com/oauth")!
+        func popup(_ disposition: EngineNavigationDisposition, gesture: Bool = true) throws -> Tab {
+            let contents = session.makeWebContents(url: address, engine: .webKit, state: nil, in: opener.personaID)
+            opener.openNewTab?(contents, address, disposition, false, gesture)
+            return try #require(session.tabs.first { $0.webContents === contents })
+        }
+
+        // Out of the user's sight, a popup stays behind in the folder.
+        let hidden = try popup(.newForegroundTab)
+        #expect(hidden.folderID == opener.folderID && hidden.agentOwnerID == owner && session.window(showing: hidden) == nil)
+
+        // In the pane, a new tab becomes the selected tab, and a popup window opens in a small window.
+        window.selectTab(opener.id)
+        let tab = try popup(.newForegroundTab)
+        #expect(window.selectedTabID == tab.id && tab.folderID == opener.folderID)
+        window.selectTab(opener.id)
+        let sheet = try popup(.newPopup)
+        #expect(sheet.isInSmallWindow && session.windows.contains { $0.kind == .small && $0.shows(sheet) } && window.selectedTabID == opener.id)
+        // One that asks for the background stays there.
+        let background = try popup(.newBackgroundTab)
+        #expect(session.window(showing: background) == nil)
+
+        // Without the user's gesture, neither a new tab nor a popup window shows, while the opener stays selected.
+        let windows = session.windows.count
+        let quietTab = try popup(.newForegroundTab, gesture: false)
+        let quietSheet = try popup(.newPopup, gesture: false)
+        for quiet in [quietTab, quietSheet] {
+            #expect(quiet.folderID == opener.folderID && quiet.agentOwnerID == owner && session.window(showing: quiet) == nil && !quiet.isInSmallWindow)
+        }
+        #expect(window.selectedTabID == opener.id && session.windows.count == windows)
     }
 
     /// hand_to_user's agent tab in the agent panel: the panel holds the live page while the main window keeps its tab, the sidebar counts the tab as shown elsewhere, and the folder stays. An explicit selection in the window takes the page (window rule 2) and the panel shows the placeholder; the step's end leaves the tab where the user put it.
@@ -973,7 +1039,8 @@ extension AgentTabTests {
         #expect(agentTab.webContents(page, showPasskeyStep: step) { answers.append($0) })
         agentTab.replaceWebContents(with: PageDouble(url: URL(string: "https://example.org/next")))
         #expect(agentTab.webContents(agentTab.webContents, showPasskeyStep: step) { answers.append($0) })
-        let waiting = AgentTabReport.dialogWaiting(.passkey, message: "example.org")
+        // A security key's step offers the agent only cancelling.
+        let waiting = AgentTabReport.dialogForAgent(AgentWaitingDialog(kind: .passkey, message: "example.org", canAccept: false))
         #expect(monitor.reports.filter { $0 == waiting } == [waiting, waiting, waiting] && monitor.reports.count == 4)
     }
 
@@ -1000,7 +1067,7 @@ extension AgentTabTests {
         #expect(answers == [.signIn(provider: 0)] && cards.count == 2 && cards.allSatisfy(\.blocksPage))
         cardAnswer?(.answered(PromptAnswer(buttonID: "account-0")))
         #expect(answers == [.signIn(provider: 0), .selectAccount(0)] && cards.count == 2)
-        let waiting = AgentTabReport.dialogWaiting(.federatedSignIn, message: "example.org")
+        let waiting = AgentTabReport.dialogForAgent(AgentWaitingDialog(kind: .federatedSignIn, message: "example.org", choices: ["Ada (ada@example.net) with Provider"]))
         #expect(monitor.reports == [waiting])
         agentTab.webContentsDidEndSignInRequest(page)
 
@@ -1024,6 +1091,81 @@ extension AgentTabTests {
         #expect(!agentTab.webContents(page, showSignInStep: verifying) { answers.append($0) })
         #expect(answers.count == count && cards.count == 3)
         #expect(monitor.reports.last == .dialogDismissed(.federatedSignIn, message: "example.org"))
+    }
+
+    /// The agent answers a federated sign-in and a passkey step itself where its mode lets it (rule P9): it picks an account or a passkey choice, or cancels the request, and the user's card ends without answering again. A step that waits for a security key offers only cancelling.
+    @Test func theAgentAnswersAccountChoosersAndPasskeySteps() {
+        let folders = Folders()
+        let agentFolder = TabFolder(spaceID: space.id, name: "agent", isPinned: false, agentSessionID: owner)
+        folders.folders = [agentFolder]
+        let (agentTab, page) = tab(in: agentFolder, folders: folders)
+        let monitor = MonitorDouble()
+        monitor.dialogDecision = .allow
+        agentTab.agentMonitor = monitor
+        var cardAnswer: ((PromptResponse) -> Void)?
+        agentTab.presentPrompt = { _, completion in cardAnswer = completion }
+        // Ending a card runs its completion as dismissed, as the queue does.
+        agentTab.endSignInPrompts = { cardAnswer?(.dismissed) }
+        agentTab.endPasskeyPrompts = { cardAnswer?(.dismissed) }
+
+        var signIns: [EngineSignInAnswer] = []
+        let accounts = EngineSignInStep(kind: .accounts, relyingParty: "example.org", accounts: [.init(name: "Ada", identifier: "ada@example.net"), .init(name: "Grace", identifier: "grace@example.net")],
+                                        providers: [.init(name: "Provider")])
+        #expect(agentTab.webContents(page, showSignInStep: accounts) { signIns.append($0) })
+        let chooser = AgentWaitingDialog(kind: .federatedSignIn, message: "example.org", choices: ["Ada (ada@example.net) with Provider", "Grace (grace@example.net) with Provider"])
+        #expect(agentTab.waitingAgentDialog == chooser && monitor.reports.last == .dialogForAgent(chooser))
+        #expect(!agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true, choice: 2)))
+        #expect(agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true, choice: 1)))
+        #expect(signIns == [.selectAccount(1)] && agentTab.waitingAgentDialog == nil)
+        #expect(monitor.reports.last == .dialogAnswered(chooser, AgentDialogAnswer(accepts: true, choice: 1), byAgent: true))
+        agentTab.webContentsDidEndSignInRequest(page)
+        #expect(agentTab.webContents(page, showSignInStep: accounts) { signIns.append($0) })
+        #expect(agentTab.answerAgentDialog(.cancel))
+        #expect(signIns == [.selectAccount(1), .cancel])
+
+        var passkeys: [EnginePasskeyAnswer] = []
+        let select = EnginePasskeyStep(kind: .selectAccount, relyingPartyID: "example.org", choices: [.init(name: "ada", kind: .passkey, store: .iCloudKeychain), .init(name: "Another way", kind: .other)])
+        #expect(agentTab.webContents(page, showPasskeyStep: select) { passkeys.append($0) })
+        let passkey = AgentWaitingDialog(kind: .passkey, message: "example.org", choices: ["A passkey for ada in iCloud Keychain", "Another way"])
+        #expect(agentTab.waitingAgentDialog == passkey && monitor.reports.last == .dialogForAgent(passkey))
+        #expect(agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true, choice: 0)))
+        #expect(passkeys == [.select(0)])
+        // The authenticator's next step waits for a security key, which the agent can only cancel.
+        #expect(agentTab.webContents(page, showPasskeyStep: EnginePasskeyStep(kind: .securityKey, relyingPartyID: "example.org")) { passkeys.append($0) })
+        #expect(!agentTab.answerAgentDialog(AgentDialogAnswer(accepts: true)))
+        #expect(agentTab.answerAgentDialog(.cancel))
+        #expect(passkeys == [.select(0), .cancel] && agentTab.waitingAgentDialog == nil)
+    }
+
+    /// A user's tab follows the mode of the in-app session acting in it for permission requests and downloads (rules P8 and P6), as an agent tab does, and the session hears what happened; without one, the user's own answers apply.
+    @Test func aUserTabFollowsTheActingSessionsModeForPermissionsAndDownloads() {
+        let (userTab, page) = tab(in: nil, folders: Folders())
+        let monitor = MonitorDouble()
+        monitor.permissionDecision = .allow
+        userTab.agentMonitor = monitor
+        var asked = 0
+        userTab.requestPermission = { _, completion in
+            asked += 1
+            completion(false)
+        }
+        var acting: UUID? = owner
+        userTab.actingSessionOwner = { acting }
+        var granted: Bool?
+        userTab.webContents(page, requestPermission: EnginePermissionRequest(origin: URL(string: "https://example.org")!, types: [.camera]), completion: { granted = $0 })
+        #expect(granted == true && asked == 0)
+        // A download the session's mode did not allow stops and asks the session; one it allowed goes ahead.
+        #expect(!userTab.webContents(page, shouldDownload: URL(string: "https://example.org/file.zip")!, hasPage: true))
+        monitor.allowedDownloads = [URL(string: "https://example.org/file.zip")!]
+        #expect(userTab.webContents(page, shouldDownload: URL(string: "https://example.org/file.zip")!, hasPage: true))
+        #expect(monitor.reports == [.permissionGranted([.camera]), .downloadAsked(URL(string: "https://example.org/file.zip")!), .downloadStarted(URL(string: "https://example.org/file.zip")!)])
+        #expect(monitor.owners == [owner])
+
+        // Without an acting session, the user answers.
+        acting = nil
+        userTab.webContents(page, requestPermission: EnginePermissionRequest(origin: URL(string: "https://example.org")!, types: [.camera]), completion: { granted = $0 })
+        #expect(granted == false && asked == 1)
+        #expect(userTab.webContents(page, shouldDownload: URL(string: "https://example.org/other.zip")!, hasPage: true))
+        #expect(monitor.reports.count == 3)
     }
 }
 
@@ -1070,9 +1212,13 @@ private final class MonitorDouble: AgentTabMonitor {
         owners.insert(owner)
     }
 
+    /// The tab's notices that a waiting question ended, which the tool host uses to withdraw a panel card; kept apart so the other reports read as the agent hears them.
+    private(set) var endedDialogs: [AgentDialogKind] = []
+
     func agentTab(_ tab: Tab, owner: UUID, didReport report: AgentTabReport) {
-        reports.append(report)
         owners.insert(owner)
+        if case .dialogEnded(let kind) = report { return endedDialogs.append(kind) }
+        reports.append(report)
     }
 
     func userDocumentDidEnd(in tabID: UUID, document: UUID) {}

@@ -69,7 +69,8 @@ import Testing
         (.p6, .download, [.readOnly, .asks([.p6]), .allow], [.readOnly, .asks([.p6]), .allow]),
         (.p7, .fileChooser, [.readOnly, .asks([.p7]), .allow], [.readOnly, .asks([.p7]), .allow]),
         (.p8, .permissionRequest, [.denied(.p8), .asks([.p8]), .allow], [.denied(.p8), .asks([.p8]), .allow]),
-        (.p9, .dialog, [.readOnly, .leftToUser(.p9), .allow], [.readOnly, .leftToUser(.p9), .allow]),
+        // P9 asks once in Ask Before Acting about the agent's answer, which Arch then gives; no mode leaves a dialog to the user alone.
+        (.p9, .dialog, [.readOnly, .asks([.p9]), .allow], [.readOnly, .asks([.p9]), .allow]),
         (.p10, .alert, [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)], [.dismissed(.p10), .dismissed(.p10), .dismissed(.p10)]),
         (.p11, .externalApp, [.readOnly, .asksSensitive([.p11]), .allow], [.readOnly, .asksSensitive([.p11]), .allow]),
         (.p12, click(button("Next"), tab: .shared(acting: true)), [.readOnly, .asksSensitive([.p12]), .allow],
@@ -140,8 +141,10 @@ import Testing
         #expect(AgentPolicy.table.map(\.rule) == AgentRule.allCases)
         #expect(AgentPolicy.sensitiveRules == [.p2, .p3, .p4, .p5, .p11, .p12, .p13, .p15])
         #expect(AgentPolicy.entry(.p1).sentence == "Typing into a password, code, or payment field follows the session's mode, as any typing does.")
-        #expect(AgentPolicy.entry(.p8).sentence == "A permission request in an agent tab follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it.")
-        #expect(AgentPolicy.entry(.p9).sentence == "Read Only refuses the dialog; in Ask Before Acting it waits for the user in Arch; in the other modes Arch accepts it, and the agent answers a sign-in with answer_sign_in unless the user does first.")
+        #expect(AgentPolicy.entry(.p8).sentence == "A permission request in an agent tab, or in a user's tab while a session acts there, follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it.")
+        #expect(AgentPolicy.entry(.p9).sentence == "Read Only refuses the dialog; the agent answers it with answer_dialog, or a sign-in with answer_sign_in: in Ask Before Acting after the user allows the answer once on a card, and in the other modes without asking.")
+        // Rule P9 never says that only the user can answer.
+        #expect(!AgentPolicy.entry(.p9).sentence.contains("only the user"))
         // The sentences of the rules that ask only in some modes name those modes.
         for rule in [AgentRule.p2, .p3, .p4, .p5] { #expect(AgentPolicy.entry(rule).sentence.hasPrefix("In Ask Before Acting, "), "\(rule)") }
         #expect(AgentPolicy.entry(.p12).sentence == "In Ask Before Acting, every action in a tab the user shared asks the user; Act in Agent Tabs and Always Allow act there without asking.")

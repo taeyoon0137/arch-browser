@@ -110,7 +110,7 @@ struct CommandPaletteView: View {
         return PaletteWebStoreRows(text: text, pageURL: isPageCovered ? nil : windowModel.selectedTab?.url)
     }
 
-    /// Closes the palette and opens the store sheet in Settings ▸ Plugins for the extension, in the selected tab's Persona and space for its page, else in the window's.
+    /// Closes the palette and opens the store sheet in Settings ▸ Extensions for the extension, in the selected tab's Persona and space for its page, else in the window's.
     private func installFromWebStore(_ id: String, fromPage: Bool) {
         windowModel.dismissCommandPalette()
         if fromPage, let tab = windowModel.selectedTab {

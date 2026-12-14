@@ -149,8 +149,8 @@ import Testing
         #expect(service.approvals.outcomes[card.id] == .notAsked && service.approvals.pending.isEmpty)
     }
 
-    /// A page's file chooser that waits on its card when the user raises the session to Act in Agent Tabs goes to the agent, as one that opens in that mode does: the card leaves, and choose_files answers it.
-    @Test func raisingToActInAgentTabsHandsAWaitingFileChooserToTheAgent() async throws {
+    /// choose_files' card in Ask Before Acting, when the user raises the session to Act in Agent Tabs, answers itself as that mode decides: the card leaves, and the page gets the agent's files.
+    @Test func raisingToActInAgentTabsGivesTheFilesThatWaitOnTheirCard() async throws {
         let harness = try Harness()
         defer { harness.cleanUp() }
         let service = try await harness.makeOpenService()
@@ -164,13 +164,15 @@ import Testing
         session.setMode(.askBeforeActing)
         let panel = FakeChooserPanel()
         harness.host.chooseFiles(EngineFileChooserRequest(mode: .openFile, pageOrigin: URL(string: "https://docs.example/")), asker: "", in: tab.id, panel: panel)
+        #expect(service.approvals.pending.isEmpty)
+        let call = Task { await tools.run(AgentToolCall(name: "choose_files", arguments: ["tab": .string(handle), "paths": [.string(file.path)]])) }
         try await waitUntil { service.approvals.pending.contains { $0.ownerID == session.id && $0.kind == .fileChooser } }
         let card = try #require(service.approvals.pending.first { $0.ownerID == session.id })
         session.setMode(.actInAgentTabs)
-        #expect(service.approvals.outcomes[card.id] == .notAsked && service.approvals.pending.isEmpty)
-        let chosen = await tools.run(AgentToolCall(name: "choose_files", arguments: ["tab": .string(handle), "paths": [.string(file.path)]]))
-        #expect(chosen.status == .ok)
-        #expect(panel.received == [[file]])
+        #expect(service.approvals.outcomes[card.id]?.allows == true && service.approvals.pending.isEmpty, "\(String(describing: service.approvals.outcomes[card.id]))")
+        let chosen = await call.value
+        #expect(chosen.status == .ok && chosen.structured?["received"] == 1)
+        #expect(panel.received == [[file]] && panel.windows.isEmpty)
     }
 
     /// The sessions an outside client starts run at most at its grant's level: lowering the grant lowers them and decides their waiting cards again, and raising it leaves each at its own mode.

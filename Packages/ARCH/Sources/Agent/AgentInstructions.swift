@@ -1,4 +1,4 @@
-// The user's own instructions for in-app agents (docs/agents.md, Instructions): one text for every task, and texts for pages whose address a glob or a regular expression matches, which Settings ▸ AI ▸ Agents edits and `agent.json` keeps.
+// The user's own instructions for in-app agents (docs/agents.md, Instructions): one text for every task, and texts for pages whose address a glob or a regular expression matches, which Settings ▸ AI ▸ Agent Tasks edits and `agent.json` keeps.
 // The text for every task joins the session's instructions when its model starts. A page's texts reach the agent the first time in the session that a tool works on a page they match, after that tool's result.
 import AgentControl
 import AI

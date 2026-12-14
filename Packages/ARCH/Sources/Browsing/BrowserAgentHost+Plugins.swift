@@ -1,6 +1,7 @@
-// The plugin tools' browser side (docs/agents.md, Tools ▸ Plugins from agents): an agent's change runs the manager call that Settings ▸ Plugins or the site settings popover runs for the user, so that the switch and the removal also revoke the plugin's agent grant, as they do there.
+// The plugin tools' browser side (docs/agents.md, Tools ▸ Plugins from agents): an agent's change runs the manager call that Settings ▸ Extensions or the site settings popover runs for the user, so that the switch and the removal also revoke the plugin's agent grant, as they do there.
 import Agent
 import ARCHEngine
+import Combine
 import Extensions
 import Foundation
 import Plugins
@@ -9,7 +10,7 @@ extension BrowserAgentHost: AgentPluginHost {
     public func installedPlugins(inPersona personaID: UUID) -> [AgentPluginInfo] {
         guard hasPlugins(personaID) else { return [] }
         let plugins = session.plugins(in: personaID)
-        // A pair lists once, at the place of its lead version, as Settings ▸ Plugins lists it.
+        // A pair lists once, at the place of its lead version, as Settings ▸ Extensions lists it.
         return plugins.plugins.filter { plugins.leadVersion(of: $0.id)?.id == $0.id }.map { plugin in
             let settings = plugin.manifest.contributions.settings.map { setting -> AgentPluginSettingInfo in
                 let (kind, choices): (String, [String]) = switch setting.kind {
@@ -56,7 +57,7 @@ extension BrowserAgentHost: AgentPluginHost {
     public func removePlugin(_ id: String, inPersona personaID: UUID) -> Result<Void, AgentPluginRefusal> {
         guard let (plugins, plugin) = installed(id, in: personaID) else { return .failure(AgentPluginRefusal("The plugin is not installed.")) }
         guard plugin.origin != .bundled else { return .failure(AgentPluginRefusal("Built-in plugins are not removed; turn it off instead.")) }
-        // Every version, the one installed first last, as Remove in Settings ▸ Plugins does, so that a failure leaves the plugin in its place.
+        // Every version, the one installed first last, as Remove in Settings ▸ Extensions does, so that a failure leaves the plugin in its place.
         let all = versions(of: plugin, in: plugins)
         do {
             for version in all.filter({ $0.id != plugin.id }) + [plugin] { try plugins.remove(version.id) }
@@ -99,7 +100,37 @@ extension BrowserAgentHost: AgentPluginHost {
 
     public func runExtensionAction(_ id: String, tab tabID: UUID) -> Result<Void, AgentPluginRefusal> {
         guard let (runtime, tab, plugin) = extensionOnTab(id, tabID) else { return .failure(AgentPluginRefusal("No web extension of that id runs on the tab's engine.")) }
-        return runtime.performAction(of: plugin, for: tab.webContents) ? .success(()) : .failure(AgentPluginRefusal("The extension has no action on this tab's engine."))
+        return runtime.performAgentAction(of: plugin, for: tab.webContents) ? .success(()) : .failure(AgentPluginRefusal("The extension has no action on this tab's engine."))
+    }
+
+    /// The action's popup goes to the owner, hosted out of sight, when the engine gives access to its page, also when it opens after the call stopped waiting, within `AgentExtensionPopups.expectationSeconds`, which the owner then hears of as an event of the tab. On Chromium the popup shows for the user.
+    public func runExtensionAction(_ id: String, tab tabID: UUID, for ownerID: UUID) async -> Result<AgentExtensionActionPopup, AgentPluginRefusal> {
+        guard let (runtime, tab, plugin) = extensionOnTab(id, tabID) else { return .failure(AgentPluginRefusal("No web extension of that id runs on the tab's engine.")) }
+        let manager = session.plugins(in: tab.privateSessionID ?? tab.personaID)
+        let versions = Set([plugin] + (manager.plugins.first { $0.id == plugin }?.counterpart.map { [$0] } ?? []))
+        let isEnabled = manager.$plugins.map { $0.contains { versions.contains($0.id) && $0.isEnabled } }.eraseToAnyPublisher()
+        let popups = session.agentExtensionPopups
+        popups.popupOpenedLate = { [weak self] popup in self?.agentTabDidReport?(popup.ownerID, popup.tab.id, .extensionPopupOpened(popup: popup.id)) }
+        popups.popupClosed = { [weak self] popup, reason in self?.agentTabDidReport?(popup.ownerID, popup.tab.id, .extensionPopupClosed(popup: popup.id, reason: reason)) }
+        let expectation = popups.expect(ownerID: ownerID, tab: tab, plugins: versions, isEnabled: isEnabled)
+        guard runtime.performAgentAction(of: plugin, for: tab.webContents) else {
+            popups.cancelExpectation(expectation)
+            return .failure(AgentPluginRefusal("The extension has no action on this tab's engine."))
+        }
+        if let popup = await popups.waitForPopup(expectation) { return .success(.opened(AgentExtensionPopups.info(of: popup))) }
+        guard tab.engineKind == .webKit, popups.isExpecting(expectation) else {
+            popups.cancelExpectation(expectation)
+            return .success(.forTheUser)
+        }
+        return .success(.mayFollow(seconds: AgentExtensionPopups.expectationSeconds))
+    }
+
+    public func extensionPopupSources(of ownerID: UUID) -> [(popup: UUID, tab: UUID)] {
+        session.agentExtensionPopups.popups(of: ownerID).map { ($0.id, $0.tab.id) }
+    }
+
+    public func endExtensionPopups(of ownerID: UUID) {
+        session.agentExtensionPopups.end(owner: ownerID)
     }
 
     public func setPluginSetting(_ id: String, key: String, value: String?, inPersona personaID: UUID) async -> Result<Void, AgentPluginRefusal> {

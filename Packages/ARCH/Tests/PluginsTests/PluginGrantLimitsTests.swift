@@ -1,4 +1,4 @@
-// What row 50's completion asks of plugins beyond their calls (`docs/plugins.md`, Permissions and Personas): each Persona's manager keeps its own installed plugins, `downloads` reads its Persona's download metadata only, `notifications` posts each notification without a rate cap, and a revoke in Settings ▸ Plugins removes one part of an installed plugin's grant in its Persona, in the file too.
+// What row 50's completion asks of plugins beyond their calls (`docs/plugins.md`, Permissions and Personas): each Persona's manager keeps its own installed plugins, `downloads` reads its Persona's download metadata only, `notifications` posts each notification without a rate cap, and a revoke in Settings ▸ Extensions removes one part of an installed plugin's grant in its Persona, in the file too.
 import ARCHEngine
 import Events
 import Foundation

@@ -13,7 +13,7 @@ public final class SiteRuleStore: ObservableObject {
             switch self {
             case .invalidSite: localized("Enter a host or web address without a username or password. Only a leading *. may use a wildcard.")
             case .duplicateSite: localized("A rule for this site already exists. Edit that rule to change its destination.")
-            case .readOnly: localized("These site rules were saved by a newer version of Arch and cannot be changed here.")
+            case .readOnly: localized("These site rules can\u{2019}t be changed by this copy of Arch: a newer version saved them, or the file can\u{2019}t be read.")
             }
         }
     }

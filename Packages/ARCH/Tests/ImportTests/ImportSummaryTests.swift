@@ -71,6 +71,6 @@ import Testing
     @Test func extensionsLeftOutOfTheAgentsPersonaHaveALine() {
         var summary = ImportSummary()
         summary.leftOutOfAgentsPersona = true
-        #expect(summary.lines == [catalogText("Extensions are not imported into the Agents Persona. Install them from its list in Settings \u{25B8} Plugins.")])
+        #expect(summary.lines == [catalogText("Extensions are not imported into the Agents Persona. Install them from its list in Settings \u{25B8} Extensions.")])
     }
 }
