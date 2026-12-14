@@ -58,6 +58,9 @@ final class PagePreview: ObservableObject {
     @Published private(set) var isLoading: Bool
     /// The window that shows the preview sets this callback to open a page that the previewed page opens, with where the page asked to open it and its address: a script's popup shows in Peek over this page, and another page, such as a link to a new window, opens as a tab, with the previewed page as a tab as well, which then reports to the tab instead.
     var openNewTab: ((any EngineWebContents, EngineNavigationDisposition, URL?) -> Void)?
+    /// The window sets these to apply the page's site's Pop-ups answer: a page in Peek has no notice to hold windows in, so a window it opens without the user's click or key closes, as both engines refused such windows before, unless the site allows pop-ups, and on a site that blocks them every window but a link the user opened closes (`PopupPolicy`). Without them, every window opens.
+    var popupChoice: (() -> PopupPolicy.Choice)?
+    var refusePopup: ((any EngineWebContents) -> Void)?
     /// The window that shows the preview sets this callback to answer the page's permission requests. Without it every request is denied.
     var requestPermission: ((EnginePermissionRequest, @escaping (Bool) -> Void) -> Void)?
     /// The window that shows the preview sets this callback to close the panel when the page closes itself.
@@ -272,6 +275,11 @@ extension PagePreview: EngineWebContentsUIDelegate {
     func webContents(_ webContents: any EngineWebContents, didCommitDocumentAt url: URL?) { committedURL = url }
     func webContentsDidClose(_ webContents: any EngineWebContents) { didClose?() }
     func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool = false) {
+        openNewTab?(newWebContents, disposition, targetURL)
+    }
+    func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool, isUserInitiated: Bool) {
+        let action = PopupPolicy.action(for: popupChoice?() ?? .ask, isAgentTab: false, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: isUserInitiated)
+        if action != .open, let refusePopup { return refusePopup(newWebContents) }
         openNewTab?(newWebContents, disposition, targetURL)
     }
     /// The window answers: a popup of a tab's page asks on its card as the tab would, and a link's preview is denied without asking.

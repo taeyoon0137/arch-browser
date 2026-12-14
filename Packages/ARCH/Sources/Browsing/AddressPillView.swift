@@ -252,7 +252,7 @@ struct SiteSettingsView: View {
     }
 }
 
-/// The This Site group: whether the site's pages may open windows without the user's click or key, as the tab's Persona remembers it in `SitePermissionStore` beside its answers to permission requests, so that Settings ▸ Websites lists and removes it. Without an answer the site is blocked, as both engines block such windows by default; a window that a click or key opens is never blocked. It shows only for a web address in a Persona that remembers answers: a private tab's profile and the agent-only Persona's take none.
+/// The This Site group: what becomes of the windows the site's pages open, Block, Ask, or Allow (`PopupPolicy`), as the tab's Persona remembers it in `SitePermissionStore` beside its answers to permission requests, so that Settings ▸ Websites lists and changes it. Ask, the choice without an answer, keeps no answer. It shows only for a web address in a Persona that remembers answers: a private tab's profile and the agent-only Persona's take none, so their sites ask.
 struct SitePopupsSection: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var store: SitePermissionStore
@@ -261,11 +261,10 @@ struct SitePopupsSection: View {
     var body: some View {
         if !tab.isPrivate, tab.personaID != session.agentOnlyPersonaID, let origin = tab.url.flatMap(SitePermissionStore.origin(of:)) {
             SiteSettingsGroup(localized("This Site")) {
-                SiteSettingsRow(symbol: "macwindow.on.rectangle", title: localized("Pop-ups"), help: localized("A blocked site can open windows only when you click or press a key.")) {
-                    Picker(localized("Pop-ups"), selection: Binding(get: { Self.shownDecision(store.decision(for: .popups, origin: origin, in: tab.personaID)) },
-                                                                   set: { store.set($0, for: [.popups], origin: origin, in: tab.personaID) })) {
-                        Text("Allow", bundle: .module).tag(SitePermissionStore.Decision.allow)
-                        Text("Block", bundle: .module).tag(SitePermissionStore.Decision.deny)
+                SiteSettingsRow(symbol: "macwindow.on.rectangle", title: localized("Pop-ups"), help: localized("Ask holds windows the site opens without your click or key until you open them. Block opens none.")) {
+                    Picker(localized("Pop-ups"), selection: Binding(get: { Self.shownChoice(store.decision(for: .popups, origin: origin, in: tab.personaID)) },
+                                                                   set: { store.set($0.decision, for: [.popups], origin: origin, in: tab.personaID) })) {
+                        ForEach(PopupPolicy.Choice.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
@@ -273,9 +272,9 @@ struct SitePopupsSection: View {
         }
     }
 
-    /// The choice the picker shows: Block without an answer, which is what both engines do then.
-    static func shownDecision(_ decision: SitePermissionStore.Decision?) -> SitePermissionStore.Decision {
-        decision ?? .deny
+    /// The choice the picker shows: Ask without an answer.
+    static func shownChoice(_ decision: SitePermissionStore.Decision?) -> PopupPolicy.Choice {
+        PopupPolicy.Choice(decision)
     }
 }
 

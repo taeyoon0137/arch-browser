@@ -1,6 +1,7 @@
 // The answers to websites' permission requests: remembered answers decide without a card, each Persona's only in its own tabs and profiles, a file from before Personas kept their own answers gives its answers to every Persona once, a deleted Persona's answers go, requests that wait for one card share its answer, Allow and Don't Allow are remembered and a card that ended without the user is not, engine profiles take the remembered answers and, when they start, the removals of answers, and a website's notifications ask macOS only after the card's Allow and offer System Settings while Arch's notifications are off, as the permission is when the card shows. The popover's pop-up choice is kept and reaches the profiles as such an answer. Each test keeps its store in a temporary folder of its own.
 import AppKit
 import ARCHEngine
+import Combine
 import Foundation
 import Testing
 @testable import Browsing
@@ -106,7 +107,7 @@ import Testing
         #expect(other.kept["microphone \(Self.site.absoluteString)"] == .some(false))
     }
 
-    /// The site settings popover's pop-up choice is kept as an answer of the Persona, which outlives the file being read again and reaches the Persona's profiles at once, and a removed answer gives the profile no answer, the engine's default, which blocks; the popover shows Block without an answer.
+    /// The site settings popover's pop-up choice is kept as an answer of the Persona, which outlives the file being read again and reaches the Persona's profiles at once, and a removed answer gives the profile no answer, the profile's default; the popover shows Ask without an answer.
     @Test func popUpAnswersAreRememberedAndReachTheProfiles() throws {
         let folder = try TemporaryFolder()
         let store = SitePermissionStore(directory: folder.url)
@@ -114,12 +115,12 @@ import Testing
         let context = RecordingContext()
         answers.follow(context, of: Persona.defaultID)
         #expect(SitePermissionStore.remembers(.popups))
-        #expect(SitePopupsSection.shownDecision(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .deny)
+        #expect(SitePopupsSection.shownChoice(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .ask)
 
         store.set(.allow, for: [.popups], origin: Self.origin, in: Persona.defaultID)
         #expect(context.kept["popups \(Self.origin)"] == .some(true))
         #expect(SitePermissionStore(directory: folder.url).decision(for: .popups, origin: Self.origin, in: Persona.defaultID) == .allow)
-        #expect(SitePopupsSection.shownDecision(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .allow)
+        #expect(SitePopupsSection.shownChoice(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .allow)
 
         store.set(.deny, for: [.popups], origin: Self.origin, in: Persona.defaultID)
         #expect(context.kept["popups \(Self.origin)"] == .some(false))
@@ -130,6 +131,28 @@ import Testing
         let later = RecordingContext()
         answers.follow(later, of: Persona.defaultID)
         #expect(later.kept["popups \(Self.origin)"] == .some(nil))
+    }
+
+    /// A private profile that keeps its Persona's per-site settings beneath its own, as Chromium's does, allows pop-ups on each site the Persona blocks them on, so that the private tab's site asks; a later Block of the Persona is lifted too, an answer that goes or turns to Allow leaves the private profile none of its own, and nothing changes once the subscription ends.
+    @Test func aPrivateProfileLiftsItsPersonasPopUpBlocks() throws {
+        let folder = try TemporaryFolder()
+        let store = SitePermissionStore(directory: folder.url)
+        store.set(.deny, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        store.set(.deny, for: [.camera], origin: "https://camera.example", in: Persona.defaultID)
+        let answers = SitePermissionAnswers(store: store, notifications: NotificationAuthorization(system: nil))
+        let context = RecordingContext()
+        var lift: AnyCancellable? = answers.liftPopupBlocks(of: Persona.defaultID, in: context)
+        #expect(context.kept == ["popups \(Self.origin)": .some(true)])
+        store.set(.deny, for: [.popups], origin: "https://ads.example", in: Persona.defaultID)
+        #expect(context.kept["popups https://ads.example"] == .some(true))
+        store.set(.allow, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        #expect(context.kept["popups \(Self.origin)"] == .some(nil))
+        store.set(.deny, for: [.popups], origin: Self.origin, in: UUID())
+        #expect(context.kept["popups \(Self.origin)"] == .some(nil))
+        lift?.cancel()
+        lift = nil
+        store.set(.deny, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        #expect(context.kept["popups \(Self.origin)"] == .some(nil))
     }
 
     @Test func eachPersonaKeepsItsOwnAnswersInItsTabsAndProfiles() throws {
@@ -189,6 +212,29 @@ import Testing
         #expect(relaunched.answers == store.answers)
         #expect(relaunched.decision(for: .camera, origin: Self.origin, in: Persona.defaultID) == .allow)
         #expect(relaunched.decisions(in: agents).isEmpty)
+    }
+
+    /// A file from before the pop-up answers meant Block, Ask, or Allow kept the old Block, which let windows the user's click opened through, as Don't Allow. The first launch that reads it makes those answers none, so the sites ask, lists them as removed for the profiles, and marks the file; a Block saved afterwards stays at the next launch.
+    @Test func oldPopUpBlocksBecomeAskOnceAndLaterBlocksStay() throws {
+        let folder = try TemporaryFolder()
+        let work = UUID()
+        let old = #"{"version":2,"personas":{"\#(Persona.defaultID.uuidString)":{"sites":{"https://example.com":{"popups":"deny","camera":"allow"},"https://ads.example":{"popups":"deny"}}},"\#(work.uuidString)":{"sites":{"https://example.com":{"popups":"allow"}}}}}"#
+        try Data(old.utf8).write(to: folder.url.appendingPathComponent("permissions.json"))
+        let store = SitePermissionStore(directory: folder.url)
+        #expect(store.decisions(in: Persona.defaultID) == [Self.origin: [.camera: .allow]])
+        #expect(store.removed(in: Persona.defaultID) == [Self.origin: [.popups], "https://ads.example": [.popups]])
+        #expect(store.decision(for: .popups, origin: Self.origin, in: work) == .allow)
+        let context = RecordingContext()
+        SitePermissionAnswers(store: store, notifications: NotificationAuthorization(system: nil)).follow(context, of: Persona.defaultID)
+        #expect(context.kept["popups https://ads.example"] == .some(nil))
+
+        store.set(.deny, for: [.popups], origin: Self.origin, in: Persona.defaultID)
+        let relaunched = SitePermissionStore(directory: folder.url)
+        #expect(relaunched.decision(for: .popups, origin: Self.origin, in: Persona.defaultID) == .deny)
+        #expect(relaunched.answers == store.answers)
+        // The file keeps the mark, so the migration does not run again.
+        let marked = try String(contentsOf: folder.url.appendingPathComponent("permissions.json"), encoding: .utf8)
+        #expect(marked.contains("\"popupsVersion\" : 1"))
     }
 
     @Test func aDeletedPersonasAnswersGoAtTheLaunchThatRemovesItsData() throws {
