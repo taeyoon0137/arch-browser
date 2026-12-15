@@ -141,6 +141,36 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Arch.icns"
 
+# App Intents (`AppIntents.swift`): Shortcuts, Spotlight, and Siri list an app's actions from `Contents/Resources/Metadata.appintents`, which Xcode writes with Apple's metadata processor. SwiftPM's build already has the compiler write the constant values the processor reads, as a `.swiftconstvalues` file per source file (one for the module in a release build) in the Arch target's intermediates, but it does not run the processor, so the script does, with the arguments Xcode gives it (checked with Xcode 27.2). Without the metadata the actions never show, so a failed step stops the script. The system reads the actions' and App Shortcuts' text from the app's own `Localizable` and `AppShortcuts` tables, so their Korean tables, which `swift build` compiles from the Arch target's catalogs, are copied from the module's bundle into `ko.lproj`.
+case "$CONFIG" in release) CONFIG_DIR=Release ;; *) CONFIG_DIR=Debug ;; esac
+INTENT_OBJECTS="$ROOT/.build/out/Intermediates.noindex/ArchBrowser.build/$CONFIG_DIR/Arch-p.build/Objects-normal/arm64"
+ls "$INTENT_OBJECTS"/*.swiftconstvalues >/dev/null 2>&1 || { echo "missing the Arch target's constant values in $INTENT_OBJECTS; run swift build -c $CONFIG first" >&2; exit 1; }
+INTENTS_TEMP="$(mktemp -d)"
+trap 'rm -rf "$ICON_TEMP" "$INTENTS_TEMP"' EXIT
+find "$ROOT/Packages/ARCHApp/Sources/Arch" -name '*.swift' > "$INTENTS_TEMP/sources.txt"
+ls "$INTENT_OBJECTS"/*.swiftconstvalues > "$INTENTS_TEMP/constvalues.txt"
+TOOLCHAIN="$(dirname "$(dirname "$(dirname "$(xcrun --find swift)")")")"
+XCODE_BUILD="$(xcodebuild -version | sed -n 's/^Build version //p')"
+if ! INTENTS_OUTPUT="$(xcrun appintentsmetadataprocessor --output "$APP/Contents/Resources" --toolchain-dir "$TOOLCHAIN" --module-name Arch \
+  --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" --xcode-version "$XCODE_BUILD" --platform-family macOS --deployment-target "$MIN_MACOS" \
+  --target-triple "arm64-apple-macos$MIN_MACOS" --source-file-list "$INTENTS_TEMP/sources.txt" --swift-const-vals-list "$INTENTS_TEMP/constvalues.txt" 2>&1)"; then
+  printf '%s\n' "$INTENTS_OUTPUT" >&2
+  echo "the App Intents metadata processor failed" >&2
+  exit 1
+fi
+[ -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" ] || { printf '%s\n' "$INTENTS_OUTPUT" >&2; echo "the App Intents metadata processor wrote no metadata" >&2; exit 1; }
+for table in Localizable AppShortcuts; do
+  cp "$BIN/ArchBrowser_Arch.bundle/Contents/Resources/ko.lproj/$table.strings" "$APP/Contents/Resources/ko.lproj/$table.strings"
+done
+# Siri matches spoken App Shortcut phrases with models that Xcode's second step trains from the metadata and each language's `AppShortcuts` table, which it writes into `Metadata.appintents` and `ko.lproj`.
+mkdir -p "$INTENTS_TEMP/training"
+if ! INTENTS_OUTPUT="$(xcrun appintentsnltrainingprocessor --extracted-metadata-path "$APP/Contents/Resources/Metadata.appintents" --infoplist-path "$APP/Contents/Info.plist" \
+  --temp-dir-path "$INTENTS_TEMP/training" --bundle-id xyz.taeyoon.arch --product-path "$APP/Contents/Resources" --archive-ssu-assets 2>&1)"; then
+  printf '%s\n' "$INTENTS_OUTPUT" >&2
+  echo "the App Shortcuts phrase training failed" >&2
+  exit 1
+fi
+
 for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
   name="Arch Helper$suffix"
   helper="$APP/Contents/Frameworks/$name.app"

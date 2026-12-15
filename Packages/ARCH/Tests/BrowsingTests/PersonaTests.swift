@@ -33,6 +33,23 @@ import Testing
         #expect(clear.message == "Its cookies and other website data are removed from both engines, which signs you out of the website. Its open tabs load again.")
     }
 
+    @Test func shortcutsFindSpacesByPlaceOrName() {
+        let personal = Space(name: "Personal", personaID: Persona.defaultID)
+        let research = research
+        let café = Space(name: "Café", personaID: work.id)
+        let spaces = [personal, research, café]
+        // With one Persona, a space is found by its own name only.
+        #expect(BrowserSession.spaces(matching: "default", in: [personal], personas: [defaultPersona]).isEmpty)
+        #expect(BrowserSession.spaces(matching: " pers ", in: [personal], personas: [defaultPersona]) == [personal])
+        // With several, the Persona's name finds its spaces, in the order given, ignoring case and diacritics.
+        let personas = [defaultPersona, work]
+        #expect(BrowserSession.spaces(matching: "WORK", in: spaces, personas: personas) == [research, café])
+        #expect(BrowserSession.spaces(matching: "work / res", in: spaces, personas: personas) == [research])
+        #expect(BrowserSession.spaces(matching: "cafe", in: spaces, personas: personas) == [café])
+        #expect(BrowserSession.spaces(matching: "", in: spaces, personas: personas) == spaces)
+        #expect(BrowserSession.spaces(matching: "travel", in: spaces, personas: personas).isEmpty)
+    }
+
     @Test func twoPersonasNameThePersonaWithTheSpace() {
         let personas = [defaultPersona, work]
         let place = BrowserSession.displayedPlace(ofPersona: work.id, space: research, among: personas)

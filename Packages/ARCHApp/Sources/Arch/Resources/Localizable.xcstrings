@@ -1340,6 +1340,276 @@
           }
         }
       }
+    },
+    "Arch is not ready to open pages yet." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 아직 페이지를 열 준비가 되지 않았습니다."
+          }
+        }
+      }
+    },
+    "Arch opens only web addresses that start with http or https." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 http 또는 https로 시작하는 웹 주소만 엽니다."
+          }
+        }
+      }
+    },
+    "No page is open in Arch's front window." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch의 맨 앞 창에 열린 페이지가 없습니다."
+          }
+        }
+      }
+    },
+    "The space is no longer in Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Space는 더 이상 Arch에 없습니다."
+          }
+        }
+      }
+    },
+    "Space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space"
+          }
+        }
+      }
+    },
+    "Open URL" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL 열기"
+          }
+        }
+      }
+    },
+    "Opens a web address in a new tab of Arch, in the space you choose or in a new private window." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 Space 또는 새 개인정보 보호 창에서 Arch의 새 탭으로 웹 주소를 엽니다."
+          }
+        }
+      }
+    },
+    "URL" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL"
+          }
+        }
+      }
+    },
+    "Without a space, the address opens where links from other apps open." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space를 선택하지 않으면 다른 앱의 링크가 열리는 곳에서 주소가 열립니다."
+          }
+        }
+      }
+    },
+    "Private Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개인정보 보호 창"
+          }
+        }
+      }
+    },
+    "Opens the address in a new private window instead of a space." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 대신 새 개인정보 보호 창에서 주소를 엽니다."
+          }
+        }
+      }
+    },
+    "Search the Web" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 검색"
+          }
+        }
+      }
+    },
+    "Searches the web in a new tab of Arch, with the search engine chosen in Settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에서 선택한 검색 엔진으로 Arch의 새 탭에서 웹을 검색합니다."
+          }
+        }
+      }
+    },
+    "Search Text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색어"
+          }
+        }
+      }
+    },
+    "Searches in a new private window." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 개인정보 보호 창에서 검색합니다."
+          }
+        }
+      }
+    },
+    "Get Current Page URL" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 페이지 URL 가져오기"
+          }
+        }
+      }
+    },
+    "Gives the address of the selected tab in Arch's front window. Private windows are never read." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch의 맨 앞 창에서 선택한 탭의 주소를 가져옵니다. 개인정보 보호 창은 읽지 않습니다."
+          }
+        }
+      }
+    },
+    "Get Current Page Title" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 페이지 제목 가져오기"
+          }
+        }
+      }
+    },
+    "Gives the title of the selected tab in Arch's front window, as the sidebar shows it. Private windows are never read." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch의 맨 앞 창에서 선택한 탭의 제목을 사이드바에 보이는 대로 가져옵니다. 개인정보 보호 창은 읽지 않습니다."
+          }
+        }
+      }
+    },
+    "Open Space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 열기"
+          }
+        }
+      }
+    },
+    "Shows a space in Arch's main window." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 창에 Space를 보여줍니다."
+          }
+        }
+      }
+    },
+    "New Private Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 개인정보 보호 창"
+          }
+        }
+      }
+    },
+    "Opens a new private window in Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 새 개인정보 보호 창을 엽니다."
+          }
+        }
+      }
+    },
+    "Current Page URL" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 페이지 URL"
+          }
+        }
+      }
+    },
+    "Open ${url} in Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 ${url} 열기"
+          }
+        }
+      }
+    },
+    "Search the web for ${query} in Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 ${query} 웹 검색"
+          }
+        }
+      }
+    },
+    "Open ${space} in Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 ${space} 열기"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
