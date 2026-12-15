@@ -126,8 +126,8 @@ import Foundation
         /// Called when a card opens, for the notification without content while Arch is in the background.
         var attention: (UUID) -> Void = AgentAttention.notify
         var withdrawAttention: (UUID) -> Void = AgentAttention.withdraw
-        /// Plays the sound effect for a session's or client's moment (`AgentSounds`); tests record the moments instead.
-        var sound: @MainActor (AgentSoundMoment, UUID) -> Void = AgentSounds.play
+        /// Plays the sound effect for a session's or client's moment (`AgentSounds`) in the app; tests record the moments or stay silent. It has no default, so that no test plays a real sound.
+        var sound: @MainActor (AgentSoundMoment, UUID) -> Void
     }
 
     static let settingsFileName = "agent.json"
@@ -208,7 +208,8 @@ import Foundation
             sessionFolder: AIAgentSession.folder(for:),
             agentModels: { AIService.shared.agentSessionModels() },
             subscriptionToolName: { id in AIService.shared.settings.providers.first { $0.id == id }.flatMap { $0.commandLineAgent?.title } },
-            providerMessage: { AIService.shared.settings.message(for: $0) }))
+            providerMessage: { AIService.shared.settings.message(for: $0) },
+            sound: AgentSounds.play))
         AIService.shared.register(.agent)
         AIService.shared.register(.agentRun)
         AgentAttention.sender = { [weak self] in self?.notificationSender(for: $0) }

@@ -21,7 +21,7 @@ import Testing
             identify: { _ in throw CancellationError() }, processStart: { _ in nil }, prompt: AgentGrantSheetPresenter(host: host),
             authenticator: AgentDeviceOwnerAuthentication(), now: Date.init, processRecord: { _ in nil },
             startRunner: { _ in throw CancellationError() }, sessionRoute: { .http(pinnedModel: $0) }, apiClient: client,
-            mcpExecutable: directory, sessionFolder: { _ in directory }, agentModels: models, subscriptionToolName: { _ in nil }, attention: { _ in }))
+            mcpExecutable: directory, sessionFolder: { _ in directory }, agentModels: models, subscriptionToolName: { _ in nil }, attention: { _ in }, sound: { _, _ in }))
         browser.agents = service
         return (browser, host, service)
     }

@@ -708,13 +708,13 @@ final class Shared<Value>: @unchecked Sendable {
             sessionFolder: { sessionsFolder.appendingPathComponent($0.uuidString, isDirectory: true) },
             // A closing panel can finish a model refresh after its test fixture has gone.
             agentModels: { [weak self] in self?.agentModels ?? [] },
-            subscriptionToolName: { ["codex": "Codex", "claude": "Claude Code"][$0.rawValue] })
+            subscriptionToolName: { ["codex": "Codex", "claude": "Claude Code"][$0.rawValue] },
+            sound: { [weak self] moment, ownerID in
+                self?.sounds.append(moment)
+                self?.soundOwners.append(ownerID)
+            })
         dependencies.providerMessage = providerMessage
         dependencies.attention = { [weak self] ownerID in self?.attentionOwners.append(ownerID) }
-        dependencies.sound = { [weak self] moment, ownerID in
-            self?.sounds.append(moment)
-            self?.soundOwners.append(ownerID)
-        }
         if let answerWait { dependencies.answerWait = answerWait }
         dependencies.titleClient = titleClient
         dependencies.suggestsTasks = suggestsTasks

@@ -23,7 +23,7 @@ import Testing
             identify: { _ in throw CancellationError() }, processStart: { _ in nil }, prompt: AgentGrantSheetPresenter(host: host),
             authenticator: AgentDeviceOwnerAuthentication(), now: Date.init, processRecord: { _ in nil },
             startRunner: { _ in throw CancellationError() }, sessionRoute: { .http(pinnedModel: $0) }, apiClient: OpenTurnClient(),
-            mcpExecutable: root, sessionFolder: { _ in root }, agentModels: { [OpenTurnClient.model] }, subscriptionToolName: { _ in nil }, attention: { _ in }))
+            mcpExecutable: root, sessionFolder: { _ in root }, agentModels: { [OpenTurnClient.model] }, subscriptionToolName: { _ in nil }, attention: { _ in }, sound: { _, _ in }))
         browser.agents = service
         defer { service.stop() }
         while service.state == .reading { await Task.yield() }
