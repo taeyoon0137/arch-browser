@@ -6,6 +6,7 @@ extension SettingsIndex {
         let page = localized("General")
         let browser = [page, localized("Browser and Language")]
         let downloads = [page, localized("Downloads")]
+        let imports = [page, localized("Import")]
         let updates = [page, localized("Updates")]
         let sharing = [page, localized("Sharing")]
         let copy = [page, localized("Copy Page Address")]
@@ -22,6 +23,13 @@ extension SettingsIndex {
                                keywords: ["Save downloads to", "download folder", "Choose", "다운로드 폴더", "다운로드"]),
             SettingsSearchItem(id: "general.askWhereToSave", title: localized("Ask Where to Save Each Download"), path: downloads, section: .general,
                                keywords: ["Ask where to save each download", "download location", "저장 위치"]),
+            SettingsSearchItem(id: "general.importFromBrowser", title: localized("Import from Browser\u{2026}"), path: imports, section: .general,
+                               keywords: ["Other Browsers", "import", "bookmarks", "history", "cookies", "open tabs", "browser",
+                                          "가져오기", "브라우저에서 가져오기", "북마크", "방문 기록", "쿠키"],
+                               detail: localized("Bookmarks, Spaces, history, open tabs, cookies, and more from another browser on this Mac. Each profile goes to a Persona you choose.")),
+            SettingsSearchItem(id: "general.importFiles", title: localized("Exported Files"), path: imports, section: .general,
+                               keywords: ["Choose Files", "Import Bookmarks and History", "bookmarks file", "HTML", "History database", "파일 가져오기", "내보낸 파일"],
+                               detail: localized("Bookmarks exported as HTML, JSON, or a property list, or a History database.")),
             SettingsSearchItem(id: "general.soundEffects", title: localized("Play Sound Effects"), path: [page, localized("Sound")], section: .general,
                                keywords: ["Play sound effects", "sound", "audio", "소리", "효과음"],
                                detail: localized("Also follows macOS\u{2019}s \u{201C}Play user interface sound effects\u{201D} setting.")),

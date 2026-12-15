@@ -4,6 +4,7 @@ import AppKit
 import ARCHEngine
 import Browsing
 import Controls
+import Import
 import SwiftUI
 
 /// A grouped form's footer is trailing-aligned, primary, and sometimes cut to one line by default.
@@ -19,6 +20,8 @@ func formFootnote(_ text: String) -> some View {
 /// Settings ▸ General: the default browser and the language Arch uses from its next launch, where downloads go, sound effects, update checks while there is an updater, and, with a session, the way into Copy Page Address.
 struct GeneralPage: View {
     let updates: AppUpdateControls?
+    /// The imports, which the Import group starts; nil leaves the group out.
+    let imports: ImportController?
     /// Whether the session's plugins exist, without which Sharing has nothing to open.
     let offersSharing: Bool
     @State private var isDefaultBrowser = DefaultBrowser.isDefault
@@ -79,6 +82,9 @@ struct GeneralPage: View {
                 .settingsAnchor("general.downloadsFolder")
                 Toggle(localized("Ask Where to Save Each Download"), isOn: $asksWhereToSaveDownloads)
                     .settingsAnchor("general.askWhereToSave")
+            }
+            if let imports {
+                ImportSettings(imports: imports)
             }
             SettingsGroup(localized("Sound")) {
                 Toggle(isOn: $playsSoundEffects) {

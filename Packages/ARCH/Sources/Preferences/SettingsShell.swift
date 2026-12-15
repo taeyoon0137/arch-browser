@@ -6,6 +6,7 @@ import AppKit
 import Browsing
 import Controls
 import Hooks
+import Import
 import SwiftUI
 import Sync
 
@@ -155,6 +156,7 @@ struct SettingsServices {
     let hooks: HookRegistry?
     let updates: AppUpdateControls?
     let showOnboarding: (() -> Void)?
+    let imports: ImportController?
 
     /// Whether the sidebar lists the section, as its service exists.
     func offers(_ section: SettingsSection) -> Bool {

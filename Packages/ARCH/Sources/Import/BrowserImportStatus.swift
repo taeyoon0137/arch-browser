@@ -1,22 +1,21 @@
-// What onboarding's import step says about the browser import: nothing before it starts, the step it runs with Cancel, and how it ended.
-import Import
+// What onboarding's import step and Settings ▸ General say about the browser import: nothing before it starts, the step it runs with Cancel, and how it ended.
 
-/// The import step's line about the browser import, from the import's state.
-struct OnboardingImportStatus: Equatable {
+/// The line about the browser import that onboarding and Settings show beside Import from Browser…, from the import's state.
+public struct BrowserImportStatus: Equatable {
     /// What the step says, or nil before an import starts.
-    let text: String?
+    public let text: String?
     /// The summary's lines and failures once the import ends.
-    let details: [String]
+    public let details: [String]
     /// Whether a spinner shows beside the text, while the import runs.
-    let showsProgress: Bool
+    public let showsProgress: Bool
     /// Whether Cancel shows: while the sheet is open or the import runs.
-    let canCancel: Bool
+    public let canCancel: Bool
     /// Whether Import from Browser… can start an import: none runs and no sheet is open.
-    let canStart: Bool
+    public let canStart: Bool
     /// Whether the import ended without bringing anything and with failures, which the step marks as a failure.
-    let isFailure: Bool
+    public let isFailure: Bool
 
-    init(_ state: BrowserImportState) {
+    public init(_ state: BrowserImportState) {
         switch state {
         case .idle:
             (text, details, showsProgress, canCancel, canStart, isFailure) = (nil, [], false, false, true, false)

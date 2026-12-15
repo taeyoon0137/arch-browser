@@ -1,16 +1,15 @@
-// The import step's line about the browser import: it offers Import from Browser… only while no import runs, offers Cancel while the sheet is open or the import runs, and every end of an import, with or without anything brought, failed or stopped, frees the button again.
+// The line about the browser import that onboarding's import step and Settings ▸ General show: it offers Import from Browser… only while no import runs, offers Cancel while the sheet is open or the import runs, and every end of an import, with or without anything brought, failed or stopped, frees the button again.
 import Foundation
 import Testing
 @testable import Import
-@testable import Onboarding
 
-@Suite struct OnboardingImportStatusTests {
+@Suite struct BrowserImportStatusTests {
     private static func outcome(lines: [String] = [], failures: [String] = [], hasAdditions: Bool, wasStopped: Bool = false) -> BrowserImportOutcome {
         BrowserImportOutcome(lines: lines, failures: failures, hasAdditions: hasAdditions, wasStopped: wasStopped)
     }
 
     @Test func beforeAnImportTheStepSaysNothingAndOffersTheImport() {
-        let status = OnboardingImportStatus(.idle)
+        let status = BrowserImportStatus(.idle)
         #expect(status.text == nil)
         #expect(status.canStart)
         #expect(!status.canCancel)
@@ -19,14 +18,14 @@ import Testing
     @Test func whileTheSheetIsOpenOrTheImportRunsCancelShowsAndTheButtonWaits() {
         let states: [BrowserImportState] = [.choosing] + [.addingItems, .readingCookies, .addingCookies, .addingHistory].map { .importing($0) }
         for state in states {
-            let status = OnboardingImportStatus(state)
+            let status = BrowserImportStatus(state)
             #expect(status.text != nil)
             #expect(status.canCancel)
             #expect(!status.canStart)
             #expect(!status.isFailure)
         }
-        #expect(OnboardingImportStatus(.importing(.readingCookies)).showsProgress)
-        #expect(!OnboardingImportStatus(.choosing).showsProgress)
+        #expect(BrowserImportStatus(.importing(.readingCookies)).showsProgress)
+        #expect(!BrowserImportStatus(.choosing).showsProgress)
     }
 
     @Test func everyEndFreesTheButtonAndShowsTheSummary() {
@@ -38,7 +37,7 @@ import Testing
             (Self.outcome(failures: ["Stopped."], hasAdditions: false, wasStopped: true), true),
         ]
         for (outcome, isFailure) in ends {
-            let status = OnboardingImportStatus(.finished(outcome))
+            let status = BrowserImportStatus(.finished(outcome))
             #expect(status.text != nil)
             #expect(status.canStart)
             #expect(!status.canCancel)

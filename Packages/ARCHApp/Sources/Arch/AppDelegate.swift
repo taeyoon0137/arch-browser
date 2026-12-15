@@ -199,6 +199,7 @@ import Terminal
         self.updates = updates
         PreferencesWindowController.updates = updates?.controls
         PreferencesWindowController.showOnboarding = { [weak self] in self?.showOnboarding() }
+        PreferencesWindowController.imports = importController
         // Before the windows open. It checks the seal of `agent.json`, keeps the session's agent-only Persona in line with it, and listens only once Allow Outside Clients is on.
         let agents = AgentService(directory: supportDirectory, host: BrowserAgentHost(session: session),
                                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")
