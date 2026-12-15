@@ -122,14 +122,14 @@ import Testing
             do {
                 let (video, page) = makeTab(in: session, space: space, engine: engine)
                 retiredPage = page
-                session.automaticPictureInPicture.update(selected: page, isFocused: true, enabled: true, hasPictureInPicture: false)
-                session.automaticPictureInPicture.update(selected: selectedPage, isFocused: true, enabled: true, hasPictureInPicture: false)
+                session.automaticPictureInPicture.update(selected: page, isVisible: true, enabled: true, hasPictureInPicture: false)
+                session.automaticPictureInPicture.update(selected: selectedPage, isVisible: true, enabled: true, hasPictureInPicture: false)
                 #expect(page.automaticPictureInPictureRequests == [true])
                 #expect(session.closeTab(video))
             }
             let released = retiredPage == nil
             #expect(released)
-            session.automaticPictureInPicture.update(selected: selectedPage, isFocused: false, enabled: true, hasPictureInPicture: false)
+            session.automaticPictureInPicture.update(selected: selectedPage, isVisible: false, enabled: true, hasPictureInPicture: false)
             #expect(selectedPage.automaticPictureInPictureRequests == [true])
         }
     }
@@ -141,16 +141,16 @@ import Testing
             let (_, next) = makeTab(in: session, space: space, engine: engine)
             window.selectTab(tab.id)
             let controller = session.automaticPictureInPicture
-            controller.update(selected: old, isFocused: true, enabled: true, hasPictureInPicture: false)
+            controller.update(selected: old, isVisible: true, enabled: true, hasPictureInPicture: false)
             let replacement = PageStub(engine: engine == .webKit ? .chromium : .webKit, url: old.url)
             // Engine replacement uses the same session path as switching a tab's engine.
             tab.webContents(old, didCreateReplacement: replacement)
             #expect(tab.webContents === replacement)
             #expect(old.automaticPictureInPictureRequests.isEmpty)
             #expect(replacement.automaticPictureInPictureRequests.isEmpty)
-            controller.update(selected: next, isFocused: true, enabled: true, hasPictureInPicture: false)
+            controller.update(selected: next, isVisible: true, enabled: true, hasPictureInPicture: false)
             #expect(replacement.automaticPictureInPictureRequests == [true])
-            controller.update(selected: replacement, isFocused: true, enabled: true, hasPictureInPicture: true)
+            controller.update(selected: replacement, isVisible: true, enabled: true, hasPictureInPicture: true)
             #expect(replacement.automaticPictureInPictureRequests == [true, false])
         }
     }
@@ -166,15 +166,15 @@ import Testing
                 else { finishStop = completion }
             }
             let controller = session.automaticPictureInPicture
-            controller.update(selected: first, isFocused: true, enabled: true, hasPictureInPicture: false)
-            controller.update(selected: selectedPage, isFocused: true, enabled: true, hasPictureInPicture: false)
-            controller.update(selected: first, isFocused: true, enabled: true, hasPictureInPicture: true)
+            controller.update(selected: first, isVisible: true, enabled: true, hasPictureInPicture: false)
+            controller.update(selected: selectedPage, isVisible: true, enabled: true, hasPictureInPicture: false)
+            controller.update(selected: first, isVisible: true, enabled: true, hasPictureInPicture: true)
             weak var retiredPage: PageStub?
             do {
                 let (tab, page) = makeTab(in: session, space: space, engine: .webKit)
                 retiredPage = page
-                controller.update(selected: page, isFocused: true, enabled: true, hasPictureInPicture: true)
-                controller.update(selected: selectedPage, isFocused: true, enabled: true, hasPictureInPicture: true)
+                controller.update(selected: page, isVisible: true, enabled: true, hasPictureInPicture: true)
+                controller.update(selected: selectedPage, isVisible: true, enabled: true, hasPictureInPicture: true)
                 #expect(page.automaticPictureInPictureRequests.isEmpty)
                 #expect(session.closeTab(tab))
             }

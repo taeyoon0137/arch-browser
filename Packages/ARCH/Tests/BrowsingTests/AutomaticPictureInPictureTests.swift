@@ -19,51 +19,78 @@ import Testing
         #expect(AutomaticPictureInPictureSetting.isEnabled(in: defaults))
     }
 
-    @Test func everyFocusLossConditionHidesInlineVideo() {
-        let focused = PictureInPictureFocus(appIsActive: true, windowIsKey: true, windowIsMain: true, windowIsMinimized: false)
-        #expect(focused.showsInline)
-        var inactive = focused; inactive.appIsActive = false
-        var notKey = focused; notKey.windowIsKey = false
-        var notMain = focused; notMain.windowIsMain = false
-        var minimized = focused; minimized.windowIsMinimized = true
-        #expect(!inactive.showsInline && !notKey.showsInline && !notMain.showsInline && !minimized.showsInline)
+    @Test func onlyLeavingViewHidesInlineVideo() {
+        let visible = PictureInPictureVisibility(windowIsVisible: true, windowIsMinimized: false, appIsHidden: false)
+        #expect(visible.showsInline)
+        var covered = visible; covered.windowIsVisible = false
+        var minimized = visible; minimized.windowIsMinimized = true
+        var hidden = visible; hidden.appIsHidden = true
+        #expect(!covered.showsInline && !minimized.showsInline && !hidden.showsInline)
+    }
+
+    @Test func aPageThatAnotherVisibleWindowShowsDepartsOnlyOnceThatWindowStopsShowingIt() {
+        let controller = AutomaticPictureInPicture(), video = page(), other = page()
+        var shownElsewhere = true
+        controller.showsInOtherWindow = { $0 === video && shownElsewhere }
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: other, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: other, isVisible: true, enabled: true, hasPictureInPicture: false)
+        #expect(video.automaticPictureInPictureRequests.isEmpty)
+        shownElsewhere = false
+        controller.update(selected: other, isVisible: true, enabled: true, hasPictureInPicture: false)
+        #expect(video.automaticPictureInPictureRequests == [true])
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: true)
+        #expect(video.automaticPictureInPictureRequests == [true, false])
+        #expect(other.automaticPictureInPictureRequests.isEmpty)
+    }
+
+    @Test func returningToAWaitingPageDropsItsDeparture() {
+        let controller = AutomaticPictureInPicture(), video = page(), other = page()
+        var shownElsewhere = true
+        controller.showsInOtherWindow = { $0 === video && shownElsewhere }
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: other, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        shownElsewhere = false
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        #expect(video.automaticPictureInPictureRequests.isEmpty)
     }
 
     @Test func tabOrSpaceSwitchStartsOnceAndReturningStops() {
         let controller = AutomaticPictureInPicture(), video = page(), next = page()
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
         #expect(video.automaticPictureInPictureRequests.isEmpty)
-        controller.update(selected: next, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: next, isFocused: false, enabled: true, hasPictureInPicture: true)
+        controller.update(selected: next, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: next, isVisible: false, enabled: true, hasPictureInPicture: true)
         #expect(video.automaticPictureInPictureRequests == [true])
         #expect(next.automaticPictureInPictureRequests.isEmpty)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: true)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: true)
         #expect(video.automaticPictureInPictureRequests == [true, false])
     }
 
     @Test func repeatedFocusLossDoesNotRestartAndFocusReturnStops() {
         let controller = AutomaticPictureInPicture(), video = page()
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        for _ in 0..<4 { controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false) }
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        for _ in 0..<4 { controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false) }
         #expect(video.automaticPictureInPictureRequests == [true])
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: true)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: true)
         #expect(video.automaticPictureInPictureRequests == [true, false])
     }
 
     @Test func disabledAndExistingPagePictureInPictureNeverStart() {
         for existing in [false, true] {
             let controller = AutomaticPictureInPicture(), video = page()
-            controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: existing)
-            controller.update(selected: nil, isFocused: false, enabled: existing, hasPictureInPicture: existing)
+            controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: existing)
+            controller.update(selected: nil, isVisible: false, enabled: existing, hasPictureInPicture: existing)
             #expect(video.automaticPictureInPictureRequests.isEmpty)
         }
     }
 
     @Test func disablingWhileAwayStopsOnlyTheAutomaticRequest() {
         let controller = AutomaticPictureInPicture(), video = page()
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: false, hasPictureInPicture: true)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: false, hasPictureInPicture: true)
         #expect(video.automaticPictureInPictureRequests == [true, false])
     }
 
@@ -73,10 +100,10 @@ import Testing
             if enabled { video.isInPictureInPicture = true }
             completion(enabled)
         }
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: true)
-        controller.update(selected: video, isFocused: true, enabled: false, hasPictureInPicture: true)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: true)
+        controller.update(selected: video, isVisible: true, enabled: false, hasPictureInPicture: true)
         #expect(video.automaticPictureInPictureRequests == [true, false, false])
     }
 
@@ -86,9 +113,9 @@ import Testing
         video.automaticPictureInPictureRequested = { enabled, completion in
             if enabled { finish = completion } else { completion(true) }
         }
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
         #expect(video.automaticPictureInPictureRequests == [true, false])
         let complete = try #require(finish)
         complete(true)
@@ -98,31 +125,31 @@ import Testing
     @Test func failedEntryWaitsForAnotherFocusTransition() {
         let controller = AutomaticPictureInPicture(), video = page()
         video.automaticPictureInPictureRequested = { _, completion in completion(false) }
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
         #expect(video.automaticPictureInPictureRequests == [true])
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
         #expect(video.automaticPictureInPictureRequests == [true, true])
     }
 
     @Test func returningStopsEvenBeforeTheEngineReportsTheStartedPresentation() {
         let controller = AutomaticPictureInPicture(), video = page()
         video.automaticPictureInPictureRequested = { _, completion in completion(true) }
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
         #expect(video.automaticPictureInPictureRequests == [true, false])
     }
 
     @Test func closingTheSystemWindowAllowsTheNextVideoToStart() {
         let controller = AutomaticPictureInPicture(), first = page(), second = page()
-        controller.update(selected: first, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: second, isFocused: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: first, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: second, isVisible: true, enabled: true, hasPictureInPicture: false)
         first.isInPictureInPicture = false
-        controller.update(selected: second, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: second, isVisible: false, enabled: true, hasPictureInPicture: false)
         #expect(first.automaticPictureInPictureRequests == [true])
         #expect(second.automaticPictureInPictureRequests == [true])
     }
@@ -134,11 +161,11 @@ import Testing
             if enabled { first.isInPictureInPicture = true; completion(true) }
             else { finishStop = completion }
         }
-        controller.update(selected: first, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: first, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: first, isFocused: true, enabled: true, hasPictureInPicture: true)
-        controller.update(selected: second, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: second, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: first, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: first, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: first, isVisible: true, enabled: true, hasPictureInPicture: true)
+        controller.update(selected: second, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: second, isVisible: false, enabled: true, hasPictureInPicture: false)
         #expect(second.automaticPictureInPictureRequests.isEmpty)
         first.isInPictureInPicture = false
         let complete = try #require(finishStop)
@@ -152,10 +179,10 @@ import Testing
         video.automaticPictureInPictureRequested = { enabled, completion in
             if enabled { finishes.append(completion) } else { completion(true) }
         }
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
         #expect(video.automaticPictureInPictureRequests == [true, false])
         let complete = try #require(finishes.first)
         complete(true)
@@ -169,11 +196,11 @@ import Testing
         video.automaticPictureInPictureRequested = { enabled, completion in
             if enabled { finish = completion } else { completion(true) }
         }
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: false, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: video, isFocused: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: video, isVisible: true, enabled: true, hasPictureInPicture: false)
         let complete = try #require(finish)
         complete(true)
         #expect(video.automaticPictureInPictureRequests == [true, false, false])
@@ -182,9 +209,9 @@ import Testing
     @Test func closingBeforeAnyNativeReportStillAllowsTheNextDeparture() {
         let controller = AutomaticPictureInPicture(), first = page(), second = page()
         first.automaticPictureInPictureRequested = { _, completion in completion(true) }
-        controller.update(selected: first, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: second, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: second, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: first, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: second, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: second, isVisible: false, enabled: true, hasPictureInPicture: false)
         #expect(first.automaticPictureInPictureRequests == [true, false])
         #expect(second.automaticPictureInPictureRequests == [true])
     }
@@ -340,8 +367,8 @@ import Testing
                 } else { completeStart = completion }
             } catch { Issue.record(error); completion(false) }
         }
-        controller.update(selected: page, isFocused: true, enabled: true, hasPictureInPicture: false)
-        controller.update(selected: page, isFocused: false, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: page, isVisible: true, enabled: true, hasPictureInPicture: false)
+        controller.update(selected: page, isVisible: false, enabled: true, hasPictureInPicture: false)
         context.evaluateScript("const expired = [...timers.values()]; timers.clear(); expired.forEach(callback => callback())")
         let complete = try #require(completeStart)
         complete(false)
@@ -349,7 +376,7 @@ import Testing
         #expect(context.evaluateScript("document.pictureInPictureElement === video").toBool() == true)
         page.isInPictureInPicture = true
         context.evaluateScript("document.exitPictureInPicture = exit")
-        controller.update(selected: disabling ? nil : page, isFocused: true, enabled: !disabling, hasPictureInPicture: true,
+        controller.update(selected: disabling ? nil : page, isVisible: true, enabled: !disabling, hasPictureInPicture: true,
                           activePresentations: [page])
         #expect(context.evaluateScript("document.pictureInPictureElement === null").toBool() == true)
         #expect(page.automaticPictureInPictureRequests == [true, false])
@@ -365,7 +392,7 @@ import Testing
             do { completion(try run(context, starting: enabled) == true) }
             catch { Issue.record(error); completion(false) }
         }
-        controller.update(selected: disabling ? nil : page, isFocused: true, enabled: !disabling, hasPictureInPicture: true,
+        controller.update(selected: disabling ? nil : page, isVisible: true, enabled: !disabling, hasPictureInPicture: true,
                           activePresentations: [page])
         #expect(page.automaticPictureInPictureRequests == [false])
         #expect(context.evaluateScript("document.pictureInPictureElement === video").toBool() == true)
