@@ -44,8 +44,10 @@ public final class ChromiumEngine: Engine {
         Self.linkNativeMessagingHosts(configuration)
         // Pages see the languages WebKit's pages see: the app's preferred languages, which Settings ▸ General ▸ Browser and Language sets for the next launch.
         let languages = Locale.preferredLanguages
+        ChromiumSafeStorage.runAtLaunch(rootCache: configuration.chromiumRootCache)
         guard ARCHCEFRuntime.initialize(withFrameworkPath: frameworkPath, helperPath: helperPath, cachePath: configuration.chromiumRootCache.path,
-                                        acceptLanguageList: ChromiumLanguages.acceptLanguageList(from: languages), locale: ChromiumLanguages.locale(from: languages)) else {
+                                        acceptLanguageList: ChromiumLanguages.acceptLanguageList(from: languages), locale: ChromiumLanguages.locale(from: languages),
+                                        keychainService: ChromiumSafeStorage.item.service, keychainAccount: ChromiumSafeStorage.item.account) else {
             throw StartError.initializationFailed
         }
         // The engine starts on the main thread, where the flags live.

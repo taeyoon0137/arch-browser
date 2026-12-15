@@ -696,12 +696,14 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 @end
 
 @interface ARCHCEFRuntime : NSObject
-/// Loads the framework from `frameworkPath` and initializes CEF. The main run loop drives CEF's external message pump. `acceptLanguageList` is the comma-separated languages every profile's pages see in `Accept-Language` and `navigator.languages`, and `locale` the language of Chromium's own text; empty values leave CEF's `en-US`.
+/// Loads the framework from `frameworkPath` and initializes CEF. The main run loop drives CEF's external message pump. `acceptLanguageList` is the comma-separated languages every profile's pages see in `Accept-Language` and `navigator.languages`, and `locale` the language of Chromium's own text; empty values leave CEF's `en-US`. `keychainService` and `keychainAccount` name the login keychain's generic password item from which Chromium derives the key that encrypts cookies and other saved secrets; the browser process alone reads it, and creates it when it is missing.
 + (BOOL)initializeWithFrameworkPath:(NSString *)frameworkPath
                          helperPath:(nullable NSString *)helperPath
                           cachePath:(NSString *)cachePath
                  acceptLanguageList:(NSString *)acceptLanguageList
-                             locale:(NSString *)locale;
+                             locale:(NSString *)locale
+                    keychainService:(NSString *)keychainService
+                    keychainAccount:(NSString *)keychainAccount;
 + (BOOL)isInitialized;
 /// Whether the main thread is running CEF's work from the message pump, as when a key that a page leaves unhandled reaches the main menu.
 @property (class, nonatomic, readonly) BOOL isRunningWork;
