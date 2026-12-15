@@ -1,4 +1,4 @@
-// Closing the selected tab returns the window to the tab it selected before, a pinned tab, a favorite tab, or a tab in a folder too.
+// Closing the selected tab returns the window to the tab it selected before, a pinned tab, a favorite tab, or a tab in a folder too, and Back in a tab that a page opened closes it when it has no earlier page and returns to the tab that opened it.
 import ARCHTestSupport
 import AppKit
 import ARCHEngine
@@ -61,6 +61,62 @@ import Testing
             window.selectTab(closing.id)
             window.closeSelectedTab()
             #expect(window.selectedTabID == previous.id)
+        }
+    }
+
+    /// Back in a tab that a page opened and that has no earlier page is offered, closes the tab, and selects the opener, also after the user selected another tab in between.
+    @Test func backClosesAnOpenedTabAndReturnsToItsOpener() throws {
+        try withSession { session, window, space in
+            let source = session.openTab(url: URL(string: "https://example.org/"), in: space.id, select: false)
+            let other = session.openTab(url: URL(string: "https://other.example/"), in: space.id, select: false)
+            window.selectTab(source.id)
+            let (opened, page) = try openLink(from: source, in: session)
+            window.selectTab(other.id)
+            window.selectTab(opened.id)
+            #expect(opened.closesOnBack && window.canGoBack && window.canGoBack(in: opened))
+            window.goBack()
+            #expect(page.backRequests == 0)
+            #expect(!session.allTabs.contains { $0 === opened })
+            #expect(window.selectedTabID == source.id)
+        }
+    }
+
+    /// With an earlier page, Back goes back in the opened tab; once its opener closed, Back still closes the tab and the window follows its usual choice.
+    @Test func backGoesBackWithHistoryAndClosesWithoutItsOpener() throws {
+        try withSession { session, window, space in
+            let source = session.openTab(url: URL(string: "https://example.org/"), in: space.id, select: false)
+            let other = session.openTab(url: URL(string: "https://other.example/"), in: space.id, select: false)
+            window.selectTab(source.id)
+            let (opened, page) = try openLink(from: source, in: session)
+            page.canGoBack = true
+            opened.webContentsDidChangeLoadingState(page)
+            #expect(!opened.closesOnBack)
+            window.goBack()
+            #expect(page.backRequests == 1 && session.allTabs.contains { $0 === opened })
+            page.canGoBack = false
+            opened.webContentsDidChangeLoadingState(page)
+            window.selectTab(other.id)
+            #expect(session.closeTab(source))
+            window.selectTab(opened.id)
+            #expect(opened.closesOnBack)
+            window.goBack()
+            #expect(!session.allTabs.contains { $0 === opened })
+            #expect(window.selectedTabID == other.id)
+        }
+    }
+
+    /// A tab the user opened, and a page's tab that became a pinned tab, go back as before: Back is not offered without an earlier page and closes nothing.
+    @Test func backKeepsItsUsualRuleForTabsThatNoPageOpened() throws {
+        try withSession { session, window, space in
+            let typed = session.openTab(url: URL(string: "https://typed.example/"), in: space.id, select: false)
+            window.selectTab(typed.id)
+            #expect(!typed.closesOnBack && !window.canGoBack)
+            window.goBack()
+            #expect(session.allTabs.contains { $0 === typed })
+
+            let (opened, _) = try openLink(from: typed, in: session)
+            session.togglePinned(opened)
+            #expect(opened.isPinned && !opened.closesOnBack && !window.canGoBack)
         }
     }
 }

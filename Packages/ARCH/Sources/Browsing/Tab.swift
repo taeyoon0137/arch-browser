@@ -114,8 +114,14 @@ import Foundation
     var keepPopup: ((any EngineWebContents, URL?, EngineNavigationDisposition, PopupPolicy.Action) -> Void)?
     /// The session sets this callback to put in the tab's place a web contents that the engine made to load a page the tab's web contents cannot, as WebKit does for a web extension's pages.
     var takeReplacement: ((any EngineWebContents) -> Void)?
-    /// The page that opened this tab, which the window returns to when the tab's page closes itself, as a sign-in popup does once it has reported back. The session sets it for a tab a page opens.
-    weak var opener: (any EngineWebContents)?
+    /// The page that opened this tab, which the window returns to when the tab's page closes itself, as a sign-in popup does once it has reported back, or when Back closes the tab (`closesOnBack`). The session sets it for a tab a page opens. It lets go once that page closes; a tab's page that unloads is another page, so the tab no longer finds its opener.
+    weak var opener: (any EngineWebContents)? {
+        didSet { if opener != nil { wasOpenedByPage = true } }
+    }
+    /// Whether a page opened the tab, as a link to a new tab, ⌘-click, `window.open`, or Open Link in New Tab does, which stays after the opener closes.
+    @Published private(set) var wasOpenedByPage = false
+    /// Whether Back closes the tab instead of going back: a page opened it as a tab of a space or a private window, and its page has no earlier entry to go back to. The window then selects the tab of its opener while that tab is open (`BrowserSession.requestCloseTab(_:returningToOpener:)`). A tab the user opened, a pinned tab, a favorite's tab, and a small window's tab go back as before.
+    public var closesOnBack: Bool { wasOpenedByPage && !canGoBack && !isPinned && !isInSmallWindow && (spaceID != nil || isPrivate) }
     /// Closes the tab, as `TabCloseAction` decides, when its page closes itself with `window.close()` or the engine closes its crashed page. Set by the session.
     var didClose: (() -> Void)?
     /// Ends outstanding requests that belonged to the previous main document.
