@@ -1,5 +1,6 @@
 // The session panel's turns (docs/agent-panel-design.md): a model's title reply becomes a short title, a running turn groups consecutive steps while replies stand alone in order, and a finished turn keeps every reply in view.
 import AgentControl
+import Foundation
 import Testing
 @testable import Agent
 
@@ -80,6 +81,58 @@ import Testing
         for segment in AgentTurnSegment.segments(of: turn.work) {
             if case .stage(_, _, let run) = segment { #expect(!run.contains { if case .reply = $0.kind { return true } else { return false } }) }
         }
+    }
+
+    /// An `ask_user` step keeps the question and the user's answer: the answer from the result, none after Cancel or when time ran out, and no question on any other tool's step.
+    @Test func aQuestionStepKeepsTheQuestionAndTheAnswer() {
+        let ask = AgentToolCall(name: "ask_user", arguments: ["question": "어느 테마가 좋아요?", "choices": ["파랑", "초록"]])
+        let answered = AgentStepText.step(for: ask, result: AgentToolResult(status: .ok, text: "The user answered: 파랑", structured: ["answer": "파랑"]), tabHandle: nil, tabID: nil)
+        #expect(answered.question == AgentStepQuestion(text: "어느 테마가 좋아요?", answer: "파랑"))
+        let written = AgentStepText.step(for: ask, result: AgentToolResult(status: .ok, text: "The user answered: 둘 다 별로", structured: ["answer": "둘 다 별로"]), tabHandle: nil, tabID: nil)
+        #expect(written.question?.answer == "둘 다 별로")
+        let canceled = AgentStepText.step(for: ask, result: AgentToolResult(status: .denied, text: "The user chose not to answer."), tabHandle: nil, tabID: nil)
+        #expect(canceled.question == AgentStepQuestion(text: "어느 테마가 좋아요?", answer: nil) && canceled.status == .denied)
+        let late = AgentStepText.step(for: ask, result: AgentToolResult(status: .timeout, code: "notAnswered", text: "The user did not answer in Arch in time."), tabHandle: nil, tabID: nil)
+        #expect(late.question?.answer == nil)
+        #expect(AgentStepText.step(for: AgentToolCall(name: "ask_user"), result: AgentToolResult(status: .ok, text: "", structured: ["answer": "네"]), tabHandle: nil, tabID: nil).question
+                == AgentStepQuestion(text: "", answer: "네"))
+        #expect(AgentStepText.step(for: AgentToolCall(name: "list_tabs"), result: AgentToolResult(status: .ok, text: "", structured: ["answer": "x"]), tabHandle: nil, tabID: nil).question == nil)
+    }
+
+    /// A question with its answer stands alone inside a stage's run, so the stage's fold never hides it, and the finished turn keeps it in view between its replies; a step without a question still folds.
+    @Test func aQuestionStaysInViewWhileTheTurnRunsAndAfterItFolds() {
+        let stage = AgentTranscriptItem(.step(AgentStep(tool: AgentStage.tool, sentence: "테마 고르기", tabHandle: nil, tabID: nil, status: .ok)))
+        let list = AgentTranscriptItem(.step(AgentStep(tool: "list_tabs", sentence: "탭 목록을 확인함", tabHandle: nil, tabID: nil, status: .ok)))
+        let asked = AgentTranscriptItem(.step(AgentStep(tool: "ask_user", sentence: "질문함", tabHandle: nil, tabID: nil, status: .ok,
+                                                        question: AgentStepQuestion(text: "어느 테마가 좋아요?", answer: "파랑"))))
+        let canceled = AgentTranscriptItem(.step(AgentStep(tool: "ask_user", sentence: "질문함: 거절함", tabHandle: nil, tabID: nil, status: .denied,
+                                                           question: AgentStepQuestion(text: "다른 것도 볼까요?", answer: nil))))
+        let search = AgentTranscriptItem(.step(AgentStep(tool: "search_history", sentence: "기록을 검색함", tabHandle: nil, tabID: nil, status: .ok)))
+        let reply = AgentTranscriptItem(.reply("파란 테마로 바꿨어요."))
+        let items = [stage, list, asked, search, canceled, reply]
+        let segments = AgentTurnSegment.segments(of: items)
+        #expect(segments.map(\.id) == [stage.id, asked.id, search.id, canceled.id, reply.id])
+        if case .stage(_, _, let run) = segments[0] { #expect(run.map(\.id) == [list.id]) } else { Issue.record("the stage is missing") }
+        if case .item(let item) = segments[1] { #expect(item.id == asked.id) } else { Issue.record("the question is not alone") }
+        let turn = AgentTurn.turns(of: [AgentTranscriptItem(.user("테마 바꿔줘"))] + items + [AgentTranscriptItem(.turnFooter(model: nil, usage: nil))])[0]
+        #expect(turn.kept.map(\.id) == [asked.id, canceled.id, reply.id])
+        #expect(turn.work.map(\.id) == [stage.id, list.id, search.id])
+        #expect(AgentTurnSegment.segments(of: turn.kept).map(\.id) == turn.kept.map(\.id))
+    }
+
+    /// A kept conversation keeps a question's text and answer, and one an earlier build kept, with neither, reopens with plain steps.
+    @Test func aKeptConversationKeepsTheQuestionAndTheAnswer() throws {
+        let asked = AgentTranscriptItem(.step(AgentStep(tool: "ask_user", sentence: "질문함", tabHandle: nil, tabID: nil, status: .ok,
+                                                        question: AgentStepQuestion(text: "어느 테마가 좋아요?", answer: "파랑"))))
+        let canceled = AgentTranscriptItem(.step(AgentStep(tool: "ask_user", sentence: "질문함", tabHandle: nil, tabID: nil, status: .denied,
+                                                           question: AgentStepQuestion(text: "다른 것도 볼까요?", answer: nil))))
+        let data = try JSONEncoder().encode([AgentSavedSession.Item(asked), AgentSavedSession.Item(canceled)])
+        let reopened = try JSONDecoder().decode([AgentSavedSession.Item].self, from: data).compactMap(\.transcriptItem)
+        #expect(reopened.map(\.kind) == [asked.kind, canceled.kind])
+        let earlier = Data(#"{"id":"\#(UUID().uuidString)","date":0,"kind":"step","text":"질문함","tool":"ask_user","status":"ok"}"#.utf8)
+        let old = try JSONDecoder().decode(AgentSavedSession.Item.self, from: earlier).transcriptItem
+        guard case .step(let step)? = old?.kind else { Issue.record("the earlier step did not reopen"); return }
+        #expect(step.question == nil && step.sentence == "질문함")
     }
 
     /// The in-app agent's instructions say that its text outside tool calls is the user's to read and that it replies to an answer before going on.

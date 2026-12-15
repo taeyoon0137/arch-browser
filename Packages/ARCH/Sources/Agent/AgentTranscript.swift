@@ -17,6 +17,16 @@ public struct AgentStep: Equatable, Sendable {
     public var sourceSentence: String? = nil
     /// The first `AgentStepText.resultLimit` bytes of the result's text, which the panel shows when the user opens the step. It stays in memory for display only: no task event, kept conversation, or model gets it.
     public var resultText: String? = nil
+    /// An `ask_user` step's question and the user's answer, which the panel keeps in view as the conversation's own words (`AgentTurn.kept`); nil for every other tool.
+    public var question: AgentStepQuestion? = nil
+}
+
+/// The question an `ask_user` step asked and how the user answered it.
+public struct AgentStepQuestion: Equatable, Sendable {
+    /// The question as the agent wrote it.
+    public var text: String
+    /// The offered answer the user chose or the text they wrote; nil when the question ended without an answer, as after Cancel or when time ran out.
+    public var answer: String?
 }
 
 /// A successful read's local document identity. These values never enter a model message.
@@ -199,7 +209,14 @@ enum AgentStepText {
     /// `hostStep` is the tool host's sentence for a step that acts or navigates, such as "Clicked “Next” on example.org", whose page names stand in quotes.
     static func step(for call: AgentToolCall, result: AgentToolResult, tabHandle: String?, tabID: UUID?, hostStep: String? = nil, shownStep: String? = nil) -> AgentStep {
         AgentStep(tool: call.name, sentence: sentence(for: call, result: result, hostStep: shownStep ?? hostStep), tabHandle: tabHandle, tabID: tabID, status: result.status,
-                  sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false), resultText: shownResult(result.text))
+                  sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false), resultText: shownResult(result.text), question: question(for: call, result: result))
+    }
+
+    /// An `ask_user` call's question and the answer its result carries, or nil for any other tool.
+    static func question(for call: AgentToolCall, result: AgentToolResult) -> AgentStepQuestion? {
+        guard call.name == "ask_user" else { return nil }
+        let answer = result.status == .ok ? result.structured?.objectValue?["answer"]?.stringValue : nil
+        return AgentStepQuestion(text: call.arguments["question"]?.stringValue ?? "", answer: answer)
     }
 
     /// The most of a result's text that a step keeps for the panel, in UTF-8 bytes.

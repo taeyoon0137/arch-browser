@@ -33,6 +33,9 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
         var status: AgentResultStatus?
         var model: AIModelRef?
         var usage: AIUsage?
+        /// An `ask_user` step's question and the user's answer (`AgentStepQuestion`); nil for other items and in conversations an earlier build kept.
+        var question: String?
+        var answer: String?
 
         init(_ item: AgentTranscriptItem) {
             id = item.id
@@ -44,6 +47,7 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
             case .notice(let text): kind = "notice"; self.text = text
             case .error(let text, _): kind = "error"; self.text = text
             case .step(let step): kind = "step"; text = step.sentence; tool = step.tool; tabHandle = step.tabHandle; status = step.status
+                question = step.question?.text; answer = step.question?.answer
             case .turnFooter(let model, let usage): kind = "turnFooter"; self.model = model; self.usage = usage
             }
         }
@@ -57,7 +61,8 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
             case "thinking": kind = .thinking(text ?? "")
             case "notice": kind = .notice(text ?? "")
             case "error": kind = .error(text ?? "", nil)
-            case "step": kind = .step(AgentStep(tool: tool ?? "", sentence: text ?? "", tabHandle: tabHandle, tabID: nil, status: status ?? .ok))
+            case "step": kind = .step(AgentStep(tool: tool ?? "", sentence: text ?? "", tabHandle: tabHandle, tabID: nil, status: status ?? .ok,
+                                                question: question.map { AgentStepQuestion(text: $0, answer: answer) }))
             case "turnFooter": kind = .turnFooter(model: model, usage: usage)
             default: return nil
             }
