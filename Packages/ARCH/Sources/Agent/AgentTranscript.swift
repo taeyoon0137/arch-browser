@@ -282,6 +282,7 @@ enum AgentStepText {
         case "hand_to_user": name = text("your help in a tab")
         case "approval_wait": name = text("a wait for your answer")
         case "rename_tab": name = text("a tab name")
+        case "set_keep_awake": name = text("a keep-awake change")
         case "propose_hook": name = text("a hook")
         case "list_hooks": name = text("the list of hooks")
         case "create_hook", "update_hook", "pause_hook", "resume_hook", "move_hook", "duplicate_hook": name = text("a hook change")

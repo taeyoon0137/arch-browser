@@ -83,12 +83,14 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var toolServerStartSeconds = AgentLimits.toolServerStartSeconds
     /// Ask for Touch ID When Allowing Programs: whether Allow on the grant sheet asks for Touch ID or the login password, for the grants `AgentGrantChoice.needsAuthentication` names, and whether a scope change and Allow on an outside client's sensitive card, such as `request_tab`'s Share, ask for it outside Always Allow. Off until the user turns it on.
     public var grantsAskForTouchID = false
+    /// Keep Mac Awake While Agents Work: while a session's turn, an outside program's call, or an agent run works, macOS does not idle-sleep; the display still may. On until the user turns it off, by the user's decision; onboarding's agent step offers it as recommended (`AgentKeepAwake`).
+    public var keepsMacAwake = true
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, newSessionModel, newSessionEffort, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions, handOffPlace
-        case outsideApprovalMinutes, inAppApprovalMinutes, callAnswerSeconds, toolServerStartSeconds, grantsAskForTouchID
+        case outsideApprovalMinutes, inAppApprovalMinutes, callAnswerSeconds, toolServerStartSeconds, grantsAskForTouchID, keepsMacAwake
         case hasNewSessionModeDefault, hasNewSessionTabRangeDefault, hasNewSessionEffortDefault
     }
 
@@ -120,6 +122,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         callAnswerSeconds = try container.decodeIfPresent(Int.self, forKey: .callAnswerSeconds) ?? AgentLimits.callAnswerSeconds
         toolServerStartSeconds = try container.decodeIfPresent(Int.self, forKey: .toolServerStartSeconds) ?? AgentLimits.toolServerStartSeconds
         grantsAskForTouchID = try container.decodeIfPresent(Bool.self, forKey: .grantsAskForTouchID) ?? false
+        keepsMacAwake = try container.decodeIfPresent(Bool.self, forKey: .keepsMacAwake) ?? true
     }
     /// Older builds ignore explicit scopes rather than widening them to the primary Persona.
     public func encode(to encoder: Encoder) throws {
@@ -148,6 +151,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encode(callAnswerSeconds, forKey: .callAnswerSeconds)
         try container.encode(toolServerStartSeconds, forKey: .toolServerStartSeconds)
         try container.encode(grantsAskForTouchID, forKey: .grantsAskForTouchID)
+        try container.encode(keepsMacAwake, forKey: .keepsMacAwake)
     }
 }
 

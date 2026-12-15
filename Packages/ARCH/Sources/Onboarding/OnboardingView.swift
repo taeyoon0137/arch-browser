@@ -364,6 +364,23 @@ struct OnboardingView: View {
                         .buttonStyle(.arch(.secondary))
                 }
             }
+            // Design draft: the row's wording and the Recommended mark wait for the user's approval.
+            OnboardingCard {
+                Toggle(isOn: Binding(get: { model.keepAwake.isOn }, set: { model.keepAwake.set($0) })) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(localized("Keep Mac Awake While Agents Work"))
+                            OnboardingRecommendedMark()
+                        }
+                        Text(localized("Your Mac doesn\u{2019}t sleep on its own while an agent works, so a long task can finish while you\u{2019}re away. The display can still turn off. You can change this in Settings \u{25B8} AI \u{25B8} Agent Tasks."))
+                            .font(.system(size: OnboardingMetrics.supportingSize))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .disabled(!model.keepAwake.canChange)
+            }
             note(localized("Once a model is connected, press \(model.actions.findShortcut()) twice to start an agent task."))
             note(localized("The agent panel opens when you finish, with tasks that help you set up Arch."))
         }
@@ -414,6 +431,19 @@ struct OnboardingView: View {
         }
         .accessibilityElement()
         .accessibilityLabel(localized("Step \(model.flow.step.rawValue + 1) of \(OnboardingStep.allCases.count)"))
+    }
+}
+
+/// Design draft: "Recommended" beside a choice onboarding suggests, small and in the accent color, so it reads as a hint rather than a control.
+struct OnboardingRecommendedMark: View {
+    var body: some View {
+        Text(localized("Recommended"))
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(.tint.opacity(0.12)))
+            .accessibilityLabel(localized("Recommended"))
     }
 }
 

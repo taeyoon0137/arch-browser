@@ -60,6 +60,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
     private var pluginSubscriptions: [AnyCancellable] = []
     private var storeSheetSubscription: AnyCancellable?
     private var importStateSubscription: AnyCancellable?
+    private var agentSettingsSubscription: AnyCancellable?
 
     init(session: BrowserSession, actions: OnboardingActions) {
         self.session = session
@@ -70,6 +71,8 @@ struct OnboardingImportSource: Identifiable, Hashable {
             DispatchQueue.main.async { self?.storeSheetDidEnd(storeID, in: persona) }
         }
         importStateSubscription = actions.importState.sink { [weak self] state in self?.importStatus = BrowserImportStatus(state) }
+        // The agent step's switch follows the setting, also when Settings changes it.
+        agentSettingsSubscription = session.agents?.$settings.map(\.keepsMacAwake).removeDuplicates().dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     // MARK: Import
@@ -191,8 +194,38 @@ struct OnboardingImportSource: Identifiable, Hashable {
         session.agents?.agentModels().isEmpty == false
     }
 
+    /// The agent step's Keep Mac Awake While Agents Work switch, over the agents' own setting.
+    var keepAwake: OnboardingKeepAwakeChoice {
+        OnboardingKeepAwakeChoice(settings: session.agents)
+    }
+
     /// Settings ▸ AI ▸ Connections, where the user adds an API key or signs in to a command-line tool in the built-in terminal.
     func connectProvider() {
         session.showAgentModelSettings?(.providers)
+    }
+}
+
+/// The agents' setting that onboarding's agent step changes; `AgentService` is it in the app.
+@MainActor protocol OnboardingAgentSettings: AnyObject {
+    var keepsMacAwake: Bool { get }
+    var canChangeSettings: Bool { get }
+    func setKeepsMacAwake(_ isOn: Bool)
+}
+
+extension AgentService: OnboardingAgentSettings {
+    var keepsMacAwake: Bool { settings.keepsMacAwake }
+}
+
+/// Keep Mac Awake While Agents Work in onboarding's agent step: the same setting, in `agent.json`, as Settings ▸ AI ▸ Agent Tasks ▸ While Agents Work, read and saved through the same calls. On by default and marked Recommended (`AgentKeepAwake`).
+@MainActor struct OnboardingKeepAwakeChoice {
+    let settings: (any OnboardingAgentSettings)?
+
+    var isOn: Bool { settings?.keepsMacAwake ?? false }
+    /// Not while `agent.json`'s seal is being checked or could not be read, as in Settings.
+    var canChange: Bool { settings?.canChangeSettings == true }
+
+    func set(_ isOn: Bool) {
+        guard canChange else { return }
+        settings?.setKeepsMacAwake(isOn)
     }
 }
