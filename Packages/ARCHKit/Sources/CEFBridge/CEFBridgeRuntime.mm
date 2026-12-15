@@ -239,7 +239,9 @@ NSString *CanonicalCacheDirectory(NSString *path) {
                          helperPath:(NSString *)helperPath
                           cachePath:(NSString *)cachePath
                  acceptLanguageList:(NSString *)acceptLanguageList
-                             locale:(NSString *)locale {
+                             locale:(NSString *)locale
+                    keychainService:(NSString *)keychainService
+                    keychainAccount:(NSString *)keychainAccount {
     if (gInitialized) {
         return YES;
     }
@@ -267,6 +269,9 @@ NSString *CanonicalCacheDirectory(NSString *path) {
     // The profiles' contexts set no list of their own, so every Persona's pages send this one (`docs/localization.md`).
     CefString(&settings.accept_language_list) = acceptLanguageList.UTF8String;
     CefString(&settings.locale) = locale.UTF8String;
+    // Without names of its own, Chromium uses its default item, `Chromium Safe Storage`, which other apps built on Chromium share and create, so reading one that another app created asks for the keychain password.
+    CefString(&settings.keychain_service_name) = keychainService.UTF8String;
+    CefString(&settings.keychain_account_name) = keychainAccount.UTF8String;
     CefRefPtr<BridgeApp> app(new BridgeApp);
     if (!CefInitialize(mainArgs, settings, app.get(), nullptr)) {
         return NO;
