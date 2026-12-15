@@ -359,6 +359,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         // The Fullscreen API then works as in the system's browser: WebKit moves the element into its own full-screen window.
         webConfiguration.preferences.isElementFullscreenEnabled = true
         WebKitPictureInPictureAPI.enable(in: webConfiguration.preferences)
+        // A video's own AirPlay button, in WebKit's controls or a site's through `webkitShowPlaybackTargetPicker()`, sends it to an AirPlay device. WebKit allows it by default; an extension's configuration is set the same way.
+        webConfiguration.allowsAirPlayForMediaPlayback = true
         // A page opens a window only from the user's click or key, as Chromium's popup blocker holds its pages to. WebKit on macOS lets a script open windows without one by default, so a page, or an extension's script in it, could open tab after tab, each with a first download of its own. Popups start with the rule too. A site the user allows pop-ups on, and one without an answer while the app can tell its windows from the user's, is let through as each of its pages loads (`applyPopupSetting(for:)`).
         webConfiguration.preferences.javaScriptCanOpenWindowsAutomatically = false
         if WebKitInspectorAPI.isAllowed { WebKitInspectorAPI.enableDeveloperExtras(in: webConfiguration.preferences) }
