@@ -1,4 +1,4 @@
-// Closing the selected tab returns the window to the tab it selected before, a pinned tab, a favorite tab, or a tab in a folder too, and Back in a tab that a page opened closes it when it has no earlier page and returns to the tab that opened it.
+// Closing the selected tab returns the window to the tab it selected before, a pinned tab, a favorite tab, or a tab in a folder too, and Back in a tab that a page opened closes it when it has no earlier page and returns to the tab that opened it, as a back swipe over its page and the mouse's back button, which acts as Back, do.
 import ARCHTestSupport
 import AppKit
 import ARCHEngine
@@ -118,5 +118,46 @@ import Testing
             session.togglePinned(opened)
             #expect(opened.isPinned && !opened.closesOnBack && !window.canGoBack)
         }
+    }
+
+    /// The back swipe closes the selected tab only while Back would close it; with an earlier page it stays with the engine. The window takes only the back button's release over the selected page.
+    @Test func backSwipeAndBackButtonCloseOnlyWhileBackCloses() throws {
+        try withSession { session, window, space in
+            let source = session.openTab(url: URL(string: "https://example.org/"), in: space.id, select: false)
+            window.selectTab(source.id)
+            #expect(!window.closesSelectedTabOnBack)
+            let (opened, page) = try openLink(from: source, in: session)
+            #expect(window.closesSelectedTabOnBack)
+            #expect(PageBackSwipe.begins(fingerTravel: 4, swipesBetweenPages: true, closesOnBack: window.closesSelectedTabOnBack))
+            page.canGoBack = true
+            opened.webContentsDidChangeLoadingState(page)
+            #expect(!window.closesSelectedTabOnBack)
+            #expect(!PageBackSwipe.begins(fingerTravel: 4, swipesBetweenPages: true, closesOnBack: window.closesSelectedTabOnBack))
+            page.canGoBack = false
+            opened.webContentsDidChangeLoadingState(page)
+            // A release of another button, and the back button's release away from the page, which no window shows here, stay with the engine.
+            for button in [2, BrowserWindowModel.backButtonNumber] {
+                let mouseButton = try #require(CGMouseButton(rawValue: UInt32(button)))
+                let release = try #require(CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp, mouseCursorPosition: .zero, mouseButton: mouseButton))
+                let event = try #require(NSEvent(cgEvent: release))
+                #expect(event.buttonNumber == button)
+                #expect(!window.goBackOnBackButton(event))
+            }
+            #expect(session.allTabs.contains { $0 === opened })
+        }
+    }
+
+    /// The swipe starts only toward Back while the system swipes between pages with two fingers, and closes the tab once the fingers lift past the mark or flick toward it, not after they rested.
+    @Test func backSwipeStartsTowardBackAndClosesPastItsMark() {
+        #expect(PageBackSwipe.begins(fingerTravel: 2, swipesBetweenPages: true, closesOnBack: true))
+        #expect(!PageBackSwipe.begins(fingerTravel: -2, swipesBetweenPages: true, closesOnBack: true))
+        #expect(!PageBackSwipe.begins(fingerTravel: 2, swipesBetweenPages: false, closesOnBack: true))
+        #expect(!PageBackSwipe.begins(fingerTravel: 2, swipesBetweenPages: true, closesOnBack: false))
+        #expect(PageBackSwipe.completes(travel: PageBackSwipe.distance, velocity: 0))
+        #expect(!PageBackSwipe.completes(travel: PageBackSwipe.distance / 2, velocity: 0))
+        #expect(PageBackSwipe.completes(travel: PageBackSwipe.distance / 2, velocity: 600))
+        #expect(!PageBackSwipe.completes(travel: PageBackSwipe.distance / 2, velocity: 600, rest: 1))
+        #expect(!PageBackSwipe.completes(travel: PageBackSwipe.distance - 1, velocity: -600))
+        #expect(!PageBackSwipe.completes(travel: 0, velocity: 0))
     }
 }

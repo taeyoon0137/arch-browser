@@ -2035,12 +2035,22 @@ public enum BrowserWindowKind {
     /// Goes back in the preview or selected tab and leaves any internal page. In a main window, a tab that a page opened and that has no earlier page closes instead, as ⌘W closes it, and the window selects the tab of the page that opened it (`Tab.closesOnBack`).
     public func goBack() {
         if let preview { return preview.webContents.navigationController.goBack() }
-        if internalPage == nil, kind == .main, let tab = selectedTab, tab.closesOnBack { return session.requestCloseTab(tab, returningToOpener: true) }
+        if closesSelectedTabOnBack, let tab = selectedTab { return session.requestCloseTab(tab, returningToOpener: true) }
         leaveInternalPage()
         guard let tab = selectedTab else { return }
         if tab.webContents.canGoBack { tab.userDidNavigate() }
         tab.pendingCause = nil
         tab.webContents.navigationController.goBack()
+    }
+    /// Whether Back closes the selected tab rather than going back (`goBack()`): in a main window, with no preview or internal page over the tab, which a page opened and which has no earlier page (`Tab.closesOnBack`). A back swipe over its page then closes it too, which the engine, with no earlier page, would ignore (`PageBackSwipe`).
+    public var closesSelectedTabOnBack: Bool { preview == nil && internalPage == nil && kind == .main && selectedTab?.closesOnBack == true }
+    /// `NSEvent.buttonNumber` of the mouse's back button, the fourth.
+    static let backButtonNumber = 3
+    /// Takes a release of the mouse's back button over the selected tab's page and acts as Back (`goBack()`) when Back acts on that tab: it goes back, or it closes a tab that a page opened. Chromium alone goes back on that release by itself, WebKit ignores it, and neither closes a tab, so the window takes it on both. Returns whether it took the release; any other press, and one while Back has nothing to do, stays with the engine.
+    public func goBackOnBackButton(_ event: NSEvent) -> Bool {
+        guard event.type == .otherMouseUp, event.buttonNumber == Self.backButtonNumber, preview == nil, let tab = selectedTab, canGoBack(in: tab), tabOnScreen(at: event) === tab else { return false }
+        goBack()
+        return true
     }
     /// Goes forward in the preview or selected tab and leaves any internal page.
     public func goForward() {
