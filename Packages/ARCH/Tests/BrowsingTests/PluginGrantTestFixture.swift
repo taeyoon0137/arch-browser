@@ -156,7 +156,7 @@ private struct PluginGrantAIClient: AIClient {
             processStart: { _ in nil }, prompt: PluginGrantPrompt(), authenticator: authenticator, now: { [weak self] in self?.now ?? Date() }, processRecord: { _ in nil },
             startRunner: { _ in throw AIError.cancelled }, sessionRoute: { _ in throw AIError.cancelled }, apiClient: PluginGrantAIClient(),
             mcpExecutable: URL(fileURLWithPath: "/unused/arch-mcp"), sessionFolder: { [folder] in folder.appendingPathComponent($0.uuidString) },
-            agentModels: { [] }, subscriptionToolName: { _ in nil })
+            agentModels: { [] }, subscriptionToolName: { _ in nil }, sound: { _, _ in })
         dependencies.attention = { _ in }
         dependencies.withdrawAttention = { _ in }
         dependencies.answerWait = 0.01
