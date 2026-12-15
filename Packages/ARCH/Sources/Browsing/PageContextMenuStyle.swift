@@ -79,7 +79,7 @@ enum PageContextMenuStyle {
         for item in menu.items {
             if let identifier = item.identifier, let name = symbolNames[identifier] {
                 setImage(symbol(name), of: item)
-            } else if [EngineContextMenuItem.noSpellingSuggestions, EngineContextMenuItem.spellingSuggestion, EngineContextMenuItem.copySubject,
+            } else if [EngineContextMenuItem.noSpellingSuggestions, EngineContextMenuItem.spellingSuggestion, EngineContextMenuItem.copySubject, EngineContextMenuItem.copyTextInImage,
                         EngineContextMenuItem.transformations, PageContextMenuItem.copyLinkWithHighlight].contains(item.identifier) {
                 setImage(nil, of: item)
             }

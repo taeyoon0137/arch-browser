@@ -132,6 +132,7 @@ extension WebKitWebContents {
         }
         if element.imageURL != nil, let imageRect, let item = subjectItem(imageRect: imageRect) {
             menu.addItem(item)
+            menu.addItem(item.textItem)
         }
         if let media = element.media {
             media.items { [weak webView] action in
@@ -145,8 +146,8 @@ extension WebKitWebContents {
         uiDelegate.webContents(self, willShowContextMenuFor: element, menu: menu)
     }
 
-    /// Copy Subject for the image whose box in the page, in CSS pixels of the visual viewport, is `imageRect`: VisionKit looks for the subject in a snapshot of that box, which shows the image as the page draws it, whatever its address and from any frame the script can place. Nil when no part of the box is in view.
-    func subjectItem(imageRect: CGRect) -> NSMenuItem? {
+    /// Copy Subject, with Copy Text in Image, for the image whose box in the page, in CSS pixels of the visual viewport, is `imageRect`: VisionKit looks for the subject and the text in a snapshot of that box, which shows the image as the page draws it, whatever its address and from any frame the script can place. Nil when no part of the box is in view.
+    func subjectItem(imageRect: CGRect) -> EngineSubjectMenuItem? {
         let zoom = webView.pageZoom
         let box = CGRect(x: imageRect.minX * zoom, y: imageRect.minY * zoom, width: imageRect.width * zoom, height: imageRect.height * zoom).intersection(webView.bounds)
         guard !box.isNull, box.width >= 1, box.height >= 1 else { return nil }

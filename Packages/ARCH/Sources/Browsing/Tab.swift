@@ -806,7 +806,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     // MARK: Context menus
 
-    /// Builds the same menu on both engines, in the composition, order, titles, and symbols of WebKit's own menu: the sections of the items the engine hands (`PageContextMenuSections`) with the tab's own between them, separated by lines: spelling suggestions; Ignore and Learn Spelling; Open Link, Open Link in New Tab, Open in Peek, Download Linked File, and Copy Link; Open Image in New Tab, Download Image, Copy Image, Copy Subject, and Copy Image Address; the media controls; Copy, Open in New Tab, and Download for the media's address; Look Up and Translate; Search with and Ask About Selection; editing, or Copy and Copy Link with Highlight; the field's text submenus; Share…; and Speech outside a field. Back (when the page can go back), Forward (when it can go forward), and Reload show only when none of those apply. The plugins' items follow.
+    /// Builds the same menu on both engines, in the composition, order, titles, and symbols of WebKit's own menu: the sections of the items the engine hands (`PageContextMenuSections`) with the tab's own between them, separated by lines: spelling suggestions; Ignore and Learn Spelling; Open Link, Open Link in New Tab, Open in Peek, Download Linked File, and Copy Link; Open Image in New Tab, Download Image, Copy Image, Copy Subject, Copy Text in Image (once VisionKit finds text), and Copy Image Address; the media controls; Copy, Open in New Tab, and Download for the media's address; Look Up and Translate; Search with and Ask About Selection; editing, or Copy and Copy Link with Highlight; the field's text submenus; Share…; and Speech outside a field. Back (when the page can go back), Forward (when it can go forward), and Reload show only when none of those apply. The plugins' items follow.
     public func webContents(_ webContents: any EngineWebContents, willShowContextMenuFor element: EngineContextMenuElement, menu: NSMenu) {
         let handed = PageContextMenuSections(takingItemsOf: menu, for: element)
         var sections = [handed.suggestions, handed.spelling]
@@ -818,7 +818,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         }
         if let image = element.imageURL {
             sections.append([newTabItem(localized("Open Image in New Tab"), PageContextMenuItem.openImageInNewTab, for: image),
-                             downloadItem(localized("Download Image"), PageContextMenuItem.downloadImage, for: image), handed.copyImage, handed.copySubject,
+                             downloadItem(localized("Download Image"), PageContextMenuItem.downloadImage, for: image), handed.copyImage, handed.copySubject, handed.copyTextInImage,
                              copyItem(localized("Copy Image Address"), PageContextMenuItem.copyImageAddress, image)].compactMap { $0 })
         }
         sections.append(handed.media)

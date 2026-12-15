@@ -12,6 +12,8 @@ struct PageContextMenuSections {
     let copyImage: NSMenuItem?
     /// Copy Subject, which the engine turns on once VisionKit finds the image's subject, after Copy Image as in WebKit's menu.
     let copySubject: NSMenuItem?
+    /// Copy Text in Image, which the engine shows once VisionKit finds text in the image, after Copy Subject.
+    let copyTextInImage: NSMenuItem?
     /// Look Up “…” and Translate “…”.
     let lookUp: [NSMenuItem]
     /// Cut, Copy, Paste, and Select All in a field, or Copy for a selection outside one.
@@ -64,6 +66,7 @@ struct PageContextMenuSections {
         }
         copyImage = element.imageURL == nil ? nil : titled(EngineContextMenuItem.copyImage, localized("Copy Image"))
         copySubject = element.imageURL == nil ? nil : titled(EngineContextMenuItem.copySubject, localized("Copy Subject"))
+        copyTextInImage = element.imageURL == nil ? nil : titled(EngineContextMenuItem.copyTextInImage, localized("Copy Text in Image"))
         spelling = [titled(EngineContextMenuItem.ignoreSpelling, localized("Ignore Spelling")), titled(EngineContextMenuItem.learnSpelling, localized("Learn Spelling"))].compactMap { $0 }
         lookUp = [item(EngineContextMenuItem.lookUp), item(EngineContextMenuItem.translate)].compactMap { $0 }
         if element.isEditable {
