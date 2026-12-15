@@ -380,6 +380,8 @@ struct SidebarColumn: View {
                                                            ended: { distance, velocity in finishLibrarySwipe(opens: distance > travel * 0.3 || velocity > 300) }))
                 .frame(width: width)
                 .environment(\.libraryReveal, progress)
+                // Dims the sidebar as one, so that a row's fill does not show what lies under it, such as its shadow.
+                .compositingGroup()
                 .opacity(1 - Self.displacedDimming * progress)
                 .allowsHitTesting(progress == 0)
                 .accessibilityHidden(progress > 0)
