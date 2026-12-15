@@ -95,8 +95,14 @@ public struct BrowserWindowView: View {
                         }
                     }
                 }
+                // The window's own background over the whole area dims it as one: an opacity on the area would reach each page and panel the AppKit views draw on its own, and they would show through one another. Over opaque content this draws what the opacity drew, the content mixed with the background behind it.
+                .overlay {
+                    SpaceBackgroundView()
+                        .opacity(SidebarColumn.displacedDimming * libraryPush / SidebarColumn.libraryWidening)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 .offset(x: libraryPush)
-                .opacity(1 - SidebarColumn.displacedDimming * libraryPush / SidebarColumn.libraryWidening)
                 .allowsHitTesting(libraryPush == 0)
                 .overlay {
                     if libraryPush > 0 {
