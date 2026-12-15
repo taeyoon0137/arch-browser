@@ -207,26 +207,30 @@ import Testing
         #expect(titles(previewMenu) == ["Copy Image", "—", share])
     }
 
-    /// The engine's Copy Subject goes right after Copy Image, as in WebKit's menu, keeps its state, and has no symbol, as WebKit's has none; the preview keeps it too.
+    /// The engine's Copy Subject goes right after Copy Image, as in WebKit's menu, keeps its state, and has no symbol, as WebKit's has none; Copy Text in Image follows it, keeps its visibility, and has none either; the preview keeps both.
     @Test(arguments: engines)
     func anImagePlacesTheEnginesCopySubjectAfterCopyImage(engine: EngineKind) throws {
         let (tab, page) = tab(engine)
         let image = EngineContextMenuElement(imageURL: URL(string: "https://example.com/a.png"))
-        let menu = handedMenu([EngineContextMenuItem.copyImage, EngineContextMenuItem.copySubject], for: image)
+        let handed = [EngineContextMenuItem.copyImage, EngineContextMenuItem.copySubject, EngineContextMenuItem.copyTextInImage]
+        let menu = handedMenu(handed, for: image)
         let subject = try #require(menu.items.first { $0.identifier == EngineContextMenuItem.copySubject })
         subject.isEnabled = false
+        let text = try #require(menu.items.first { $0.identifier == EngineContextMenuItem.copyTextInImage })
+        text.isHidden = true
         let share = try shareTitle(menu)
         tab.webContents(page, willShowContextMenuFor: image, menu: menu)
-        #expect(titles(menu) == ["Open Image in New Tab", "Download Image", "Copy Image", "Copy Subject", "Copy Image Address", "—", share])
+        #expect(titles(menu) == ["Open Image in New Tab", "Download Image", "Copy Image", "Copy Subject", "Copy Text in Image", "Copy Image Address", "—", share])
+        #expect(text.isHidden && text.image is PageContextMenuStyle.Placeholder)
         // Its title lines up with the others' through a transparent image as large as the menu's symbols.
         #expect(!subject.isEnabled && subject.image is PageContextMenuStyle.Placeholder)
         let symbolSize = try #require(menu.items.first { $0.title == "Copy Image" }?.image?.size)
         #expect(subject.image?.size.width ?? 0 >= symbolSize.width)
         let contents = UnloadedWebContents(url: URL(string: "https://example.com/"), title: "", engine: engine, state: nil)
         let preview = PagePreview(webContents: contents, personaID: UUID(), requestedEngine: contents.engineKind, openedURL: URL(string: "https://example.com/")!)
-        let previewMenu = handedMenu([EngineContextMenuItem.copyImage, EngineContextMenuItem.copySubject], for: image)
+        let previewMenu = handedMenu(handed, for: image)
         preview.webContents(contents, willShowContextMenuFor: image, menu: previewMenu)
-        #expect(titles(previewMenu) == ["Copy Image", "Copy Subject", "—", share])
+        #expect(titles(previewMenu) == ["Copy Image", "Copy Subject", "Copy Text in Image", "—", share])
     }
 
     /// Among items with symbols, an item without one gets a transparent image as large as the largest symbol, so that every title starts at the same place; a menu without symbols, as the Spelling and Grammar submenu, keeps none.

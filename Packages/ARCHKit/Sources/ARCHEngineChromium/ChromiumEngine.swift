@@ -1145,16 +1145,18 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
                                           pageView: pageView, anchor: view, at: params.location)
         items.first { $0.identifier == EngineContextMenuItem.copyImage }?.representedObject = params
         items.forEach(menu.addItem)
-        // Copy Subject reads the image as Copy Image does, once the menu is built, and turns on when VisionKit finds a subject.
+        // Copy Subject reads the image as Copy Image does, once the menu is built, and turns on when VisionKit finds a subject; Copy Text in Image shows when the same analysis finds text.
         if let image = element.imageURL, ChromiumImageCopy.canCopy(image) {
-            menu.addItem(EngineSubjectMenuItem { [weak browser] completion in
+            let subject = EngineSubjectMenuItem { [weak browser] completion in
                 if let contents = ChromiumImageCopy.dataURLContents(image) { return completion(NSImage(data: contents.data)) }
                 guard let browser else { return completion(nil) }
                 browser.loadContextMenuImage(params) { data, _ in
                     let image = data.flatMap(NSImage.init(data:))
                     DispatchQueue.main.async { completion(image) }
                 }
-            })
+            }
+            menu.addItem(subject)
+            menu.addItem(subject.textItem)
         }
         if let media = element.media {
             media.items { [weak browser] action in
