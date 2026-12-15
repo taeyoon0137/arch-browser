@@ -9,6 +9,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     let model: BrowserWindowModel
     private let smallPresentationSourcePoint: CGPoint
     private var titleObserver: AnyCancellable?
+    /// The selected page that Handoff offers to the user's other devices; a private window has none.
+    private var handoff: HandoffActivity?
     private var previewSourceEventMonitor: Any?
     private var smallPresentation: NSPanel?
     private var smallPresentationCompletion: DispatchWorkItem?
@@ -83,6 +85,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         }
         super.init(window: window)
         window.delegate = self
+        if !model.isPrivate { handoff = HandoffActivity(window: window) }
         model.nsWindow = window
         model.restorableFrame = window.frame
         previewSourceEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .otherMouseDown, .otherMouseUp, .rightMouseDown, .keyDown]) { [weak self] event in
@@ -92,8 +95,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         // The model announces a change before it makes it, so the title is read on the next turn of the run loop.
         titleObserver = Publishers.Merge4(model.objectWillChange, model.selectedTabChanges.objectWillChange, model.session.$spaces.map { _ in }, model.session.$personas.map { _ in })
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.updateTitle() }
+            .sink { [weak self] in
+                self?.updateTitle()
+                self?.updateHandoff()
+            }
         updateTitle()
+        updateHandoff()
     }
 
     @available(*, unavailable)
@@ -307,6 +314,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if window.title != title { window.title = title }
     }
 
+    /// Offers the selected tab's page through Handoff, or withdraws the offer while an internal page covers it or the page has no web address (`HandoffActivity.webpageURL(for:isPrivate:showsInternalPage:)`).
+    private func updateHandoff() {
+        guard let handoff else { return }
+        let tab = model.selectedTab
+        let url = HandoffActivity.webpageURL(for: tab?.url, isPrivate: model.isPrivate, showsInternalPage: model.internalPage != nil)
+        handoff.update(url: url, title: tab?.shownTitle)
+    }
+
     /// A window's title: `tabTitle`, the selected tab's title or the internal page's while one is open, followed by `place`, the window's Persona and current space, as "Example Domain — Work / Research", or without either title `place` alone. With one Persona, `place` is nil, and the title is the tab's or page's title or the space's name.
     nonisolated static func title(tabTitle: String?, spaceName: String, place: String?) -> String {
         guard let tabTitle else { return place ?? spaceName }
@@ -315,6 +330,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeMain(_ notification: Notification) {
         model.session.windowDidBecomeMain(model)
+        handoff?.activity?.becomeCurrent()
     }
 
     /// A small window closes with its tab, which goes to the closed list once its page agrees, so that a page can ask to stay. The session closes the window when the tab closes. A small window that shows an agent tab handed to the user keeps the tab: it goes back to its place in the agent folder, and the step waits on its card.
@@ -333,6 +349,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         finishSmallPresentation(restoringWindow: false)
         if model.kind == .small { recordFrame() }
+        handoff?.invalidate()
         model.session.windowWillClose(model)
     }
 

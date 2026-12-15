@@ -338,6 +338,19 @@ import Terminal
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Continues a web page that another of the user's devices hands off (`NSUserActivityTypeBrowsingWeb`, which `NSUserActivityTypes` declares) in a tab of the main window, never a small window, since the user asked for it here. A page handed off at launch waits for the session as a launch link does.
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard !isAbandoningLaunch, userActivity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = userActivity.webpageURL.flatMap(BrowserSession.webAddress(forOpened:)) else { return false }
+        guard acceptsRunningLinks, let session else {
+            pendingURLs.append(url)
+            return true
+        }
+        session.openExternalLink(url, prefersSmallWindow: false)
+        NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
     /// Settings ▸ General's preference, read for each link so that a change applies to the next one.
     private var allowsSmallWindowsForLinks: Bool {
         UserDefaults.standard.object(forKey: BrowserSession.opensLinksInSmallWindowKey) as? Bool ?? BrowserSession.opensLinksInSmallWindowByDefault
