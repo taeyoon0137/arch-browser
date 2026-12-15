@@ -348,7 +348,7 @@ private struct PagePaneView: View {
     }
 }
 
-/// Stands in for a page that another place shows: a pane whose tab another window or an agent panel shows, the selected tab's among them once another window took it (open decision 5), and the agent panel's page once an explicit selection took it elsewhere. Only the place in use shows the live page (window rule 1); here the page's last look, dimmed under a light blur, or the page background before any look was kept, carries a short notice and Bring Back at the bottom. Bring Back, a click anywhere on the placeholder, and the tab's sidebar row take the page back here at once with keyboard focus (window rule 2). Reduce Transparency dims without the blur. In a split view, the pane keeps its close control.
+/// Stands in for a page that another place shows: a pane whose tab another window or an agent panel shows, the selected tab's among them once another window took it (open decision 5), and the agent panel's page once an explicit selection took it elsewhere. Only the place in use shows the live page (window rule 1); here the page's last look, dimmed under a light blur, or the page background before any look was kept, carries a short notice and Bring Back in its middle. Bring Back, a click anywhere on the placeholder, and the tab's sidebar row take the page back here at once with keyboard focus (window rule 2). Reduce Transparency dims without the blur. In a split view, the pane keeps its close control.
 struct ShownElsewhereView: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -359,7 +359,7 @@ struct ShownElsewhereView: View {
     var inAgentPanel = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             PageBackgroundView(isEmpty: false)
             if let image = windowModel.shownElsewhereImages[tab.id] {
                 // The image fills the pane from its top without growing it: an image that fills by its own size would widen the stack past the page frame.
