@@ -485,13 +485,8 @@ public struct AgentSessionPanel: View {
         }
     }
 
-    /// What a finished turn keeps in view: its replies and errors (`AgentTurn.kept`).
-    private static func isKept(_ item: AgentTranscriptItem) -> Bool {
-        switch item.kind {
-        case .reply, .error: return true
-        default: return false
-        }
-    }
+    /// What a finished turn keeps in view: its replies, questions, and errors (`AgentTurn.kept`).
+    private static func isKept(_ item: AgentTranscriptItem) -> Bool { item.isKept }
 
     /// Retry after a turn that was stopped or finished: the user's message goes again as a new message, since the turn it began has ended.
     private func resend(_ text: String) {
@@ -735,7 +730,12 @@ private struct AgentTranscriptRow: View {
             AgentThinkingLine(text: text, isOngoing: isNewest)
                 .font(.callout)
         case .step(let step):
-            stepRow(step)
+            if let question = step.question {
+                AgentQuestionLine(step: step, question: question)
+                    .font(.callout)
+            } else {
+                stepRow(step)
+            }
         case .notice(let text):
             // A notice that fits on one line sits centered between two rules. A longer one takes the transcript's width under a single rule, instead of wrapping into a narrow column between the rules.
             ViewThatFits(in: .horizontal) {

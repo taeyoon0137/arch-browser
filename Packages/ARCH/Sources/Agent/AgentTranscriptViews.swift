@@ -1,5 +1,5 @@
 // The session transcript as turns (docs/agent-panel-design.md, As built): the user's message, the work of the turn, and its answer.
-// Every reply is written to the user and stays in view in order, as between tool calls or after the user answers a question; a finished turn folds its steps, thinking, and notices into one line that opens.
+// Every reply is written to the user and stays in view in order, as between tool calls or after the user answers a question, and so does each question with the user's answer; a finished turn folds its other steps, thinking, and notices into one line that opens.
 // A running turn lists its steps, notes, and replies in order, with a live line under them.
 // Replies render block Markdown: paragraphs, headings, lists, quotes, and code blocks, with inline Markdown inside them.
 import AgentControl
@@ -25,25 +25,11 @@ struct AgentTurn: Identifiable {
         body.last { if case .reply = $0.kind { return true } else { return false } }
     }
 
-    /// What a finished turn keeps in view, in order: its replies and errors. Text the agent writes outside tool calls is for the user (`AgentHarness.sessionInstructions`), so every reply stays, also one between tool calls, such as the reply to an `ask_user` answer; errors stay so their action does.
-    var kept: [AgentTranscriptItem] {
-        body.filter { item in
-            switch item.kind {
-            case .reply, .error: return true
-            default: return false
-            }
-        }
-    }
+    /// What a finished turn keeps in view, in order: its replies, questions, and errors. Text the agent writes outside tool calls is for the user (`AgentHarness.sessionInstructions`), so every reply stays, also one between tool calls, such as the reply to an `ask_user` answer; a question stays with the user's answer, since the answer is the user's own words; errors stay so their action does.
+    var kept: [AgentTranscriptItem] { body.filter(\.isKept) }
 
-    /// Everything a finished turn folds away: steps, stages, thinking, and notices.
-    var work: [AgentTranscriptItem] {
-        body.filter { item in
-            switch item.kind {
-            case .reply, .error: return false
-            default: return true
-            }
-        }
-    }
+    /// Everything a finished turn folds away: steps other than questions, stages, thinking, and notices.
+    var work: [AgentTranscriptItem] { body.filter { !$0.isKept } }
 
     static func turns(of items: [AgentTranscriptItem]) -> [AgentTurn] {
         var turns: [AgentTurn] = []
@@ -66,6 +52,17 @@ struct AgentTurn: Identifiable {
         }
         if current.user != nil || !current.body.isEmpty { turns.append(current) }
         return turns
+    }
+}
+
+extension AgentTranscriptItem {
+    /// Whether a finished turn keeps the item in view rather than folding it (`AgentTurn.kept`): a reply, an error, or an `ask_user` step with its question.
+    var isKept: Bool {
+        switch kind {
+        case .reply, .error: return true
+        case .step(let step): return step.question != nil
+        default: return false
+        }
     }
 }
 
@@ -136,6 +133,51 @@ struct AgentActivityLine: View {
     }
 }
 
+/// An `ask_user` step as two short lines: the question, cut after two lines, and under it the user's answer, or why it has none in orange. It stands alone in the transcript and stays after the turn folds (`AgentTurn.kept`).
+struct AgentQuestionLine: View {
+    let step: AgentStep
+    let question: AgentStepQuestion
+
+    /// The question, or the step's sentence when the agent gave none.
+    private var asked: String { question.text.isEmpty ? step.sentence : question.text }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: step.symbol)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(asked)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .help(asked)
+                    .textSelection(.enabled)
+            }
+            .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "arrow.turn.down.right")
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                if let answer = question.answer {
+                    Text(answer)
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    // Cancel denies the question; time running out, the turn's end, or a mode that refuses it leaves it unanswered.
+                    Text(step.status == .denied ? localized("Canceled") : localized("Not answered"))
+                        .foregroundStyle(Color.orange)
+                }
+            }
+        }
+        .contextMenu {
+            Button(localized("Copy Question")) { AgentPasteboard.copy(asked) }
+            if let answer = question.answer { Button(localized("Copy Answer")) { AgentPasteboard.copy(answer) } }
+        }
+    }
+}
+
 /// How long a turn has worked, as "1 min 12 s" or "42 s".
 enum AgentDuration {
     static func text(_ interval: TimeInterval) -> String {
@@ -166,6 +208,9 @@ enum AgentTurnSegment: Identifiable {
             switch item.kind {
             case .step(let step) where step.isStage:
                 result.append(.stage(title: step.sentence, id: item.id, items: []))
+            // A question and its answer stand alone, as a reply does, so a stage that folds never hides them.
+            case .step(let step) where step.question != nil:
+                result.append(.item(item))
             case .step:
                 if case .stage = result.last { appendToLast(item) } else { result.append(.stage(title: nil, id: item.id, items: [item])) }
             case .thinking, .notice:

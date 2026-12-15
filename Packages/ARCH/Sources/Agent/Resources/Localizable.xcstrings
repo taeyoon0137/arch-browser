@@ -7970,6 +7970,36 @@
           }
         }
       }
+    },
+    "Canceled" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소함"
+          }
+        }
+      }
+    },
+    "Copy Answer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변 복사"
+          }
+        }
+      }
+    },
+    "Copy Question" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문 복사"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
