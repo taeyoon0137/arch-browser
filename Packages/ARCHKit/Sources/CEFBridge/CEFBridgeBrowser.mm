@@ -302,6 +302,10 @@ private:
 @property (nonatomic, copy, readwrite) NSString *mediaURL;
 @property (nonatomic, copy, readwrite) NSDictionary<NSString *, id> *mediaState;
 @property (nonatomic, copy) NSString *mediaFrameID;
+@property (nonatomic, readwrite) BOOL isFileInput;
+/// The file input under the click, as DevTools names it, for `callContextMenuNodeFunction:arguments:params:completion:`.
+@property (nonatomic) NSNumber *targetNodeID;
+@property (nonatomic, copy) NSString *targetFrameID;
 - (instancetype)initWithParams:(CefRefPtr<CefContextMenuParams>)params frame:(CefRefPtr<CefFrame>)frame location:(NSPoint)location;
 @end
 
@@ -2442,23 +2446,111 @@ private:
     params->SetInt("y", static_cast<int>(values.mediaHitPoint.y / zoom));
     params->SetBool("includeUserAgentShadowDOM", false);
     observer->Call(host, "DOM.getNodeForLocation", params, ^(NSDictionary *node) {
-        id frame = node[@"frameId"];
+        id frame = node[@"frameId"], identifier = node[@"backendNodeId"];
         if (![frame isKindOfClass:NSString.class]) { finish(nil); return; }
+        void (^readSelection)(void) = ^{
+            CefRefPtr<CefDictionaryValue> world = CefDictionaryValue::Create();
+            world->SetString("frameId", [frame UTF8String]);
+            world->SetString("worldName", "ARCHContextMenu");
+            observer->Call(host, "Page.createIsolatedWorld", world, ^(NSDictionary *created) {
+                id context = created[@"executionContextId"];
+                if (![context isKindOfClass:NSNumber.class]) { finish(nil); return; }
+                CefRefPtr<CefDictionaryValue> evaluate = CefDictionaryValue::Create();
+                evaluate->SetString("expression", "String(document.getSelection() ?? '')");
+                evaluate->SetInt("contextId", [context intValue]);
+                evaluate->SetBool("returnByValue", true);
+                observer->Call(host, "Runtime.evaluate", evaluate, ^(NSDictionary *evaluated) {
+                    id value = evaluated[@"result"][@"value"];
+                    finish([value isKindOfClass:NSString.class] ? value : nil);
+                });
+            });
+        };
+        if (![identifier isKindOfClass:NSNumber.class]) { readSelection(); return; }
+        // A file input takes Continuity Camera's image, which AppKit offers in the menu when the app says so.
+        CefRefPtr<CefDictionaryValue> describe = CefDictionaryValue::Create();
+        describe->SetInt("backendNodeId", [identifier intValue]);
+        observer->Call(host, "DOM.describeNode", describe, ^(NSDictionary *described) {
+            NSDictionary *info = [described[@"node"] isKindOfClass:NSDictionary.class] ? described[@"node"] : nil;
+            NSArray *attributes = [info[@"attributes"] isKindOfClass:NSArray.class] ? info[@"attributes"] : @[];
+            BOOL isFileInput = NO;
+            if ([info[@"localName"] isEqual:@"input"]) {
+                for (NSUInteger index = 0; index + 1 < attributes.count; index += 2) {
+                    id name = attributes[index], value = attributes[index + 1];
+                    if ([name isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class] &&
+                        [[name lowercaseString] isEqualToString:@"type"] && [[value lowercaseString] isEqualToString:@"file"]) {
+                        isFileInput = YES;
+                    }
+                }
+            }
+            if (isFileInput) {
+                values.isFileInput = YES;
+                values.targetNodeID = identifier;
+                values.targetFrameID = frame;
+            }
+            readSelection();
+        });
+    });
+}
+
+- (void)callContextMenuNodeFunction:(NSString *)function arguments:(NSArray<NSString *> *)arguments params:(ARCHCEFContextMenuParams *)values
+                         completion:(void (^)(NSString *_Nullable))completion {
+    void (^finish)(NSString *) = ^(NSString *result) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
+    };
+    if (!_browser) { finish(nil); return; }
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    if (!_devToolsObserver) {
+        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
+    }
+    CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
+    void (^call)(NSNumber *, NSString *) = ^(NSNumber *nodeID, NSString *frame) {
         CefRefPtr<CefDictionaryValue> world = CefDictionaryValue::Create();
-        world->SetString("frameId", [frame UTF8String]);
+        world->SetString("frameId", frame.UTF8String);
         world->SetString("worldName", "ARCHContextMenu");
         observer->Call(host, "Page.createIsolatedWorld", world, ^(NSDictionary *created) {
             id context = created[@"executionContextId"];
             if (![context isKindOfClass:NSNumber.class]) { finish(nil); return; }
-            CefRefPtr<CefDictionaryValue> evaluate = CefDictionaryValue::Create();
-            evaluate->SetString("expression", "String(document.getSelection() ?? '')");
-            evaluate->SetInt("contextId", [context intValue]);
-            evaluate->SetBool("returnByValue", true);
-            observer->Call(host, "Runtime.evaluate", evaluate, ^(NSDictionary *evaluated) {
-                id value = evaluated[@"result"][@"value"];
-                finish([value isKindOfClass:NSString.class] ? value : nil);
+            CefRefPtr<CefDictionaryValue> node = CefDictionaryValue::Create();
+            node->SetInt("backendNodeId", nodeID.intValue);
+            node->SetInt("executionContextId", [context intValue]);
+            observer->Call(host, "DOM.resolveNode", node, ^(NSDictionary *resolved) {
+                id objectID = resolved[@"object"][@"objectId"];
+                if (![objectID isKindOfClass:NSString.class]) { finish(nil); return; }
+                CefRefPtr<CefDictionaryValue> invoke = CefDictionaryValue::Create();
+                invoke->SetString("objectId", [objectID UTF8String]);
+                invoke->SetString("functionDeclaration", function.UTF8String);
+                CefRefPtr<CefListValue> list = CefListValue::Create();
+                for (NSUInteger index = 0; index < arguments.count; ++index) {
+                    CefRefPtr<CefDictionaryValue> argument = CefDictionaryValue::Create();
+                    argument->SetString("value", arguments[index].UTF8String);
+                    list->SetDictionary(index, argument);
+                }
+                invoke->SetList("arguments", list);
+                invoke->SetBool("userGesture", true);
+                invoke->SetBool("awaitPromise", true);
+                invoke->SetBool("returnByValue", true);
+                observer->Call(host, "Runtime.callFunctionOn", invoke, ^(NSDictionary *returned) {
+                    CefRefPtr<CefDictionaryValue> release = CefDictionaryValue::Create();
+                    release->SetString("objectId", [objectID UTF8String]);
+                    observer->Call(host, "Runtime.releaseObject", release, ^(NSDictionary *) {});
+                    id value = returned[@"result"][@"value"];
+                    finish([value isKindOfClass:NSString.class] ? value : nil);
+                });
             });
         });
+    };
+    if (values.targetNodeID && values.targetFrameID) { call(values.targetNodeID, values.targetFrameID); return; }
+    const double zoom = std::pow(1.2, host->GetZoomLevel());
+    if (!std::isfinite(zoom) || zoom <= 0) { finish(nil); return; }
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetInt("x", static_cast<int>(values.mediaHitPoint.x / zoom));
+    params->SetInt("y", static_cast<int>(values.mediaHitPoint.y / zoom));
+    params->SetBool("includeUserAgentShadowDOM", false);
+    observer->Call(host, "DOM.getNodeForLocation", params, ^(NSDictionary *found) {
+        id identifier = found[@"backendNodeId"], frame = found[@"frameId"];
+        if (![identifier isKindOfClass:NSNumber.class] || ![frame isKindOfClass:NSString.class]) { finish(nil); return; }
+        call(identifier, frame);
     });
 }
 

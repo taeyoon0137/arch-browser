@@ -286,6 +286,20 @@ private enum Parity {
         #expect(!ChromiumWebContents.isPasswordField(EngineContextMenuElement(), pageView: nil))
     }
 
+    /// Continuity Camera's import shows in a field that holds no password and on a file input, and the page's container takes the image only while such a menu is open.
+    @Test func chromiumOffersTheDeviceImportInFieldsAndFileInputs() {
+        #expect(ChromiumWebContents.takesDeviceImage(EngineContextMenuElement(isEditable: true), isFileInput: false))
+        #expect(!ChromiumWebContents.takesDeviceImage(EngineContextMenuElement(isEditable: true, isPasswordField: true), isFileInput: false))
+        #expect(ChromiumWebContents.takesDeviceImage(EngineContextMenuElement(), isFileInput: true))
+        #expect(!ChromiumWebContents.takesDeviceImage(EngineContextMenuElement(), isFileInput: false))
+        let container = ChromiumPageContainerView()
+        container.deviceImageRequestor.insert = { _ in }
+        #expect(container.validRequestor(forSendType: nil, returnType: .png) == nil)
+        container.deviceImageRequestor.isOffered = true
+        #expect(container.validRequestor(forSendType: nil, returnType: .png) as? EngineDeviceImageRequestor === container.deviceImageRequestor)
+        #expect(container.validRequestor(forSendType: .png, returnType: nil) == nil)
+    }
+
     private final class MenuRecorder: EngineWebContentsUIDelegate {
         struct Menu {
             var items: [NSUserInterfaceItemIdentifier?]

@@ -12,6 +12,9 @@ final class WebKitWebView: WKWebView {
     var pendingMediaFrame: WKFrameInfo?
     /// The clicked image's box that the script reported for the next menu.
     var pendingImageRect: CGRect?
+    /// The frame of the file input or text field that the script reported for the next menu, which then offers Continuity Camera's import. WebKit takes the image itself in editable content.
+    var deviceImageFrame: WKFrameInfo?
+    let deviceImageRequestor = EngineDeviceImageRequestor()
 
     /// Sends a key event that `WebKitInput` made to WebKit. When WebKit hands the key down back to the application, the application drops it after running its editing command (`WebKitEngine.endTrustedInputKey(_:)`), so it reaches neither the app's monitors and menus nor any view.
     func sendKeyEvent(_ event: NSEvent) {
@@ -31,11 +34,12 @@ final class WebKitWebView: WKWebView {
         pendingElement = nil
         pendingMediaFrame = nil
         pendingImageRect = nil
+        deviceImageFrame = nil
         super.rightMouseDown(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { pendingElement = nil; pendingMediaFrame = nil; pendingImageRect = nil }
+        if event.modifierFlags.contains(.control) { pendingElement = nil; pendingMediaFrame = nil; pendingImageRect = nil; deviceImageFrame = nil }
         super.mouseDown(with: event)
     }
 
@@ -50,6 +54,22 @@ final class WebKitWebView: WKWebView {
         pendingImageRect = nil
         guard let contents else { return }
         contents.prepareContextMenu(menu, for: element, at: contents.view.convert(event.locationInWindow, from: nil), mediaFrame: mediaFrame, imageRect: imageRect)
+    }
+
+    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+        super.didCloseMenu(menu, with: event)
+        deviceImageFrame = nil
+        deviceImageRequestor.isOffered = false
+    }
+
+    /// On a file input or a text field, the requestor takes Continuity Camera's image and hands it to the element the frame's script remembered; the image can come after the menu closed.
+    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        if sendType == nil, let frame = deviceImageFrame, EngineDeviceImage.isImageType(returnType) {
+            deviceImageRequestor.isOffered = true
+            deviceImageRequestor.insert = { [weak self] image in self?.contents?.insertDeviceImage(image, in: frame) }
+            return deviceImageRequestor.validRequestor(forReturnType: returnType)
+        }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
 
     /// Select All gets its own action, because WebKit's editable menu has none on macOS.

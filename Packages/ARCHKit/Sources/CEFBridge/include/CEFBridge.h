@@ -434,6 +434,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFRequestAction) {
 /// Empty unless the menu opened on a misspelled word in an editable field.
 @property (nonatomic, readonly, copy) NSString *misspelledWord;
 @property (nonatomic, readonly, copy) NSArray<NSString *> *spellingSuggestions;
+/// Whether the click is on a file input, which `readContextMenuSelection:completion:` finds before it calls back.
+@property (nonatomic, readonly) BOOL isFileInput;
 @end
 
 /// What a step of a page's passkey request asks of the user, in the order of CEF's `cef_webauthn_step_t`.
@@ -824,6 +826,9 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)prepareContextMenuMedia:(ARCHCEFContextMenuParams *)params hitTestFunction:(NSString *)function completion:(void (^)(void))completion NS_SWIFT_NAME(prepareContextMenuMedia(_:hitTestFunction:completion:));
 /// Reads the selected text of the frame under the click, in its isolated world, for the Services that AppKit adds to the menu, as WebKit's view offers its selection wherever the click is; CEF hands the selection only for a click on it. Calls `completion` once, outside CEF's work, as the menu needs, with the text, or with nil when there is none or after 300 milliseconds.
 - (void)readContextMenuSelection:(ARCHCEFContextMenuParams *)params completion:(void (^)(NSString *_Nullable text))completion NS_SWIFT_NAME(readContextMenuSelection(_:completion:));
+/// Calls a function expression with the node the menu opened on as `this` and `arguments` as its arguments, in that node's frame's isolated world with user activation, and passes the string it returns, or nil. The node is the file input that `readContextMenuSelection:completion:` found, or else the node at the click when this is called. It works after the menu closed, as Continuity Camera's image comes then. Calls `completion` once on the main thread.
+- (void)callContextMenuNodeFunction:(NSString *)function arguments:(NSArray<NSString *> *)arguments params:(ARCHCEFContextMenuParams *)params
+                         completion:(void (^)(NSString *_Nullable result))completion NS_SWIFT_NAME(callContextMenuNodeFunction(_:arguments:params:completion:));
 /// Calls a function with the menu's original media node as `this`, in its frame's isolated world with user activation.
 - (void)performContextMenuMediaFunction:(NSString *)function params:(ARCHCEFContextMenuParams *)params NS_SWIFT_NAME(performContextMenuMediaFunction(_:params:));
 /// Reads the bytes of the image the menu opened on, for Copy Image. An `http` or `https` image is requested from the menu's frame (`CefFrame::CreateURLRequest`), with the frame's request context and its cookies, which usually takes the page's copy from the HTTP cache; a `blob` image is read in the clicked frame's isolated world. Calls `completion` once on the main thread with the bytes and their MIME type, or with nil for any other address or a failed read.
