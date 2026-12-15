@@ -302,7 +302,13 @@ final class PageStub: EngineWebContents {
     lazy var view = NSView()
     private let navigation = NavigationStub()
     var navigationController: any EngineNavigationController { navigation }
-    let mediaSession: any EngineMediaSession = MediaStub()
+    private let media = MediaStub()
+    var mediaSession: any EngineMediaSession { media }
+    /// The page's media playback, which tests set as a page's media would report it.
+    var mediaPlaybackState: EngineMediaPlaybackState {
+        get { media.playbackState }
+        set { media.playbackState = newValue }
+    }
     weak var uiDelegate: (any EngineWebContentsUIDelegate)?
     weak var navigationDelegate: (any EngineWebContentsNavigationDelegate)?
     weak var pageScriptDelegate: (any EnginePageScriptDelegate)?
@@ -345,7 +351,7 @@ final class PageStub: EngineWebContents {
 
 private final class MediaStub: EngineMediaSession {
     weak var delegate: (any EngineMediaSessionDelegate)?
-    let playbackState = EngineMediaPlaybackState.none
+    var playbackState = EngineMediaPlaybackState.none
     let position: EngineMediaPosition? = nil
     let metadata: EngineMediaMetadata? = nil
     let canGoToNextTrack = false
