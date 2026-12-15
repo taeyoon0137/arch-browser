@@ -65,11 +65,11 @@ ${5:-}
 PLIST
 }
 
-# The languages the app lists are the ones its modules' string catalogs translate into; the system picks the app's language among them (`docs/localization.md`). The main app registers to handle web links so the system can offer it as the default browser. Usage descriptions are required before the system requests camera, microphone, location, or Bluetooth access on a page's behalf; without one, macOS ends the app when Chromium reaches for that device, as it does for Bluetooth when a page signs in with a passkey on a phone. AppleScript reads the app's terms from the scripting definition in Resources.
+# The languages the app lists are the ones its modules' string catalogs translate into; the system picks the app's language among them (`docs/localization.md`). The main app registers to handle web links so the system can offer it as the default browser. It also declares web browsing activities, so that a page handed off from another device can continue in Arch. Usage descriptions are required before the system requests camera, microphone, location, or Bluetooth access on a page's behalf; without one, macOS ends the app when Chromium reaches for that device, as it does for Bluetooth when a page signs in with a passkey on a phone. AppleScript reads the app's terms from the scripting definition in Resources.
 APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
 	<key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
 	<key>NSAppleScriptEnabled</key><true/>
-	<key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
+	<key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string><string>NSUserActivityTypeBrowsingWeb</string></array>
 	<key>OSAScriptingDefinition</key><string>Arch.sdef</string>
 	<key>NSCameraUsageDescription</key><string>Web pages can use the camera after you allow them.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Web pages can use the microphone after you allow them.</string>
