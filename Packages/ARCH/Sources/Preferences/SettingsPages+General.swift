@@ -8,7 +8,7 @@ extension SettingsPages {
         if route == .copyPageAddress, let session = services.session {
             return AnyView(CopyPageAddressPage(session: session))
         }
-        return AnyView(GeneralPage(updates: services.updates, offersSharing: services.session != nil))
+        return AnyView(GeneralPage(updates: services.updates, imports: services.imports, offersSharing: services.session != nil))
     }
 
     /// Settings ▸ Search; Site Search Shortcuts need the session.

@@ -1771,6 +1771,26 @@
         }
       }
     },
+    "Bookmarks exported as HTML, JSON, or a property list, or a History database." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTML, JSON 또는 속성 목록으로 내보낸 북마크나 방문 기록 데이터베이스를 가져옵니다."
+          }
+        }
+      }
+    },
+    "Bookmarks, Spaces, history, open tabs, cookies, and more from another browser on this Mac. Each profile goes to a Persona you choose." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에 있는 다른 브라우저의 북마크, Space, 방문 기록, 열린 탭, 쿠키 등을 가져옵니다. 각 프로필은 선택한 Persona로 들어갑니다."
+          }
+        }
+      }
+    },
     "Both" : {
       "localizations" : {
         "ko" : {
@@ -2047,6 +2067,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 파일 선택…"
+          }
+        }
+      }
+    },
+    "Choose Files…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 선택…"
           }
         }
       }
@@ -2861,6 +2891,16 @@
         }
       }
     },
+    "Exported Files" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내보낸 파일"
+          }
+        }
+      }
+    },
     "Failed" : {
       "localizations" : {
         "ko" : {
@@ -2907,6 +2947,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Mac에서 처음 연 날"
+          }
+        }
+      }
+    },
+    "Import" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져오기"
+          }
+        }
+      }
+    },
+    "Import from Browser…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저에서 가져오기…"
           }
         }
       }
@@ -3027,6 +3087,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "일반 창에서 열기"
+          }
+        }
+      }
+    },
+    "Other Browsers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 브라우저"
           }
         }
       }

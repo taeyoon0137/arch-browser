@@ -43,7 +43,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
     /// Nil until the import step's first showing reads them off the main thread.
     @Published private(set) var importSources: [OnboardingImportSource]?
     /// What the browser import is doing, as the import step shows it.
-    @Published private(set) var importStatus = OnboardingImportStatus(.idle)
+    @Published private(set) var importStatus = BrowserImportStatus(.idle)
     /// The Personas whose copy of an extension failed, by Web Store identifier.
     @Published private(set) var failedCopies: [String: [String]] = [:]
     /// Bumped when a Persona's plugins change, so that the install states show the change.
@@ -69,7 +69,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
             // After the plugins' own change, which publishes before it lands.
             DispatchQueue.main.async { self?.storeSheetDidEnd(storeID, in: persona) }
         }
-        importStateSubscription = actions.importState.sink { [weak self] state in self?.importStatus = OnboardingImportStatus(state) }
+        importStateSubscription = actions.importState.sink { [weak self] state in self?.importStatus = BrowserImportStatus(state) }
     }
 
     // MARK: Import

@@ -7,6 +7,7 @@ import AppKit
 import ARCHEngine
 import Browsing
 import Hooks
+import Import
 import Plugins
 import SwiftUI
 import Sync
@@ -60,6 +61,8 @@ public final class PreferencesWindowController: NSWindowController {
     public static var updates: AppUpdateControls?
     /// Help ▸ Welcome to Arch, which Settings ▸ About Arch offers again. The app shell sets it at launch, before Settings first opens; without it the button is left out.
     public static var showOnboarding: (() -> Void)?
+    /// The imports of File ▸ Import from Browser… and Import Bookmarks and History…, which Settings ▸ General also starts.
+    public static var imports: ImportController?
 
     /// Sign In for a Claude Code or Codex provider outside Settings, as from the agent panel: the built-in terminal with the tool's sign-in typed, as the provider's editor types it.
     @MainActor public static func signInToAgentTool(_ providerID: AIProviderID) {
@@ -87,7 +90,7 @@ public final class PreferencesWindowController: NSWindowController {
         let model = SettingsModel()
         self.model = model
         let services = SettingsServices(session: session, sync: Self.syncController, agents: Self.agents, hooks: Self.hooks, updates: Self.updates,
-                                        showOnboarding: Self.showOnboarding)
+                                        showOnboarding: Self.showOnboarding, imports: Self.imports)
         let root = SettingsRootView(model: model, services: services) { section, route in
             SettingsPages.page(section, route: route, services: services)
         }
