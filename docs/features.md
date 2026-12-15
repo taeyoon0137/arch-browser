@@ -11,6 +11,7 @@ Arch uses system frameworks on both engines wherever macOS already provides the 
 | Area | macOS facility |
 |---|---|
 | Video picture-in-picture | AVKit `AVPictureInPictureController`: WebKit's built-in picture in picture, and on Chromium an `AVSampleBufferDisplayLayer` fed with the frames Arch's engine captures; a private AVKit host-scaling workaround is gated by `flags://` (Private APIs) |
+| Apple Pay | The site's Apple Pay JavaScript SDK on both engines, which offers a code to scan with an iPhone. Chromium has no Apple Pay path. WebKit's own `ApplePaySession` needs a private configuration switch and a payment entitlement that PassKit checks: on macOS 27.2 the switch made `ApplePaySession` native, but PassKit refused the sheet for lack of the entitlement, which would also take away the code-scan fallback, so Arch leaves the switch off |
 | Now Playing, media keys, AirPlay | MediaPlayer `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`; AVKit `AVRoutePickerView` (needs verification) |
 | Sharing | AppKit `NSSharingServicePicker` |
 | Notifications | UserNotifications, for Arch's own notifications and, through Arch's engine (VI.7), for websites' notifications on Chromium |
