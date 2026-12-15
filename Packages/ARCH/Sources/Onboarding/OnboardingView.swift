@@ -50,19 +50,30 @@ struct OnboardingView: View {
     private var page: some View {
         VStack(spacing: 0) {
             ZStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        illustration
-                        content
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            illustration
+                            content
+                        }
+                        // A fixed width, so that every step starts on the same leading edge whatever its content's width.
+                        .frame(width: OnboardingMetrics.columnWidth, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, OnboardingMetrics.topInset)
+                        .padding(.bottom, 20)
                     }
-                    // A fixed width, so that every step starts on the same leading edge whatever its content's width.
-                    .frame(width: OnboardingMetrics.columnWidth, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, OnboardingMetrics.topInset)
-                    .padding(.bottom, 20)
+                    // A scroll bar, even one the system settings always show, would take room from the column and move it; the column scrolls without one.
+                    .scrollIndicators(.never)
+                    // The import's box sits below the fold of the import step, so each change of the import, and a return to the step while the box shows, scrolls the column until the whole box shows.
+                    .onChange(of: model.importStatus) { _, status in
+                        guard status.text != nil else { return }
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { proxy.scrollTo(Self.importStatusID, anchor: .bottom) }
+                    }
+                    .onAppear {
+                        guard model.flow.step == .importing, model.importStatus.text != nil else { return }
+                        proxy.scrollTo(Self.importStatusID, anchor: .bottom)
+                    }
                 }
-                // A scroll bar, even one the system settings always show, would take room from the column and move it; the column scrolls without one.
-                .scrollIndicators(.never)
                 .id(model.flow.step)
                 .transition(stepTransition)
             }
@@ -180,20 +191,23 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 16) {
             heading(localized("Bring Your Browsing Data"),
                     localized("Import bookmarks, spaces, history, and search shortcuts from another browser. Each profile goes to a Persona you choose or to a new one."))
-            OnboardingCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let sources = model.importSources {
-                        ForEach(sources) { source in
-                            HStack {
-                                Text(source.name)
-                                Spacer()
-                                Text(source.isOnThisMac ? localized("Found on this Mac") : localized("Not found"))
-                                    .foregroundStyle(.secondary)
+            // Once an import has ended, its summary takes the sources' place, so that its lines have the room.
+            if model.importStatus.details.isEmpty {
+                OnboardingCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let sources = model.importSources {
+                            ForEach(sources) { source in
+                                HStack {
+                                    Text(source.name)
+                                    Spacer()
+                                    Text(source.isOnThisMac ? localized("Found on this Mac") : localized("Not found"))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
                         }
-                    } else {
-                        ProgressView()
-                            .controlSize(.small)
                     }
                 }
             }
@@ -211,6 +225,11 @@ struct OnboardingView: View {
         }
         .onAppear { model.loadImportSources() }
     }
+
+    /// The import box's identifier, to which the column scrolls as the import changes.
+    private static let importStatusID = "importStatus"
+    /// The most the import box's summary lines take before they scroll inside the box, about fifteen lines, so the box always fits above the footer.
+    private static let importDetailsMaxHeight: CGFloat = 300
 
     /// The browser import's step while it runs, with Cancel, and how it ended, in a box under Import from Browser….
     @ViewBuilder private var importStatus: some View {
@@ -235,16 +254,35 @@ struct OnboardingView: View {
                                 .buttonStyle(.arch(.secondary))
                         }
                     }
-                    ForEach(Array(status.details.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: OnboardingMetrics.supportingSize))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if !status.details.isEmpty {
+                        // Short summaries show whole; a long one scrolls inside the box with a scroll bar, so no line is ever hidden.
+                        ViewThatFits(in: .vertical) {
+                            importDetails(status.details)
+                            ScrollView {
+                                importDetails(status.details)
+                            }
+                            .scrollIndicators(.visible)
+                        }
+                        .frame(maxHeight: Self.importDetailsMaxHeight)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(Self.importStatusID)
         }
+    }
+
+    /// The summary's lines and failures, one under another.
+    private func importDetails(_ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(.system(size: OnboardingMetrics.supportingSize))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var passwords: some View {
