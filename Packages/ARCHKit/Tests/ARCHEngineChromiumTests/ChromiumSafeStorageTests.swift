@@ -2,6 +2,7 @@
 import Foundation
 import Testing
 @testable import ARCHEngineChromium
+import ARCHTestSupport
 
 @Suite struct ChromiumSafeStorageTests {
     /// Items in memory; `asks` holds those whose password the keychain gives only after asking.
@@ -23,14 +24,12 @@ import Testing
         }
     }
 
-    let defaults: UserDefaults
+    let suite = TestDefaults()
+    var defaults: UserDefaults { suite.defaults }
     let rootCache: URL
 
     init() throws {
-        let suite = "ChromiumSafeStorageTests.\(UUID().uuidString)"
-        defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        rootCache = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        rootCache = FileManager.default.temporaryDirectory.appendingPathComponent("ChromiumSafeStorageTests.\(suite.name)", isDirectory: true)
         try FileManager.default.createDirectory(at: rootCache, withIntermediateDirectories: true)
     }
 
