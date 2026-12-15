@@ -1,0 +1,76 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Open ${space} in ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}에서 ${space} 열기"
+          }
+        }
+      }
+    },
+    "Switch to ${space} in ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}에서 ${space} 보기"
+          }
+        }
+      }
+    },
+    "Open a private window in ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}에서 개인정보 보호 창 열기"
+          }
+        }
+      }
+    },
+    "New private window in ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName} 새 개인정보 보호 창"
+          }
+        }
+      }
+    },
+    "Search the web in ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}에서 웹 검색"
+          }
+        }
+      }
+    },
+    "Open a web address in ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}에서 웹 주소 열기"
+          }
+        }
+      }
+    },
+    "Get the current page address from ${applicationName}" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}에서 현재 페이지 주소 가져오기"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

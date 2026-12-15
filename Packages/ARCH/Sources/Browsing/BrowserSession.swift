@@ -833,7 +833,7 @@ final class EngineRuntime {
     }
 
     /// Prefer the frontmost regular window in the space, then one in that space's Persona.
-    func regularWindow(in spaceID: UUID) -> BrowserWindowModel {
+    public func regularWindow(in spaceID: UUID) -> BrowserWindowModel {
         let personaID = personaID(ofSpace: spaceID)
         return windows.first { $0.kind == .main && !$0.isPrivate && $0.currentSpaceID == spaceID }
             ?? windows.first { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID }
@@ -1219,6 +1219,16 @@ final class EngineRuntime {
     nonisolated public static func displayedPlace(ofPersona id: Persona.ID, space: Space?, among personas: [Persona]) -> String? {
         guard personas.count > 1, let persona = personas.first(where: { $0.id == id }) else { return nil }
         return space.map { "\(persona.name) / \($0.name)" } ?? persona.name
+    }
+
+    /// The spaces among `spaces` whose place, as `displayedPlace(ofPersona:space:among:)` names it, or else whose name contains `text`, ignoring case and diacritics, in the order given; all of them for empty text. Shortcuts' space picker searches with it, so a Persona's name finds its spaces.
+    nonisolated public static func spaces(matching text: String, in spaces: [Space], personas: [Persona]) -> [Space] {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return spaces }
+        return spaces.filter { space in
+            let place = displayedPlace(ofPersona: space.resolvedPersonaID, space: space, among: personas) ?? space.name
+            return place.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
     }
 
     /// The space a tab of the Persona joins when no space of the Persona is given: the last main window's current space while it belongs to the Persona, else the Persona's first space. Every listed Persona has a space; for one that is gone, the first space.
@@ -2427,7 +2437,7 @@ final class EngineRuntime {
     }
 
     /// The results page of the search engine chosen in Settings for `text`.
-    nonisolated static func searchResultsURL(for text: String) -> URL {
+    nonisolated public static func searchResultsURL(for text: String) -> URL {
         var components = URLComponents(url: searchURL, resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "q", value: text)]
         return components.url!

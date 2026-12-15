@@ -59,6 +59,8 @@ import Terminal
     /// Links received during launch open as main-window tabs, including any delivered while the queue is draining.
     private var pendingURLs: [URL] = []
     private var acceptsRunningLinks = false
+    /// The session once it opens links from other apps, which the app intents wait for (`AppIntents.swift`); nil before then and when the launch is abandoned.
+    var sessionForIntents: BrowserSession? { acceptsRunningLinks && !isAbandoningLaunch ? session : nil }
     // Held through quit-time writes and engine shutdown. Process exit releases the directory lock.
     private var profileOwnership: ProfileOwnership?
     private var isAbandoningLaunch = false
