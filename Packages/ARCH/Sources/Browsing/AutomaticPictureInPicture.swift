@@ -14,14 +14,24 @@ public enum AutomaticPictureInPictureSetting {
     }
 }
 
-/// Focus is lost when any of these conditions fails, including a main browser window that gives the keyboard to another window of the app.
-struct PictureInPictureFocus {
-    var appIsActive: Bool
-    var windowIsKey: Bool
-    var windowIsMain: Bool
+/// The selected page is out of view when its window is fully covered, on another Space, minimized, or hidden with the app. Focus alone does not count: a window that stays visible on one display while the user works in another app, or in another window, keeps its video inline.
+struct PictureInPictureVisibility {
+    var windowIsVisible: Bool
     var windowIsMinimized: Bool
+    var appIsHidden: Bool
 
-    var showsInline: Bool { appIsActive && windowIsKey && windowIsMain && !windowIsMinimized }
+    var showsInline: Bool { windowIsVisible && !windowIsMinimized && !appIsHidden }
+
+    init(windowIsVisible: Bool, windowIsMinimized: Bool, appIsHidden: Bool) {
+        self.windowIsVisible = windowIsVisible
+        self.windowIsMinimized = windowIsMinimized
+        self.appIsHidden = appIsHidden
+    }
+
+    @MainActor init(_ window: NSWindow?) {
+        self.init(windowIsVisible: window?.isVisible == true && window?.occlusionState.contains(.visible) == true,
+                  windowIsMinimized: window?.isMiniaturized == true, appIsHidden: NSApp?.isHidden == true)
+    }
 }
 
 @MainActor final class AutomaticPictureInPicture {
@@ -34,7 +44,15 @@ struct PictureInPictureFocus {
         weak var sourceWindow: NSWindow?
     }
     private var pendingDeparture: Departure?
+    /// A page left for another browser window while its own window still shows it. It departs once that window no longer shows it, as when the new window covers it.
+    private struct Waiting {
+        weak var contents: (any EngineWebContents)?
+        weak var sourceWindow: NSWindow?
+    }
+    private var waitingInOtherWindow: Waiting?
     private var canStart: (any EngineWebContents, (any EngineWebContents)?) -> Bool = { _, _ in true }
+    /// Whether a browser window other than the active one still shows the page inline, as after the user moves to another visible window.
+    var showsInOtherWindow: (any EngineWebContents) -> Bool = { _ in false }
     private var observers: Set<AnyCancellable> = []
 
     private final class Request {
@@ -52,62 +70,83 @@ struct PictureInPictureFocus {
             guard let session, session.allTabs.contains(where: { $0.webContents === candidate }) else { return false }
             return !session.allTabs.contains { $0.webContents !== stopped && $0.webContents.isInPictureInPicture }
         }
-        let notifications: [Notification.Name] = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
-            NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didBecomeMainNotification,
-            NSWindow.didResignMainNotification, NSWindow.willMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+        showsInOtherWindow = { [weak session] contents in
+            guard let session else { return false }
+            return session.windows.contains { model in
+                guard model !== session.activeWindow, let tab = model.selectedTab, tab.webContents === contents else { return false }
+                return model.shows(tab) && !model.isSelectedPageCovered && PictureInPictureVisibility(model.nsWindow).showsInline
+            }
+        }
+        // The page's visibility decides, not focus: deactivating Arch or giving the keyboard to another window leaves a visible page inline.
+        let notifications: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.willMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification,
             UserDefaults.didChangeNotification]
-        for name in notifications {
-            NotificationCenter.default.publisher(for: name)
+        let publishers = notifications.map { NotificationCenter.default.publisher(for: $0) }
+            + [NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)]
+        for publisher in publishers {
+            publisher
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self, weak session] note in
                     guard let self, let session else { return }
                     if let window = note.object as? NSWindow, session.window(for: window) == nil { return }
-                    let lostFocus = [NSApplication.didResignActiveNotification, NSWindow.didResignKeyNotification,
-                                     NSWindow.didResignMainNotification, NSWindow.willMiniaturizeNotification].contains(note.name)
-                    // Ignore a late loss report from the previous window after another browser window already became main.
-                    if let window = note.object as? NSWindow, lostFocus, window !== session.activeWindow?.nsWindow { return }
-                    self.refresh(session, losingFocus: lostFocus)
+                    // AppKit posts this before the window reports itself minimized.
+                    let leavingView = note.name == NSWindow.willMiniaturizeNotification
+                    // Ignore a late report from the previous window after another browser window already became main.
+                    if let window = note.object as? NSWindow, leavingView, window !== session.activeWindow?.nsWindow { return }
+                    self.refresh(session, leavingView: leavingView)
                 }
                 .store(in: &observers)
         }
     }
 
-    func refresh(_ session: BrowserSession, losingFocus: Bool = false) {
+    func refresh(_ session: BrowserSession, leavingView: Bool = false) {
         let model = session.activeWindow
-        let window = model?.nsWindow
-        let focus = PictureInPictureFocus(appIsActive: NSApp?.isActive == true, windowIsKey: window?.isKeyWindow == true,
-                                          windowIsMain: window?.isMainWindow == true, windowIsMinimized: window?.isMiniaturized == true)
+        let visibility = PictureInPictureVisibility(model?.nsWindow)
         let tab = model?.selectedTab
         let contents = tab.flatMap { tab in model?.shows(tab) == true && model?.isSelectedPageCovered == false && tab.isLoaded ? tab.webContents : nil }
         let presentations = session.allTabs.map(\.webContents).filter { $0.isInPictureInPicture }
-        update(selected: contents, isFocused: focus.showsInline && !losingFocus,
+        update(selected: contents, isVisible: visibility.showsInline && !leavingView,
                enabled: AutomaticPictureInPictureSetting.isEnabled(),
                hasPictureInPicture: !presentations.isEmpty, activePresentations: presentations)
     }
 
-    /// Called after a selection changes, before the old page's view leaves its window, and for app/window focus notifications. Repeated loss notifications make only one request.
-    func update(selected: (any EngineWebContents)?, isFocused: Bool, enabled: Bool, hasPictureInPicture: Bool,
+    /// Called after a selection changes, before the old page's view leaves its window, and for window visibility notifications. `isVisible` says whether the active window shows its selected page on screen. Repeated notifications make only one request, and a page that another visible window still shows makes none.
+    func update(selected: (any EngineWebContents)?, isVisible: Bool, enabled: Bool, hasPictureInPicture: Bool,
                 activePresentations: [any EngineWebContents] = []) {
-        let previous = previouslyFocused
-        let sourceWindow = previouslyFocusedWindow ?? previous?.view.window
-        previouslyFocused = isFocused ? selected : nil
-        previouslyFocusedWindow = isFocused ? selected?.view.window : nil
-        if !enabled || (isFocused && selected === pendingDeparture?.contents) { pendingDeparture = nil }
+        var previous = previouslyFocused
+        var sourceWindow = previouslyFocusedWindow ?? previous?.view.window
+        previouslyFocused = isVisible ? selected : nil
+        previouslyFocusedWindow = isVisible ? selected?.view.window : nil
+        if !enabled || (isVisible && selected === pendingDeparture?.contents) { pendingDeparture = nil }
         // Native reports can arrive after the entry result. Only a presentation observed active can be retired from its later inactive report.
         if let request {
             if request.contents.isInPictureInPicture { request.hasObservedActive = true }
             else if request.hasObservedActive && !request.isStarting && !request.isStopping { self.request = nil }
         }
-        if let request, !enabled || (isFocused && selected === request.contents) { stop(request) }
+        if let request, !enabled || (isVisible && selected === request.contents) { stop(request) }
         // A timed-out entry can arrive later and fail its first exit after Swift released the request.
         // The engine's ownership check makes these retries harmless for manual and page presentations.
         if !enabled {
             for contents in activePresentations where contents !== selected { stopUntracked(contents) }
         }
-        if !enabled || isFocused, let selected { stopUntracked(selected) }
+        if !enabled || isVisible, let selected { stopUntracked(selected) }
+        if let waiting = waitingInOtherWindow?.contents {
+            if !enabled || (isVisible && selected === waiting) { waitingInOtherWindow = nil }
+            else if !showsInOtherWindow(waiting), previous == nil || (isVisible && selected === previous) {
+                previous = waiting
+                sourceWindow = waitingInOtherWindow?.sourceWindow ?? waiting.view.window
+                waitingInOtherWindow = nil
+            }
+        } else {
+            waitingInOtherWindow = nil
+        }
         guard enabled, let previous,
               !previous.isInPictureInPicture || (request?.shouldStop == true && request?.contents === previous),
-              !isFocused || selected !== previous else { return }
+              !isVisible || selected !== previous else { return }
+        if showsInOtherWindow(previous) {
+            waitingInOtherWindow = Waiting(contents: previous, sourceWindow: sourceWindow)
+            return
+        }
         if let request {
             // A quick return and second departure waits for the first request to finish stopping. An inactive report without an observed start is also reconciled through the owned stop, rather than abandoning an entry whose native report was late.
             guard request.shouldStop || (!request.isStarting && !request.contents.isInPictureInPicture),
@@ -166,6 +205,7 @@ struct PictureInPictureFocus {
     /// Replacing a selected tab's engine keeps its focus without creating a departure from the old page.
     func contentsWillBeReplaced(_ contents: any EngineWebContents, with replacement: any EngineWebContents) {
         if previouslyFocused === contents { previouslyFocused = replacement }
+        if waitingInOtherWindow?.contents === contents { waitingInOtherWindow?.contents = replacement }
     }
 
     /// The engine has closed or replaced this page and owns ending its native presentations.
@@ -175,6 +215,7 @@ struct PictureInPictureFocus {
             previouslyFocusedWindow = nil
         }
         if pendingDeparture?.contents === contents { pendingDeparture = nil }
+        if waitingInOtherWindow?.contents === contents { waitingInOtherWindow = nil }
         if let request, request.contents === contents { finished(request, stopped: true) }
     }
 
@@ -183,6 +224,7 @@ struct PictureInPictureFocus {
         if let contents = window.selectedTab?.webContents {
             if previouslyFocused === contents { previouslyFocused = nil }
             if pendingDeparture?.contents === contents { pendingDeparture = nil }
+            if waitingInOtherWindow?.contents === contents { waitingInOtherWindow = nil }
         }
         if let request, window.shownTabIDs.contains(where: { id in window.session.allTabs.first { $0.id == id }?.webContents === request.contents }) {
             stop(request)
