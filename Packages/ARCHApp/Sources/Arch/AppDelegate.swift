@@ -1287,6 +1287,11 @@ import Terminal
             if event.type != .keyDown { windowModel.recordPageClick(event) }
             return event
         }
+        // The mouse's back button over the selected page acts as Back on both engines, which also closes a tab that a page opened and that has no earlier page (`BrowserWindowModel.goBackOnBackButton(_:)`).
+        NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { [weak self] event in
+            guard let windowModel = self?.session?.window(for: event.window), windowModel.goBackOnBackButton(event) else { return event }
+            return nil
+        }
     }
 
     /// Edit ▸ Find…, whose shortcut Settings ▸ Keyboard Shortcuts can change.

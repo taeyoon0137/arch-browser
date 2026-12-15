@@ -273,6 +273,8 @@ private struct PagePaneView: View {
                 }
             }
             .overlay(frameBorder.allowsHitTesting(false))
+            // A back swipe over the selected page that closes its tab, with its arrow (`PageBackSwipe`).
+            .overlay { if isSelected { PageBackSwipeLayer(isEnabled: !showsCard && !isCapturingRegion) } }
             // On a Google service page, the account tab hangs from the page frame's top center, under the find bar and the prompt card, and hides while a card or the tab-in-use banner is over the pane. Fullscreen drops it. In the pane under the agents indicator, it keeps clear of the indicator at both sides, so it stays centered.
             .overlay {
                 if !isPageFullscreen {
