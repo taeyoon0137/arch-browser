@@ -91,7 +91,8 @@ struct AgentPageExpansionOverlay: View {
                                                        sourceCornerRadius: sourceRectInPanel == nil ? nil : AgentOutputBlock.cornerRadius)
             let showsCard = prompts.current(for: tab.id) != nil
             HStack(alignment: .top, spacing: PeekMotion.controlGap) {
-                WebContentsHostView(contentView: tab.webContents.view, cornerRadius: presentation.cornerRadius, hidesPageFromAccessibility: !isExpanded || showsCard)
+                WebContentsHostView(contentView: tab.webContents.view, cornerRadius: presentation.cornerRadius, hidesPageFromAccessibility: !isExpanded || showsCard,
+                                    screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
                     .frame(width: card.width, height: card.height)
                     // The card's frame in the window's content view, where Open in Small Window grows the small window from.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrameInWindow = $0 }

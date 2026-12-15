@@ -13,6 +13,10 @@ struct WebContentsHostView: NSViewRepresentable {
     var hidesPageFromAccessibility = false
     /// A page that waits under this one, at its size and in the window, which the engine draws ahead of a switch to it.
     var standbyView: NSView? = nil
+    /// The shown page as Screen Time hears of it, or nil where the host shows no page of the user's own, such as developer tools.
+    var screenTime: ScreenTimePage? = nil
+    /// Runs when Screen Time blocks the shown page's site and covers it, so that its media stops.
+    var onScreenTimeBlock: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> ContainerView {
         let container = ContainerView()
@@ -28,11 +32,13 @@ struct WebContentsHostView: NSViewRepresentable {
         container.hidesPageFromAccessibility = hidesPageFromAccessibility
         container.setContentView(contentView)
         container.setStandbyView(standbyView === contentView ? nil : standbyView)
+        container.setScreenTimePage(contentView == nil ? nil : screenTime, onBlock: onScreenTimeBlock)
     }
 
     // The page leaves the window with its pane, as it does when another tab takes its place.
     static func dismantleNSView(_ container: ContainerView, coordinator: ()) {
         container.subviews.forEach { $0.removeFromSuperview() }
+        container.setScreenTimePage(nil, onBlock: nil)
     }
 
     /// The container that keeps the engine view at its size, reports clicks on it to `onClick`, and hides it from VoiceOver while a card covers it.
@@ -55,12 +61,33 @@ struct WebContentsHostView: NSViewRepresentable {
             guard requestedContentView !== view else { return }
             requestedContentView = view
             // A page that waited under the shown one stays in the window and only comes to the front.
-            subviews.filter { $0 !== view }.forEach { $0.removeFromSuperview() }
+            subviews.filter { $0 !== view && $0 !== screenTime?.view }.forEach { $0.removeFromSuperview() }
             if view === standbyView { standbyView = nil }
             guard let view else { return }
             // Keep the previous viewport until a newly created container receives its size.
             if !bounds.isEmpty { view.frame = bounds }
-            if view.superview === self { addSubview(view, positioned: .above, relativeTo: nil) } else { addSubview(view) }
+            // The page comes to the front, under Screen Time's view, which stays over it.
+            if let cover = screenTime?.view { addSubview(view, positioned: .below, relativeTo: cover) } else if view.superview === self { addSubview(view, positioned: .above, relativeTo: nil) } else { addSubview(view) }
+        }
+
+        /// The system's Screen Time controller for the shown page, whose view lies over the page.
+        private(set) var screenTime: ScreenTimePageController?
+
+        /// Tells Screen Time which page the container shows, or, for nil, takes the controller and its view away.
+        func setScreenTimePage(_ page: ScreenTimePage?, onBlock: (() -> Void)?) {
+            guard let page else {
+                screenTime?.view.removeFromSuperview()
+                screenTime = nil
+                return
+            }
+            let screenTime = screenTime ?? ScreenTimePageController()
+            screenTime.update(page)
+            screenTime.onBlock = onBlock
+            if self.screenTime == nil {
+                self.screenTime = screenTime
+                screenTime.view.frame = bounds
+                addSubview(screenTime.view, positioned: .above, relativeTo: nil)
+            }
         }
 
         private weak var standbyView: NSView?

@@ -271,7 +271,8 @@ private struct PagePaneView: View {
         let showsCard = PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered) != nil
         let hasTopBanner = topClearance > 0
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
-                            standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil)
+                            standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil,
+                            screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
             .background(PageBackgroundView(isEmpty: false))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay { if isSelected { InternalPageOverlay() } }

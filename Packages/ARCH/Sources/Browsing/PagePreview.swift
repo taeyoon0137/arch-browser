@@ -546,7 +546,8 @@ struct PagePreviewPanel: View {
             let offset = presentation.offset
             HStack(alignment: .top, spacing: Self.controlGap) {
                 WebContentsHostView(contentView: preview.webContents.view, cornerRadius: radius,
-                                    hidesPageFromAccessibility: !preview.isPresentationReady || windowModel.isPreviewDismissing)
+                                    hidesPageFromAccessibility: !preview.isPresentationReady || windowModel.isPreviewDismissing,
+                                    screenTime: ScreenTimePage(url: preview.url, recordsUsage: true), onScreenTimeBlock: { preview.webContents.mediaSession.pause() })
                     .frame(width: cardWidth, height: cardHeight)
                     .overlay(alignment: .topLeading) {
                         if let image = preview.presentationSourceImage {
