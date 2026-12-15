@@ -1,4 +1,4 @@
-// Which picture a website's notification gets as its sender (`WebNotificationSenders`): the page's icon, or else the icon a page of the site showed in the notification's Persona, never a stored icon for a private window, and none for a page without a web origin.
+// Which picture a website's notification gets as its sender (`WebNotificationSenders`): the icon a page of the site showed in the notification's Persona, or else the page's icon, never a stored icon for a private window, and none for a page without a web origin.
 import AppKit
 import ARCHEngine
 import Foundation
@@ -48,6 +48,33 @@ import UserNotifications
         #expect(WebNotificationSenders.content(for: notification(origin: nil, profile: .defaultStorage), storedIcon: lookup) == nil)
         #expect(WebNotificationSenders.content(for: notification(origin: "file:///tmp", profile: .defaultStorage), storedIcon: lookup) == nil)
         #expect(lookups == 0)
+    }
+
+    private func pngData(_ color: NSColor) -> Data {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            color.setFill()
+            rect.fill()
+            return true
+        }
+        return NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+    }
+
+    /// The site's stored icon is the sender's picture even when the page gave the notification its own icon, which stays its attachment.
+    @Test func theSitesIconComesBeforeThePagesIcon() throws {
+        let siteIcon = NSImage(data: pngData(.blue))!
+        let picture = try #require(WebNotificationSenders.picture(for: notification(profile: .defaultStorage, iconData: pngData(.red)),
+                                                                  storedIcon: { _, _ in siteIcon }))
+        #expect(!picture.isPageIcon)
+        #expect(picture.image.size == NSSize(width: 128, height: 128))
+    }
+
+    @Test func thePagesIconIsThePictureWithoutAStoredIcon() throws {
+        let picture = try #require(WebNotificationSenders.picture(for: notification(profile: .defaultStorage, iconData: pngData(.red)), storedIcon: { _, _ in nil }))
+        #expect(picture.isPageIcon)
+        let privatePicture = try #require(WebNotificationSenders.picture(for: notification(profile: .other, offTheRecord: true, iconData: pngData(.red)),
+                                                                         storedIcon: { _, _ in NSImage(data: self.pngData(.blue)) }))
+        #expect(privatePicture.isPageIcon)
+        #expect(WebNotificationSenders.picture(for: notification(profile: .defaultStorage), storedIcon: { _, _ in nil }) == nil)
     }
 
     /// The engine's content stays as it was: the sender goes on a copy, which a process without the entitlement does not return.
