@@ -329,7 +329,11 @@ final class PageStub: EngineWebContents {
         if let automaticPictureInPictureRequested { automaticPictureInPictureRequested(enabled, completion) }
         else { isInPictureInPicture = enabled; completion(true) }
     }
-    func tryToClose(completion: @escaping (Bool) -> Void) {}
+    /// The page's answer to a close, which tests set; without one, the page never answers, as one that waits on its `beforeunload` card.
+    var closeAnswer: Bool?
+    func tryToClose(completion: @escaping (Bool) -> Void) {
+        if let closeAnswer { completion(closeAnswer) }
+    }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool {
         guard canSetAudioMuted else { return false }
         isAudioMuted = muted
