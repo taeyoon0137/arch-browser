@@ -199,15 +199,52 @@ struct OnboardingView: View {
             }
             HStack {
                 Button(localized("Import from Browser\u{2026}")) {
-                    if let window = window() { model.actions.importFromBrowser(window) }
+                    if let window = window() { model.importFromBrowser(in: window) }
                 }
                 .buttonStyle(.arch(.secondary))
+                .disabled(!model.importStatus.canStart)
                 Spacer()
             }
+            importStatus
             note(localized("You can merge Spaces and Personas later with Merge Space Into\u{2026} and Merge Persona Into\u{2026}, and move tabs to another Space with Move to Space."))
             note(localized("Open tabs, the reading list, cookies, site permissions, and extensions from the Web Store can come along too. Passwords, passkeys, cards, and addresses stay with the Passwords app or 1Password."))
         }
         .onAppear { model.loadImportSources() }
+    }
+
+    /// The browser import's step while it runs, with Cancel, and how it ended, in a box under Import from Browser….
+    @ViewBuilder private var importStatus: some View {
+        let status = model.importStatus
+        if let text = status.text {
+            OnboardingCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if status.showsProgress {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else if status.isFailure {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        Text(text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        if status.canCancel {
+                            Button(localized("Cancel"), action: model.actions.cancelImport)
+                                .buttonStyle(.arch(.secondary))
+                        }
+                    }
+                    ForEach(Array(status.details.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(size: OnboardingMetrics.supportingSize))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private var passwords: some View {

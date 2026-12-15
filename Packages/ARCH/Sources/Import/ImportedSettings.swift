@@ -3,8 +3,8 @@ import ARCHEngine
 import Browsing
 import Foundation
 
-/// A profile's cookies, counted when the sheet shows the profile and read when Import applies it, since reading a Chromium-format browser's cookies asks the Keychain for the browser's key, which can show the Keychain's own prompt.
-struct CookieJar {
+/// A profile's cookies, counted when the sheet shows the profile and read when Import applies it, since reading a Chromium-format browser's cookies asks the Keychain for the browser's key, which can show the Keychain's own prompt. Finding the browsers and showing the sheet never reads the Keychain.
+struct CookieJar: Sendable {
     /// The cookies the file lists, before expired ones and those that do not decrypt are left out.
     let count: Int
     /// The Keychain item whose password decrypts the cookies, or nil when they need none. One import reads each item once, for all the profiles of its browser (`password(for:)`).
@@ -12,13 +12,24 @@ struct CookieJar {
     /// Reads the cookies that have not expired, with their values, given the password of `keychainItem`.
     let read: @Sendable (Data?) throws -> [EngineCookie]
 
+    /// Lets one Keychain read run at a time in the process, so that two reads never show two Keychain prompts side by side.
+    private static let keychainLock = NSLock()
+
     /// The password of `item`, which reading it from the Keychain may ask the user for. Throws `ImportError.cookieKeyUnavailable` when the Keychain does not give it.
     static func password(for item: BrowserSource.KeychainItem) throws -> Data {
+        keychainLock.lock()
+        defer { keychainLock.unlock() }
         do {
             return try ChromiumCookies.safeStoragePassword(service: item.service, account: item.account)
         } catch {
             throw ImportError.cookieKeyUnavailable
         }
+    }
+
+    /// Reads each jar's cookies on the calling thread, one jar after another, with one `Passwords` for all of them, so that each Keychain item is read once for the whole import and its password is kept only until this returns.
+    static func readAll(_ jars: [CookieJar], passwords: Passwords = Passwords()) -> [Result<[EngineCookie], Error>] {
+        var passwords = passwords
+        return jars.map { jar in Result { try passwords.cookies(of: jar) } }
     }
 
     /// The passwords one import has read, so that each Keychain item is read once, and a refusal is not asked again.

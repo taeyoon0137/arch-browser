@@ -161,6 +161,16 @@
         }
       }
     },
+    "A Persona’s cookie store did not answer, so its cookies were left out." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona의 쿠키 저장소가 응답하지 않아 해당 쿠키를 가져오지 않았습니다."
+          }
+        }
+      }
+    },
     "Added %@ and %@." : {
       "localizations" : {
         "ko" : {
@@ -637,6 +647,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "가져오기를 완료했습니다."
+          }
+        }
+      }
+    },
+    "The import stopped before the rest came in." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나머지 항목을 가져오기 전에 가져오기를 중단했습니다."
           }
         }
       }
