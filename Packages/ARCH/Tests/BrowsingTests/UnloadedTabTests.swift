@@ -334,6 +334,8 @@ final class PageStub: EngineWebContents {
     func tryToClose(completion: @escaping (Bool) -> Void) {
         if let closeAnswer { completion(closeAnswer) }
     }
+    /// How many times the tab asked the page to go back.
+    var backRequests: Int { navigation.backRequests }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool {
         guard canSetAudioMuted else { return false }
         isAudioMuted = muted
@@ -362,7 +364,8 @@ private final class NavigationStub: EngineNavigationController, EngineBackForwar
     func reload() {}
     func reloadWithoutCache() {}
     func stop() {}
-    func goBack() {}
+    private(set) var backRequests = 0
+    func goBack() { backRequests += 1 }
     func goForward() {}
     func go(to item: any EngineBackForwardListItem) {}
 }

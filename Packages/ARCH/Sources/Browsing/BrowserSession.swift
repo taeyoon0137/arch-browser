@@ -1851,7 +1851,9 @@ final class EngineRuntime {
                                      disposition: .newBackgroundTab, isUserInitiatedLink: true, enabled: PeekPolicy.automaticallyPeeks) {
                 return window.showPreview(of: url, engine: tab.preferredEngine, in: tab.personaID, from: tab.url)
             } else {
-                self.openTab(url: url, in: origin.id, select: false, engine: tab.preferredEngine).isUnread = true
+                let opened = self.openTab(url: url, in: origin.id, select: false, engine: tab.preferredEngine)
+                opened.isUnread = true
+                opened.opener = tab.webContents
             }
         }
         // Search with in a page's context menu shows the results for the page's selection as a page the tab opens: in a new tab that the window showing the page selects, in the page's engine and Persona, or behind, marked unread, when no window shows the page.
@@ -1999,9 +2001,16 @@ final class EngineRuntime {
 
     /// Closes a tab once its page agrees to leave. The tab's kind decides whether it joins the closed list, unloads, ends, is dismissed, or is forgotten (`TabCloseAction`).
     public func requestCloseTab(_ tab: Tab) {
+        requestCloseTab(tab, returningToOpener: false)
+    }
+
+    /// Closes a tab as `requestCloseTab(_:)` does. With `returningToOpener`, as Back on a tab that a page opened asks (`Tab.closesOnBack`), each window that selected the tab selects the tab of its opener first, as when its page closes itself.
+    public func requestCloseTab(_ tab: Tab, returningToOpener: Bool) {
         whenPageAgreesToLeave(tab) { [weak self] tab in
             guard let self else { return }
             let action = TabCloseAction.of(tab, reason: .user)
+            self.tabReturningToOpener = returningToOpener ? tab.id : nil
+            defer { self.tabReturningToOpener = nil }
             guard self.perform(action, on: tab, reason: .user) else { return }
             // ⌘Z reopens only a tab that joined the closed list, so after an unload or a favorite's end it reopens none of the tabs closed before either, rather than an older tab in its place.
             if !tab.isPrivate, action == .close(remember: true) { self.undoableCloseCount += 1 } else { self.forgetUndoableCloses() }
@@ -2107,10 +2116,14 @@ final class EngineRuntime {
         return true
     }
 
-    /// Each main window that selected a tab that closes or unloads selects another: the tab it selected before, a pinned tab and a favorite's tab too, or with a download-only tab any tab by its last selection. A popup that closes itself or starts a download, returns to the tab of its opener first. A favorite's tab leaves the selection to a tab of the window's current space. A small window closes with its tab. The tab leaves its split view first, and the opener is read after it.
+    /// The tab whose close Back asked for, whose windows return to its opener (`requestCloseTab(_:returningToOpener:)`), only while it closes.
+    private var tabReturningToOpener: UUID?
+
+    /// Each main window that selected a tab that closes or unloads selects another: the tab it selected before, a pinned tab and a favorite's tab too, or with a download-only tab any tab by its last selection. A popup that closes itself or starts a download, and a tab that Back closes, return to the tab of their opener first. A favorite's tab leaves the selection to a tab of the window's current space. A small window closes with its tab. The tab leaves its split view first, and the opener is read after it.
     private func moveSelections(awayFrom tab: Tab, reason: TabCloseReason) {
         let splitNeighbor = leaveSplitView(tab).flatMap { id in tabs.first { $0.id == id } }
-        let opener = reason == .page || reason == .download ? allTabs.first { $0.webContents === tab.opener && $0.isListedInSidebar } : nil
+        let returnsToOpener = reason == .page || reason == .download || tabReturningToOpener == tab.id
+        let opener = returnsToOpener ? allTabs.first { $0.webContents === tab.opener && $0.isListedInSidebar } : nil
         for window in windows where window.selectedTabID == tab.id {
             if window.isPrivate {
                 let candidates = [opener].compactMap { $0 } + window.previouslySelectedTabs + window.privateTabs

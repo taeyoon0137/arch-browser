@@ -2032,9 +2032,10 @@ public enum BrowserWindowKind {
     // MARK: Navigation
 
     // Going to another page leaves an internal page, and reloading does not reach the page under it. While the preview panel shows, Back, Forward, and Reload act on its page instead of the tab under it. Each tells the tab that the user asked for the load (`Tab.userDidNavigate()`), Back and Forward only when there is a page to go to. The user's navigation drops the cause of one that code started (`Tab.pendingCause`).
-    /// Goes back in the preview or selected tab and leaves any internal page.
+    /// Goes back in the preview or selected tab and leaves any internal page. In a main window, a tab that a page opened and that has no earlier page closes instead, as ⌘W closes it, and the window selects the tab of the page that opened it (`Tab.closesOnBack`).
     public func goBack() {
         if let preview { return preview.webContents.navigationController.goBack() }
+        if internalPage == nil, kind == .main, let tab = selectedTab, tab.closesOnBack { return session.requestCloseTab(tab, returningToOpener: true) }
         leaveInternalPage()
         guard let tab = selectedTab else { return }
         if tab.webContents.canGoBack { tab.userDidNavigate() }
@@ -2107,7 +2108,12 @@ public enum BrowserWindowKind {
         selectedTab?.webContents.navigationController.stop()
     }
     /// Whether the commands above have a page to act on, the preview's while the panel shows, for the menu bar and, for Reload, the sidebar's and the small window's buttons.
-    public var canGoBack: Bool { preview?.webContents.canGoBack ?? (selectedTab?.canGoBack == true) }
+    public var canGoBack: Bool { preview?.webContents.canGoBack ?? canGoBack(in: selectedTab) }
+    /// Whether Back acts on `tab`, the selected tab, for the sidebar's button: it goes back, or it closes a tab that a page opened (`goBack()`).
+    public func canGoBack(in tab: Tab?) -> Bool {
+        guard let tab else { return false }
+        return tab.canGoBack || (internalPage == nil && kind == .main && tab.closesOnBack)
+    }
     public var canGoForward: Bool { preview?.webContents.canGoForward ?? (selectedTab?.canGoForward == true) }
     public var canReload: Bool { preview != nil || (internalPage == nil && selectedTab != nil) }
     public var isLoadingPage: Bool { preview?.isLoading ?? (selectedTab?.isLoading == true) }

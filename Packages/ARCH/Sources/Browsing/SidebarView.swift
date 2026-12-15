@@ -463,7 +463,7 @@ struct SidebarTopRow: View {
             Spacer()
             // The navigation buttons touch and end 4 points in, as the address pill's buttons below do, so the two rows' buttons line up.
             HStack(spacing: 0) {
-                SidebarIconButton(symbol: "chevron.left", label: localized("Back"), shortcut: shortcut("goBack"), action: windowModel.goBack).disabled(tab?.canGoBack != true)
+                SidebarIconButton(symbol: "chevron.left", label: localized("Back"), shortcut: shortcut("goBack"), action: windowModel.goBack).disabled(!windowModel.canGoBack(in: tab))
                 SidebarIconButton(symbol: "chevron.right", label: localized("Forward"), shortcut: shortcut("goForward"), action: windowModel.goForward).disabled(tab?.canGoForward != true)
                 if tab?.isLoading == true {
                     SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: shortcut("stopLoading"), action: windowModel.stopLoading)
