@@ -199,6 +199,9 @@ private struct SidebarMediaCard: View {
                     control(audio.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                             label: audio.isMuted ? localized("Unmute Tab") : localized("Mute Tab"),
                             command: .mute(item.id), enabled: tab.canSetAudioMuted)
+                    Spacer(minLength: 8)
+                    // The picker belongs to no tab, so every card's picker opens the same list of devices.
+                    ArchRoutePicker(color: controlColor)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 33)
@@ -228,11 +231,13 @@ private struct SidebarMediaCard: View {
         }
     }
 
+    private var controlColor: Color { colorScheme == .dark ? Color.white.opacity(0.66) : Color.black.opacity(0.5) }
+
     private func control(_ symbol: String, label: String, command: SidebarMediaControl, enabled: Bool = true) -> some View {
         Button { action(command) } label: {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.66) : Color.black.opacity(0.5))
+                .foregroundStyle(controlColor)
                 .frame(width: 16, height: 16)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
