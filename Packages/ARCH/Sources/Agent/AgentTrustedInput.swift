@@ -142,7 +142,9 @@ extension AgentToolHost {
                 end = Self.viewPoint(AgentPoint(x: point.x + origin.x, y: point.y + origin.y), in: main, zoomFactor: input.zoomFactor)
             }
             let start = state.pointerPoints[tab.id] ?? Self.glideStart(toward: end, viewport: visual, zoomFactor: input.zoomFactor)
-            for step in Self.glidePath(from: start, to: end) {
+            let glide = Self.glidePath(from: start, to: end)
+            showPointer(on: tab.id, atView: end, zoomFactor: input.zoomFactor, kind: .move, travel: Self.duration(of: glide))
+            for step in glide {
                 guard mayAct() else { return .ended(Self.ended) }
                 guard (try? input.input.movePointer(to: step.point, modifiers: [])) != nil else { break }
                 try? await Task.sleep(for: step.wait)
@@ -222,6 +224,7 @@ extension AgentToolHost {
                 await endCheck(token, in: tab, handle: handle, frame: document.frame)
                 return index == 0 ? .useDOM : await enterThroughDOM()
             }
+            showPointer(for: call, on: tab.id, reply: reply, zoomFactor: input.zoomFactor, atElement: target != nil || facts != nil || point != nil)
             if case .text = call {
                 typed = true
                 firstText = false
@@ -248,6 +251,7 @@ extension AgentToolHost {
                 let steps = max(1, min(arguments["steps"].flatMap(Self.integer) ?? 12, 60))
                 let hold = max(0, min(arguments["hold_ms"].flatMap(Self.integer) ?? 0, 5000))
                 if hold > 0 { try? await Task.sleep(for: .milliseconds(hold)) }
+                showPointer(on: tab.id, atView: to, zoomFactor: input.zoomFactor, kind: .drag, travel: Double(steps) * 0.03)
                 do {
                     for step in 1 ... steps {
                         guard mayAct() else {
@@ -267,6 +271,43 @@ extension AgentToolHost {
             }
         }
         return .done(AgentActionReply(url: tab.url?.absoluteString ?? "", hit: hit), trusted: true)
+    }
+
+    /// Shows the agent's cursor where a call of trusted input went, in the main frame's view: a click, a drag's press, or a hover at its point; text or keys at the element's center when the action names an element; a wheel turn at the viewport's center.
+    private func showPointer(for call: AgentInputCall, on tabID: UUID, reply: AgentInputReply, zoomFactor: Double, atElement: Bool) {
+        let viewport = reply.viewport
+        let kind: AgentActingState.Pointer.Kind
+        var point = reply.point
+        switch call {
+        case .click: kind = .click
+        case .drag: kind = .drag
+        case .move: kind = .move
+        case .text, .key:
+            guard atElement else { return }
+            kind = .type
+        case .wheel:
+            kind = .scroll
+            point = AgentPoint(x: viewport.left + viewport.w / 2, y: viewport.top + viewport.h / 2)
+        }
+        guard let point else { return }
+        showPointer(on: tabID, at: point, in: viewport, kind: kind)
+    }
+
+    /// Shows the agent's cursor at a point of the page, in CSS pixels of the main frame's layout viewport, mapped through the visual viewport; without one, the layout viewport's own points (`AgentActingState.point(on:at:kind:travel:)`).
+    func showPointer(on tabID: UUID, at point: AgentPoint, in viewport: AgentVisualViewport?, kind: AgentActingState.Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
+        let viewport = viewport ?? AgentVisualViewport(left: 0, top: 0, scale: 1, w: 0, h: 0)
+        acting?.point(on: tabID, at: Self.viewPoint(point, in: viewport, zoomFactor: 1), kind: kind, travel: travel)
+    }
+
+    /// Shows the agent's cursor at a point of the page's view at `zoomFactor`, as trusted input sends it.
+    private func showPointer(on tabID: UUID, atView point: CGPoint, zoomFactor: Double, kind: AgentActingState.Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
+        guard zoomFactor > 0 else { return }
+        acting?.point(on: tabID, at: CGPoint(x: point.x / zoomFactor, y: point.y / zoomFactor), kind: kind, travel: travel)
+    }
+
+    /// How long a glide's moves take in all.
+    static func duration(of glide: [(point: CGPoint, wait: Duration)]) -> TimeInterval {
+        glide.reduce(0) { total, step in total + Double(step.wait.components.seconds) + Double(step.wait.components.attoseconds) / 1e18 }
     }
 
     /// Whether a call goes at the action's point, for `click`, `hover`, and `drag` with x and y.

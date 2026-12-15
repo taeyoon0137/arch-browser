@@ -711,7 +711,9 @@ extension AgentToolHost {
                 let end = CGPoint(x: point.x, y: point.y)
                 let start = state.domPointerPoints[tab.id] ?? Self.glideStart(toward: end, viewport: AgentVisualViewport(left: 0, top: 0, scale: 1, w: visual.w, h: visual.h), zoomFactor: 1)
                 var previous = start
-                for step in Self.glidePath(from: start, to: end) {
+                let glide = Self.glidePath(from: start, to: end)
+                showPointer(on: tab.id, at: point, in: visual, kind: .move, travel: Self.duration(of: glide))
+                for step in glide {
                     guard mayAct() else { return Self.ended }
                     let move = AgentPageAction(kind: "move", point: AgentPoint(x: step.point.x, y: step.point.y), from: AgentPoint(x: previous.x, y: previous.y))
                     guard case .value = await pageScript(.act(move), in: tab, as: AgentActionReply.self, handle: handle) else { break }
@@ -734,6 +736,10 @@ extension AgentToolHost {
                                          modifiers: Self.strings(arguments["modifiers"]), direction: arguments["direction"]?.stringValue,
                                          amount: arguments["amount"].flatMap(Self.integer), point: localPoint,
                                          button: button == "right" || button == "middle" ? button : nil, to: domTo, steps: arguments["steps"].flatMap(Self.integer))
+            // The agent's cursor goes where the events go: the point, or the element's center in the main frame's viewport. A scroll's events have no point.
+            if tool != "scroll", let at = point ?? facts?.box.map({ AgentPoint(x: $0.x + $0.w / 2, y: $0.y + $0.h / 2) }) {
+                showPointer(on: tab.id, at: at, in: visual, kind: tool == "click" ? .click : tool == "hover" ? .move : tool == "drag" ? .drag : .type)
+            }
             // A page opens its file chooser only for the user's gesture, which DOM events lack: where trusted input cannot reach the tab, as when no window shows it, for an element in a frame, or for a hidden file input, a click runs with the gesture, so that a file input, or an upload button whose handler clicks one, opens the chooser for P7. The mode already allowed the click.
             switch await pageScript(.act(action), in: tab, as: AgentActionReply.self, handle: handle, userGesture: tool == "click" || tool == "drag", frame: frameDocument.frame) {
             case .value(let value): reply = value
@@ -746,6 +752,7 @@ extension AgentToolHost {
                 outcome.site = site
                 return outcome
             }
+            if tool == "drag", let dragTo { showPointer(on: tab.id, at: dragTo, in: visual, kind: .drag) }
         }
         recordTyping()
         await settle(tab.id)

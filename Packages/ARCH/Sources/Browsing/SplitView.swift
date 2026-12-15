@@ -24,6 +24,8 @@ struct PageAreaView: View {
     @State private var showsAgentIndicator = false
     /// Whether an outside call's card shows over the page area's top trailing corner, which hides the agents indicator.
     @State private var showsOutsideCard = false
+    /// Each pane's measured width, which the agent overlays over the panes take, so that a pane's glow and the agent's cursor lie over its own page after a resize.
+    @State private var paneWidths: [UUID: CGFloat] = [:]
 
     /// The window's full screen that a page asked for.
     private enum PageFullScreen {
@@ -68,7 +70,9 @@ struct PageAreaView: View {
                             AgentActingOverlay(agents: agents, tabID: tab.id,
                                                cornerRadius: isPageFullscreen ? 0 : PageFrameShape.cornerRadius,
                                                isSplit: !isPageFullscreen && windowModel.paneTabs.count > 1,
-                                               hasAgentIndicator: showsAgentIndicator && tab.id == tabs.last?.id)
+                                               hasAgentIndicator: showsAgentIndicator && tab.id == tabs.last?.id,
+                                               showsPage: windowModel.shows(tab), zoomFactor: { tab.webContents.zoomFactor })
+                                .frame(width: tabs.count > 1 ? paneWidths[tab.id] : nil)
                         }
                     }
                 }
@@ -219,7 +223,11 @@ struct PageAreaView: View {
                 }
             }
         }
-        .onPreferenceChange(PaneFramesKey.self) { sidebarDrag?.paneFrames = $0 }
+        .onPreferenceChange(PaneFramesKey.self) { frames in
+            sidebarDrag?.paneFrames = frames
+            let widths = Dictionary(frames.map { ($0.tabID, $0.frame.width) }) { $1 }
+            if widths != paneWidths { paneWidths = widths }
+        }
         .onPreferenceChange(FindBarRequiredWidthKey.self) { measurement in
             let width = measurement.requiredWidth
             if windowModel.isFindBarVisible, width > findBarRequiredWidth { findBarRequiredWidth = width }
