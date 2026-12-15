@@ -12,21 +12,34 @@ struct AgentActingOverlay: View {
     let isSplit: Bool
     /// Whether the agents indicator sits over this pane's top trailing corner, which the banner keeps clear of.
     let hasAgentIndicator: Bool
+    /// Whether the pane shows the tab's page, over which the agent's cursor shows, and not a placeholder for a page another window shows.
+    let showsPage: Bool
+    /// The page's zoom factor now, which places the agent's cursor (`AgentActingCursor`).
+    let zoomFactor: () -> Double
 
-    init(agents: AgentService, tabID: UUID, cornerRadius: CGFloat, isSplit: Bool, hasAgentIndicator: Bool) {
+    init(agents: AgentService, tabID: UUID, cornerRadius: CGFloat, isSplit: Bool, hasAgentIndicator: Bool, showsPage: Bool = true, zoomFactor: @escaping () -> Double = { 1 }) {
         self.agents = agents
         acting = agents.acting
         self.tabID = tabID
         self.cornerRadius = cornerRadius
         self.isSplit = isSplit
         self.hasAgentIndicator = hasAgentIndicator
+        self.showsPage = showsPage
+        self.zoomFactor = zoomFactor
     }
 
     var body: some View {
         GeometryReader { proxy in
             let isNarrow = proxy.size.width < 180
-            AgentActingGlow(acting: acting, tabID: tabID, cornerRadius: cornerRadius, depth: 6)
+            AgentActingGlow(acting: acting, tabID: tabID, cornerRadius: cornerRadius, depth: 6, zoomFactor: zoomFactor)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The agent's cursor lies over the page and under the banner, inside the pane's frame.
+                .overlay {
+                    if showsPage {
+                        AgentActingCursor(acting: acting, tabID: tabID, zoomFactor: zoomFactor)
+                            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    }
+                }
                 .overlay(alignment: .topLeading) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(acting.actors(on: tabID)) { actor in
@@ -39,10 +52,10 @@ struct AgentActingOverlay: View {
                     .padding(.trailing, isNarrow ? 6 : hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12)
                     // The banner's bottom edge in the pane, below which the tab's prompt card hangs, so that the card never covers the banner nor the banner the card (`PromptLayout.cardTop(belowClearance:)`).
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reportBottom($0) }
+                    // The controls appear at once even inside a parent's animated transition, while the glow grows in and draws back on its own.
+                    .transaction { $0.animation = nil }
                 }
         }
-        // The controls appear at once even inside a parent's animated transition.
-        .transaction { $0.animation = nil }
         .onChange(of: acting.actors(on: tabID).isEmpty) { _, isEmpty in if isEmpty { reportBottom(0) } }
         .onDisappear { windowModel.paneTopClearances.setBottom(0, for: tabID) }
     }

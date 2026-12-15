@@ -1,5 +1,6 @@
 import AgentControl
 import Combine
+import CoreGraphics
 import Foundation
 
 /// The tabs agents are using now, shared by every tool transport and both engines.
@@ -13,6 +14,45 @@ import Foundation
     }
 
     public func actors(on tabID: UUID) -> [Actor] { actorsByTab[tabID] ?? [] }
+
+    /// By tab: where an agent's last pointer action in the tab went, which the tab's page overlay shows as the agent's cursor while an agent uses the tab.
+    @Published public private(set) var pointersByTab: [UUID: Pointer] = [:]
+
+    /// Where an agent's input went in a tab's page, and as what.
+    public struct Pointer: Equatable {
+        public enum Kind: Equatable {
+            /// A hover, or the pointer's glide toward a click.
+            case move
+            case click
+            /// A drag's press, and its moves to where it ends.
+            case drag
+            /// A wheel turn, at the viewport's center, where trusted input sends it.
+            case scroll
+            /// Text or keys for the element there.
+            case type
+        }
+
+        /// The point in the page's view, in points from its top-left corner at a zoom factor of 1: `(x - visualViewport.offsetLeft) * visualViewport.scale` for a CSS point of the layout viewport, and likewise for `y`. The overlay multiplies it by the page's zoom factor (`EngineInput`).
+        public let point: CGPoint
+        public let kind: Kind
+        /// How long the pointer takes to get there, as the real pointer's glide or a drag's moves do.
+        public let travel: TimeInterval
+        /// Counts the tab's pointer actions, so that a second click at the same point is a change too.
+        public let serial: Int
+    }
+
+    public func pointer(on tabID: UUID) -> Pointer? { pointersByTab[tabID] }
+
+    /// The cursor's default travel to a new point, for an input that has no glide of its own.
+    nonisolated static let pointerTravel: TimeInterval = 0.35
+    private var pointerSerial = 0
+
+    /// Records where an agent's input in a tab goes, right when it goes; ignored for a tab no agent uses now, so that a late action cannot bring the cursor back. Cleared with the tab's last activity.
+    func point(on tabID: UUID, at point: CGPoint, kind: Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
+        guard tabIDs.contains(tabID), point.x.isFinite, point.y.isFinite else { return }
+        pointerSerial += 1
+        pointersByTab[tabID] = Pointer(point: point, kind: kind, travel: max(0, travel), serial: pointerSerial)
+    }
 
     private struct Activity {
         let tabID: UUID
@@ -112,6 +152,8 @@ import Foundation
         let actors = owners.mapValues { $0.values.sorted { $0.id.uuidString < $1.id.uuidString } }
         if actors != actorsByTab { actorsByTab = actors }
         if tabs != tabIDs { tabIDs = tabs }
+        let pointers = pointersByTab.filter { tabs.contains($0.key) }
+        if pointers.count != pointersByTab.count { pointersByTab = pointers }
         expiryTask?.cancel()
         expiryTask = nil
         guard schedulesExpiry, let expiry = activities.values.compactMap(\.expiresAt).min() else { return }
