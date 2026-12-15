@@ -14,6 +14,14 @@ struct SidebarMediaStackView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     @FocusState private var focusedControl: SidebarMediaControl?
+    @State private var shownCards: [Card] = []
+
+    /// A card's media and the tab it plays in.
+    private struct Card: Identifiable {
+        let item: NowPlaying.Item
+        let tab: Tab
+        var id: UUID { item.id }
+    }
 
     private var isActiveHost: Bool {
         !windowModel.isPrivate && !windowModel.isLibraryVisible && !windowModel.isPageFullscreen
@@ -22,45 +30,28 @@ struct SidebarMediaStackView: View {
 
     /// Resolve the current tab each time: a snapshot never owns a page or permits an action after it changes scope.
     private func tab(for id: UUID) -> Tab? {
-        guard !windowModel.isPrivate,
-              let tab = session.allTabs.first(where: { $0.id == id }),
-              tab.personaID == windowModel.personaID, !tab.isPrivate, !tab.isInSmallWindow,
-              windowModel.selectedTabID != tab.id, !windowModel.shows(tab), tab.isLoaded,
-              tab.webContents.mediaSession.playbackState != .none else { return nil }
-        return tab
+        windowModel.backgroundMediaTab(id)
     }
 
     private var items: [NowPlaying.Item] {
-        nowPlaying.items.filter { $0.personaID == windowModel.personaID && tab(for: $0.id) != nil }
+        nowPlaying.items.filter { tab(for: $0.id) != nil }
     }
 
     private var isExpanded: Bool { isHovered || focusedControl != nil }
     private var animation: Animation? { reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9) }
 
     var body: some View {
-        let visibleItems = items
+        // The cards drawn: the visible ones, kept with their tabs until the change that removes one has animated, so that it slides away instead of vanishing.
+        let shown = shownCards
         let expanded = isExpanded
-        let height = visibleItems.isEmpty ? 0 : expanded ? CGFloat(visibleItems.count * 66 + (visibleItems.count - 1) * 5) : CGFloat(33 + (visibleItems.count - 1) * 7)
+        let height = shown.isEmpty ? 0 : expanded ? CGFloat(shown.count * 66 + (shown.count - 1) * 5) : CGFloat(33 + (shown.count - 1) * 7)
         Group {
-            if !visibleItems.isEmpty {
+            if !shown.isEmpty {
                 GeometryReader { geometry in
                     ScrollView(.vertical) {
                         ZStack(alignment: .bottom) {
-                            ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
-                                if let tab = tab(for: item.id) {
-                                    let rank = visibleItems.count - index - 1
-                                    SidebarMediaCard(item: item, tab: tab, expanded: expanded, focusedControl: $focusedControl) { control in
-                                        perform(control)
-                                    }
-                                    .frame(width: max(0, geometry.size.width - (expanded ? 0 : CGFloat(min(rank * 10, 90)))), height: expanded ? 66 : 33)
-                                    .offset(y: -CGFloat(rank * (expanded ? 71 : 7)))
-                                    .opacity(expanded ? 1 : max(1 - Double(rank) * 0.2, 0.4))
-                                    .zIndex(Double(index))
-                                    .disabled(!isActiveHost || (!expanded && rank != 0))
-                                    .allowsHitTesting(isActiveHost && (expanded || rank == 0))
-                                    .accessibilityHidden(!isActiveHost || (!expanded && rank != 0))
-                                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
-                                }
+                            ForEach(Array(shown.enumerated()), id: \.element.id) { index, card in
+                                cardView(card, rank: shown.count - index - 1, index: index, expanded: expanded, width: geometry.size.width)
                             }
                         }
                         .frame(width: geometry.size.width, height: height, alignment: .bottom)
@@ -73,11 +64,22 @@ struct SidebarMediaStackView: View {
                     .onHover { isHovered = isActiveHost && $0 }
                 }
                 .frame(height: min(height, maximumHeight))
+                // The first card rises into the room the stack opens above the bottom controls, and the last one sinks back as the room closes.
+                .transition(reduceMotion ? .identity : .sidebarMediaRise)
             }
         }
         .animation(animation, value: expanded)
-        .animation(animation, value: visibleItems.map(\.id))
-        .onChange(of: visibleItems.map(\.id)) { _, ids in
+        // A stack that appears with the sidebar, such as in the floating sidebar, shows its cards in place.
+        .onAppear { shownCards = cards(for: items) }
+        .onChange(of: items) { _, visible in
+            let ids = visible.map(\.id)
+            let next = cards(for: visible)
+            if ids == shownCards.map(\.id) {
+                shownCards = next
+            } else {
+                // One transaction moves the cards and the sidebar's rows above them together.
+                withAnimation(animation) { shownCards = next }
+            }
             if let focusedControl, !ids.contains(focusedControl.tabID) { self.focusedControl = nil }
             if ids.isEmpty { isHovered = false }
         }
@@ -87,6 +89,27 @@ struct SidebarMediaStackView: View {
         .onDisappear { isHovered = false; focusedControl = nil }
     }
 
+    private func cardView(_ card: Card, rank: Int, index: Int, expanded: Bool, width: CGFloat) -> some View {
+        // A card whose tab no longer qualifies is on its way out and takes no input.
+        let isLive = isActiveHost && tab(for: card.id) != nil
+        let isReachable = expanded || rank == 0
+        return SidebarMediaCard(item: card.item, tab: card.tab, expanded: expanded, focusedControl: $focusedControl) { control in
+            perform(control)
+        }
+        .frame(width: max(0, width - (expanded ? 0 : CGFloat(min(rank * 10, 90)))), height: expanded ? 66 : 33)
+        .offset(y: -CGFloat(rank * (expanded ? 71 : 7)))
+        .opacity(expanded ? 1 : max(1 - Double(rank) * 0.2, 0.4))
+        .zIndex(Double(index))
+        .disabled(!isLive || !isReachable)
+        .allowsHitTesting(isLive && isReachable)
+        .accessibilityHidden(!isLive || !isReachable)
+        .transition(reduceMotion ? .identity : .sidebarMediaRise)
+    }
+
+    private func cards(for items: [NowPlaying.Item]) -> [Card] {
+        items.compactMap { item in tab(for: item.id).map { Card(item: item, tab: $0) } }
+    }
+
     private func perform(_ control: SidebarMediaControl) {
         guard isActiveHost, nowPlaying.items.contains(where: { $0.id == control.tabID }),
               let tab = tab(for: control.tabID) else { return }
@@ -94,6 +117,8 @@ struct SidebarMediaStackView: View {
         switch control {
         case .show:
             windowModel.selectTab(tab.id)
+            // The card leaves with its tab shown, so the keys go to the page it returned to rather than to the next control in the sidebar.
+            windowModel.focusPage()
         case .previous:
             if media.canGoToPreviousTrack { media.previousTrack() }
         case .playPause:
@@ -105,6 +130,48 @@ struct SidebarMediaStackView: View {
         case .close:
             nowPlaying.dismiss(tab)
         }
+    }
+}
+
+extension BrowserWindowModel {
+    /// The tab of a sidebar media card in this window: a loaded tab outside private sessions and small windows whose page has media, and which the window neither selects nor shows. A tab of any Persona qualifies, so that switching to another Persona or space keeps the card; returning to it switches to the tab's Persona.
+    func backgroundMediaTab(_ id: UUID) -> Tab? {
+        guard !isPrivate,
+              let tab = session.allTabs.first(where: { $0.id == id }),
+              !tab.isPrivate, !tab.isInSmallWindow,
+              selectedTabID != tab.id, !shows(tab), tab.isLoaded,
+              tab.webContents.mediaSession.playbackState != .none else { return nil }
+        return tab
+    }
+}
+
+/// A card rises into its place from the stack's bottom edge, clipped there, and sinks back below it when it leaves, so it never fades in place or passes over the controls below.
+private struct SidebarMediaRise: ViewModifier, Animatable {
+    /// 0 below the edge, 1 in place.
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .visualEffect { [progress] effect, proxy in effect.offset(y: (1 - progress) * proxy.size.height) }
+            // The clip reaches past the card's sides and top for its shadow, and past its bottom only once it is in place.
+            .mask {
+                Rectangle()
+                    .padding(.horizontal, -Self.shadowRoom)
+                    .padding(.top, -Self.shadowRoom)
+                    .padding(.bottom, -Self.shadowRoom * max(0, progress * 2 - 1))
+            }
+    }
+
+    private static let shadowRoom: CGFloat = 12
+}
+
+private extension AnyTransition {
+    static var sidebarMediaRise: AnyTransition {
+        .modifier(active: SidebarMediaRise(progress: 0), identity: SidebarMediaRise(progress: 1))
     }
 }
 

@@ -9,7 +9,6 @@ import MediaPlayer
     /// A live tab's media, excluding private sessions and playback position, without retaining its page.
     struct Item: Identifiable, Equatable {
         let id: UUID
-        let personaID: UUID
         let title: String
         let artist: String?
         let artworkURL: URL?
@@ -18,7 +17,7 @@ import MediaPlayer
         let canGoToPreviousTrack: Bool
     }
 
-    /// Tabs outside private sessions, in session order. Each window limits these items to its own Persona.
+    /// Tabs outside private sessions, in session order, of every Persona. Each window leaves out the tabs it shows (`BrowserWindowModel.backgroundMediaTab`).
     @Published private(set) var items: [Item] = []
     private struct DismissedPlayback {
         let contentsID: ObjectIdentifier
@@ -149,7 +148,7 @@ import MediaPlayer
             let title = metadata.map(\.title).flatMap { $0.isEmpty ? nil : $0 } ?? tab.shownPageTitle
             let artist = metadata.map(\.artist).flatMap { $0.isEmpty ? nil : $0 }
                 ?? tab.url.flatMap { url in url.host == nil ? nil : tab.extensionName?(url) ?? AddressPillView.siteName(of: url) }
-            return Item(id: tab.id, personaID: tab.personaID, title: title, artist: artist, artworkURL: metadata?.artwork,
+            return Item(id: tab.id, title: title, artist: artist, artworkURL: metadata?.artwork,
                         isPlaying: media.playbackState == .playing,
                         canGoToNextTrack: media.canGoToNextTrack, canGoToPreviousTrack: media.canGoToPreviousTrack)
         } ?? []
