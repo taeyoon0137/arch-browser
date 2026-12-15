@@ -10,6 +10,7 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
     static let source = """
     const archPasswordFields = new WeakSet();
     let archContextMedia = null;
+    let archImportTarget = null;
     const archMediaAtClick = (event) => {
       const path = event.composedPath();
       for (const node of path) if (node instanceof HTMLMediaElement) return node;
@@ -59,6 +60,14 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
       const mediaState = archContextMedia ?
         (\(EngineContextMenuMedia.hitTestFunction)).call(archContextMedia, 0, 0, false, true) : null;
       const password = archIsPasswordField(event.composedPath()[0]);
+      // A file input, or a label of one, takes Continuity Camera's image as a file, and a text field that holds no password in a paste event; WebKit takes it in editable content itself.
+      const clicked = event.composedPath()[0], clickedElement = clicked instanceof Element ? clicked : clicked?.parentElement;
+      const clickedLabel = clickedElement?.closest('label');
+      const isTextField = (clickedElement instanceof HTMLTextAreaElement ||
+        (clickedElement instanceof HTMLInputElement && ['text', 'search', 'url', 'email', 'tel'].includes(clickedElement.type))) &&
+        !clickedElement.readOnly && !clickedElement.disabled && !password;
+      const imports = !!(clickedElement?.closest('input[type=file]') || clickedLabel?.control?.type === 'file' || isTextField);
+      if (imports) archImportTarget = clickedElement;
       // The image's box in the top page's visual viewport, through the frames between that the script may read; null when a frame of another site lies between.
       let imageRect = null;
       if (image && imageNode) {
@@ -76,7 +85,7 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
           imageRect = [(x - (viewport ? viewport.offsetLeft : 0)) * scale, (y - (viewport ? viewport.offsetTop : 0)) * scale, box.width * scale, box.height * scale];
         } catch { imageRect = null; }
       }
-      window.webkit.messageHandlers.\(handlerName).postMessage({ link, image, imageRect, media, mediaState, password, selection: String(window.getSelection() ?? '') });
+      window.webkit.messageHandlers.\(handlerName).postMessage({ link, image, imageRect, media, mediaState, password, imports, selection: String(window.getSelection() ?? '') });
     };
     window.addEventListener('contextmenu', archReportContext, true);
     // Modifier clicks can bypass the DOM contextmenu event. Capture their media before WebKit opens its menu.
@@ -98,6 +107,7 @@ final class WebKitContextMenuScript: NSObject, WKScriptMessageHandler {
         let selection = body["selection"] as? String
         let media = EngineContextMenuMedia(report: body["mediaState"])
         webView.pendingMediaFrame = media == nil ? nil : message.frameInfo
+        webView.deviceImageFrame = body["imports"] as? Bool == true ? message.frameInfo : nil
         webView.pendingImageRect = (body["imageRect"] as? [Double]).flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
         webView.pendingElement = EngineContextMenuElement(linkURL: url("link"), imageURL: url("image"), mediaURL: url("media"),
                                                           selectedText: selection?.isEmpty == false ? selection : nil, isInMainFrame: message.frameInfo.isMainFrame,
@@ -114,6 +124,8 @@ extension WebKitWebContents {
     func prepareContextMenu(_ menu: NSMenu, for element: EngineContextMenuElement, at location: NSPoint = .zero, pageView: NSView? = nil,
                             panels: EngineTextMenuItems.Panels? = nil, mediaFrame: WKFrameInfo? = nil, imageRect: CGRect? = nil) {
         guard let uiDelegate, let kept = Self.keptContextMenuItems(of: menu, for: element) else { return }
+        // AppKit's Continuity Camera items, which it adds where an object in the web view's responder chain takes an image, stay, after the tab's items.
+        let imports = Self.deviceImportItems(of: menu)
         menu.removeAllItems()
         for item in kept {
             item.identifier = Self.contextMenuRoles[item.tag]
@@ -144,6 +156,21 @@ extension WebKitWebContents {
         element.selectedText = Self.selectionUnderClick(element, keptItems: kept)
         EngineTextMenuItems.items(for: element, pageView: pageView ?? webView, anchor: view, at: location, panels: panels).forEach(menu.addItem)
         uiDelegate.webContents(self, willShowContextMenuFor: element, menu: menu)
+        if !imports.isEmpty, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+        imports.forEach(menu.addItem)
+    }
+
+    /// AppKit's Continuity Camera items in `menu`, which carry `NSMenuItem.importFromDeviceIdentifier`.
+    static func deviceImportItems(of menu: NSMenu) -> [NSMenuItem] {
+        menu.items.filter { $0.identifier == NSMenuItem.importFromDeviceIdentifier }
+    }
+
+    /// Puts Continuity Camera's image into the file input or text field the menu opened on, in its frame.
+    func insertDeviceImage(_ image: EngineDeviceImage, in frame: WKFrameInfo) {
+        let arguments = EngineDeviceImageRequestor.arguments(for: image)
+        webView.callAsyncJavaScript("return (" + EngineDeviceImage.insertFunction + ").call(archImportTarget, data, type, name)",
+                                    arguments: ["data": arguments[0], "type": arguments[1], "name": arguments[2]],
+                                    in: frame, in: WebKitContextMenuScript.world, completionHandler: nil)
     }
 
     /// Copy Subject, with Copy Text in Image, for the image whose box in the page, in CSS pixels of the visual viewport, is `imageRect`: VisionKit looks for the subject and the text in a snapshot of that box, which shows the image as the page draws it, whatever its address and from any frame the script can place. Nil when no part of the box is in view.

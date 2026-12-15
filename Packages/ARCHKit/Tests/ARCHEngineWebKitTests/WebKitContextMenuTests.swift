@@ -145,6 +145,64 @@ import WebKit
         #expect(found == [true, true, false, true, false, true])
     }
 
+    /// AppKit's Continuity Camera items stay in the menu, after the tab's items.
+    @Test func keepsTheContinuityCameraItems() throws {
+        let folder = FileManager.default.temporaryDirectory
+        let application = try #require(WebKitEngine().makeApplication(configuration: EngineApplicationConfiguration(userDataDirectory: folder, cacheDirectory: folder)) as? WebKitApplication)
+        let browser = application.createBrowser(context: application.makeBrowserContext(storageIdentifier: nil, dataStore: .nonPersistent()))
+        let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        tab.uiDelegate = MenuRecorder()
+        let editable = menu([13, 8, 14])
+        let device = NSMenuItem(title: "Device", action: nil, keyEquivalent: "")
+        device.identifier = NSMenuItem.importFromDeviceIdentifier
+        editable.addItem(device)
+        tab.prepareContextMenu(editable, for: EngineContextMenuElement(), panels: EngineTextMenuItems.Panels())
+        #expect(editable.items.last === device)
+        #expect(editable.items.filter { $0.identifier == NSMenuItem.importFromDeviceIdentifier }.count == 1)
+    }
+
+    /// The image reaches a file input, or one a label names, as the input's file with `change`; a field in a `paste` event that holds it as a file; and editable content, when the page leaves the event, as an image.
+    @Test func theInsertFunctionPutsTheImageIntoThePage() async throws {
+        let folder = FileManager.default.temporaryDirectory
+        let application = try #require(WebKitEngine().makeApplication(configuration: EngineApplicationConfiguration(userDataDirectory: folder, cacheDirectory: folder)) as? WebKitApplication)
+        let browser = application.createBrowser(context: application.makeBrowserContext(storageIdentifier: nil, dataStore: .nonPersistent()))
+        let tab = try #require(browser.createWebContents(EngineWebContentsConfiguration()) as? WebKitWebContents)
+        tab.webView.loadHTMLString("""
+            <!doctype html><title>Test</title>
+            <div id="rich" contenteditable>rich</div><div id="editor" contenteditable>editor</div><textarea id="notes"></textarea>
+            <input id="file" type="file"><label id="label" for="hidden">Upload</label><input id="hidden" type="file" style="display: none">
+            <script>
+            window.events = [];
+            document.getElementById('editor').addEventListener('paste', (event) => { event.preventDefault(); events.push('editor ' + event.clipboardData.files[0].name); });
+            document.getElementById('notes').addEventListener('paste', (event) => events.push('notes ' + event.clipboardData.files[0].type));
+            for (const id of ['file', 'hidden']) document.getElementById(id).addEventListener('change', (event) => events.push(id + ' ' + event.target.files[0].name));
+            </script>
+            """, baseURL: URL(string: "https://example.org/"))
+        var isLoaded = false
+        for _ in 0..<100 where !isLoaded {
+            isLoaded = (try? await tab.webView.evaluateJavaScript("document.readyState === 'complete' && !!window.events")) as? Bool == true
+            if !isLoaded { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        try #require(isLoaded)
+        let png = Data([0x89, 0x50, 0x4E, 0x47]).base64EncodedString()
+        func insert(into id: String, focus: Bool) async throws -> String? {
+            try await tab.webView.callAsyncJavaScript("""
+                const element = document.getElementById(id);
+                if (focus) element.focus(); else document.activeElement?.blur();
+                return (\(EngineDeviceImage.insertFunction)).call(element.firstChild ?? element, data, 'image/png', 'image.png');
+                """, arguments: ["id": id, "focus": focus, "data": png], contentWorld: .page) as? String
+        }
+        #expect(try await insert(into: "file", focus: false) == "file")
+        #expect(try await insert(into: "label", focus: false) == "file")
+        #expect(try await insert(into: "editor", focus: true) == "paste")
+        #expect(try await insert(into: "notes", focus: true) == "none")
+        #expect(try await insert(into: "rich", focus: true) == "image")
+        let events = try await tab.webView.evaluateJavaScript("events") as? [String]
+        #expect(events == ["file image.png", "hidden image.png", "editor image.png", "notes image/png"])
+        let image = try await tab.webView.evaluateJavaScript("document.querySelector('#rich img')?.src.startsWith('data:image/png;base64,') === true") as? Bool
+        #expect(image == true)
+    }
+
     /// WebKit's web view takes every standard action the text submenus send, as a text view does, so none of them drops out on WebKit, and it takes the `ignoreSpelling:` that Chromium's Ignore Spelling sends.
     @Test func theWebViewTakesTheTextSubmenusActions() {
         func titles(_ pageView: NSView) -> [String] {

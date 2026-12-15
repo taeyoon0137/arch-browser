@@ -1169,7 +1169,17 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         // In a field, AppKit asks Chromium's page view, which offers the selection only as the renderer reports it to the focused view, and then its superviews; the container offers the selection CEF handed with the click meanwhile, so that Services shows as on WebKit. Never a password field's.
         let container = view as? ChromiumPageContainerView
         container?.servicesText = element.isEditable && !element.isPasswordField ? element.selectedText : nil
-        defer { container?.servicesText = nil }
+        // A field that holds no password and a file input take Continuity Camera's image, which AppKit then offers in the menu; a script puts it into the page once it comes, after the menu closed.
+        if let container, Self.takesDeviceImage(element, isFileInput: params.isFileInput) {
+            container.deviceImageRequestor.isOffered = true
+            container.deviceImageRequestor.insert = { [weak browser] image in
+                browser?.callContextMenuNodeFunction(EngineDeviceImage.insertFunction, arguments: EngineDeviceImageRequestor.arguments(for: image), params: params) { _ in }
+            }
+        }
+        defer {
+            container?.servicesText = nil
+            container?.deviceImageRequestor.isOffered = false
+        }
         // Chromium's page view gives a password field a text input context only while the bridge's call is on, so that AppKit adds AutoFill there (VI.9).
         contextMenuPresenter.show(menu, at: params.location, in: view, for: element, servicesText: servicesText) { [weak browser] enabled in
             browser?.setContextMenuPasswordAutoFill(enabled) ?? false
@@ -1184,6 +1194,11 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         let engineItems = engineMenuItems(misspelledWord: misspelledWord, suggestions: suggestions, element: element, editCommands: editCommands, pageView: pageView)
         engineItems.filter { $0.target == nil }.forEach { $0.target = target }
         return engineItems + EngineTextMenuItems.items(for: element, pageView: pageView, anchor: anchor, at: location, panels: panels)
+    }
+
+    /// Whether the menu offers Continuity Camera's import: in a field that holds no password, and on a file input.
+    static func takesDeviceImage(_ element: EngineContextMenuElement, isFileInput: Bool) -> Bool {
+        (element.isEditable && !element.isPasswordField) || isFileInput
     }
 
     /// Whether a field holds a password, from its page view: Chromium's page view has no text input context in a password field or in one that has been one, and a field without a page view counts as one, so that no item reads its text.
@@ -1704,14 +1719,19 @@ private final class ChromiumAuthenticationSender: NSObject, URLAuthenticationCha
     func cancel(_ challenge: URLAuthenticationChallenge) {}
 }
 
-/// The view that holds a Chromium tab's browser view. While a field's context menu shows, it offers the field's selection to Services when the page view, which AppKit asks first and which passes the question up its superviews, offers none.
+/// The view that holds a Chromium tab's browser view. While a field's context menu shows, it offers the field's selection to Services when the page view, which AppKit asks first and which passes the question up its superviews, offers none, and in a field or on a file input it takes Continuity Camera's image.
 final class ChromiumPageContainerView: NSView, NSServicesMenuRequestor {
     var servicesText: String?
+    /// Takes Continuity Camera's image while a menu that offers it is open, and hands it to the page when it comes.
+    let deviceImageRequestor = EngineDeviceImageRequestor()
     private static let textTypes: [NSPasteboard.PasteboardType] = [.string, NSPasteboard.PasteboardType("NSStringPboardType")]
 
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
         if returnType == nil, let servicesText, !servicesText.isEmpty, let sendType, Self.textTypes.contains(sendType) {
             return self
+        }
+        if sendType == nil, let requestor = deviceImageRequestor.validRequestor(forReturnType: returnType) {
+            return requestor
         }
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
