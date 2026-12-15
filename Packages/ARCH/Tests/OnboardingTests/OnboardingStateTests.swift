@@ -6,6 +6,31 @@ import Testing
 @testable import Onboarding
 
 @Suite struct OnboardingStateTests {
+    /// The agents' setting as `agent.json` keeps it, counting the saves.
+    @MainActor private final class FakeAgentSettings: OnboardingAgentSettings {
+        var keepsMacAwake = true
+        var canChangeSettings = true
+        var saves: [Bool] = []
+        func setKeepsMacAwake(_ isOn: Bool) { keepsMacAwake = isOn; saves.append(isOn) }
+    }
+
+    @MainActor @Test func theAgentStepsKeepAwakeSwitchSavesTheSettingsOwnValue() {
+        let settings = FakeAgentSettings()
+        let choice = OnboardingKeepAwakeChoice(settings: settings)
+        // On by default, as Settings shows it.
+        #expect(choice.isOn && choice.canChange)
+        choice.set(false)
+        #expect(!choice.isOn && settings.saves == [false])
+        choice.set(true)
+        #expect(choice.isOn && settings.saves == [false, true])
+        // While agent.json cannot be changed, as Settings' switch, it saves nothing.
+        settings.canChangeSettings = false
+        choice.set(false)
+        #expect(choice.isOn && settings.saves == [false, true] && !choice.canChange)
+        // Without the agents' service there is nothing to change.
+        #expect(!OnboardingKeepAwakeChoice(settings: nil).canChange)
+    }
+
     /// A defaults suite that only this test uses, removed with its file when the test ends. A test keeps it in a local constant, so it ends it with `defer { store.remove() }`, which also keeps it alive until then.
     private final class Defaults {
         private let suite = TestDefaults()

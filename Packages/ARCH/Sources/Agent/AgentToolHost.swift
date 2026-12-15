@@ -61,6 +61,8 @@ import Foundation
     /// Deny and Stop: the service disconnects the client, or stops the session's turn, by the owner's ID.
     var stopClient: ((UUID) -> Void)?
     var acting: AgentActingState?
+    /// Keeps the Mac awake for `set_keep_awake` (`AgentKeepAwake.swift`).
+    var keepAwake: AgentKeepAwake?
     var actingOwnerID: UUID?
     var actingName = ""
     var actingCallID: UUID?
@@ -281,6 +283,7 @@ import Foundation
         case let name where Self.sidebarToolNames.contains(name): return await sidebarTool(name, arguments, client, state: state, box: box)
         case let name where AgentToolCatalog.pluginTools.contains(where: { $0.name == name }): return await pluginTool(name, arguments, client, state: state, box: box)
         case let name where AgentToolCatalog.storageTools.contains(where: { $0.name == name }): return await storageTool(name, arguments, client, state: state, box: box)
+        case "set_keep_awake": return await setKeepAwake(arguments, client, box: box)
         case let name where AgentToolCatalog.appTools.contains(where: { $0.name == name }): return await appTool(name, arguments, client, state: state, box: box)
         case let name where AgentToolCatalog.historyTools.contains(where: { $0.name == name }): return await historyTool(name, arguments, client, state: state, box: box)
         case let name where AgentToolCatalog.settingsTools.contains(where: { $0.name == name }): return await settingsTool(name, arguments, client, state: state, box: box)

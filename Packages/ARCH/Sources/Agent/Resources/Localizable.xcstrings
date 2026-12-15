@@ -8000,6 +8000,46 @@
           }
         }
       }
+    },
+    "Let the Mac sleep as usual" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac이 평소처럼 잠자기에 들도록 허용"
+          }
+        }
+      }
+    },
+    "Keep the Mac awake for this task" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업 동안 Mac 잠자기 방지"
+          }
+        }
+      }
+    },
+    "Keep the Mac awake for %lld minutes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 동안 Mac 잠자기 방지"
+          }
+        }
+      }
+    },
+    "a keep-awake change" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잠자기 방지 변경"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

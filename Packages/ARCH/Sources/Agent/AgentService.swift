@@ -25,7 +25,9 @@ import Foundation
         case keyUnavailable(String)
     }
 
-    @Published public private(set) var settings = AgentSettings()
+    @Published public private(set) var settings = AgentSettings() {
+        didSet { keepAwake.isEnabled = settings.keepsMacAwake }
+    }
     @Published public private(set) var state: SettingsState
     /// Grants until Arch quits, which `agent.json` never keeps.
     @Published public private(set) var launchGrants: [AgentGrant] = []
@@ -40,6 +42,10 @@ import Foundation
     @Published public internal(set) var sessions: [AgentSession] = []
     public let activity: AgentActivityLog
     public let acting = AgentActingState()
+    /// Keep Mac Awake While Agents Work and the agents' own holds (`AgentKeepAwake.swift`).
+    public let keepAwake: AgentKeepAwake
+    /// Outside programs' calls that run now, by grant, which count as work for Keep Mac Awake While Agents Work.
+    private var outsideWork: [UUID: Int] = [:]
     private var hookCLIs: [UUID: AgentHookCLIRun] = [:]
     /// Shell hook runs by their run's ID, whose `arch-cli` presents `ARCH_HOOK_TICKET` (`docs/hooks.md`, Shell scripts).
     private var shellHookRuns: [UUID: ShellHookRunAccess] = [:]
@@ -53,10 +59,15 @@ import Foundation
     /// The settings tools' side of the app: Settings' own setters, site permissions and rules, shortcuts, and the app's keychain items (`AgentSettingsTools.swift`); the app shell sets it.
     public var settingsHost: (any AgentSettingsHost)?
     private var runObserver: AnyCancellable?
+    private var runWorkObserver: AnyCancellable?
     /// The agent runner, made at first use; tests give their own, over a scripted model.
     var runService: AgentRunner? {
         didSet {
             let browser = host
+            // Agent runs, such as hooks' and outside programs' agent/run, count as work while they run.
+            runWorkObserver = runService?.$isRunning.removeDuplicates().sink { [weak self] running in
+                self?.keepAwake.setWorking(AgentKeepAwake.runnerOwnerID, running)
+            }
             runService?.toolHost = { [weak self] in self?.toolHost() ?? AgentToolHost(host: browser) }
             runService?.acting = acting
             runService?.hookActivityName = { [weak self] in self?.hookActivityName?($0) }
@@ -128,6 +139,8 @@ import Foundation
         var withdrawAttention: (UUID) -> Void = AgentAttention.withdraw
         /// Plays the sound effect for a session's or client's moment (`AgentSounds`) in the app; tests record the moments or stay silent. It has no default, so that no test plays a real sound.
         var sound: @MainActor (AgentSoundMoment, UUID) -> Void
+        /// The power assertion that keeps the Mac awake: the system's in the app, none elsewhere, so that a test never holds one.
+        var powerAssertions = AgentPowerAssertions.none
     }
 
     static let settingsFileName = "agent.json"
@@ -189,7 +202,7 @@ import Foundation
         let toolHash = try? AgentCodeIdentity.uniqueHash(ofFileAt: AgentBundleLayout(bundleURL: Bundle.main.bundleURL).cliExecutableURL)
         let identifier = AgentClientIdentifier(inspector: AgentSystemProcessInspector(), archProcessID: getpid(), toolHash: toolHash, passedOverPaths: AgentClientIdentifier.systemPassedOverPaths())
         let check = AgentPeerCheck(expectedHash: toolHash)
-        self.init(directory: directory, host: host, version: version, dependencies: Dependencies(
+        var dependencies = Dependencies(
             location: AgentSocketLocation.current(),
             keys: AgentKeychainSealKey(),
             peerChecks: AgentEndpoint.PeerChecks(read: { try AgentPeer.read(socket: $0) }, verify: { try check.verify($0) }),
@@ -209,7 +222,9 @@ import Foundation
             agentModels: { AIService.shared.agentSessionModels() },
             subscriptionToolName: { id in AIService.shared.settings.providers.first { $0.id == id }.flatMap { $0.commandLineAgent?.title } },
             providerMessage: { AIService.shared.settings.message(for: $0) },
-            sound: AgentSounds.play))
+            sound: AgentSounds.play)
+        dependencies.powerAssertions = .system
+        self.init(directory: directory, host: host, version: version, dependencies: dependencies)
         AIService.shared.register(.agent)
         AIService.shared.register(.agentRun)
         AgentAttention.sender = { [weak self] in self?.notificationSender(for: $0) }
@@ -264,6 +279,9 @@ import Foundation
         self.version = version
         self.dependencies = dependencies
         panel = AgentPanelModel(approvals: approvals)
+        keepAwake = AgentKeepAwake(assertions: dependencies.powerAssertions, now: dependencies.now)
+        // The default holds until agent.json is read: on, unless the user turned it off.
+        keepAwake.isEnabled = AgentSettings().keepsMacAwake
         file = AgentSettingsFile(fileURL: directory.appendingPathComponent(Self.settingsFileName), keys: dependencies.keys)
         activity = AgentActivityLog(fileURL: directory.appendingPathComponent(Self.activityFileName), now: dependencies.now)
         // Until the seal is checked, the Persona the file names stays agent-only, before any of its profiles starts.
@@ -569,6 +587,7 @@ import Foundation
     public func stop() {
         for id in Array(pluginAccesses.keys) { endPluginAccess(id) }
         acting.clear()
+        keepAwake.endAll()
         expiryTimer?.invalidate()
         stopPingTimer()
         runsPerDaySave?.cancel()
@@ -718,6 +737,8 @@ import Foundation
         onceConnections[grant.id] = nil
         states[grant.id]?.cancelCalls()
         endWatches(of: grant.id)
+        keepAwake.end(ownerID: grant.id)
+        outsideWork[grant.id] = nil
         runService?.cancel(ownerID: grant.id)
         states[grant.id] = nil
         host.endSignIns(of: grant.id)
@@ -936,6 +957,8 @@ import Foundation
     public func stopClient(_ grantID: UUID) {
         if pluginAccesses[grantID] != nil { stopPluginAccess(grantID); return }
         states[grantID]?.cancelCalls()
+        // The user's Stop takes the client's hold on keeping the Mac awake away too.
+        keepAwake.end(ownerID: grantID)
         approvals.end(owner: grantID, because: "The user stopped this client's work in Arch.")
         guard let grant = grants.first(where: { $0.id == grantID }) else { return }
         for connection in connections.values where connection.identity?.key == grant.client.key && (grant.expiry != .once || onceConnections[grant.id] == connection.id) { endpoint?.close(connection.id) }
@@ -1044,6 +1067,7 @@ import Foundation
             await self?.grantInstalledPlugin(choice, plugin: plugin, personaID: personaID, spaceID: spaceID) ?? false
         }
         tools.acting = acting
+        tools.keepAwake = keepAwake
         tools.approvals = approvals
         tools.answerWait = dependencies.answerWait ?? TimeInterval(settings.callAnswerSeconds)
         tools.approvalWindow = outsideApprovalWindow
@@ -1462,10 +1486,20 @@ import Foundation
             guard let self, let session else { return false }
             return try self.switchRunner(of: session)
         }
-        sessionObservers[session.id] = session.$isTurnRunning.combineLatest(session.$state.map { $0 == .waitingForUser })
+        let indicator = session.$isTurnRunning.combineLatest(session.$state.map { $0 == .waitingForUser })
             .removeDuplicates(by: ==)
             .dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
+        // A turn that runs is work for Keep Mac Awake While Agents Work; the session's end takes its hold away.
+        let work = session.$isTurnRunning.combineLatest(session.$hasEnded)
+            .removeDuplicates(by: ==)
+            .sink { [weak self, id = session.id] running, ended in
+                guard let self else { return }
+                if ended { self.keepAwake.end(ownerID: id) } else { self.keepAwake.setWorking(id, running) }
+            }
+        sessionObservers[session.id] = AnyCancellable { indicator.cancel(); work.cancel() }
+        // Stop takes the session's own hold away, as it ends its watches.
+        session.didStopKeepingAwake = { [weak self, id = session.id] in self?.keepAwake.end(ownerID: id) }
     }
 
     /// One sentence and one action for an error in a session (docs/agents.md, Errors).
@@ -1515,6 +1549,7 @@ import Foundation
         sessions.removeAll { $0.id == id }
         sessionObservers[id] = nil
         endWatches(of: id)
+        keepAwake.end(ownerID: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
         await session.end(keepingThread: keepsCodexCopy(of: session))
         updateSessionsChannel()
@@ -1526,6 +1561,7 @@ import Foundation
         sessions.removeAll { $0.id == id }
         sessionObservers[id] = nil
         endWatches(of: id)
+        keepAwake.end(ownerID: id)
         for connection in connections.values where connection.sessionID == id { endpoint?.close(connection.id) }
         await session.end(keepingThread: !session.isPrivate && (keepingThread || keepsCodexCopy))
         updateSessionsChannel()
@@ -1537,6 +1573,7 @@ import Foundation
         sessions.removeAll { $0.id == id }
         sessionObservers[id] = nil
         endWatches(of: id)
+        keepAwake.end(ownerID: id)
         updateSessionsChannel()
     }
 
@@ -1544,6 +1581,7 @@ import Foundation
     public func stopAllAgents() {
         for id in Array(pluginAccesses.keys) { stopPluginAccess(id) }
         acting.clear()
+        keepAwake.endHolds()
         runService?.cancelAll()
         for session in sessions where !session.hasEnded { session.stop() }
         for state in states.values { state.cancelCalls() }
@@ -1651,6 +1689,7 @@ import Foundation
         for session in closing {
             sessionObservers[session.id] = nil
             endWatches(of: session.id)
+            keepAwake.end(ownerID: session.id)
             deletePings(ofSession: session.id)
             approvals.end(owner: session.id, because: "The private window closed.")
             for connection in connections.values where connection.sessionID == session.id { endpoint?.close(connection.id) }
@@ -1744,6 +1783,25 @@ import Foundation
         guard canChangeSettings else { return }
         settings.keepsCodexCopy = isOn
         save()
+    }
+
+    /// Keep Mac Awake While Agents Work: takes effect at once, for work that runs now too.
+    public func setKeepsMacAwake(_ isOn: Bool) {
+        guard canChangeSettings else { return }
+        settings.keepsMacAwake = isOn
+        save()
+    }
+
+    /// An outside program's call starts: work for Keep Mac Awake While Agents Work until its last call ends.
+    private func beginOutsideWork(_ grantID: UUID) {
+        outsideWork[grantID, default: 0] += 1
+        keepAwake.setWorking(grantID, true)
+    }
+
+    private func endOutsideWork(_ grantID: UUID) {
+        guard let count = outsideWork[grantID] else { return }
+        outsideWork[grantID] = count > 1 ? count - 1 : nil
+        if count <= 1 { keepAwake.setWorking(grantID, false) }
     }
 
     /// Takes effect for sessions that start, or whose Claude Code process starts again, after the change.
@@ -2478,6 +2536,8 @@ import Foundation
         running.task = Task {
             defer { connection.endCall(running) }
             guard let grant = await grantForCall(from: connection, identity, requestID: requestID, call: running), connections[connection.id] != nil, !running.isCancelled else { return }
+            beginOutsideWork(grant.id)
+            defer { endOutsideWork(grant.id) }
             updateConnectedGrants()
             if usedThisLaunch.insert(grant.id).inserted { record(.firstUse, grant: grant) }
             touch(grant)
@@ -3089,6 +3149,8 @@ extension AgentService {
         running.task = Task {
             defer { connection.endCall(running) }
             guard let grant = await grantForCall(from: connection, identity, requestID: requestID, call: running), connections[connection.id] != nil, !running.isCancelled else { return }
+            beginOutsideWork(grant.id)
+            defer { endOutsideWork(grant.id) }
             guard grant.scopes.startTasks else {
                 return replyError(connection, requestID, Self.noGrantError("This client's grant does not include Start Agent Tasks. Turn it on in the program's access in Settings \u{25B8} Automation \u{25B8} Other Programs."))
             }

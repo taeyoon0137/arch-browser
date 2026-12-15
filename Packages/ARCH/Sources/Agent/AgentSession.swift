@@ -216,6 +216,8 @@ extension AgentAPISession: AgentSessionRunning {
     var turnDidSettle: (() -> Void)?
     /// Called when the user stops the session, so that its watches end too.
     var didStop: (() -> Void)?
+    /// Called on Stop, so that the session's hold on keeping the Mac awake ends (`AgentKeepAwake`).
+    var didStopKeepingAwake: (() -> Void)?
     /// What the session's own call asked for itself (stop, archive, or delete), which runs once the turn ends, after the call's result went to the model.
     private var afterTurn: [() -> Void] = []
     private var hasNotedForeignTicket = false
@@ -596,6 +598,7 @@ extension AgentAPISession: AgentSessionRunning {
         queuedMessages = []
         stopRunningTurn()
         didStop?()
+        didStopKeepingAwake?()
     }
 
     /// Ends the running turn and its calls, leaving the queued messages to `turnEnded(_:)`.

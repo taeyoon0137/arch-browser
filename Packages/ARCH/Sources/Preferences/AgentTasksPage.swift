@@ -53,6 +53,15 @@ struct AgentTasksGroups: View {
             }
             .disabled(!service.canChangeSettings)
         }
+        // Design draft: the group's place and wording wait for the user's approval.
+        SettingsGroup(localized("While Agents Work")) {
+            Toggle(isOn: Binding(get: { service.settings.keepsMacAwake }, set: service.setKeepsMacAwake)) {
+                Text(localized("Keep Mac Awake While Agents Work"))
+                Text(localized("Your Mac doesn\u{2019}t sleep on its own while a task, a program using Arch, or an automation\u{2019}s agent works. The display can still turn off. An agent can also keep the Mac awake for a long wait, as its mode allows."))
+            }
+            .settingsAnchor("agentTasks.keepAwake")
+            .disabled(!service.canChangeSettings)
+        }
         SettingsGroup(localized("Pages Handed to You"), footer: localized("This applies to pages opened by the agent. Your own tabs appear in the main window.")) {
             Picker(localized("Show Pages Handed to You In"), selection: Binding(get: { service.settings.handOffPlace }, set: service.setHandOffPlace)) {
                 ForEach(AgentHandOffPlace.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
