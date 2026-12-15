@@ -4,8 +4,8 @@ import Browsing
 import History
 import SwiftUI
 
-/// Runs one import at a time on the browser window: an open panel sheet or the browser import sheet, reading the files off the main thread, then a summary sheet.
-@MainActor public final class ImportController {
+/// Runs one import at a time on the browser window: an open panel sheet or the browser import sheet, reading the files off the main thread, then a summary sheet. The browser import publishes its state, which onboarding's import step shows.
+@MainActor public final class ImportController: ObservableObject {
     private let session: BrowserSession
     private let history: HistoryStore
     private let siteSearch: SiteSearchStore
@@ -13,8 +13,16 @@ import SwiftUI
     private var isImporting = false
     /// The browser import sheet while it is open.
     private weak var browserSheet: NSWindow?
+    /// The sheet that Import or Cancel just ended, which the window may still list as attached while it leaves.
+    private weak var endedSheet: NSWindow?
+    /// The window that shows the browser import sheet while it is open.
+    private weak var browserSheetWindow: NSWindow?
     /// Reads the browsers that the user went to grant access to again when Arch becomes active, while the browser import sheet is open.
     private var activationObserver: NSObjectProtocol?
+    /// What the browser import is doing, from the sheet's opening until the next import.
+    @Published public private(set) var browserImportState: BrowserImportState = .idle
+    /// Set by `cancelBrowserImport()` while the import runs after Import; the import stops before its next step.
+    private var stopRequested = false
 
     /// Imports into the session and its history and site search stores.
     public init(session: BrowserSession) {
@@ -105,6 +113,8 @@ import SwiftUI
         controller.sizingOptions = .preferredContentSize
         let sheet = NSWindow(contentViewController: controller)
         browserSheet = sheet
+        browserSheetWindow = window
+        browserImportState = .choosing
         window.beginSheet(sheet)
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { model.browsersToReread.forEach { self?.read($0.source, into: model) } }
@@ -128,17 +138,37 @@ import SwiftUI
     private func closeBrowserSheet(on window: NSWindow) {
         if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         activationObserver = nil
-        if let browserSheet { window.endSheet(browserSheet) }
+        if let browserSheet {
+            endedSheet = browserSheet
+            window.endSheet(browserSheet)
+        }
+        browserSheet = nil
+        browserSheetWindow = nil
     }
 
     /// Closes the browser import sheet without importing, which ends the import.
     private func cancelBrowserImport(on window: NSWindow) {
         closeBrowserSheet(on: window)
         isImporting = false
+        browserImportState = .idle
     }
 
-    /// Applies the selection, as `docs/import-browsers.md` describes. In one turn of the run loop: each profile's sidebar items to its destination, its permission answers to the Persona its row went to, which a profile that brings no sidebar items makes when its destination is a new Persona, then the shortcuts, the zoom levels, the search engine, and the record of what the profiles brought. The session saves through its usual debounce. Then each profile's cookies, read off the main thread since the Keychain may ask for the browser's key, and its history pages go to that Persona. The summary follows once the history store has taken the pages, since it counts those that the store added or changed, and the Web Store reviews of the checked extensions start once the summary closes.
+    /// Cancel outside the sheet, as onboarding's import step offers: closes the sheet while it is open, or stops a running import before its next step, after which the summary shows what came in.
+    public func cancelBrowserImport() {
+        switch browserImportState {
+        case .choosing:
+            if let window = browserSheetWindow { cancelBrowserImport(on: window) }
+        case .importing:
+            stopRequested = true
+        case .idle, .finished:
+            break
+        }
+    }
+
+    /// Applies the selection, as `docs/import-browsers.md` describes. In one turn of the run loop: each profile's sidebar items to its destination, its permission answers to the Persona its row went to, which a profile that brings no sidebar items makes when its destination is a new Persona, then the shortcuts, the zoom levels, the search engine, and the record of what the profiles brought. The session saves through its usual debounce. Then each profile's cookies, read off the main thread since the Keychain may ask for the browser's key, with each browser's Keychain item read once for the whole import, and its history pages go to that Persona (`BrowserImportFinish`), with the state published at each step. The summary follows once the history store has taken the pages, since it counts those that the store added or changed, and the Web Store reviews of the checked extensions start once the summary closes.
     private func add(_ selection: BrowserImportModel.Selection, record: SidebarImport.Record, in window: NSWindow) {
+        browserImportState = .importing(.addingItems)
+        stopRequested = false
         var record = record
         var summary = ImportSummary()
         var history: [(persona: UUID, pages: [HistoryEntry])] = []
@@ -170,12 +200,16 @@ import SwiftUI
         }
         if !selection.rows.isEmpty { record.write() }
         summary.failures = selection.failures
-        importCookies(cookies, summary: summary) { [weak self] summary in
+        let finish = BrowserImportFinish(addCookies: { [session] cookies, persona, done in session.importCookies(cookies, into: persona, completion: done) },
+                                         importHistory: { [history = self.history] pages, persona, done in history.importEntries(pages, into: persona, completion: done) })
+        Task { @MainActor [weak self] in
+            let summary = await finish.run(summary, cookies: cookies, history: history, isCancelled: { self?.stopRequested ?? true },
+                                           phase: { self?.browserImportState = .importing($0) })
             guard let self else { return }
-            summary.importHistory(history, into: self.history) { [weak self] summary in
-                self?.show(summary, emptyLine: localized("Everything checked was in Arch already."), in: window) { [weak self] in
-                    if !installs.isEmpty { self?.session.installAllFromWebStore?(installs) }
-                }
+            let emptyLine = localized("Everything checked was in Arch already.")
+            browserImportState = .finished(summary.outcome(emptyLine: emptyLine))
+            show(summary, emptyLine: emptyLine, in: window) { [weak self] in
+                if !installs.isEmpty, !summary.wasStopped { self?.session.installAllFromWebStore?(installs) }
             }
         }
     }
@@ -201,41 +235,16 @@ import SwiftUI
         return installs
     }
 
-    /// Reads each Persona's cookies off the main thread, one jar after another, and adds them to the Persona's store, then completes with the summary counting those added and the jars that could not be read among its failures, each reason once. Each Keychain item is read once for all the jars that need it, so that a browser's profiles ask the Keychain once (`passwords` keeps what was read).
-    private func importCookies(_ jars: [(persona: UUID, jar: CookieJar)], summary: ImportSummary, passwords: CookieJar.Passwords = CookieJar.Passwords(),
-                               completion: @escaping (ImportSummary) -> Void) {
-        guard let (persona, jar) = jars.first else { return completion(summary) }
-        DispatchQueue.global(qos: .userInitiated).async {
-            var passwords = passwords
-            let result = Result { try passwords.cookies(of: jar) }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                var summary = summary
-                let next = { self.importCookies(Array(jars.dropFirst()), summary: summary, passwords: passwords, completion: completion) }
-                switch result {
-                case .success(let cookies):
-                    self.session.importCookies(cookies, into: persona) { added in
-                        summary.cookies += added
-                        next()
-                    }
-                case .failure(let error):
-                    if !summary.failures.contains(error.localizedDescription) { summary.failures.append(error.localizedDescription) }
-                    next()
-                }
-            }
-        }
-    }
-
     // MARK: Summary
 
     /// Sums up an import in a window card over `window` and ends the import once the card closes. When nothing came in, the title says so, and `emptyLine`, if any, takes the place of the lines. The user can close `window` while the files are read or the pages go in; the summary then shows on the last main window, or in a card of its own in the middle of the screen when that has a sheet or no main window is open.
     private func show(_ summary: ImportSummary, emptyLine: String?, in window: NSWindow, completion: @escaping () -> Void = {}) {
-        let lines = summary.hasAdditions ? summary.lines : emptyLine.map { [$0] } ?? summary.lines
+        let outcome = summary.outcome(emptyLine: emptyLine)
         var card = WindowCard.notice(title: summary.hasAdditions ? localized("The import finished.") : localized("Nothing was imported."),
-                                     message: (lines + summary.failures).joined(separator: "\n"), symbol: "square.and.arrow.down")
+                                     message: (outcome.lines + outcome.failures).joined(separator: "\n"), symbol: "square.and.arrow.down")
         card.tint = summary.hasAdditions ? .accent : .neutral
-        // A card over a window that shows a sheet would wait under the sheet, so it shows without a window then.
-        let host = (window.isVisible ? window : session.lastMainWindow?.nsWindow).flatMap { $0.attachedSheet == nil ? $0 : nil }
+        // A card over a window that shows a sheet would wait under the sheet, so it shows without a window then. The import's own sheet, which Import just ended, may still be leaving.
+        let host = (window.isVisible ? window : session.lastMainWindow?.nsWindow).flatMap { $0.attachedSheet == nil || $0.attachedSheet === endedSheet ? $0 : nil }
         WindowCards.show(card, on: host) { [weak self] _ in
             self?.isImporting = false
             completion()
@@ -267,6 +276,20 @@ struct ImportSummary {
     var leftOutOfAgentsPersona = false
     /// Why files, browsers, or items could not be read.
     var failures: [String] = []
+    /// Whether Cancel stopped the browser import before its last step.
+    var wasStopped = false
+
+    /// Adds `reason` to the failures unless they hold it already.
+    mutating func addFailure(_ reason: String) {
+        if !failures.contains(reason) { failures.append(reason) }
+    }
+
+    /// The summary as its card shows it: when nothing came in, `emptyLine`, if any, takes the place of the lines, and a stopped import says so after the failures.
+    func outcome(emptyLine: String?) -> BrowserImportOutcome {
+        let lines = hasAdditions ? self.lines : emptyLine.map { [$0] } ?? self.lines
+        let stopped = wasStopped ? [localized("The import stopped before the rest came in.")] : []
+        return BrowserImportOutcome(lines: lines, failures: failures + stopped, hasAdditions: hasAdditions, wasStopped: wasStopped)
+    }
 
     /// Imports each Persona's pages, one import after another, and completes with the pages the store added or changed, counting an address once in each Persona.
     func importHistory(_ pages: [(persona: UUID, pages: [HistoryEntry])], into history: HistoryStore, completion: @escaping (ImportSummary) -> Void) {

@@ -135,7 +135,7 @@ let package = Package(
         .testTarget(name: "HooksTests", dependencies: ["Hooks"], path: "Packages/ARCH/Tests/HooksTests", resources: [.copy("Fixtures")]),
         // Links SQLite to build its synthetic databases.
         .testTarget(name: "ImportTests", dependencies: ["Import", "Browsing", "History", "Extensions"], path: "Packages/ARCH/Tests/ImportTests", linkerSettings: [.linkedLibrary("sqlite3")]),
-        .testTarget(name: "OnboardingTests", dependencies: ["Onboarding", "Agent", "Browsing", "ARCHTestSupport"], path: "Packages/ARCH/Tests/OnboardingTests"),
+        .testTarget(name: "OnboardingTests", dependencies: ["Onboarding", "Import", "Agent", "Browsing", "ARCHTestSupport"], path: "Packages/ARCH/Tests/OnboardingTests"),
         // `Fixtures` holds a sample script plugin that the tests install and run.
         .testTarget(name: "PluginsTests", dependencies: ["Plugins", "ARCHTestSupport"], path: "Packages/ARCH/Tests/PluginsTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "PreferencesTests", dependencies: ["Preferences", "Browsing", "Sync", "ARCHTestSupport"], path: "Packages/ARCH/Tests/PreferencesTests"),

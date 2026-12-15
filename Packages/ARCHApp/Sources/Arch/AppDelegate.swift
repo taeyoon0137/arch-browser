@@ -1539,6 +1539,8 @@ import Terminal
     /// Onboarding's import step shows File ▸ Import from Browser…'s sheet on its own window. Its end opens the agent panel's new task in the sidebar target and then asks once to become the default browser; the end of a first run's onboarding also opens the setup suggestions' window.
     private lazy var onboarding = OnboardingWindowController(session: session, actions: OnboardingActions(
         importFromBrowser: { [weak self] window in self?.importController.importFromBrowser(in: window) },
+        importState: importController.$browserImportState.eraseToAnyPublisher(),
+        cancelImport: { [weak self] in self?.importController.cancelBrowserImport() },
         findShortcut: { [weak self] in self?.findItem.flatMap(KeyShortcut.init(menuItem:))?.displayName ?? "\u{2318}F" },
         didFinish: { [weak self] in
             guard let self else { return }

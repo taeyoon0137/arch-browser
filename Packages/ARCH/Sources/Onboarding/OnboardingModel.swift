@@ -10,13 +10,20 @@ import Import
 public struct OnboardingActions {
     /// Shows the import sheet, File ▸ Import from Browser…, on onboarding's window.
     public var importFromBrowser: (NSWindow) -> Void
+    /// The browser import's state, which the import step shows as it runs and once it ends.
+    public var importState: AnyPublisher<BrowserImportState, Never>
+    /// Closes the import sheet, or stops a running import before its next step.
+    public var cancelImport: () -> Void
     /// Find's shortcut as the menu shows it, which pressed twice starts an agent task.
     public var findShortcut: () -> String
     /// Runs once onboarding ends: the app shell opens the agent panel.
     public var didFinish: () -> Void
 
-    public init(importFromBrowser: @escaping (NSWindow) -> Void, findShortcut: @escaping () -> String, didFinish: @escaping () -> Void) {
+    public init(importFromBrowser: @escaping (NSWindow) -> Void, importState: AnyPublisher<BrowserImportState, Never>, cancelImport: @escaping () -> Void,
+                findShortcut: @escaping () -> String, didFinish: @escaping () -> Void) {
         self.importFromBrowser = importFromBrowser
+        self.importState = importState
+        self.cancelImport = cancelImport
         self.findShortcut = findShortcut
         self.didFinish = didFinish
     }
@@ -35,6 +42,8 @@ struct OnboardingImportSource: Identifiable, Hashable {
     @Published var installsInEveryPersona = false
     /// Nil until the import step's first showing reads them off the main thread.
     @Published private(set) var importSources: [OnboardingImportSource]?
+    /// What the browser import is doing, as the import step shows it.
+    @Published private(set) var importStatus = OnboardingImportStatus(.idle)
     /// The Personas whose copy of an extension failed, by Web Store identifier.
     @Published private(set) var failedCopies: [String: [String]] = [:]
     /// Bumped when a Persona's plugins change, so that the install states show the change.
@@ -50,6 +59,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
     private var personasSubscription: AnyCancellable?
     private var pluginSubscriptions: [AnyCancellable] = []
     private var storeSheetSubscription: AnyCancellable?
+    private var importStateSubscription: AnyCancellable?
 
     init(session: BrowserSession, actions: OnboardingActions) {
         self.session = session
@@ -59,6 +69,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
             // After the plugins' own change, which publishes before it lands.
             DispatchQueue.main.async { self?.storeSheetDidEnd(storeID, in: persona) }
         }
+        importStateSubscription = actions.importState.sink { [weak self] state in self?.importStatus = OnboardingImportStatus(state) }
     }
 
     // MARK: Import
@@ -70,6 +81,12 @@ struct OnboardingImportSource: Identifiable, Hashable {
             let sources = BrowserSource.importSources().map { OnboardingImportSource(name: $0.name, isOnThisMac: $0.isOnThisMac) }
             DispatchQueue.main.async { [weak self] in self?.importSources = sources }
         }
+    }
+
+    /// Import from Browser…: the import's sheet on onboarding's window, while no import runs.
+    func importFromBrowser(in window: NSWindow) {
+        guard importStatus.canStart else { return }
+        actions.importFromBrowser(window)
     }
 
     // MARK: Passwords
