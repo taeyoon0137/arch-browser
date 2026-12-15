@@ -3,7 +3,7 @@ import AppKit
 import Browsing
 import SwiftUI
 
-/// Owns onboarding's window while it shows. Closing the window ends onboarding as Skip Setup does. A model whose window closed while a copy to the other Personas waited for its Web Store review or ran is kept until the copy finishes.
+/// Owns onboarding's window while it shows. The window rides on the last main window as its child: it stays in front of that window, moves with it, and leaves with it; when that window closes first, onboarding stays on its own. Closing the window ends onboarding as Skip Setup does. A model whose window closed while a copy to the other Personas waited for its Web Store review or ran is kept until the copy finishes.
 @MainActor public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let session: BrowserSession
     private let actions: OnboardingActions
@@ -11,6 +11,8 @@ import SwiftUI
     private var model: OnboardingModel?
     /// Models of closed windows whose copies have not finished.
     private var finishingModels: [OnboardingModel] = []
+    /// Watches the browser window that onboarding's window rides on, whose closing lets onboarding go on alone.
+    private var parentCloseObserver: NSObjectProtocol?
 
     public init(session: BrowserSession, actions: OnboardingActions) {
         self.session = session
@@ -41,9 +43,14 @@ import SwiftUI
         window.delegate = self
         self.window = window
         self.model = model
-        if let main = session.lastMainWindow?.nsWindow {
+        if let main = session.lastMainWindow?.nsWindow, main.isVisible {
             let frame = main.frame
             window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
+            // A child window stays in front of the browser window and moves with it, so a click on the browser window never hides onboarding behind it.
+            main.addChildWindow(window, ordered: .above)
+            parentCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: main, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.detachFromParent() }
+            }
         } else {
             window.center()
         }
@@ -51,9 +58,18 @@ import SwiftUI
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Lets onboarding's window stand alone, as when its browser window closes or onboarding ends.
+    private func detachFromParent() {
+        if let parentCloseObserver { NotificationCenter.default.removeObserver(parentCloseObserver) }
+        parentCloseObserver = nil
+        guard let window, let parent = window.parent else { return }
+        parent.removeChildWindow(window)
+    }
+
     /// Ends onboarding: closes the window and lets the app shell open the agent panel.
     private func end() {
         guard let window else { return }
+        detachFromParent()
         self.window = nil
         window.delegate = nil
         window.close()
@@ -63,6 +79,7 @@ import SwiftUI
 
     public func windowWillClose(_ notification: Notification) {
         guard window != nil else { return }
+        detachFromParent()
         window = nil
         releaseModel()
         actions.didFinish()
