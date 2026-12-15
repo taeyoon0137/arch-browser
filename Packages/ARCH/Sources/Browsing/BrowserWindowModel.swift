@@ -2335,6 +2335,12 @@ public enum BrowserWindowKind {
         return selected + candidates.filter { !selectedIDs.contains($0.id) }.sorted { $0.lastActivatedAt > $1.lastActivatedAt }
     }
 
+    /// The tabs of `recentTabs` that this window selected, most recent first, which a window returns to when its selected tab closes (`BrowserSession.tabToSelect`).
+    var previouslySelectedTabs: [Tab] {
+        let candidates = recentTabs
+        return activationOrder.compactMap { id in candidates.first { $0.id == id } }
+    }
+
     /// Moves the selected tab to the front of this window's recent selection order.
     private func recordActivation() {
         guard let id = selectedTabID else { return }
