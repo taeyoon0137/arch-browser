@@ -503,7 +503,7 @@ struct ShownElsewhereView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ArchColor.onScrim)
                     .multilineTextAlignment(.center)
-                    // A wide, light glow sets the white letters off a light page's dim, and is lost in a dark one's.
+                    // A wide glow sets the white letters off a light page's dim, and is lost in a dark one's.
                     .archShadow(.scrimTextWide)
                 Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
                     .controlSize(.large)
