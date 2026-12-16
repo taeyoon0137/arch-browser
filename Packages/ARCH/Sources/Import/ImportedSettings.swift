@@ -12,7 +12,7 @@ struct CookieJar: Sendable {
     /// Reads the cookies that have not expired, with their values, given the password of `keychainItem`.
     let read: @Sendable (Data?) throws -> [EngineCookie]
 
-    /// Lets one Keychain read run at a time in the process, so that two reads never show two Keychain prompts side by side.
+    /// Lets one of the import's Keychain reads run at a time, so that two of them never show two Keychain prompts side by side. Arch's other Keychain reads do not take it.
     private static let keychainLock = NSLock()
 
     /// The password of `item`, which reading it from the Keychain may ask the user for. Throws `ImportError.cookieKeyUnavailable` when the Keychain does not give it.
