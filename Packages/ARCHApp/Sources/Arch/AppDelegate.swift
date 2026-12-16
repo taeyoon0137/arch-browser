@@ -299,6 +299,7 @@ import Terminal
             NSApp.mainMenu.flatMap { Self.visibleItem(withAction: name, in: $0) }.flatMap(KeyShortcut.init(menuItem:))?.displayName
         }
         session.restoreWindows()
+        let opensLaunchLinks = !pendingURLs.isEmpty
         if pendingURLs.isEmpty {
             if let startURL = ProcessInfo.processInfo.environment["ARCH_START_URL"].flatMap(URL.init(string:)) {
                 session.openTab(url: startURL)
@@ -314,10 +315,14 @@ import Terminal
         acceptsRunningLinks = true
         NSApp.activate(ignoringOtherApps: true)
         // The default browser question waits until onboarding ends, so that its sheet does not show beside onboarding's window.
-        if OnboardingRecord().showsAtLaunch(hadSavedSession: hadSavedSession) {
+        let isFirstRun = OnboardingRecord().showsAtLaunch(hadSavedSession: hadSavedSession)
+        // New release notes open once after an update, unless links from another app opened at launch, which they would cover; they then wait for a later launch.
+        let opensWhatsNew = !opensLaunchLinks && WhatsNewRecord().opensAtLaunch(.bundled, isFirstRun: isFirstRun)
+        if isFirstRun {
             onboardingIsFirstRun = true
             showOnboarding()
         } else {
+            if opensWhatsNew { showWhatsNew() }
             promptForDefaultBrowserIfNeeded()
         }
     }
@@ -733,9 +738,10 @@ import Terminal
         self.windowMenu = windowMenu
         mainMenu.addItem(submenu(windowMenu, title: localized("Window")))
 
-        // AppKit puts its menu search field in the Help menu, above onboarding, which shows again from here.
+        // AppKit puts its menu search field in the Help menu, above onboarding, which shows again from here, and the release notes.
         let helpMenu = NSMenu(title: localized("Help"))
         helpMenu.addItem(withTitle: localized("Welcome to Arch"), action: #selector(showOnboarding), keyEquivalent: "")
+        helpMenu.addItem(withTitle: localized("What\u{2019}s New"), action: #selector(showWhatsNew), keyEquivalent: "")
         self.helpMenu = helpMenu
         mainMenu.addItem(submenu(helpMenu, title: localized("Help")))
         return mainMenu
@@ -1554,6 +1560,9 @@ import Terminal
         }))
 
     @objc private func showOnboarding() { onboarding.show() }
+
+    /// Help ▸ What's New: the release notes bundled with this build (`whats-new://`) over the sidebar target's page area.
+    @objc private func showWhatsNew() { frontSidebarTarget().showInternalPage(.whatsNew) }
 
     // MARK: Default browser
 

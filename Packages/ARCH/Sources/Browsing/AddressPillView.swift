@@ -50,7 +50,7 @@ struct AddressPillView: View {
 
     /// The symbol before a page's site, in the address pill and the small window: the internal page's, a search with no page, a file, a web extension's page, whose site is the extension's name (`extensionName(ofPageAt:in:session:)`), or the connection, secure or not.
     static func symbol(for url: URL?, internalPage: InternalPage?, isExtensionPage: Bool = false) -> String {
-        if internalPage != nil { return "flag" }
+        if let internalPage { return internalPage.symbol }
         guard let url else { return "magnifyingglass" }
         if url.isFileURL { return "doc" }
         if isExtensionPage { return "puzzlepiece.extension" }

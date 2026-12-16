@@ -1,4 +1,4 @@
-// Internal pages open by address from the command palette and cover the page area until the user closes them, selects a tab, or goes to another address. `flags://` shows the private API flags.
+// Internal pages open by address from the command palette and cover the page area until the user closes them, selects a tab, or goes to another address. `flags://` shows the private API flags, and `whats-new://` the bundled notes of the release (`WhatsNewPageView`).
 import ARCHPrivateAPI
 import Controls
 import SwiftUI
@@ -6,10 +6,12 @@ import SwiftUI
 /// An internal browser page that opens from an address.
 public enum InternalPage {
     case flags
+    case whatsNew
 
     public var address: String {
         switch self {
         case .flags: return "flags://"
+        case .whatsNew: return "whats-new://"
         }
     }
 
@@ -17,14 +19,28 @@ public enum InternalPage {
     var title: String {
         switch self {
         case .flags: return localized("Flags")
+        case .whatsNew: return localized("What\u{2019}s New")
+        }
+    }
+
+    /// The symbol before the page's address in the address pill, the small window, and the palette.
+    var symbol: String {
+        switch self {
+        case .flags: return "flag"
+        case .whatsNew: return "sparkles"
         }
     }
 
     /// Accepts the address with or without its slashes.
     init?(address: String) {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard ["flags://", "flags:", "flags:/"].contains(text) else { return nil }
-        self = .flags
+        if ["flags://", "flags:", "flags:/"].contains(text) {
+            self = .flags
+        } else if ["whats-new://", "whats-new:", "whats-new:/"].contains(text) {
+            self = .whatsNew
+        } else {
+            return nil
+        }
     }
 }
 
@@ -35,14 +51,16 @@ struct InternalPageView: View {
     var body: some View {
         switch page {
         case .flags: FlagsPageView(flags: PrivateAPIFlags.shared)
+        case .whatsNew: WhatsNewPageView(notes: .bundled)
         }
     }
 }
 
-/// The switch for all private APIs, then each private API with whether this system has it, then each feature that uses them.
-struct FlagsPageView: View {
+/// An internal page's frame: its title with Close, then its content, in a column at most 720 points wide that scrolls on the window background.
+struct InternalPageLayout<Content: View>: View {
+    let page: InternalPage
+    @ViewBuilder let content: Content
     @EnvironmentObject private var windowModel: BrowserWindowModel
-    @ObservedObject var flags: PrivateAPIFlags
 
     /// Escape closes the page only while no field above it, such as the palette's or the find bar's, needs Escape.
     private var closesOnEscape: Bool {
@@ -53,45 +71,56 @@ struct FlagsPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(InternalPage.flags.title)
+                    Text(page.title)
                         .font(.system(size: 26, weight: .bold))
                     Spacer()
                     Button(localized("Close"), action: windowModel.closeInternalPage)
                         .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
                 }
-                Text("Private APIs are parts of macOS and the engines that are not documented for apps. Arch uses one only while its flags are on and the running system has it; otherwise the feature falls back or stays hidden.", bundle: .module)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Text("Use private APIs", bundle: .module)
-                        .accessibilityHidden(true)
-                    Spacer()
-                    Toggle(localized("Use private APIs"), isOn: Binding(get: { flags.allowsPrivateAPIs }, set: { flags.allowsPrivateAPIs = $0 }))
-                        .labelsHidden()
-                        .accessibilityLabel(localized("Use private APIs"))
-                        .toggleStyle(.switch)
-                }
-                FlagsSection(title: localized("Private APIs"), emptyText: localized("Arch uses no private API yet."), isEmpty: flags.apis.isEmpty) {
-                    ForEach(flags.apis) { api in
-                        FlagRow(title: api.name, detail: "\(api.framework) · \(availabilityText(api.id))", isMonospaced: true,
-                                isOn: Binding(get: { flags.isOn(api: api.id) }, set: { flags.setOn($0, api: api.id) }))
-                    }
-                }
-                .disabled(!flags.allowsPrivateAPIs)
-                FlagsSection(title: localized("Features"), emptyText: localized("No feature uses a private API yet."), isEmpty: flags.features.isEmpty) {
-                    ForEach(flags.features) { feature in
-                        FlagRow(title: Bundle.module.localizedString(forKey: feature.name, value: feature.name, table: nil),
-                                detail: featureDetail(feature), isMonospaced: false,
-                                isOn: Binding(get: { flags.isOn(feature: feature.id) }, set: { flags.setOn($0, feature: feature.id) }))
-                    }
-                }
-                .disabled(!flags.allowsPrivateAPIs)
+                content
             }
             .padding(32)
             .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .background(ArchColor.surface)
+    }
+}
+
+/// The switch for all private APIs, then each private API with whether this system has it, then each feature that uses them.
+struct FlagsPageView: View {
+    @ObservedObject var flags: PrivateAPIFlags
+
+    var body: some View {
+        InternalPageLayout(page: .flags) {
+            Text("Private APIs are parts of macOS and the engines that are not documented for apps. Arch uses one only while its flags are on and the running system has it; otherwise the feature falls back or stays hidden.", bundle: .module)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Use private APIs", bundle: .module)
+                    .accessibilityHidden(true)
+                Spacer()
+                Toggle(localized("Use private APIs"), isOn: Binding(get: { flags.allowsPrivateAPIs }, set: { flags.allowsPrivateAPIs = $0 }))
+                    .labelsHidden()
+                    .accessibilityLabel(localized("Use private APIs"))
+                    .toggleStyle(.switch)
+            }
+            FlagsSection(title: localized("Private APIs"), emptyText: localized("Arch uses no private API yet."), isEmpty: flags.apis.isEmpty) {
+                ForEach(flags.apis) { api in
+                    FlagRow(title: api.name, detail: "\(api.framework) · \(availabilityText(api.id))", isMonospaced: true,
+                            isOn: Binding(get: { flags.isOn(api: api.id) }, set: { flags.setOn($0, api: api.id) }))
+                }
+            }
+            .disabled(!flags.allowsPrivateAPIs)
+            FlagsSection(title: localized("Features"), emptyText: localized("No feature uses a private API yet."), isEmpty: flags.features.isEmpty) {
+                ForEach(flags.features) { feature in
+                    FlagRow(title: Bundle.module.localizedString(forKey: feature.name, value: feature.name, table: nil),
+                            detail: featureDetail(feature), isMonospaced: false,
+                            isOn: Binding(get: { flags.isOn(feature: feature.id) }, set: { flags.setOn($0, feature: feature.id) }))
+                }
+            }
+            .disabled(!flags.allowsPrivateAPIs)
+        }
     }
 
     /// Names a private API's current availability check result.

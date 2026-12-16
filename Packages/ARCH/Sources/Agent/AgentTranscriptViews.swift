@@ -443,12 +443,19 @@ struct AgentChangesCard: View {
 }
 
 /// Block Markdown as CommonMark and GitHub draw it: paragraphs, headings (`#` and underlined), bullet, numbered, and task lists, quotes, fenced and indented code, tables, rules, images, footnotes, LaTeX, and HTML, each block's text with inline Markdown. Each run of consecutive paragraphs, headings, and list items is one TextKit text (`AgentProseText`); a quote, table cell, or footnote is a TextKit text with any formula in the line (`AgentMathText`), and a code block's lines one more (`AgentCodeText`); a formula on its own line is drawn by SwiftMath (`AgentMathBlock`); and HTML in a web view of its own, only where its output goes (`AgentHTMLOutput`). One selection spans all of them (`AgentReplySelection`).
-struct AgentMarkdownText: View {
+/// Public so that other text Arch draws in Markdown, such as the bundled release notes (`WhatsNewPageView` in `Browsing`), draws as replies do.
+public struct AgentMarkdownText: View {
     let text: String
     let inline: (String) -> AttributedString
     /// Text in the secondary color, as in a stage's notes.
     var isSecondary = false
     @Environment(\.font) private var font
+
+    public init(text: String, inline: @escaping (String) -> AttributedString, isSecondary: Bool = false) {
+        self.text = text
+        self.inline = inline
+        self.isSecondary = isSecondary
+    }
 
     enum Block: Hashable {
         case paragraph(String)
@@ -475,7 +482,7 @@ struct AgentMarkdownText: View {
     /// One selection across every block of the reply (`AgentReplySelection`).
     @State private var selection = AgentReplySelection()
 
-    var body: some View {
+    public var body: some View {
         let pieces = Self.pieces(of: Self.parse(text))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
