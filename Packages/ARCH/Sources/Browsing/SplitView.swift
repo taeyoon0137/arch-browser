@@ -366,6 +366,7 @@ private struct PagePaneView: View {
 struct ShownElsewhereView: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var tab: Tab
     /// The pane's close control in a split view, or nil.
     var closePane: (() -> Void)?
@@ -385,7 +386,8 @@ struct ShownElsewhereView: View {
                     }
                     .clipped()
                     .blur(radius: reduceTransparency ? 0 : 6, opaque: true)
-                    .transition(.opacity)
+                    // The look comes down over the page background from the frame's top edge once its capture arrives.
+                    .transition(PageLookMotion.transition(reduceMotion: reduceMotion))
                     .accessibilityHidden(true)
             }
             ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)

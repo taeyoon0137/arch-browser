@@ -53,15 +53,16 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 8) {
             LibrarySectionHeader()
             ZStack(alignment: .top) {
+                // The lists sit side by side in the order of their tabs: the one leaving slides out toward its tab's side as the selection moves, and the other comes in from its own.
                 if windowModel.libraryTab == .downloads {
                     DownloadsSectionView(session: session)
-                        .transition(.opacity)
+                        .transition(.move(edge: .leading))
                 } else {
                     // Keep the selected history list alive while its containing panel slides closed.
                     LibraryHistoryView(model: shownHistory, window: windowModel, isActiveHost: isHistoryHost)
                         .equatable()
                         .id(shownHistory.persona)
-                        .transition(.opacity)
+                        .transition(.move(edge: .trailing))
                 }
             }
             // A closed library takes the new Persona's history once the move between spaces has come to rest.
@@ -79,7 +80,9 @@ struct LibraryView: View {
             }
             .onAppear { closedHistory = windowModel.libraryHistoryModel }
             .frame(maxHeight: .infinity, alignment: .top)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: windowModel.libraryTab)
+            // The clip keeps the sliding lists inside the panel and leaves room for the rows' focus rings.
+            .clipShape(Rectangle().inset(by: -4))
+            .animation(reduceMotion ? nil : SidebarView.pageSpring, value: windowModel.libraryTab)
             Divider().padding(.horizontal, 10)
             VStack(spacing: 2) {
                 LibraryToolRow(symbol: "arrow.uturn.backward", title: localized("Reopen Last Closed Tab"), action: session.reopenLastClosedTab)
@@ -121,8 +124,8 @@ struct LibrarySectionHeader: View {
                     .fill(controlColors.rowSelectedFill(in: colorScheme))
                     .frame(width: width, height: geometry.size.height)
                     .offset(x: isLeft ? 0 : width)
-                    // The selection moves independently of the contents' crossfade.
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: windowModel.libraryTab)
+                    // The selection moves with the lists, on the sidebar's spring.
+                    .animation(reduceMotion ? nil : SidebarView.pageSpring, value: windowModel.libraryTab)
             }
             .environment(\.layoutDirection, .leftToRight)
             .allowsHitTesting(false)

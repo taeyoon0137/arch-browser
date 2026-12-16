@@ -114,7 +114,8 @@ struct AgentActivityIndicator: View {
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.leading, 8 + PageBar.rowInset)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .opacity(isOpen ? 1 : 0)
+                        // Shown or hidden at once, as the rows are: the card's growth uncovers it.
+                        .animation(nil) { $0.opacity(isOpen ? 1 : 0) }
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityHidden(!isOpen)
                 }
@@ -137,7 +138,8 @@ struct AgentActivityIndicator: View {
             AgentIndicatorList(agents: agents, approvals: approvals, sessions: sessions, maxRowsHeight: maxRowsHeight, isOpen: isOpen, close: model.closeList)
                 .frame(width: Self.cardWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
-                .opacity(isOpen ? 1 : 0)
+                // Shown or hidden at once, never faded in place: the card grows down over the rows.
+                .animation(nil) { $0.opacity(isOpen ? 1 : 0) }
                 .allowsHitTesting(isOpen)
                 .accessibilityHidden(!isOpen)
         }

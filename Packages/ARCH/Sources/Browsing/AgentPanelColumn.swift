@@ -79,6 +79,7 @@ struct AgentPanelColumn: View {
 /// `hand_to_user`'s page inside its hand-off card in the agent panel, as an output block: the live page while the panel shows it, at the panel's page zoom (`AgentPanelMetrics.handedPageZoom`), where it takes clicks, keys, and its own scrolling, the block's only scroller, as in a pane; or the placeholder with Bring Back once an explicit selection took it elsewhere (window rule 2). The card's note, Cancel, and Done stay below it. Expand Page takes the block's look, then grows the page from the block over the page area at its site's zoom, with Peek's interaction (`AgentPageExpansionOverlay`); the block keeps that look meanwhile, dimmed with the panel, and takes the page back under it when the card returns.
 private struct AgentPanelPage: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var tab: Tab
     let session: BrowserSession
     /// The block's frame in the window's content view, from its top leading corner, where the expanded page grows from.
@@ -96,7 +97,7 @@ private struct AgentPanelPage: View {
                 WebContentsHostView(contentView: tab.webContents.view, cornerRadius: AgentOutputBlock.cornerRadius,
                                     hidesPageFromAccessibility: session.prompts.current(for: tab.id) != nil)
                     .accessibilityLabel(tab.shownTitle)
-                    // Back from the expanded card, the block's look covers it as it showed before the page left, or without one the page's last look at the card's scale, and fades once the page has taken the panel's zoom behind it.
+                    // Back from the expanded card, the block's look covers it as it showed before the page left, or without one the page's last look at the card's scale, and uncovers the page from its top once the page has taken the panel's zoom behind it (`PageLookMotion`).
                     .overlay(alignment: .top) {
                         if let image = leavingImage ?? windowModel.agentPageBlockImage {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
@@ -104,7 +105,7 @@ private struct AgentPanelPage: View {
                                 .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
-                                .transition(.opacity)
+                                .transition(PageLookMotion.transition(reduceMotion: reduceMotion))
                         } else if let image = windowModel.agentPageReturnImage {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -112,7 +113,7 @@ private struct AgentPanelPage: View {
                                 .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
-                                .transition(.opacity)
+                                .transition(PageLookMotion.transition(reduceMotion: reduceMotion))
                         }
                     }
                     // The tab's own cards, such as a passkey or sign-in step, show over the page in the block as over a pane, at the block's width; the block is the only place that shows the page (window rule 1).

@@ -2663,11 +2663,11 @@ public enum BrowserWindowKind {
         agentPageExpansion = AgentPageExpansion.finishing(agentPageExpansion, tabID: id)
         guard agentPageExpansion == nil, let tab = session.allTabs.first(where: { $0.id == id }) else { return }
         updatePlacementZoom(of: tab)
-        // The looks fade once the page in the block has drawn at the panel's zoom behind them.
+        // The looks uncover the page in the block from its top once it has drawn at the panel's zoom behind them (`PageLookMotion`).
         if agentPageReturnImage != nil || agentPageBlockImage != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 guard let self, self.agentPageExpansion == nil else { return }
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(PageLookMotion.animation(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
                     self.agentPageReturnImage = nil
                     self.agentPageBlockImage = nil
                 }
@@ -2700,12 +2700,12 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Captures the page's last look for the placeholder, which shows first and fades the image in once the capture arrives; the selection never waits for it.
+    /// Captures the page's last look for the placeholder, which shows first and uncovers the image from its top once the capture arrives (`PageLookMotion`); the selection never waits for it.
     private func keepLastLook(of tab: Tab) {
         guard kind == .main, tab.isLoaded else { return }
         tab.webContents.captureViewport { [weak self, weak tab] image in
             guard let self, let tab, let image, self.showsPlaceholder(for: tab) else { return }
-            withAnimation(.easeOut(duration: 0.2)) { self.shownElsewhereImages[tab.id] = image }
+            withAnimation(PageLookMotion.animation(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { self.shownElsewhereImages[tab.id] = image }
         }
     }
 
