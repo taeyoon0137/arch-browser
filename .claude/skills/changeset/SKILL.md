@@ -53,6 +53,7 @@ Persona나 Space를 바꿔도 사이드바의 미디어 카드가 그대로 남�
 ```
 
 - `bump: minor` adds something the user can use: a feature, a setting, a command, a new place to find something. `patch` fixes something that went wrong. `major` only when the maintainer asks for a major release. The first release after 0.x is 1.0.0 whatever the bumps say.
+- A release's summary is one file of its own, such as `.changeset/release-summary.md`, with `kind: summary` and no bump in its front matter, and one or two short paragraphs in `## en` and `## ko` that only shorten what the release's changesets say; Arch Changes shows it on a box under the version's number, and a version without one shows no box.
 - Internal work a user cannot notice (refactors, tests, scripts, documentation) gets no changeset.
 - Both `## en` and `## ko` are required, and they say the same thing.
 - A feature's title never repeats the page's own name, Arch Changes, or the version heading above it; each version already shows under its own number. The script refuses a feature without a `###` title in either language.

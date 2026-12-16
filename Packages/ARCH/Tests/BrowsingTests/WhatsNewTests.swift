@@ -11,6 +11,9 @@ import Testing
 
         ### 1.1.0
 
+        The release in short,
+        on two lines.
+
         #### Second Feature
 
         ![Second Feature](second)
@@ -46,6 +49,10 @@ import Testing
         #expect(days[0].versions[0].items == [WhatsNewNotes.Item(title: "Second Feature", image: "second", credit: "The page in the picture belongs to its owner.",
                                                                  paragraphs: ["It does a second thing, on two lines.", "Another paragraph."], guide: ["Open it from Help."])])
         #expect(days[0].versions[0].fixes == ["A fix."])
+        // A version's summary is the paragraphs before its first feature; a version without them has none, so its page shows no summary box.
+        #expect(days[0].versions[0].summary == ["The release in short, on two lines."])
+        #expect(days[0].versions[1].summary.isEmpty)
+        #expect(days[1].versions[0].summary.isEmpty)
         #expect(days[0].versions[1].fixes == ["An earlier fix."])
         #expect(days[1].versions[0].items.map(\.title) == ["First Feature"])
         #expect(Self.notes.tabTitle == "Arch Changes: 2026. 12. 17.")

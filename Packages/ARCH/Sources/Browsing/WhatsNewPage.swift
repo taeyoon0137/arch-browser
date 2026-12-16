@@ -4,7 +4,7 @@ import Controls
 import Foundation
 import SwiftUI
 
-/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, each `#### ` heading a new feature with an optional `![…](name)` screenshot and a `^ ` line under it that credits what the screenshot shows, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
+/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, with the paragraphs before its first feature as its summary, each `#### ` heading a new feature with an optional `![…](name)` screenshot and a `^ ` line under it that credits what the screenshot shows, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
 public struct WhatsNewNotes: Equatable {
     /// The file's text as written, comments included.
     public let source: String
@@ -28,9 +28,11 @@ public struct WhatsNewNotes: Equatable {
         public var guide: [String] = []
     }
 
-    /// One version: its number, its features, and its fixes.
+    /// One version: its number, its summary, its features, and its fixes.
     public struct Version: Equatable {
         public var number: String
+        /// The paragraphs that sum up the version, or none for a version without a summary.
+        public var summary: [String] = []
         public var items: [Item] = []
         public var fixes: [String] = []
     }
@@ -52,7 +54,11 @@ public struct WhatsNewNotes: Equatable {
             paragraph = []
             guard !days.isEmpty, !days[days.count - 1].versions.isEmpty else { return }
             let version = days[days.count - 1].versions.count - 1
-            guard !days[days.count - 1].versions[version].items.isEmpty else { return }
+            // A paragraph before the version's first feature sums the version up.
+            guard !days[days.count - 1].versions[version].items.isEmpty else {
+                days[days.count - 1].versions[version].summary.append(joined)
+                return
+            }
             days[days.count - 1].versions[version].items[days[days.count - 1].versions[version].items.count - 1].paragraphs.append(joined)
         }
         func edit(_ change: (inout Version) -> Void) {
@@ -223,6 +229,23 @@ private struct WhatsNewVersionView: View {
                 .tracking(-0.4)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, -12)
+            if !version.summary.isEmpty {
+                // On the shared box, as How to Use is, so the summary reads as one unit under the version's number.
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(version.summary.enumerated()), id: \.offset) { _, paragraph in
+                        Text(WhatsNewText.inline(paragraph))
+                            .font(.system(size: 15))
+                            .lineSpacing(6)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .archBox(cornerRadius: 12)
+                // 16 points under the version's number, which it belongs to, and 28 above the first feature, as the number keeps from it without a summary.
+                .padding(.top, -12)
+                .padding(.bottom, -12)
+            }
             ForEach(Array(version.items.enumerated()), id: \.offset) { _, item in
                 WhatsNewItemView(item: item)
             }

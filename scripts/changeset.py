@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Arch's changesets and release notes (docs/updates.md, Changesets).
 
-Each user-facing change adds one file to `.changeset/`, written as `.claude/skills/changeset/SKILL.md` says: front matter naming its bump (`major`, `minor`, or `patch`) and, for a feature, its screenshot pair, then an `## en` and an `## ko` part. A feature's part has a `### ` title, paragraphs, `> ` lines that say how to use it, and, when its screenshot shows a page or asset that someone else owns, a `^ ` line that credits it; a fix's part is one paragraph. Screenshots live in `.changeset/images/` as `<name>-light.png` and `<name>-dark.png`, with optional Korean ones as `<name>-ko-light.png` and `<name>-ko-dark.png`.
+Each user-facing change adds one file to `.changeset/`, written as `.claude/skills/changeset/SKILL.md` says: front matter naming its bump (`major`, `minor`, or `patch`) and, for a feature, its screenshot pair, then an `## en` and an `## ko` part. A feature's part has a `### ` title, paragraphs, `> ` lines that say how to use it, and, when its screenshot shows a page or asset that someone else owns, a `^ ` line that credits it; a fix's part is one paragraph. A release's summary is a changeset of its own with `kind: summary` and no bump: a paragraph or two in each language, which go under the version's heading, before its features. Screenshots live in `.changeset/images/` as `<name>-light.png` and `<name>-dark.png`, with optional Korean ones as `<name>-ko-light.png` and `<name>-ko-dark.png`.
 
 Before a release, `release` gathers them: it picks the next version, writes the day's `## yyyy. m. d.` heading and the version's `### x.y.z` heading, with the features and fixes, into the English notes (`Resources/WhatsNew.md`) and the Korean notes (`Resources/ko.lproj/WhatsNew.md`) of the Browsing module, copies the screenshots beside them as `WhatsNew-<name>-light.png` and `-dark.png`, sets `VERSION` in `scripts/bundle_app.sh`, and deletes the changesets and screenshots it used.
 
@@ -53,8 +53,11 @@ class Changeset:
         if not match:
             fail(f"{relative(path)} does not start with front matter between --- lines")
         fields = {key.strip(): value.strip() for key, value in (line.split(":", 1) for line in match.group(1).splitlines() if ":" in line)}
+        self.is_summary = fields.get("kind") == "summary"
         self.bump = fields.get("bump", "")
-        if self.bump not in BUMPS:
+        if self.is_summary and self.bump:
+            fail(f"{relative(path)} is a summary, which names no bump")
+        if not self.is_summary and self.bump not in BUMPS:
             fail(f"{relative(path)} names bump {self.bump!r}; use major, minor, or patch")
         self.image = fields.get("image") or None
         self.parts = {}
@@ -66,6 +69,8 @@ class Changeset:
             part = self.parts[language]
             if not part["paragraphs"]:
                 fail(f"{relative(path)} has no text in its ## {language} part")
+            if self.is_summary and (part["title"] or part["guide"] or part["credit"]):
+                fail(f"{relative(path)} is a summary, so its ## {language} part has only paragraphs")
             if part["credit"] and not self.image:
                 fail(f"{relative(path)} credits a picture in its ## {language} part, but names no image")
             if self.is_feature and not part["title"]:
@@ -77,7 +82,7 @@ class Changeset:
 
     @property
     def is_feature(self):
-        return self.bump != "patch"
+        return not self.is_summary and self.bump != "patch"
 
     @staticmethod
     def parse(body):
@@ -125,7 +130,10 @@ def read_changesets():
     """The pending changesets in file-name order."""
     if not CHANGESETS.is_dir():
         return []
-    return [Changeset(path) for path in sorted(CHANGESETS.glob("*.md")) if path.name != "README.md"]
+    changesets = [Changeset(path) for path in sorted(CHANGESETS.glob("*.md")) if path.name != "README.md"]
+    if sum(changeset.is_summary for changeset in changesets) > 1:
+        fail("more than one summary is pending; a release has one")
+    return changesets
 
 
 def next_version(version, bumps):
@@ -159,9 +167,10 @@ def newest_version_in_notes(notes):
 
 
 def version_section(version, changesets, language):
+    summary = [paragraph for changeset in changesets if changeset.is_summary for paragraph in changeset.parts[language]["paragraphs"]]
     features = [changeset.feature_text(language) for bump in BUMPS for changeset in changesets if changeset.bump == bump and changeset.is_feature]
-    fixes = [changeset.fix_text(language) for changeset in changesets if not changeset.is_feature]
-    return f"### {version}\n\n" + "".join(features) + "".join(f"- {fix}\n" for fix in fixes) + ("\n" if fixes else "")
+    fixes = [changeset.fix_text(language) for changeset in changesets if not changeset.is_feature and not changeset.is_summary]
+    return f"### {version}\n\n" + "".join(f"{paragraph}\n\n" for paragraph in summary) + "".join(features) + "".join(f"- {fix}\n" for fix in fixes) + ("\n" if fixes else "")
 
 
 def write_notes(notes, date, version, section):
@@ -185,17 +194,17 @@ def status(_):
     print(f"version {text(version)}; {len(changesets)} pending changeset(s)")
     for changeset in changesets:
         part = changeset.parts["en"]
-        print(f"  {changeset.path.name} ({changeset.bump}{', image ' + changeset.image if changeset.image else ''}): {part['title'] or changeset.fix_text('en')}")
-    if changesets:
-        print(f"next release: {text(next_version(version, {changeset.bump for changeset in changesets}))}")
+        print(f"  {changeset.path.name} ({'summary' if changeset.is_summary else changeset.bump}{', image ' + changeset.image if changeset.image else ''}): {part['title'] or changeset.fix_text('en')}")
+    if any(not changeset.is_summary for changeset in changesets):
+        print(f"next release: {text(next_version(version, {changeset.bump for changeset in changesets if not changeset.is_summary}))}")
 
 
 def release(args):
     changesets = read_changesets()
-    if not changesets:
+    if not any(not changeset.is_summary for changeset in changesets):
         fail("no changesets in .changeset/; add one per user-facing change first")
     day = heading_date(datetime.date.fromisoformat(args.date) if args.date else datetime.date.today())
-    version = text(next_version(current_version(), {changeset.bump for changeset in changesets}))
+    version = text(next_version(current_version(), {changeset.bump for changeset in changesets if not changeset.is_summary}))
     notes = {language: write_notes((folder / "WhatsNew.md").read_text(), day, version, version_section(version, changesets, language))
              for language, folder in LANGUAGES.items()}
     if args.dry_run:
