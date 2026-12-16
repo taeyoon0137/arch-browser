@@ -32,7 +32,7 @@ public enum SoundEffects {
             let value = CFPreferencesCopyAppValue(systemInterfaceSoundsKey as CFString, kCFPreferencesAnyApplication)
             return value == nil || value is NSNumber
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Sound effects follow Play user interface sound effects", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Sound effects follow Play user interface sound effects", apiIDs: [apiID], area: .media))
     }
 
     /// Whether the system's Play user interface sound effects counts: while `flags://` allows the undocumented key.
