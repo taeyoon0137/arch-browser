@@ -158,8 +158,9 @@ struct AgentActivityIndicator: View {
         .foregroundStyle(mark.color)
         // While the surface is the dot, what it holds is drawn small enough to fit inside it, and grows with it, as in the Google account handle.
         .scaleEffect(isGrown ? 1 : Self.dotSize / PageBar.height, anchor: .topTrailing)
-        // The surface's size on its way decides what shows, so the content goes with the surface and nothing fades in place (`AgentIndicatorGrowth`).
-        // With no agent acting the resting dot is invisible; it still takes the pointer, which grows it into Open Agent.
+        // The card's title and rows stay in it whenever the burst or Open Agent does not take its place, so the surface uncovers them as it grows and they leave its area as it shrinks (`AgentCardRowsVisibility`).
+        .environment(\.agentCardShowsRows, burstSession == nil && !isIdleOpen)
+        // The surface's size on its way decides its look, so it keeps the card's look until it is the dot again (`AgentIndicatorGrowth`). With no agent acting the resting dot is invisible; it still takes the pointer, which grows it into Open Agent.
         .modifier(AgentIndicatorGrowth(width: width, height: height, radius: radius, isCard: isOpen, isIdle: isIdle, breath: breath))
         // The dot also takes the pointer and clicks around it, so it is easy to reach.
         .overlay {
@@ -468,7 +469,7 @@ enum AgentWaitingBreath {
     }
 }
 
-/// The indicator's surface on its way between the dot, the burst, and the card, read from its size as it animates rather than from where it is going: the content shows while the surface is larger than the dot, and the card's title and rows while it is taller than a bar (`AgentCardRowsVisibility`), so the growing surface uncovers them and the shrinking one covers them, and the surface keeps the card's look until it is the dot again, so it never fades in place.
+/// The indicator's surface on its way between the dot, the burst, and the card, read from its size as it animates rather than from where it is going: the content, which the surface clips, shows while the surface is larger than the dot, and the surface keeps the card's look until it is the dot again, so it never fades in place.
 private struct AgentIndicatorGrowth: ViewModifier, Animatable {
     var width: CGFloat
     var height: CGFloat
@@ -490,7 +491,6 @@ private struct AgentIndicatorGrowth: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let isDot = height <= AgentActivityIndicator.dotSize + 0.5
         content
-            .environment(\.agentCardShowsRows, height > PageBar.height + 0.5)
             .opacity(isDot ? 0 : 1)
             .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: isDot, isCard: isCard, dashEmphasis: breath)
             .opacity(isIdle && isDot ? 0 : 1)
@@ -502,14 +502,14 @@ private struct AgentCardShowsRowsKey: EnvironmentKey {
 }
 
 private extension EnvironmentValues {
-    /// Whether the indicator's surface is taller than a bar on its way, so the card's title and rows show (`AgentIndicatorGrowth`).
+    /// Whether the card's title and rows are in the indicator's surface: always, but while the burst or Open Agent takes their place.
     var agentCardShowsRows: Bool {
         get { self[AgentCardShowsRowsKey.self] }
         set { self[AgentCardShowsRowsKey.self] = newValue }
     }
 }
 
-/// Shows the card's title and rows while the surface is taller than a bar, at once either way.
+/// Shows the card's title and rows while they are in the surface (`agentCardShowsRows`), at once either way; the surface's clip uncovers and covers them as it grows and shrinks.
 private struct AgentCardRowsVisibility: ViewModifier {
     @Environment(\.agentCardShowsRows) private var showsRows
 
