@@ -4,7 +4,7 @@ import ARCHEngine
 import Controls
 import SwiftUI
 
-/// Shows the site's host. Clicking it opens the command palette with the full address, or for a new tab when no tab is open. The buttons at its end share the page and open the site settings. While the palette it opened is visible, the whole pill moves toward it and fades out.
+/// Shows the site's host. Clicking it opens the command palette with the full address, or for a new tab when no tab is open. The buttons at its end share the page and open the site settings. While the palette it opened is visible, the whole pill moves toward it and fades out, uncovering its trace in its place (`AddressPillTrace`).
 struct AddressPillView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -105,10 +105,67 @@ struct AddressPillView: View {
         .archFieldChrome(size: .large, isFocused: false)
         .offset(pull)
         .opacity(pull == .zero ? 1 : 0)
-        // Outside the motion, so the frame stays where the pill rests.
+        // Outside the motion, so the trace and the frame stay where the pill rests.
+        .background(AddressPillTrace(pull: pull))
         .background(GeometryReader { proxy in
             Color.clear.preference(key: AddressPillFrameKey.self, value: proxy.frame(in: .named(BrowserWindowView.coordinateSpace)))
         })
+    }
+}
+
+/// The trace that the address bar leaves in its place while it has moved toward the palette it opened: the bar's shape in the placeholder fill (`ArchColor.placeholderFill`). It is in place from the bar's first frame away: the moving bar uncovers it, and where the bar still covers it, it shows as the bar fades out (`AddressPillTraceReveal`). The returning bar covers it again in the same way until it lands. The bar's fill is translucent, so a whole trace under the landing bar would brighten it and then drop away.
+struct AddressPillTrace: View {
+    /// How far the pill has moved (`addressPillPull`).
+    let pull: CGSize
+    @Environment(\.spaceTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fill = ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate)
+        ZStack {
+            AddressPillTraceShape(pull: pull, part: .uncovered).fill(fill)
+            AddressPillTraceShape(pull: pull, part: .covered).fill(fill).modifier(AddressPillTraceReveal(pull: pull))
+        }
+        .transaction { if reduceMotion { $0.animation = nil } }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Shows the part of the trace that the address bar still covers as the bar fades. The bar's opacity and its move share one animation, whose curve does not overshoot, so at each frame the bar has faded by the share of its way it has moved; this part shows by that share.
+struct AddressPillTraceReveal: ViewModifier, Animatable {
+    var pull: CGSize
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(pull.width, pull.height) }
+        set { pull = CGSize(width: newValue.first, height: newValue.second) }
+    }
+
+    func body(content: Content) -> some View {
+        let share = (pull.width * pull.width + pull.height * pull.height).squareRoot() / PaletteMotion.distance
+        content.opacity(min(max(share, 0), 1))
+    }
+}
+
+/// A part of the trace's outline, the pill's rounded rectangle in its place: what the pill, moved by `pull`, has uncovered, or what it still covers. The pull is what animates, so the parts follow the pill in every frame.
+struct AddressPillTraceShape: Shape {
+    enum Part { case uncovered, covered }
+
+    /// How far the pill has moved.
+    var pull: CGSize
+    let part: Part
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(pull.width, pull.height) }
+        set { pull = CGSize(width: newValue.first, height: newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard pull != .zero else { return Path() }
+        let pill = RoundedRectangle(cornerRadius: ArchFieldSize.large.cornerRadius, style: .continuous)
+        let place = pill.path(in: rect), moved = pill.path(in: rect.offsetBy(dx: pull.width, dy: pull.height))
+        return part == .uncovered ? place.subtracting(moved) : place.intersection(moved)
     }
 }
 

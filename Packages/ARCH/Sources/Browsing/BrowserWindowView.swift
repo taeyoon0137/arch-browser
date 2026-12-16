@@ -75,6 +75,8 @@ public struct BrowserWindowView: View {
                     }
                     // Docking the floating card keeps the sidebar where the card was; only the page resizes.
                     .transition(isSidebarPeeking ? .identity : .move(edge: .leading))
+                    // Above the page, so the address bar stays in sight over the page while it moves toward the palette.
+                    .zIndex(1)
                 }
                 // While the library is open, the page and the panel beside it move aside at their size, dimmed and still, as the sidebar's visible part is; a click on them closes the library.
                 HStack(spacing: 0) {

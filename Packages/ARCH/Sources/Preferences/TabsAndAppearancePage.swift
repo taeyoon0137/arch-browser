@@ -166,6 +166,8 @@ private struct PinnedTabLayoutGroup: View {
     @Binding var favoriteColumns: Int
     @State private var personaID = Persona.defaultID
     @EnvironmentObject private var model: SettingsModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
 
     private static let rowsID = "tabs.rowsInPersona"
 
@@ -263,14 +265,14 @@ private struct PinnedTabLayoutGroup: View {
         .settingsAnchor("tabs.addRow")
     }
 
-    /// Each row's tabs as plain rounded placeholders, in the sidebar's equal widths; nothing here moves.
+    /// Each row's tabs as plain rounded tiles in a pinned tab's own fill (`FavoriteTileView`), in the sidebar's equal widths; nothing here moves.
     private var preview: some View {
         VStack(spacing: 4) {
             ForEach(Array(favoriteRows.enumerated()), id: \.offset) { row in
                 HStack(spacing: 4) {
                     ForEach(0..<max(row.element, 1), id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 5)
-                            .fill(ArchColor.placeholderFill)
+                            .fill(controlColors.fieldFill(in: colorScheme))
                             .frame(height: 18)
                     }
                 }
