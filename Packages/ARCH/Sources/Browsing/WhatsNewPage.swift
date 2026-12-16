@@ -1,4 +1,4 @@
-// Arch Changes (`whats-new://`, Help ▸ What's New) shows the release notes bundled in this module's resources: `Resources/WhatsNew.md` in English and `Resources/ko.lproj/WhatsNew.md` in Korean, with their screenshots, which `scripts/changeset.py release` writes from `.changeset/` (docs/updates.md, Changesets). It draws them natively as a timeline and reads nothing from the network.
+// Arch Changes (`whats-new://`, Help ▸ Arch Changes) shows the release notes bundled in this module's resources: `Resources/WhatsNew.md` in English and `Resources/ko.lproj/WhatsNew.md` in Korean, with their screenshots, which `scripts/changeset.py release` writes from `.changeset/` (docs/updates.md, Changesets). It draws them natively as a timeline and reads nothing from the network.
 import AppKit
 import Controls
 import Foundation
@@ -128,7 +128,7 @@ struct WhatsNewPageView: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
-        InternalPageLayout(page: .whatsNew) {
+        InternalPageLayout(page: .whatsNew, showsHeader: false) {
             let days = notes.days
             if days.isEmpty {
                 Text(localized("This build has no release notes."))

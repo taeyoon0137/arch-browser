@@ -741,7 +741,8 @@ import Terminal
         // AppKit puts its menu search field in the Help menu, above onboarding, which shows again from here, and the release notes.
         let helpMenu = NSMenu(title: localized("Help"))
         helpMenu.addItem(withTitle: localized("Welcome to Arch"), action: #selector(showOnboarding), keyEquivalent: "")
-        helpMenu.addItem(withTitle: localized("What\u{2019}s New"), action: #selector(showWhatsNew), keyEquivalent: "")
+        // The page's own name, Arch Changes, in every language, as its tab is named.
+        helpMenu.addItem(withTitle: "Arch Changes", action: #selector(showWhatsNew), keyEquivalent: "")
         self.helpMenu = helpMenu
         mainMenu.addItem(submenu(helpMenu, title: localized("Help")))
         return mainMenu
@@ -1561,7 +1562,7 @@ import Terminal
 
     @objc private func showOnboarding() { onboarding.show() }
 
-    /// Help ▸ What's New: the release notes bundled with this build (`whats-new://`) over the sidebar target's page area.
+    /// Help ▸ Arch Changes: the release notes bundled with this build (`whats-new://`) over the sidebar target's page area.
     @objc private func showWhatsNew() { frontSidebarTarget().showInternalPage(.whatsNew) }
 
     // MARK: Default browser
