@@ -121,6 +121,17 @@
       toolbar.appendToolbarItem(button(text.expandAll, 'arch-expand-all', expandElements));
       toolbar.appendToolbarItem(button(text.collapseAll, 'arch-collapse-all', collapseElements));
       container.prepend(toolbar);
+      // The tree's own box is as tall as the container (`height: 100%`), so under the toolbar it would run past the
+      // container's bottom by the toolbar's height, behind the breadcrumbs. The container stacks them, and the tree takes
+      // the height the toolbar leaves.
+      container.style.display = 'flex';
+      container.style.flexDirection = 'column';
+      const tree = container.querySelector(':scope > #elements-content');
+      if (tree) {
+        tree.style.flex = '1 1 0';
+        tree.style.minHeight = '0';
+        tree.style.height = 'auto';
+      }
       const wrap = wrapToggle('dom-word-wrap');
       if (wrap) {
         toolbar.appendSeparator();
