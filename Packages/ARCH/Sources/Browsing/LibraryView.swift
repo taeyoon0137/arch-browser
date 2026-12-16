@@ -56,13 +56,13 @@ struct LibraryView: View {
                 // The lists sit side by side in the order of their tabs: the one leaving slides out toward its tab's side as the selection moves, and the other comes in from its own.
                 if windowModel.libraryTab == .downloads {
                     DownloadsSectionView(session: session)
-                        .transition(LibraryListSlide.transition(toward: .leading))
+                        .transition(.move(edge: .leading))
                 } else {
                     // Keep the selected history list alive while its containing panel slides closed.
                     LibraryHistoryView(model: shownHistory, window: windowModel, isActiveHost: isHistoryHost)
                         .equatable()
                         .id(shownHistory.persona)
-                        .transition(LibraryListSlide.transition(toward: .trailing))
+                        .transition(.move(edge: .trailing))
                 }
             }
             // A closed library takes the new Persona's history once the move between spaces has come to rest.
@@ -80,6 +80,13 @@ struct LibraryView: View {
             }
             .onAppear { closedHistory = windowModel.libraryHistoryModel }
             .frame(maxHeight: .infinity, alignment: .top)
+            // The sliding lists leave and enter the library's area at its visible edges: the line between the library and the sidebar, past the panel's inset and the divider's margin, and the window's edge on the other side. Above and below, the room is for the rows' focus rings.
+            .mask {
+                Rectangle()
+                    .padding(.leading, -SidebarView.inset)
+                    .padding(.trailing, -(SidebarView.inset + SidebarColumn.dividerMargin))
+                    .padding(.vertical, -4)
+            }
             .animation(reduceMotion ? nil : SidebarView.pageSpring, value: windowModel.libraryTab)
             Divider().padding(.horizontal, 10)
             VStack(spacing: 2) {
@@ -346,38 +353,5 @@ private struct SlidingSegment: View {
             .onAppear {
                 withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { isSliding = true }
             }
-    }
-}
-
-/// A library list sliding out toward its tab's side, or in from it, by its own width: it draws past the panel's side as far as the line between the library and the sidebar (`SidebarView.inset` and `SidebarColumn.dividerMargin`) and a scroll edge's length beyond it (`ScrollEdgeFade.length`), where it ends, and once its edge passes the line it blurs, more the farther past it, up to the radius a hidden command palette takes (10 points, `CommandPaletteView`) as its edge reaches the end. The blur works on the ended list, so its end spreads out instead of showing a cut, and nothing fades by opacity. A radius that changes across the list itself would need a shader, which cannot draw the lists' AppKit views, so the whole list takes the radius its edge has reached. The rows' focus rings keep their room above and below.
-struct LibraryListSlide: ViewModifier, Animatable {
-    static let overshoot = SidebarView.inset + SidebarColumn.dividerMargin
-    static let blurWidth = ScrollEdgeFade.length
-    static let maxRadius: CGFloat = 10
-
-    /// How far out the list is: 0 in place, 1 its whole width toward `edge`.
-    var progress: CGFloat
-    let edge: HorizontalEdge
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    static func transition(toward edge: HorizontalEdge) -> AnyTransition {
-        .modifier(active: LibraryListSlide(progress: 1, edge: edge), identity: LibraryListSlide(progress: 0, edge: edge))
-    }
-
-    func body(content: Content) -> some View {
-        let progress = progress, sign: CGFloat = edge == .leading ? -1 : 1
-        content
-            .visualEffect { effect, proxy in effect.offset(x: sign * proxy.size.width * progress) }
-            .mask { Rectangle().padding(.horizontal, -(Self.overshoot + Self.blurWidth)).padding(.vertical, -4) }
-            .visualEffect { effect, proxy in effect.blur(radius: Self.radius(travel: proxy.size.width * progress)) }
-    }
-
-    /// The blur once the list's edge has gone `travel` points: none until it passes the line, then up to the full radius at the list's end.
-    static func radius(travel: CGFloat) -> CGFloat {
-        maxRadius * min(1, max(0, (travel - overshoot) / blurWidth))
     }
 }

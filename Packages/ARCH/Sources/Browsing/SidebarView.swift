@@ -384,8 +384,6 @@ struct SidebarColumn: View {
         HStack(spacing: 0) {
             LibraryPanel(session: session, windowButtons: windowButtons)
                 .frame(width: libraryWidth)
-                // The library's lists blur away over the line and the sidebar's edge as they slide (`LibraryListSlide`), so the panel draws above them.
-                .zIndex(1)
                 .allowsHitTesting(progress > 0)
                 .accessibilityHidden(progress == 0)
             // The line sits in the middle of the gap, from below the window buttons' row to above the bottom bar, at the sidebar's spacing from each.
