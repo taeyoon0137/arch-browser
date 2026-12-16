@@ -134,7 +134,7 @@ struct PageAreaView: View {
     }
 
     private static func paneTabs(in windowModel: BrowserWindowModel, isPageFullscreen: Bool) -> [Tab] {
-        isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.paneTabs
+        isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.panesUntilArrival ?? windowModel.paneTabs
     }
 
     /// The tabs whose pages the page area holds now: its panes' tabs, and the tab waiting behind the selected page for a swipe.
@@ -358,7 +358,7 @@ private struct PagePaneView: View {
     }
 }
 
-/// A pane's page, or its placeholder while another place shows its tab (`ShownElsewhereView`). As the page leaves, its last look takes its place at once as a still, taken before it left (`BrowserSession.release(_:except:then:)`); then the dim and blur come over the still as their opacity and radius grow, and the notice rises into place as it comes in. As the page comes back, it is under the placeholder at once, and the placeholder goes the other way: the notice sinks as it goes, the dim and blur leave the still, and the page takes the still's place. While the window waits for a page another window keeps until its last look is taken, the pane shows the page background (`BrowserWindowModel.arrivingTabID`).
+/// A pane's page, or its placeholder while another place shows its tab (`ShownElsewhereView`). As the page leaves, its last look takes its place at once as a still, taken before it left (`BrowserSession.release(_:except:then:)`); then the dim and blur come over the still as their opacity and radius grow, and the notice rises into place as it comes in. As the page comes back, it is under the placeholder at once, and the placeholder goes the other way: the notice sinks as it goes, the dim and blur leave the still, and the page takes the still's place. While the window waits for a page another window keeps until its last look is taken, it keeps showing the panes it showed (`BrowserWindowModel.panesUntilArrival`).
 private struct PaneSlot<Page: View>: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -501,6 +501,9 @@ struct ShownElsewhereView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ArchColor.onScrim)
                     .multilineTextAlignment(.center)
+                    // A close edge and a wide glow keep the white letters legible over a light page's dim, and are lost in a dark one's.
+                    .archShadow(.scrimTextNear)
+                    .archShadow(.scrimTextWide)
                 Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
                     .controlSize(.large)
             }

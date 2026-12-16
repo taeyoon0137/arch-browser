@@ -80,7 +80,7 @@ public enum BrowserWindowKind {
     }
     /// The last look of each tab this window shows a placeholder for, dimmed under the placeholder's notice. Only those tabs keep one: it goes once the tab comes back, leaves the window's panes and panel, or closes.
     @Published private(set) var shownElsewhereImages: [UUID: NSImage] = [:]
-    /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); its pane shows the page background meanwhile.
+    /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); it keeps showing the panes it showed meanwhile (`panesUntilArrival`).
     @Published var arrivingTabID: UUID?
     /// Whether a request to focus the page came while the selected tab was on its way, so the page takes the focus once it arrives.
     private var focusesArrivingPage = false
@@ -2518,6 +2518,13 @@ public enum BrowserWindowKind {
         guard let selected = selectedTab else { return [] }
         guard let ids = splitOnScreen else { return [selected] }
         return ids.compactMap { id in session.tabs.first { $0.id == id } }
+    }
+
+    /// While the selected tab's page is on its way from another window (`arrivingTabID`), the panes the page area showed until then, which it keeps showing so it never shows empty meanwhile; nil otherwise.
+    var panesUntilArrival: [Tab]? {
+        guard arrivingTabID != nil else { return nil }
+        let tabs = shownTabIDs.compactMap { id in session.allTabs.first { $0.id == id } }
+        return tabs.isEmpty ? nil : tabs
     }
 
     /// Whether `tab` is a pane of the split view the page area shows.
