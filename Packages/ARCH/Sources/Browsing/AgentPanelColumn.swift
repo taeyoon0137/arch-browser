@@ -96,9 +96,9 @@ private struct AgentPanelPage: View {
                 WebContentsHostView(contentView: tab.webContents.view, cornerRadius: AgentOutputBlock.cornerRadius,
                                     hidesPageFromAccessibility: session.prompts.current(for: tab.id) != nil)
                     .accessibilityLabel(tab.shownTitle)
-                    // Back from the expanded card, the page's last look covers it as the landing card showed it, filling the block's width from its top, and gives way to the page at once once the page has taken the panel's zoom behind it, as the still it is.
+                    // Back from the expanded card, the block's look covers it as the landing card showed it, or without one the page's last look, filling the block's width from its top, and gives way to the page at once once the page has taken the panel's zoom behind it, as the still it is.
                     .overlay {
-                        if let image = windowModel.agentPageReturnImage {
+                        if let image = windowModel.agentPageBlockImage ?? windowModel.agentPageReturnImage {
                             Color.clear
                                 .overlay(alignment: .top) {
                                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
@@ -119,8 +119,12 @@ private struct AgentPanelPage: View {
                             .padding(ArchPageCornerButton.inset)
                     }
             } else if windowModel.showsInAgentPanel(tab) {
-                // The expanded card shows the page (window rule 1), which has left the block from the card's first frame: the block holds its place empty, with a notice.
-                inUseView
+                // The expanded card shows the page (window rule 1). Until the card stands over the block, the block shows its look; then, under the card from its first frame, it holds its place empty, with a notice.
+                if windowModel.isAgentPageCardPlaced {
+                    inUseView
+                } else {
+                    blockLook
+                }
             } else if windowModel.agentPanelTabID == tab.id {
                 ShownElsewhereView(tab: tab, inAgentPanel: true)
             } else {
@@ -152,14 +156,33 @@ private struct AgentPanelPage: View {
             .allowsHitTesting(false)
     }
 
-    /// Takes the block's look from the window's own pixels while the page still shows there at the panel's zoom, then expands the page from the block's frame with it, which covers the card's first frames (`BrowserWindowModel.agentPageBlockImage`). The window's pixels leave the page as it is, where the engine's capture would redraw it without the panel's zoom for a moment; a look that does not come (`WindowSnapshot` answers within 0.3 seconds) leaves the card without one.
+    /// The block's look, filling the block's width from its top, or its place empty without one.
+    private var blockLook: some View {
+        placeholderFill
+            .overlay(alignment: .top) {
+                if let image = windowModel.agentPageBlockImage {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    /// Takes the block's look from the window's own pixels while the page still shows there at the panel's zoom, then expands the page from the block's frame with it, which covers the card's first frames (`BrowserWindowModel.agentPageBlockImage`). The window's pixels leave the page as it is, where the engine's capture would redraw it without the panel's zoom for a moment; without it (`WindowSnapshot` answers within 0.3 seconds) the engine's capture stands in, and without either the card has no look.
     private func expand() {
         guard !isCapturing else { return }
         isCapturing = true
+        let expand = { (image: NSImage?) in
+            isCapturing = false
+            windowModel.expandAgentPage(tab, from: windowFrame, blockImage: image)
+        }
         WindowSnapshot.capture(tab.webContents.view) { image in
             DispatchQueue.main.async {
-                isCapturing = false
-                windowModel.expandAgentPage(tab, from: windowFrame, blockImage: image)
+                if let image { return expand(image) }
+                // Without the window's pixels, the engine's capture of the page at the panel's zoom stands in, so the card still leaves the block with a look.
+                tab.webContents.captureViewport { look in
+                    if Thread.isMainThread { expand(look) } else { DispatchQueue.main.async { expand(look) } }
+                }
             }
         }
     }

@@ -88,8 +88,10 @@ struct AgentPageExpansionOverlay: View {
         GeometryReader { geometry in
             let railWidth = PeekMotion.railWidth
             let card = PeekMotion.cardSize(in: geometry.size)
-            let presentation = PeekMotion.presentation(card: card, source: sourceRectInPanel, isSettled: isExpanded || reduceMotion,
-                                                       sourceCornerRadius: sourceRectInPanel == nil ? nil : AgentOutputBlock.cornerRadius)
+            // The block's frame in the card's stack: worked out from the window's coordinates at once, so the card stands over the block from its first frame, and then as the stack reports it.
+            let source = sourceRectInPanel ?? initialSource(in: geometry, card: card)
+            let presentation = PeekMotion.presentation(card: card, source: source, isSettled: isExpanded || reduceMotion,
+                                                       sourceCornerRadius: source == nil ? nil : AgentOutputBlock.cornerRadius)
             let showsCard = prompts.current(for: tab.id) != nil
             HStack(alignment: .top, spacing: PeekMotion.controlGap) {
                 WebContentsHostView(contentView: tab.webContents.view, cornerRadius: presentation.cornerRadius, hidesPageFromAccessibility: !isExpanded || showsCard,
@@ -110,12 +112,14 @@ struct AgentPageExpansionOverlay: View {
                         }
                     }
                     .frame(height: presentation.height, alignment: .top)
-                    // The block's look covers the card in the block's place for its first frames, while the engine draws the page at the card's size, and goes at once.
+                    // The card leaves the block showing the block's look at the panel's zoom and crosses over to the page at its site's zoom as it grows, and back as it lands, with Peek's source image crossfade (`PeekMotion.sourceSnapshotMotion`), so the page's size never changes in one frame on the way. Reduce Motion shows the page at once.
                     .overlay(alignment: .top) {
                         if let image = windowModel.agentPageBlockImage {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                                 .clipped()
+                                .opacity(isExpanded || reduceMotion ? 0 : 1)
+                                .animation(PeekMotion.sourceSnapshotMotion(closing: !isExpanded, reduceMotion: reduceMotion), value: isExpanded)
                                 .transition(.identity)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
@@ -162,7 +166,8 @@ struct AgentPageExpansionOverlay: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .opacity(sourceRectInPanel != nil || expansion?.sourceRectInWindow == nil ? 1 : 0)
+            .opacity(source != nil || expansion?.sourceRectInWindow == nil ? 1 : 0)
+            .onAppear { if source != nil { windowModel.agentPageCardDidPlace(tab) } }
             .animation(motion, value: isExpanded)
             // A page that changed its view while the card grew can keep that size, which the engine corrects once the page is at its own size.
             .transaction(value: isExpanded) { transaction in
@@ -187,23 +192,29 @@ struct AgentPageExpansionOverlay: View {
         .onAppear {
             if expansion?.sourceRectInWindow == nil || reduceMotion {
                 appeared = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageDrawWait) { windowModel.agentPageCardDrewPage(tab) }
+                windowModel.agentPageCardDidPlace(tab)
             }
             windowModel.agentPageReachedCard(tab)
             windowModel.focusAgentPage(tab)
         }
     }
 
+    /// The block's frame in the card's stack, from its frame in the window: the stack is centered in the page area, as wide as the card and its rail and as tall as the card.
+    private func initialSource(in geometry: GeometryProxy, card: CGSize) -> CGRect? {
+        guard let rect = expansion?.sourceRectInWindow, let content = windowModel.nsWindow?.contentView else { return nil }
+        let area = geometry.frame(in: .global)
+        let top = content.isFlipped ? rect.minY : content.bounds.height - rect.maxY
+        return CGRect(x: rect.minX - area.minX - (area.width - card.width) / 2, y: top - area.minY - (area.height - card.height) / 2,
+                      width: rect.width, height: rect.height)
+    }
+
     private func receiveSourceRect(_ rect: CGRect) {
         sourceRectInPanel = rect
         guard !appeared else { return }
-        // The card first draws at the block's frame, then grows from there; the block's look over it goes once the engine has drawn the page at the card's size.
+        // The card first draws at the block's frame, over the block, then grows from there.
+        windowModel.agentPageCardDidPlace(tab)
         DispatchQueue.main.async { appeared = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageDrawWait) { windowModel.agentPageCardDrewPage(tab) }
     }
-
-    /// How long the engine takes at most to draw the page at the card's size: a few frames.
-    static let pageDrawWait: TimeInterval = 0.05
 
     /// Opens the page as this window's selected tab, which closes the card and leaves the panel the page's last look with Bring Back, as choosing the tab in the sidebar does.
     private func openAsTab() {

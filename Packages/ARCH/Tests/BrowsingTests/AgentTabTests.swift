@@ -834,10 +834,12 @@ extension AgentTabTests {
         #expect(window.agentPageBlockImage === look && window.agentPageExpansion?.waitsForCard == true && page.placementZoom == AgentPanelMetrics.handedPageZoom)
         window.agentPageReachedCard(tab)
         #expect(window.agentPageExpansion?.waitsForCard == false && page.placementZoom == nil)
-        // The look goes once the card has drawn the page, and does not come back on the way back.
-        window.agentPageCardDrewPage(tab)
-        #expect(window.agentPageBlockImage == nil)
+        // The look stays while the page turns around on its way back, and goes once the panel lets go of the tab.
+        window.collapseAgentPage()
+        window.expandAgentPage(tab, from: nil, blockImage: nil)
+        #expect(window.agentPageBlockImage === look)
         window.endAgentPageExpansion(of: tab.id)
+        #expect(window.agentPageBlockImage == nil)
         #expect(window.agentPageReturnImage == nil && window.agentPageExpansion == nil)
 
         // A selection here takes the page to the pane: the expansion ends at once, and the page has its site's zoom, while Bring Back can still return it, so the engine keeps what it needs for the panel's zoom.

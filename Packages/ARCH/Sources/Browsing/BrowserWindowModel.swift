@@ -2629,7 +2629,11 @@ public enum BrowserWindowKind {
         agentPageCollapse?.cancel()
         agentPageCollapse = nil
         agentPageReturnImage = nil
-        agentPageBlockImage = agentPageExpansion?.tabID == tab.id ? nil : blockImage
+        // A page turned around on its way back keeps the look of the block it left, and its card, which is in place already.
+        if agentPageExpansion?.tabID != tab.id {
+            agentPageBlockImage = blockImage
+            isAgentPageCardPlaced = false
+        }
         agentPageExpansion = next
         updatePlacementZoom(of: tab)
     }
@@ -2669,17 +2673,19 @@ public enum BrowserWindowKind {
     /// The expanded page's last look while it goes back into the panel's block, and in the block until the page has drawn there at the panel's zoom.
     @Published private(set) var agentPageReturnImage: NSImage?
 
-    /// The panel block's look, taken before the page left the block: it covers the card in the block's place for its first frames, until the page has drawn at the card's size under it, and then goes at once (`agentPageCardDrewPage(_:)`).
-    @Published private(set) var agentPageBlockImage: NSImage?
+    /// Whether the expanded card has drawn at the block's frame, over the block; until then the block keeps showing its look, so the page never leaves both places for a frame.
+    @Published private(set) var isAgentPageCardPlaced = false
 
-    /// The expanded card's page has drawn at the card's size, so the block's look over it goes.
-    func agentPageCardDrewPage(_ tab: Tab) {
-        guard agentPageExpansion?.tabID == tab.id else { return }
-        agentPageBlockImage = nil
+    /// The expanded card stands over the block now.
+    func agentPageCardDidPlace(_ tab: Tab) {
+        guard agentPageExpansion?.tabID == tab.id, !isAgentPageCardPlaced else { return }
+        isAgentPageCardPlaced = true
     }
 
+    /// The panel block's look, taken before the page left the block, at the panel's zoom: the card leaves the block showing it and crosses over to the page at its site's zoom as it grows, crosses back to it as it lands, and the block shows it until the page has drawn there at the panel's zoom.
+    @Published private(set) var agentPageBlockImage: NSImage?
+
     private func beginAgentPageCollapse(_ current: AgentPageExpansion, of tab: Tab, hidesPage: Bool) {
-        agentPageBlockImage = nil
         agentPageExpansion = AgentPageExpansion.collapsing(current, hidesPage: hidesPage)
         updatePlacementZoom(of: tab)
         let id = current.tabID
@@ -2697,11 +2703,12 @@ public enum BrowserWindowKind {
         agentPageExpansion = AgentPageExpansion.finishing(agentPageExpansion, tabID: id)
         guard agentPageExpansion == nil, let tab = session.allTabs.first(where: { $0.id == id }) else { return }
         updatePlacementZoom(of: tab)
-        // The look gives way to the page in the block at once once it has drawn at the panel's zoom behind it, as the still of it it is.
-        if agentPageReturnImage != nil {
+        // The looks give way to the page in the block at once once it has drawn at the panel's zoom behind them, as the stills of it they are.
+        if agentPageReturnImage != nil || agentPageBlockImage != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 guard let self, self.agentPageExpansion == nil else { return }
                 self.agentPageReturnImage = nil
+                self.agentPageBlockImage = nil
             }
         }
         // The page in the panel's block takes the keys again.
