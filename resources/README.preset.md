@@ -34,6 +34,7 @@ We also recommend [Dia](https://www.diabrowser.com), the new browser from the te
 
 - [🧭 Role](#-role)
 - [🚀 Getting started](#-getting-started)
+- [🌿 Working on Arch](#-working-on-arch)
 - [📚 Docs](#-docs)
 - [🛠️ Scripts](#️-scripts)
 - [🗂️ Repository structure](#️-repository-structure)
@@ -79,17 +80,80 @@ The bridge needs the experimental DevTools, picture-in-picture, extension runtim
 
 A bundle uses Sparkle to check the repository's GitHub Releases for updates once a day, at launch and activation, and when a release notice arrives, after the update signing key is set. `docs/updates.md` covers the key, releases with `./scripts/release_app.sh`, and notarization.
 
-After cloning, enable the commit message hook once:
-
-```bash
-git config core.hooksPath .githooks
-```
+Before making changes, enable the repository's Git hooks as described in [Working on Arch](#workflow).
 
 ### Start a task from a tab
 
 1. Right-click an open web tab or pinned tab in the sidebar, choose **Ask Agent About This Tab…**, and type your question. The tab you were reading stays selected. For a question from the command palette, the **Ask Agent** row shows which page it will share. If you close the panel during setup, return to the same space and choose **View ▸ Show Agent Panel** to resume your draft.
 2. If the draft shows **Open Providers**, add an HTTP model with tool calling or a Claude Code or Codex preset. For a preset, sign in through Arch’s terminal. Return to the draft, review the tab and model, and choose **Start**. If the agent asks a question, choose a suggested answer, enter your own, or cancel.
 3. Open **Shared Tabs** in the session to add or remove a tab. If the agent requests a tab, review the address in the panel before choosing **Share**. To continue a question from the page reader, choose **Continue as Agent Task**. The reader excerpt is shared unless you turn it off; you can preview it before starting.
+
+<a id="workflow"></a>
+
+## 🌿 Working on Arch
+
+Start from `develop`. Enable the local Git hooks in every clone. The policy checks also use the GitHub CLI.
+
+```bash
+git config core.hooksPath .githooks
+git switch develop
+git pull --ff-only
+git switch -c fix/active-tab-focus
+```
+
+Run `./scripts/verify.sh` to check your working changes. Use `--since <base>` to include committed changes since the branch point. [Choose checks by risk](#checks) and reuse local results when the inputs are unchanged.
+
+| Step | Rule |
+| --- | --- |
+| Branch | Use `feat/`, `fix/`, `refactor/`, `test/`, `docs/`, or `chore/` followed by a lowercase, hyphenated name. Keep history linear. |
+| Approval | Get the maintainer's explicit approval for the scope of each commit, history rewrite, and push. |
+| Commit | Use an English title such as `Fix: Keep the active tab focused`, or `Task(I.1.1): Verify the baseline` for planned work. Capitalize the type and the first word of the summary. |
+| Pull request | Show the maintainer what changed and the results of local checks. Get explicit approval for each pull request. Target `develop` directly or through a stack. Match the type in the title to the branch type. Explain one decision under **Decision**, **Why**, and **Verification**. |
+| Merge | Run `./scripts/check-pr.sh NUMBER` with a clean working tree at the pull request head. Once the maintainer approves the merge, squash merge the revision the script prints. Use the pull request's title and body. GitHub deletes the work branch after the merge. |
+| Release | Push the exact remote `develop` commit to `main` with `git push origin refs/remotes/origin/develop:refs/heads/main` only when a release is requested. Never create a separate release commit on `main`. |
+
+Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hooks reject a commit title or a push, the rejection message comes from [`scripts/policy.py`](../scripts/policy.py). For a pull request check, start with [`scripts/check-pr.sh`](../scripts/check-pr.sh).
+
+### Stacked pull requests
+
+1. With [GitHub's CLI extension](https://github.com/github/gh-stack), run `gh stack init --base develop <branch>`. After you commit the first decision, use `gh stack add <next-branch>` to build on the preceding branch.
+2. Once the maintainer approves the push and each pull request, run `gh stack submit`. For each pull request, replace any prefilled template with the final decision, rationale, and verification in English.
+3. **Get separate merge approval for all open pull requests from the bottom of the stack through the selected pull request.** Check out the highest approved pull request and run `./scripts/check-pr.sh NUMBER` once. The script checks the pull request order and commit SHAs and reuses local results for unchanged inputs. Leave auto-merge off. A [stack squash](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merge-methods) leaves one commit per pull request on `develop`.
+
+### Parallel branches
+
+Work branches and pull requests can fall behind `develop`. If a published work branch falls behind, save its remote SHA before rebasing. Run the last command only after the rebase succeeds and before you make any more commits.
+
+```bash
+git fetch --prune origin
+expected=$(git rev-parse "refs/remotes/origin/$(git branch --show-current)")
+git rebase origin/develop
+python3 scripts/policy.py push-rebased "$expected"
+```
+
+The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. If someone else has pushed to the branch, stop and integrate that work. The hook rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs before and after local verification. Merge only the revision the script prints.
+
+<a id="checks"></a>
+
+### Choose checks by risk
+
+Start with no tests. Keep a test only when a likely regression could cause serious harm or a fragile boundary needs an executable check. Test each risk once, where it occurs.
+
+`./scripts/verify.sh` compares the working tree with `HEAD`, including staged and new files. Use `./scripts/verify.sh --since <base>` for a branch. For a stack, use the branch directly below the change as the base.
+
+| Changed area | Local check |
+| --- | --- |
+| Markdown | `./scripts/check_markdown.py`, and `./scripts/check_markdown.py DESIGN.md` when that file changes |
+| `AGENTS.md` | `CLAUDE.md` is still a symbolic link to it |
+| README preset, hero, or generator | `README.md` and `resources/readme-hero.svg` match a fresh `./scripts/readme_update.sh` run in a scratch copy |
+| Changesets or release notes | `scripts/changeset.py status` |
+| Git policy and hooks | `scripts/test_policy.py` protects branch history, reviewed revisions and peer commits in a temporary repository |
+| A module or its tests | `swift test --filter` for the module's own test target. This builds every target first. |
+| A module without tests, the app, or the package manifest | `swift build` |
+
+The pull request check reuses successful local results when their inputs and tool versions match. It always verifies the current base and head. Checks for app behavior, UI, and engines still require the bundle and the isolated review app (`AGENTS.md`, Verify the requested result).
+
+The Check workflow (`.github/workflows/check.yml`) runs the same history and pull request checks on GitHub for every pull request and every push except pushes to `main`. Local hooks can be bypassed, so `./scripts/check-pr.sh` also waits for the workflow's Verify job to pass on every pull request it checks.
 
 <a id="docs"></a>
 
@@ -144,6 +208,9 @@ git config core.hooksPath .githooks
 | `./scripts/provision_app.sh` | Gets the development and Developer ID provisioning profiles for `xyz.taeyoon.arch` through Xcode's automatic signing of a stand-in project in a temporary folder, signed in with the Xcode account or an App Store Connect API key (`ARCH_ASC_KEY_ID`, `ARCH_ASC_ISSUER_ID`, `ARCH_ASC_KEY_PATH`), and reports each profile without the team. `--dry-run` prints the steps and the installed profiles. |
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
 | `./scripts/dmg_background.sh` | Renders the DMG window's background, `resources/dmg/background.svg`, to `resources/dmg/background.tiff` at 1× and 2×. |
+| `./scripts/verify.sh` | Runs the smallest set of local checks needed for your working changes or, with `--since <base>`, for a branch. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
+| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It uses `scripts/policy.py` to check the order, commit SHAs, titles, bodies, and history. It runs `git diff --check` and `./scripts/verify.sh --since` with the base as the argument. It waits for the Check workflow's Verify job to pass on each pull request, then prints the checked revision. |
+| `python3 scripts/policy.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The Git hooks run the same script for commit titles and pushes. |
 | `./scripts/readme_update.sh` | Regenerates `README.md` and `resources/readme-hero.svg` from `resources/README.preset.md` and `resources/readme-hero.preset.svg`. |
 | `./scripts/check_markdown.py` | Finds Markdown that GitHub renders differently from the text in `README.md`, `AGENTS.md`, the README preset, and `docs/`: angle-bracket placeholders outside code, pipes inside code spans in table cells, and paired tildes or dollar signs in prose. `--fix` escapes the placeholders. |
 
@@ -155,8 +222,8 @@ git config core.hooksPath .githooks
 arch-browser
 ├── .changeset/                     # Pending changesets, one plain note per user-facing change, used to create the text and screenshots for Arch Changes before a release
 ├── .claude/skills/                 # The changeset skill for writing release notes and the release skill
-├── .github/workflows/              # Release pipeline, run by each push to main; release notice after each release
-├── .githooks/                      # Commit subject format hook
+├── .github/                        # Pull request template, the Check workflow, and workflows that run the release pipeline on each push to main and send the release notice after each release
+├── .githooks/                      # Hooks that run scripts/policy.py to check commit titles and pushes
 ├── Packages/
 │   ├── ARCH/Sources/               # Feature modules: Agent, AgentControl, AI, Browsing, Controls, Events, Extensions, History, Hooks, Import, Onboarding, Plugins, Preferences, Sync, Terminal
 │   ├── ARCH/Tests/                 # Tests: AgentControlTests, AgentTests, AITests, BrowsingTests, EventsTests, ExtensionsTests, HistoryTests, HooksTests, ImportTests, PluginsTests, PreferencesTests, SyncTests, TerminalTests
