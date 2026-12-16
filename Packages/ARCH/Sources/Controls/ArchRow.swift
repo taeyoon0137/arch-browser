@@ -1,4 +1,5 @@
 // Arch's rows and boxes. A row is a line in a list that acts as a whole, as a tab, a history entry, a download, a conversation, or a tool row: its fill under the pointer and while selected comes from the shared color roles, so a private window's palette reaches every list. A box is a card, code block, chip, or suggestion drawn on the box fill.
+import AppKit
 import SwiftUI
 
 /// The measures of a row.
@@ -28,13 +29,14 @@ public enum ArchRowSize: Equatable {
     public var trailingPadding: CGFloat { self == .regular ? 6 : 10 }
 }
 
-/// Draws a row's fill: the selection fill while selected, the hover fill under the pointer, or none.
+/// Draws a row's fill: the selection fill while selected, the hover fill under the pointer, or none, with the edge under Increase Contrast while a fill shows, as Arch's buttons and boxes have.
 public struct ArchRowFill: ViewModifier {
     let isHovering: Bool
     let isSelected: Bool
     let cornerRadius: CGFloat
     @Environment(\.archControlColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(isHovering: Bool, isSelected: Bool = false, cornerRadius: CGFloat = ArchRowSize.cornerRadius) {
         self.isHovering = isHovering
@@ -43,8 +45,14 @@ public struct ArchRowFill: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        content.background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(isSelected ? colors.rowSelectedFill(in: colorScheme) : isHovering ? colors.rowHoverFill(in: colorScheme) : .clear))
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(shape.fill(isSelected ? colors.rowSelectedFill(in: colorScheme) : isHovering ? colors.rowHoverFill(in: colorScheme) : .clear))
+            .overlay {
+                if let edge = ArchControlColors.edge(contrast: contrast), isSelected || isHovering {
+                    shape.stroke(edge, lineWidth: 1).allowsHitTesting(false)
+                }
+            }
     }
 }
 
@@ -116,6 +124,7 @@ private struct ArchRowBody<Label: View>: View {
     @ViewBuilder let label: () -> Label
     @State private var isHovering = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         label()
@@ -123,10 +132,19 @@ private struct ArchRowBody<Label: View>: View {
             .padding(.trailing, size.trailingPadding)
             .frame(minHeight: size.height)
             .contentShape(Rectangle())
+            // The row draws Arch's ring, as Arch's buttons do, so the system's ring does not draw a second one.
+            .focusEffectDisabled()
             .foregroundStyle(isSecondary ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             // A custom style is not dimmed by the system when disabled, so the row fades as Arch's buttons do.
             .opacity(isEnabled ? 1 : 0.4)
             .archRowFill(isHovering: (isHovering || isPressed) && isEnabled, isSelected: isSelected)
+            .overlay {
+                // Without full keyboard access a row takes no focus, and `isFocused` then reports a focused container, so every row in it would ring.
+                if isFocused && NSApp.isFullKeyboardAccessEnabled {
+                    RoundedRectangle(cornerRadius: ArchRowSize.cornerRadius, style: .continuous)
+                        .stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).padding(-2).allowsHitTesting(false)
+                }
+            }
             .onHover { isHovering = $0 }
     }
 }

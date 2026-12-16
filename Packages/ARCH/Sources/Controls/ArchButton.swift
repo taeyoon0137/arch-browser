@@ -280,7 +280,7 @@ public extension ArchMenuLabel where Content == Text {
     }
 }
 
-/// A pull-down menu drawn as Arch's icon or quiet text button: no indicator, the secondary color, the hover fill under the pointer, and the on fill while its menu is open, at the size's height and corners.
+/// A pull-down menu drawn as Arch's icon or quiet text button: no indicator, the secondary color, the hover fill under the pointer, and the on fill while its menu is open, at the size's height and corners, with the edge under Increase Contrast while a fill shows, as Arch's buttons have.
 private struct ArchMenuChrome: ViewModifier {
     let size: ArchButtonSize
     let fitsLabel: Bool
@@ -291,9 +291,11 @@ private struct ArchMenuChrome: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.archControlColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let fill = isOpen ? colors.onFill(in: colorScheme) : isHovering && isEnabled ? colors.hoverFill(in: colorScheme) : Color.clear
+        let isFilled = isOpen || isHovering && isEnabled
+        let fill = isOpen ? colors.onFill(in: colorScheme) : isFilled ? colors.hoverFill(in: colorScheme) : Color.clear
         let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
         content
             .menuStyle(.button)
@@ -306,20 +308,48 @@ private struct ArchMenuChrome: ViewModifier {
             .foregroundStyle(.secondary)
             .background(shape.fill(fill).frame(height: size.height))
             .overlay {
-                if isFocused {
-                    shape.stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).frame(height: size.height).padding(-2).allowsHitTesting(false)
+                ZStack {
+                    if let edge = ArchControlColors.edge(contrast: contrast), isFilled {
+                        shape.stroke(edge, lineWidth: 1).frame(height: size.height)
+                    }
+                    if isFocused {
+                        shape.stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).frame(height: size.height).padding(-2)
+                    }
                 }
+                .allowsHitTesting(false)
             }
             .opacity(isEnabled ? 1 : 0.4)
             .onHover { isHovering = $0 }
-            // A menu that begins tracking under the pointer, or from the keys while it has the focus, is this one; it takes the pointer while it tracks, so both states clear when it closes.
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in if isHovering || isFocused { isOpen = true } }
+            // A menu that begins tracking from a click under the pointer, or from the keys while this one has the focus, is this one; it takes the pointer while it tracks, so both states clear when it closes.
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
+                if Self.opensHere(note.object as? NSMenu, event: NSApp.currentEvent?.type, isHovering: isHovering, isFocused: isFocused) { isOpen = true }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
                 isOpen = false
                 isHovering = false
             }
             // An inline menu's text lines up with the text beside it; its fill reaches past it by the inset.
             .padding(.leading, isInline ? -size.horizontalPadding : 0)
+    }
+
+    /// Whether a menu that began tracking is this one's. The notification does not say which view opened it, so the event decides: a click opens the menu under the pointer, and a key the focused one, which keeps a focused menu from looking open while another opens by a click. The menu bar's menus and a secondary click's context menu belong to no `archMenu`.
+    static func opensHere(_ menu: NSMenu?, event: NSEvent.EventType?, isHovering: Bool, isFocused: Bool) -> Bool {
+        guard let menu, !isInMenuBar(menu) else { return false }
+        switch event {
+        case .rightMouseDown?, .rightMouseUp?, .otherMouseDown?, .otherMouseUp?: return false
+        case .keyDown?: return isFocused
+        default: return isHovering
+        }
+    }
+
+    /// Whether the menu is the main menu or one of its submenus.
+    private static func isInMenuBar(_ menu: NSMenu) -> Bool {
+        var current: NSMenu? = menu
+        while let next = current {
+            if next === NSApp?.mainMenu { return true }
+            current = next.supermenu
+        }
+        return false
     }
 }
 
