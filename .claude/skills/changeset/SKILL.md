@@ -9,7 +9,7 @@ Arch's release notes start as plain changesets in `.changeset/`. The agent makin
 
 ## With each change: the plain changeset
 
-For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request.
+For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request. A `Feat` or `Fix` pull request fails the check in `scripts/policy.py` unless it adds a changeset other than `.changeset/README.md`.
 
 - Name the file after the change using lowercase words separated by hyphens, as in `.changeset/keep-mac-awake.md`. Omit the rank number.
 - In the front matter, use `bump: minor` for something new or `bump: patch` for a fix.

@@ -39,15 +39,15 @@ Codex may read only the changeset skill, `.changeset/`, the string catalogs that
 
 ## 4. Write the notes and verify the build
 
-- On a branch created from `develop`, run `scripts/changeset.py release`. The script writes both notes files, copies the screenshots, sets `VERSION`, and deletes the changesets (`docs/updates.md`, Changesets).
+- Create a branch from `develop` and name it for the version, such as `chore/release-notes-1-0-0`. On that branch, run `scripts/changeset.py release`. The script writes both notes files, copies the screenshots, sets `VERSION`, and deletes the changesets (`docs/updates.md`, Changesets).
 - Commit only the changes the command made. Use the commit message `Chore: Write the release notes for <version>`.
 - Run `swift build` and `swift test`. Check the test run's own exit code and test count. Bundle the app with `./scripts/bundle_app.sh`, then open Arch Changes in an isolated review app to see the new version's notes as users will see them.
 - Run `scripts/changeset.py check`. The release workflow runs this check too.
-- Bring the commit into `develop` through a pull request as described in `AGENTS.md` under Branches. Show the maintainer the scope of the changes and the check results. Open the pull request after the maintainer approves, and squash merge it on GitHub only if that approval includes merging. Use the commit message above as the pull request title and record the version and the checks in the body. The squash commit contains the same files, so there is no need to rerun checks that passed.
+- Bring the commit into `develop` through a pull request as described in `AGENTS.md` under Branches. Show the maintainer the scope of the changes and the check results. Open the pull request after the maintainer approves. Use the commit message above as the pull request title. In the body, record the version under **Decision**, the reason for the release under **Why**, and the checks under **Verification**. Squash merge only if the maintainer also approves the merge. With a clean working tree at the pull request head, run `./scripts/check-pr.sh <number>` and use the revision it prints in `gh pr merge <number> --squash --match-head-commit <revision>`. The script reuses passing results when the inputs are unchanged, so you do not need to repeat those checks.
 
 ## 5. Release after the final go-ahead
 
 - Report the version, commit, and check results. Wait for the maintainer's final go-ahead.
-- Then fetch, fast-forward `main` to `origin/develop`, and push `main`. The push triggers the release workflow, which builds, notarizes, signs, and publishes the release. The release notice workflow follows.
+- Then run `git fetch origin` followed by `git push origin refs/remotes/origin/develop:refs/heads/main`. The push fast-forwards `main` to the exact remote `develop` commit. The pre-push hook rejects any other revision. The push triggers the release workflow, which builds, notarizes, signs, and publishes the release. The release notice workflow follows.
 - Check each workflow run no more than once every two minutes until it finishes. If a run fails, report the failed step and its log. Do not push or dispatch again without the maintainer's permission.
 - Once the release is published, install it at `/Applications/Arch.app` on this Mac.
