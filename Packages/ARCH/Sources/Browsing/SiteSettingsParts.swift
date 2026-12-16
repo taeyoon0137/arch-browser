@@ -24,7 +24,7 @@ enum SiteSettingsMetrics {
     static let extensionIconSide: CGFloat = 26
     /// The extensions' grid grows to this height, then scrolls.
     static let extensionsMaxHeight: CGFloat = 260
-    /// The rows: a two-line list row's insets and corners, with 6 points above and below the two lines, so that the rows stand about 43 points apart and the 28-point circles of neighboring rows about 15.
+    /// The rows: a two-line list row's insets and corners, with 6 points above and below the two lines, so that the rows stand 45 points apart and the 28-point circles of neighboring rows 17, as the popover measures.
     static let row = ArchRowSize.twoLine
     static let rowIconColumn: CGFloat = 18
     static let rowCircle: CGFloat = 28
