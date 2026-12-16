@@ -153,6 +153,12 @@ class HistoryTests(unittest.TestCase):
             policy.check_rebase("refs/heads/" + WORK, peer, head)
         self.assertEqual(policy.git("-C", remote, "rev-parse", WORK), peer)
 
+    def test_a_stack_squash_may_rewrap_list_items(self):
+        body = "## Verification\n\n- `swift build` passes after rebasing on develop; the one conflict, in `Indicator.swift`, kept develop's dots."
+        rewrapped = "## Verification\n\n- `swift build` passes after rebasing on develop; the one conflict, in\n`Indicator.swift`, kept develop's dots."
+        self.assertEqual(policy.decision_paragraphs(rewrapped), policy.decision_paragraphs(body))
+        self.assertNotEqual(policy.decision_paragraphs(rewrapped.replace("dots", "marks")), policy.decision_paragraphs(body))
+
     def test_titles_and_branches(self):
         for title in ("Task(I.1.1): Verify the baseline", "Feat: Open Settings ▸ General…"):
             policy.title_type(title)
