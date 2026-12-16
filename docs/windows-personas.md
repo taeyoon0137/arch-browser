@@ -788,16 +788,16 @@ Downloads
 - One app-wide list. Each entry records its Persona, from the runtime that owns its list, so a WebKit download resumes in its own store and plugins see their own downloads. Chromium numbers downloads within each request context, so item IDs repeat across Personas: an entry has an ID of its own, and the session finds the entry of an engine item by the item itself. The downloads folder comes from `UserDefaults` directly, through the helper that `followDownloadSettings` already uses.
 
 Coordination
-- Until step 6 lands, parallel tasks keep any new window-scoped state in one `// MARK: Window state` block of `BrowserSession`. After it, they add such state to `BrowserWindowModel`.
+- Distinguish state owned by one window from shared session state. Trace the owners and the affected windows before moving state between `BrowserWindowModel` and `BrowserSession`.
 - New code reaches a tab's engine through `runtime(of: tab)`, never through an engine kind alone, and reaches a tab's window through `window(showing:)` or `nsWindow`, never through `NSApp.mainWindow`.
 - New snapshot fields are optional, and their migration goes into `normalized()`.
 
 ## Implementation order
 
-- Every step builds, keeps the app working, and is one commit with the subject `Task(<ID>): …`. Every step runs `swift build`, `git diff --check`, and `git status --short`.
-- Steps marked "bundle" also run `./scripts/bundle_app.sh` and launch with `open build/Arch.app`, on the Chromium engine with a fresh Application Support folder unless a check says otherwise. Checks marked for WebKit first set the default engine to WebKit in Settings ▸ Tabs & Appearance ▸ Page Engine.
-- Inspect `session.json` with `python3 -m json.tool`. Before step 1, keep a copy of a current version 4 file outside Application Support for the migration checks: `cp "<Arch data folder>/session.json" "<backup file>"`.
-- Regression numbers refer to the checklist in `docs/plan.md`. A step that finishes a queue task updates `docs/plan.md` and `docs/features.md` as the Working Rules require (see Documents), and the batch ends with the Codex prose pass.
+This sequence records the original migration plan. File lists, schema versions and step numbers describe those stages. Use [AGENTS.md](../AGENTS.md) for the current task. Regression numbers refer to the [plan](plan.md#regression-checklist).
+
+- “Bundle” denotes a check of the assembled app. Use an isolated profile with the requested engine. Leave the user's normal engine preference intact.
+- For migration or corruption checks, use disposable fixtures of the relevant schema version. Only modify the fixture. Keep a clean copy to compare after each run.
 - Dependencies: step 2 needs 1; 3 needs 2; 4 needs nothing; 5 needs 3 and 4; 6 needs nothing; 7 to 10 follow in order after 6, and 10 also needs 1; 11 needs 9; 12 needs 11; 13 needs 5 and 10. The order below lands the Persona model and the engine contexts first, so that V.11 and V.9 can use `Persona.defaultID` early. Steps 6 and 7 can move ahead of steps 2 to 5 when parallel interface work makes conflicts in `BrowserSession` worse.
 
 1. III.6.1 Safe load and stable tab IDs (bundle)
@@ -911,6 +911,8 @@ Coordination
 
 ## Documents
 
+The step references below describe the documentation associated with the original migration. They are historical context. They do not establish that a current queue item is complete.
+
 - `docs/plan.md`'s Documentation row and the docs list of `resources/README.preset.md` list this note.
 - Step 6: `docs/plan.md` Decisions gains the placement rule and window rules 1 to 3.
 - Steps 7 and 8: the placement rule in `docs/plan.md` stops listing the window state each step moves off the session: the reader's visibility and the question popover in step 7, the visible sheet in step 8.
@@ -921,7 +923,7 @@ Coordination
   - `docs/features.md`: row 9 complete; row 3 (pinned tabs per Persona), row 44 (an extension controller per Persona), and row 48 (cookies shared within a Persona).
   - `docs/engine-protocol.md`: `EngineBrowserContextID.default`, `storageIdentifier`, `removeStoredData`, `EngineBrowser` per Persona, the cookies capability row, and the Engine switching section.
   - `docs/sync.md`: the default Persona's UUID maps to the record name `default`. `docs/plugins.md`: the default Persona's folder. `docs/ai.md`: the interim plugin folder note.
-- If open decision 1 raises the deployment target, `Package.swift`, the Requirements and open decision 7 of `docs/sync.md`, and this note change in the same commit.
+- A change to the deployment target would also affect `Package.swift`, the requirements and open decision 7 of `docs/sync.md`, and this note.
 
 ## Open decisions
 

@@ -197,7 +197,7 @@ Code comments and documents cite these rules by number, as in "bookmark rule 4".
 
 ## Implementation order
 
-Each step builds, keeps the app working, passes `swift test`, and forms one commit with the subject `Task(<ID>): …`. Each finishes by removing its row, updating Current State and the rows in `docs/features.md`, and adding its checks below to the regression checklist as the next free numbers after 67, since 59 to 67 are kept for the agent checks (VII.11 to VII.18).
+This sequence explains the original task IDs. Use the checks below when the requested change affects these workflows. [AGENTS.md](../AGENTS.md) governs verification and commits.
 
 1. III.21 to III.23 (built, then removed on November 23 with live folders; Live sources). III.24, the user's `gh` sign-in for them, went with them.
 2. III.25: The checks below and regression checks 68 to 71 run from the bundle; row 64 completes.

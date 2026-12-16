@@ -2,7 +2,9 @@
 
 This document lists the features Arch plans to provide and tracks the status of each. Arch uses macOS system frameworks wherever macOS provides the user experience.
 
-Status values are not started, in progress, and complete. The Implementation column describes the intended approach. Code is written anew for each feature. Every feature behaves the same on both engines and uses the app's own interface on each; a row notes any engine that cannot support it and why.
+Status values are not started, in progress, and complete. They track feature work. A status by itself says nothing about a particular build, test run or release. The Implementation column mixes design intent and observations from earlier work. Check the requested behavior and revision before relying on a row. Aim for the same experience on both engines and record capability differences where they matter.
+
+For repository work, see [AGENTS.md](../AGENTS.md). For shared visual and interaction decisions, see [DESIGN.md](../DESIGN.md). Product features called agents, hooks or plugins do not define permissions for a coding agent.
 
 ## Platform integration
 
