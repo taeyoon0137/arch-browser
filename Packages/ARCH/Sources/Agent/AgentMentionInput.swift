@@ -74,7 +74,7 @@ public struct AgentMentionInput: View {
         }
         .frame(height: listHeight)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(ArchColor.popoverEdge, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(ArchColor.edge, lineWidth: 1))
         .archShadow(.popoverList)
         .accessibilityLabel(state.isSkillList ? localized("Skills") : localized("Tabs to Attach"))
     }
@@ -505,8 +505,8 @@ enum AgentMentionReturn {
         editor.allowsUndo = true
         editor.drawsBackground = false
         editor.font = .systemFont(ofSize: 13)
-        editor.textColor = .labelColor
-        editor.insertionPointColor = .labelColor
+        editor.textColor = ArchColor.nsLabel
+        editor.insertionPointColor = ArchColor.nsLabel
         editor.textContainerInset = .zero
         editor.textContainer?.lineFragmentPadding = 0
         editor.isVerticallyResizable = true

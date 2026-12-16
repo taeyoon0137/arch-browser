@@ -442,7 +442,7 @@ struct OnboardingRecommendedMark: View {
             .foregroundStyle(.tint)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .background(Capsule().fill(.tint.opacity(0.12)))
+            .background(Capsule().fill(ArchColor.newBadgeFill))
             .accessibilityLabel(localized("Recommended"))
     }
 }

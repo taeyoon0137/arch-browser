@@ -127,7 +127,7 @@ struct AgentProseText: NSViewRepresentable {
             NSMutableAttributedString(attributedString: AgentMathText(text: text, inline: inline, textStyle: textStyle, emphasis: emphasis, isSecondary: isSecondary).attributedText())
         }
         let font = NSFont.preferredFont(forTextStyle: textStyle)
-        let color: NSColor = isSecondary ? .secondaryLabelColor : .labelColor
+        let color: NSColor = isSecondary ? ArchColor.nsSecondaryLabel : ArchColor.nsLabel
         switch block {
         case .paragraph(let text):
             return body(text)
@@ -149,7 +149,7 @@ struct AgentProseText: NSViewRepresentable {
             result.append(NSAttributedString(string: "\t", attributes: indent))
             var markerAttributes = base
             markerAttributes[.font] = NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
-            markerAttributes[.foregroundColor] = NSColor.secondaryLabelColor
+            markerAttributes[.foregroundColor] = ArchColor.nsSecondaryLabel
             result.append(NSAttributedString(string: marker, attributes: markerAttributes))
             var gap = base
             gap[.agentCopyText] = " "
@@ -186,7 +186,7 @@ struct AgentProseText: NSViewRepresentable {
     static func taskBox(checked: Bool, font: NSFont) -> NSTextAttachment {
         let attachment = NSTextAttachment()
         let configuration = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular, scale: .small)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [checked ? .controlAccentColor : .secondaryLabelColor]))
+            .applying(NSImage.SymbolConfiguration(paletteColors: [checked ? ArchColor.nsAccent : ArchColor.nsSecondaryLabel]))
         let name = checked ? "checkmark.square.fill" : "square"
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: checked ? localized("Done") : localized("Not done"))?.withSymbolConfiguration(configuration) else { return attachment }
         attachment.image = image

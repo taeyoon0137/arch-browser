@@ -185,7 +185,7 @@ struct AIActivityPage: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                         Spacer()
-                        Text(Self.result(of: entry)).foregroundStyle(Self.isFailure(entry) ? ArchColor.error : Color.secondary)
+                        Text(Self.result(of: entry)).foregroundStyle(Self.isFailure(entry) ? ArchColor.error : ArchColor.secondaryLabel)
                     }
                     if case .failed(let error) = entry.result {
                         Text(settings.message(for: error)).font(.callout).foregroundStyle(ArchColor.error)

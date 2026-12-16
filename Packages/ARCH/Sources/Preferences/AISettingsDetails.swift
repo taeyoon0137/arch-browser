@@ -209,7 +209,7 @@ private struct AITestPromptRows: View {
             Text(reply).textSelection(.enabled)
         }
         if let status {
-            Text(status).font(.callout).foregroundStyle(isError ? ArchColor.error : Color.secondary).textSelection(.enabled)
+            Text(status).font(.callout).foregroundStyle(isError ? ArchColor.error : ArchColor.secondaryLabel).textSelection(.enabled)
         }
     }
 

@@ -12,14 +12,12 @@ public enum ArchColor {
     public static let textSurface = ArchPrimitiveColor.textBackground
     /// The edge of a `textSurface` area: the system's separator.
     public static let textSurfaceEdge = ArchPrimitiveColor.separator
-    /// The edge of a surface that floats, such as the find bar, a prompt, a page bar, or a page corner button: the system's separator.
+    /// The edge of a surface that floats, such as the find bar, a prompt, a page bar, a page corner button, or the composer's mention list: the system's separator.
     public static let edge = ArchPrimitiveColor.separator
     /// The line around the page's card and the panels that share its frame: the primary color at 8%.
     public static let frameEdge = ArchPrimitiveColor.primary8
     /// The line between the sidebar's two columns: the primary color at 10%. `SpaceTheme.divider` is another line, opaque, between the page and docked developer tools.
     public static let columnDivider = ArchPrimitiveColor.primary10
-    /// The edge of a popover list over the composer, such as its mention list: the primary color at 10%.
-    public static let popoverEdge = ArchPrimitiveColor.primary10
     /// The light line inside a prompt's edge in the dark appearance: white at 6%.
     public static let innerHighlight = ArchPrimitiveColor.white6
     /// An empty page area, before a page loads into it: black at 5% in the light appearance and 12% in the dark one.
@@ -30,7 +28,7 @@ public enum ArchColor {
     /// A translucent shade over the window's own background, slightly darker than it, such as the agent panel's column: black at 8%.
     public static let shade = ArchPrimitiveColor.black8
 
-    /// The place that a moved element left, held empty while it is away, such as the address bar's place while the bar has moved toward the palette it opened: black at 4% in the light appearance, as a row's hover fill, 8% in the dark one, as `shade`, and 45% in a private window, whose near-black sidebar only that much darkens visibly.
+    /// The place that a moved element left, held empty while it is away, such as the address bar's place while the bar has moved toward the palette it opened and a dragged tab's, folder's, or favorite's place in the sidebar, or the gap the favorites' grid opens where it would land: black at 4% in the light appearance, as a row's hover fill, 8% in the dark one, as `shade`, and 45% in a private window, whose near-black sidebar only that much darkens visibly.
     public static func placeholderFill(in scheme: ColorScheme, isPrivate: Bool) -> Color {
         isPrivate ? ArchPrimitiveColor.black45 : scheme == .dark ? ArchPrimitiveColor.black8 : ArchPrimitiveColor.black4
     }
@@ -44,13 +42,21 @@ public enum ArchColor {
 
     // MARK: Text
 
+    /// Text and symbols that a view colors itself rather than through the foreground style, such as a symbol that brightens under the pointer: the primary label color.
+    public static let label = ArchPrimitiveColor.primary
+    /// The secondary form of `label`, such as a step's quiet result or an idle line: the secondary label color.
+    public static let secondaryLabel = ArchPrimitiveColor.secondary
+    /// `label` for AppKit text.
+    public static let nsLabel = ArchPrimitiveColor.nsLabel
+    /// `secondaryLabel` for AppKit text.
+    public static let nsSecondaryLabel = ArchPrimitiveColor.nsSecondaryLabel
     /// Text and symbols on the accent color or on a Space's tint, such as a count badge or the armed back swipe's arrow: white.
     public static let onAccent = ArchPrimitiveColor.white
     /// Text over a scrim, such as the notice over a pane shown in another window: white.
     public static let onScrim = ArchPrimitiveColor.white
     /// The outline around the agent's pointer, which fills with the Space's tint: white.
     public static let pointerEdge = ArchPrimitiveColor.white
-    /// Text or a fill that recedes further than the secondary color, such as a disabled button's fill or a quote's bar: the system's tertiary label.
+    /// Text or a fill that recedes further than the secondary color, such as a disabled button's fill: the system's tertiary label.
     public static let tertiaryLabel = ArchPrimitiveColor.tertiaryLabel
 
     // MARK: Status
@@ -69,15 +75,29 @@ public enum ArchColor {
     public static let microphoneInUse = ArchPrimitiveColor.systemOrange
     /// A prompt about recording the screen, in the color macOS marks screen recording with: the system's purple.
     public static let screenCaptureInUse = ArchPrimitiveColor.systemPurple
+    /// The outline of a sensitive approval card: the warning color at 60%.
+    public static let sensitiveEdge = ArchPrimitiveColor.systemOrange60
+    /// The parts of an address that no page or the user showed, marked in a card's exact text: the warning color at 30%.
+    public static let unseenTextFill = ArchPrimitiveColor.systemOrange30
     /// A prompt to use a nearby phone or tablet: the system's green.
     public static let nearbyDevice = ArchPrimitiveColor.systemGreen
 
     // MARK: Accent
 
+    /// What acts or is on: a prominent button's fill and an accent button's text, a checked box, a prompt's accent tile, and AirPlay while it plays: the accent.
+    public static let accent = ArchPrimitiveColor.accent
+    /// A mark of something that waits for the user or that they have not seen yet: a tab's unread dot, a session's or an agent's waiting dot, a tab's prompt mark, and the count of unseen downloads: the accent.
+    public static let attention = ArchPrimitiveColor.accent
+    /// The filled part of a progress bar, and its sliding segment while the total is unknown: the accent.
+    public static let progressFill = ArchPrimitiveColor.accent
+    /// The outline that marks a setting a search result points at, for a moment: the accent.
+    public static let searchMatchOutline = ArchPrimitiveColor.accent
     /// The accent color while a prominent button is pressed: the accent at 80%.
     public static let accentPressed = ArchPrimitiveColor.accent80
-    /// The edge of a drop target that takes what is dragged over it: the accent at 70%.
+    /// The edge of a drop target that takes what is dragged over it, such as the agent's composer, the pinned tabs' header, a half of the page for a split, or the sidebar for an address, and a folder's symbol while a tab is dragged into it: the accent at 70%.
     public static let dropTargetEdge = ArchPrimitiveColor.accent70
+    /// The fill of a drop target that takes what is dragged over it, such as a half of the page for a split, the sidebar for an address, or a folder for a tab: the accent at 15%.
+    public static let dropTargetFill = ArchPrimitiveColor.accent15
     /// A line that a change touched, in a script's preview: the accent at 18%.
     public static let changedLineFill = ArchPrimitiveColor.accent18
     /// The row the keys select in the command palette and the tab switcher, whose fill shows on their material where the row selection fill would not: the accent at 16%, and 24% under the pointer.
@@ -85,17 +105,18 @@ public enum ArchColor {
         isHovering ? ArchPrimitiveColor.accent24 : ArchPrimitiveColor.accent16
     }
 
-    /// A badge that marks something new: the accent at 20%.
+    /// A line above the agent's transcript that holds a lasting state, such as the user's control of a session or its watches: the primary color at 7%.
+    public static let stripFill = ArchPrimitiveColor.primary7
+    /// The box around a step's result text in the agent panel: the primary color at 6%.
+    public static let resultFill = ArchPrimitiveColor.primary6
+
+    /// A badge that marks something new, such as New or Recommended: the accent at 20%.
     public static let newBadgeFill = ArchPrimitiveColor.accent20
 
     // MARK: Badges, slots, and tracks
 
-    /// A small badge's fill, such as a tab's shortcut number or a Persona's name in a prompt: the primary color at 8%.
-    public static let badgeFill = ArchPrimitiveColor.primary8
     /// A count badge's fill on a web extension's button: the primary color at 10%.
     public static let countBadgeFill = ArchPrimitiveColor.primary10
-    /// The place a dragged tab or favorite would land, and an empty cell in the favorites' grid: the primary color at 6%.
-    public static let slotFill = ArchPrimitiveColor.primary6
     /// The dashed edge of an empty drop area: the secondary color at 45% while it takes a drop and 20% at rest.
     public static func slotEdge(isTarget: Bool) -> Color {
         isTarget ? ArchPrimitiveColor.secondary45 : ArchPrimitiveColor.secondary20
@@ -107,7 +128,7 @@ public enum ArchColor {
     public static let dashTint = ArchPrimitiveColor.primary16
     /// A Space's symbol in the bottom bar while it is not current: the primary color at 35%.
     public static let idleSymbol = ArchPrimitiveColor.primary35
-    /// The bar beside a quote of the page's text: the secondary color at 40%.
+    /// The bar beside a quote, of the page's text or in an answer: the secondary color at 40%.
     public static let quoteBar = ArchPrimitiveColor.secondary40
     /// The dot of a step in a row of step dots: the primary color at 70% for the current step and 20% for the others.
     public static func stepDot(isCurrent: Bool) -> Color {
@@ -170,6 +191,12 @@ public enum ArchColor {
     /// `onAccent` for AppKit views.
     public static let nsOnAccent = ArchPrimitiveColor.nsWhite
 
+    /// `accent` for AppKit views.
+    public static var nsAccent: NSColor { ArchPrimitiveColor.nsAccent }
+
+    /// A link in AppKit text, such as an answer's: the accent.
+    public static var nsLink: NSColor { ArchPrimitiveColor.nsAccent }
+
     /// `accentPressed` for AppKit views.
     public static var nsAccentPressed: NSColor { ArchPrimitiveColor.nsAccent80 }
 
@@ -180,6 +207,12 @@ public enum ArchColor {
 
     /// An inline code span's fill in rendered text, which keeps the standard box fill in every window (`ArchControlColors.standardBoxFill`).
     public static let codeSpanFill = ArchControlColors.standardBoxFill
+
+    /// `codeSpanFill` for AppKit text.
+    public static let nsCodeSpanFill = ArchPrimitiveColor.nsQuaternarySystemFill
+
+    /// `textSurface` for AppKit views, such as the terminal's text.
+    public static let nsTextSurface = ArchPrimitiveColor.nsTextBackground
 }
 
 public extension ArchShadow {

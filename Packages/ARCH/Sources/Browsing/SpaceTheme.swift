@@ -86,19 +86,19 @@ public enum TintStrength: String, CaseIterable {
 struct SpaceTheme: Equatable {
     /// Private-window tint and controls, resolved over the system's dark sidebar material.
     enum PrivatePalette {
-        static let backgroundStart = SRGBColor(NSColor(displayP3Red: 0.054, green: 0.060, blue: 0.075, alpha: 1), in: .dark)
+        static let backgroundStart = SRGBColor(ArchPrimitiveColor.nsBlueBlack, in: .dark)
         static let backgroundEnd = backgroundStart
-        static let field = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.07)
-        static let hover = SRGBColor(NSColor(displayP3Red: 0.98, green: 0.984, blue: 1, alpha: 0.15), in: .dark)
-        static let selected = SRGBColor(NSColor(displayP3Red: 0.98, green: 0.984, blue: 1, alpha: 0.2), in: .dark)
-        static let primary = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.8)
-        static let secondary = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.5)
-        static let tertiary = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.3)
-        static let separator = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.15)
-        static let buttonHover = Color.white.opacity(0.077)
+        static let field = SRGBColor(ArchPrimitiveColor.nsWhite7, in: .dark)
+        static let hover = SRGBColor(ArchPrimitiveColor.nsBlueWhite15, in: .dark)
+        static let selected = SRGBColor(ArchPrimitiveColor.nsBlueWhite20, in: .dark)
+        static let primary = SRGBColor(ArchPrimitiveColor.nsWhite80, in: .dark)
+        static let secondary = SRGBColor(ArchPrimitiveColor.nsWhite50, in: .dark)
+        static let tertiary = SRGBColor(ArchPrimitiveColor.nsWhite30, in: .dark)
+        static let separator = SRGBColor(ArchPrimitiveColor.nsWhite15, in: .dark)
+        static let buttonHover = ArchPrimitiveColor.white7_7
         static let buttonOn = buttonHover
         /// The Private Browsing badge's fill at the sidebar's top: a near-black at 30%.
-        static let badgeFill = Color(white: 0.11).opacity(0.3)
+        static let badgeFill = ArchPrimitiveColor.gray11Opacity30
     }
 
     /// A private window's palette for the shared controls: its field, row, button, and box fills.
@@ -133,7 +133,7 @@ struct SpaceTheme: Equatable {
         }
         let tintColor = SRGBColor(tint.nsColor, in: colorScheme)
         // The window background stands in for the sidebar material, whose color depends on what lies behind the window.
-        let material = SRGBColor(.windowBackgroundColor, in: colorScheme)
+        let material = SRGBColor(ArchPrimitiveColor.nsWindowBackground, in: colorScheme)
         let wash = tintColor.over(material, opacity: (strength.opacities.start + strength.opacities.end) / 2)
         let windowText = colorScheme == .dark ? SRGBColor.white : .black
         let otherText = colorScheme == .dark ? SRGBColor.black : .white
@@ -148,9 +148,9 @@ struct SpaceTheme: Equatable {
     /// The window's background as it shows: the wash over the system material, opaque, for something drawn in the window's own color, such as the Google account pill.
     var windowBackground: SRGBColor { wash }
 
-    /// The quiet line between parts of a surface in the window's background, such as the page and docked developer tools: the window's text color at 8% over the window's background, the edge the page frame draws, made opaque so that it reads the same over the page and the tools instead of the system separator's light line in the dark appearance.
+    /// The quiet line between parts of a surface in the window's background, such as the page and docked developer tools: the window's text color at 8%, cool as Arch's grays are, over the window's background, the edge the page frame draws, made opaque so that it reads the same over the page and the tools instead of the system separator's light line in the dark appearance.
     var divider: SRGBColor {
-        (colorScheme == .dark ? SRGBColor.white : .black).over(wash, opacity: 0.08)
+        Self.translucentDivider(in: colorScheme).over(wash, opacity: 1)
     }
 
     /// The divider for something that lets the window show through it, such as docked developer tools over the window's material: the window's text color at 8%, translucent.
@@ -158,9 +158,7 @@ struct SpaceTheme: Equatable {
 
     /// The translucent divider in `scheme`, which needs no Space: for a window of the tools' own, for one.
     static func translucentDivider(in scheme: ColorScheme) -> SRGBColor {
-        var line = scheme == .dark ? SRGBColor.white : .black
-        line.alpha = 0.08
-        return line
+        SRGBColor(ArchCoolGray.color(scheme == .dark ? .white : .black, opacity: 0.08), in: scheme)
     }
 
     /// Both window kinds wash the system material with their tint at the theme's strength.
@@ -171,7 +169,12 @@ struct SpaceTheme: Equatable {
     /// A space's symbol color: its tint, or the sidebar's text color where the wash comes too close to that tint.
     func symbolColor(for tint: SpaceTint) -> Color {
         let color = SRGBColor(tint.nsColor, in: colorScheme)
-        return color.contrast(with: wash) < Self.minimumSymbolContrast ? .primary : color.color
+        return color.contrast(with: wash) < Self.minimumSymbolContrast ? ArchColor.label : color.color
+    }
+
+    /// The current space's symbol in the bottom bar and while it is dragged: its symbol color, or the primary color for gray, which would otherwise match the other symbols.
+    func currentSymbolColor(for tint: SpaceTint) -> Color {
+        tint == .gray ? ArchColor.label : symbolColor(for: tint)
     }
 }
 
@@ -241,6 +244,8 @@ public struct SpaceThemeModifier: ViewModifier {
             .environment(\.spaceTheme, SpaceTheme(tint: tint, strength: strength, colorScheme: colorScheme, isPrivate: isPrivate))
             // A private window's shared controls draw with its palette.
             .environment(\.archControlColors, isPrivate ? SpaceTheme.privateControlColors : ArchControlColors())
+            // Text and symbols take Arch's cool label colors at every level of the foreground style.
+            .foregroundStyle(ArchColor.label, ArchColor.secondaryLabel, ArchColor.tertiaryLabel)
             .onReceive(NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)) { _ in systemColorChanges += 1 }
     }
 }

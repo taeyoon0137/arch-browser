@@ -95,7 +95,7 @@ enum AgentInlineMath {
     label.labelMode = mode
     label.textAlignment = .left
     if let font = MTFontManager().latinModernFont(withSize: fontSize) { label.font = font }
-    label.textColor = isSecondary ? .secondaryLabelColor : .labelColor
+    label.textColor = isSecondary ? ArchColor.nsSecondaryLabel : ArchColor.nsLabel
     label.latex = latex
     label.setAccessibilityElement(true)
     label.setAccessibilityRole(.staticText)
@@ -151,7 +151,7 @@ final class AgentMathTextView: NSTextView {
         view.textContainer?.widthTracksTextView = true
         view.isVerticallyResizable = false
         view.isHorizontallyResizable = false
-        view.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
+        view.linkTextAttributes = [.foregroundColor: ArchColor.nsLink, .cursor: NSCursor.pointingHand]
         view.setContentHuggingPriority(.required, for: .vertical)
         return view
     }
@@ -401,7 +401,7 @@ struct AgentMathText: NSViewRepresentable {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = emphasis == .title ? 2 : 4
         paragraph.alignment = alignment
-        let color: NSColor = isSecondary ? .secondaryLabelColor : .labelColor
+        let color: NSColor = isSecondary ? ArchColor.nsSecondaryLabel : ArchColor.nsLabel
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
         let result = NSMutableAttributedString()
         for segment in AgentInlineMath.segments(of: text) {
@@ -439,7 +439,7 @@ struct AgentMathText: NSViewRepresentable {
             if intent.contains(.stronglyEmphasized) { runFont = NSFont.systemFont(ofSize: font.pointSize, weight: .semibold) }
             if intent.contains(.emphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask) }
             attributes[.font] = runFont
-            if intent.contains(.code) { attributes[.backgroundColor] = NSColor.quaternarySystemFill }
+            if intent.contains(.code) { attributes[.backgroundColor] = ArchColor.nsCodeSpanFill }
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attributes[.link] = link }
             result.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
@@ -508,7 +508,7 @@ struct AgentMathLabelView: NSViewRepresentable {
 
     func updateNSView(_ label: MTMathUILabel, context: Context) {
         if label.latex != latex { label.latex = latex }
-        label.textColor = isSecondary ? .secondaryLabelColor : .labelColor
+        label.textColor = isSecondary ? ArchColor.nsSecondaryLabel : ArchColor.nsLabel
         label.invalidateIntrinsicContentSize()
     }
 

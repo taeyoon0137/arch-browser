@@ -19,7 +19,7 @@ struct PromptChoiceList: View {
             }
         }
         .padding(4)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(colors.fieldFill(in: colorScheme)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(colors.boxFill(in: colorScheme)))
     }
 }
 
@@ -71,7 +71,7 @@ private struct PromptChoiceRow: View {
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: choice.detail == nil ? 36 : 40, alignment: .leading)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovered ? colors.hoverFill(in: colorScheme) : .clear))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovered ? colors.rowHoverFill(in: colorScheme) : .clear))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

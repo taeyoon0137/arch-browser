@@ -26,7 +26,7 @@ public struct ArchControlColors: Equatable {
         self.quote = quote
     }
 
-    /// The fill of a text field and of a chip at rest: black at 5% in the light appearance and white at 7% in the dark one.
+    /// The fill of a text field and of a chip or small badge at rest, such as a tab's shortcut number or a Persona's name in a prompt: black at 5% in the light appearance and white at 7% in the dark one.
     public func fieldFill(in scheme: ColorScheme) -> Color {
         field ?? (scheme == .dark ? ArchPrimitiveColor.white7 : ArchPrimitiveColor.black5)
     }
@@ -54,7 +54,7 @@ public struct ArchControlColors: Equatable {
     /// The standard box fill: the system's quaternary fill.
     public static let standardBoxFill = ArchPrimitiveColor.quaternarySystemFill
 
-    /// A box's fill, as a card, a code block, a chip, or a suggestion under the keys: `standardBoxFill` unless the palette sets its own.
+    /// A box's fill, as a card, a code block, a group of rows, or a suggestion under the keys: `standardBoxFill` unless the palette sets its own.
     public func boxFill(in scheme: ColorScheme) -> Color {
         box ?? Self.standardBoxFill
     }
@@ -64,7 +64,7 @@ public struct ArchControlColors: Equatable {
         ArchPrimitiveColor.primary16
     }
 
-    /// The user's own messages and the attachment chip in the agent panel: the primary color at 7%.
+    /// The user's own messages in the agent panel: the primary color at 7%.
     public func bubbleFill(in scheme: ColorScheme) -> Color {
         bubble ?? ArchPrimitiveColor.primary7
     }

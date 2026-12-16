@@ -41,7 +41,7 @@ struct PageBackSwipeLayer: View {
         let isArmed = progress >= 1
         Image(systemName: "chevron.left")
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(isArmed ? ArchColor.onAccent : Color.primary)
+            .foregroundStyle(isArmed ? ArchColor.onAccent : ArchColor.label)
             .frame(width: Self.size, height: Self.size)
             .background(isArmed ? theme.tint : ArchColor.surface, in: Circle())
             .overlay(Circle().strokeBorder(ArchColor.edge))

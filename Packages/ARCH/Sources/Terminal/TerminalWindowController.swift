@@ -2,6 +2,7 @@
 // The user can install command-line AI tools and sign in to them there.
 // Closing the window or quitting Arch ends the shell. Showing the terminal again after its shell ends starts a new shell.
 import AppKit
+import Controls
 
 /// Owns the built-in terminal window and its current login shell.
 public final class TerminalWindowController: NSWindowController, NSWindowDelegate {
@@ -29,7 +30,7 @@ public final class TerminalWindowController: NSWindowController, NSWindowDelegat
     private init() {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        scrollView.backgroundColor = .textBackgroundColor
+        scrollView.backgroundColor = ArchColor.nsTextSurface
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 460), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = localized("Terminal")
         // The scroll view sits in a plain container, so that a card's layer over the window lies beside it rather than inside its clip view.

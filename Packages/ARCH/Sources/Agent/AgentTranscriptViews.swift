@@ -115,7 +115,7 @@ struct AgentActivityLine: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .foregroundStyle(step.status == .ok ? Color.secondary : ArchColor.warning)
+            .foregroundStyle(step.status == .ok ? ArchColor.secondaryLabel : ArchColor.warning)
         } accessories: {
             if let showTab, step.tabHandle != nil, let tabID = step.tabID {
                 Button(localized("Show Tab")) { showTab(tabID) }
@@ -249,7 +249,7 @@ struct AgentStageGroup: View {
                             AgentSpinner()
                         } else {
                             Image(systemName: failed > 0 ? "exclamationmark.circle" : "checkmark.circle")
-                                .foregroundStyle(failed > 0 ? ArchColor.warning : Color.secondary)
+                                .foregroundStyle(failed > 0 ? ArchColor.warning : ArchColor.secondaryLabel)
                         }
                     }
                     .frame(width: 16)
@@ -259,7 +259,7 @@ struct AgentStageGroup: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text(title)
-                                .foregroundStyle(isCurrent ? Color.primary : Color.secondary)
+                                .foregroundStyle(isCurrent ? ArchColor.label : ArchColor.secondaryLabel)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             if !isOpen, !steps.isEmpty {
@@ -572,7 +572,7 @@ struct AgentMarkdownText: View {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(Image(systemName: checked ? "checkmark.square.fill" : "square"))
                     .imageScale(.small)
-                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(checked ? ArchColor.accent : ArchColor.secondaryLabel)
                     .frame(width: 14, alignment: .leading)
                     .accessibilityLabel(checked ? localized("Done") : localized("Not done"))
                 textView(text)
@@ -580,7 +580,7 @@ struct AgentMarkdownText: View {
             .padding(.leading, CGFloat(depth) * 16)
         case .quote(let text):
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(ArchColor.tertiaryLabel).frame(width: 3)
+                RoundedRectangle(cornerRadius: 1.5).fill(ArchColor.quoteBar).frame(width: 3)
                 textView(text, secondary: true)
                     .foregroundStyle(.secondary)
             }
@@ -1043,7 +1043,7 @@ struct AgentCodeBlock: View {
         style.maximumLineHeight = lineHeight
         let result = NSMutableAttributedString(string: text, attributes: [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-            .foregroundColor: isSecondary ? NSColor.secondaryLabelColor : NSColor.labelColor,
+            .foregroundColor: isSecondary ? ArchColor.nsSecondaryLabel : ArchColor.nsLabel,
             .paragraphStyle: style,
         ])
         guard !language.isEmpty, !["text", "txt", "plain", "plaintext"].contains(language.lowercased()) else { return result }
@@ -1054,7 +1054,7 @@ struct AgentCodeBlock: View {
             if match.range(at: 1).location != NSNotFound {
                 let comment = ns.substring(with: match.range(at: 1))
                 if comment.hasPrefix("#") && !hashComments { continue }
-                color = .secondaryLabelColor
+                color = ArchColor.nsSecondaryLabel
             } else if match.range(at: 2).location != NSNotFound {
                 color = Self.readable(.systemOrange, darkenedBy: 0.4)
             } else if match.range(at: 3).location != NSNotFound {
@@ -1125,7 +1125,7 @@ struct AgentSpinner: View {
     private func arc(angle: Angle) -> some View {
         Circle()
             .trim(from: 0, to: 0.72)
-            .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            .stroke(ArchColor.secondaryLabel, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
             .rotationEffect(angle)
     }
 }
