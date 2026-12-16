@@ -229,11 +229,13 @@ private struct SettingsSpaceTheme: ViewModifier {
     }
 }
 
-/// The sidebar: Search Settings below the traffic lights, the sections as the browser sidebar's rows, and About Arch at the foot. The arrow keys move between sections while the list has the keyboard.
+/// The sidebar: Search Settings below the traffic lights where a browser window's address pill starts, the sections as the browser sidebar's rows, and About Arch at the foot. The arrow keys move between sections while the list has the keyboard.
 private struct SettingsSidebar: View {
     @ObservedObject var model: SettingsModel
     let services: SettingsServices
     @FocusState private var isSearchFocused: Bool
+    /// The top of Search Settings from the window's top edge, measured from the traffic lights as the browser sidebar's address pill is.
+    @State private var searchTop = SidebarAddressRow.defaultTop
 
     private var sections: [SettingsSection] {
         SettingsSection.allCases.filter { $0 != .about && services.offers($0) }
@@ -257,8 +259,12 @@ private struct SettingsSidebar: View {
             .onMoveCommand(perform: move)
             row(.about)
         }
+        .padding(.top, searchTop)
         .padding(.horizontal, SettingsRootView.sidebarInset)
         .padding(.bottom, 10)
+        // The sidebar starts at the window's top edge, under the clear title bar, as the browser sidebar does, rather than below the title bar's full height.
+        .ignoresSafeArea(.container, edges: .top)
+        .onSidebarAddressRowTopChange { searchTop = $0 }
     }
 
     private func row(_ section: SettingsSection) -> some View {
