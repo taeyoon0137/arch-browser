@@ -307,7 +307,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
     private func updateTitle() {
         guard let window else { return }
         if model.isPrivate {
-            window.title = Self.title(tabTitle: model.selectedTab?.shownTitle, spaceName: localized("Private Browsing"), place: localized("Private Browsing"))
+            window.title = Self.title(tabTitle: model.internalPage?.title ?? model.selectedTab?.shownTitle, spaceName: localized("Private Browsing"), place: localized("Private Browsing"))
             return
         }
         let space = model.currentSpace

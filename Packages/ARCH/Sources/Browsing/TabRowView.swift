@@ -42,8 +42,12 @@ struct TabRowView: View {
     @State private var isAudioMuted = false
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
+    /// The internal page that covers the tab in this window, such as `flags://` or `whats-new://`, whose name and symbol the selected tab's row shows while it is open, as the address pill and the window's title do.
+    private var coveringPage: InternalPage? { isSelected ? windowModel.internalPage : nil }
+    /// The row's title: the covering internal page's name, or the tab's title (`Tab.shownTitle`).
+    private var rowTitle: String { coveringPage?.title ?? tab.shownTitle }
     /// The row truncates long titles, so the tooltip has the whole title and the address.
-    private var rowHelp: String { ([tab.shownTitle] + [tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n") }
+    private var rowHelp: String { ([rowTitle] + [coveringPage?.address ?? tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n") }
     /// A tab without its page, as one restored from the last session or unloaded since (bookmark rules 4 and 5), gets it again only when a window shows it, and its icon and title are dimmed until then, so the sidebar shows which tabs have pages.
     /// A tab that another window shows, as after it took this window's selected tab (open decision 5), looks like any other tab, and a click takes the page back here.
     private var isDimmed: Bool { !tab.isLoaded && !isSelected }
@@ -59,16 +63,26 @@ struct TabRowView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TabIconView(tab: tab)
-                .frame(width: 18, height: 18)
-                .opacity(isDimmed ? SidebarDimming.unopened : 1)
-                .help(rowHelp)
+            Group {
+                if let page = coveringPage {
+                    // The symbol the address pill gives the page, at the size and weight of the globe for a page without an icon.
+                    Image(systemName: page.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                } else {
+                    TabIconView(tab: tab)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .opacity(isDimmed ? SidebarDimming.unopened : 1)
+            .help(rowHelp)
             TabAudioButton(tab: tab, audio: tab.audio)
             if windowModel.renamingTabID == tab.id {
                 SidebarNameField(placeholder: localized("Tab Name"), name: tab.shownTitle,
                                  onRename: { windowModel.renameTab(tab.id, to: $0) }, onEnd: { windowModel.endRenaming(tab.id) })
             } else {
-                Text(tab.shownTitle)
+                Text(rowTitle)
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .truncationMode(.tail)
