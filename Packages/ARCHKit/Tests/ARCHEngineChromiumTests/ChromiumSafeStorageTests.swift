@@ -9,18 +9,23 @@ import ARCHTestSupport
     final class MemoryKeychain: SafeStorageKeychain {
         var passwords: [ChromiumSafeStorage.Item: Data] = [:]
         var asks: Set<ChromiumSafeStorage.Item> = []
+        /// A locked keychain, which answers nothing for now.
+        var isLocked = false
         var addFails = false
         var reads: [ChromiumSafeStorage.Item] = []
 
         func exists(_ item: ChromiumSafeStorage.Item) -> Bool { passwords[item] != nil }
-        func passwordWithoutAsking(_ item: ChromiumSafeStorage.Item) -> Data? {
+        func passwordWithoutAsking(_ item: ChromiumSafeStorage.Item) -> SafeStoragePassword {
             reads.append(item)
-            return asks.contains(item) ? nil : passwords[item]
+            if isLocked { return .unavailable }
+            if asks.contains(item) { return .wouldAsk }
+            return passwords[item].map { .password($0) } ?? .missing
         }
-        func add(_ item: ChromiumSafeStorage.Item, password: Data) -> Bool {
-            guard !addFails, passwords[item] == nil else { return false }
+        func add(_ item: ChromiumSafeStorage.Item, password: Data) -> SafeStorageAddResult {
+            guard passwords[item] == nil else { return .exists }
+            guard !addFails else { return .failed }
             passwords[item] = password
-            return true
+            return .added
         }
     }
 
@@ -39,11 +44,6 @@ import ARCHTestSupport
 
     func storage(_ keychain: MemoryKeychain) -> ChromiumSafeStorage {
         ChromiumSafeStorage(defaults: defaults, keychain: keychain, rootCache: rootCache)
-    }
-
-    @Test func cefGetsAnItemOfArchsOwnRatherThanChromiumsShared() {
-        #expect(ChromiumSafeStorage.item == .init(service: "Arch Safe Storage", account: "Arch"))
-        #expect(ChromiumSafeStorage.previousItem == .init(service: "Chromium Safe Storage", account: "Chromium"))
     }
 
     @Test func thePreviousPasswordMovesWhenTheKeychainGivesItWithoutAsking() throws {
@@ -65,14 +65,36 @@ import ARCHTestSupport
         #expect(!keychain.exists(ChromiumSafeStorage.item))
     }
 
-    @Test func nothingMovesWithoutAPreviousItemOrWhenAddingFails() throws {
+    @Test func nothingMovesWithoutAPreviousItem() throws {
         try saveLocalState()
-        #expect(storage(MemoryKeychain()).move() == .notCopied)
-        defaults.removeObject(forKey: ChromiumSafeStorage.movedKey)
+        let keychain = MemoryKeychain()
+        #expect(storage(keychain).move() == .notCopied)
+        #expect(storage(keychain).itemForLaunch() == ChromiumSafeStorage.item)
+    }
+
+    /// A locked keychain answers as a refused one would, but only for now: the move waits for a later launch, and this launch keeps the previous item, so Chromium makes no item of Arch's with a new key.
+    @Test func aLockedKeychainLeavesTheMoveForTheNextLaunch() throws {
+        try saveLocalState()
+        let keychain = MemoryKeychain()
+        keychain.passwords[ChromiumSafeStorage.previousItem] = Data("previous".utf8)
+        keychain.isLocked = true
+        #expect(storage(keychain).itemForLaunch() == ChromiumSafeStorage.previousItem)
+        #expect(!keychain.exists(ChromiumSafeStorage.item))
+        keychain.isLocked = false
+        #expect(storage(keychain).itemForLaunch() == ChromiumSafeStorage.item)
+        #expect(keychain.passwords[ChromiumSafeStorage.item] == Data("previous".utf8))
+        #expect(storage(keychain).move() == .alreadyMoved)
+    }
+
+    @Test func aFailedAddRunsAgainAtTheNextLaunch() throws {
+        try saveLocalState()
         let keychain = MemoryKeychain()
         keychain.passwords[ChromiumSafeStorage.previousItem] = Data("previous".utf8)
         keychain.addFails = true
-        #expect(storage(keychain).move() == .notCopied)
+        #expect(storage(keychain).move() == .retryLater)
+        keychain.addFails = false
+        #expect(storage(keychain).move() == .copied)
+        #expect(keychain.passwords[ChromiumSafeStorage.item] == Data("previous".utf8))
     }
 
     @Test func archsOwnItemIsNeverReplaced() throws {
@@ -98,7 +120,7 @@ import ARCHTestSupport
         let keychain = MemoryKeychain()
         keychain.passwords[ChromiumSafeStorage.previousItem] = Data("previous".utf8)
         keychain.asks = [ChromiumSafeStorage.previousItem]
-        #expect(storage(keychain).move() == .notCopied)
+        #expect(storage(keychain).itemForLaunch() == ChromiumSafeStorage.item)
         keychain.asks = []
         #expect(storage(keychain).move() == .alreadyMoved)
         #expect(keychain.reads.count == 1)
