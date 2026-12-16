@@ -26,8 +26,9 @@ enum SiteSettingsMetrics {
     static let extensionsMaxHeight: CGFloat = 260
     /// The rows: a two-line list row's insets and corners, with 6 points above and below the two lines, so that the rows stand 45 points apart and the 28-point circles of neighboring rows 17, as the popover measures.
     static let row = ArchRowSize.twoLine
-    static let rowIconColumn: CGFloat = 18
     static let rowCircle: CGFloat = 28
+    /// An action row's symbol column, as wide as a setting row's circle, so that the symbol centers under the circles and the title starts where the settings' names do.
+    static let rowIconColumn: CGFloat = rowCircle
     static let rowSymbolSize: CGFloat = 13
     static let rowVerticalPadding: CGFloat = 6
     /// The space between the popover's sections, which hairlines divide.
@@ -268,7 +269,8 @@ struct SiteSettingsActionRow: View {
     @State private var isHovering = false
 
     private var label: some View {
-        HStack(spacing: 8) {
+        // The setting rows' space after the circle, so that the title starts where theirs do.
+        HStack(spacing: 10) {
             if let symbol { SiteSettingsRowIcon(symbol: symbol) }
             Text(title)
                 .foregroundStyle(.primary)
