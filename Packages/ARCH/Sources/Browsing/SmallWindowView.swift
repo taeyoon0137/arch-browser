@@ -152,7 +152,7 @@ private struct SmallWindowTopRow: View {
                     // Keep the security indicator's width stable between pages, as in the address pill.
                     Image(systemName: AddressPillView.symbol(for: tab.url, internalPage: windowModel.internalPage, isExtensionPage: extensionName != nil))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(AddressPillView.symbolStyle(internalPage: windowModel.internalPage, isPrivate: windowModel.isPrivate, fallback: .tertiary))
                         .frame(width: 14)
                         .accessibilityHidden(true)
                     Text(pageTitle)

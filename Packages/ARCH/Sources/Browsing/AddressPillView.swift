@@ -57,6 +57,12 @@ struct AddressPillView: View {
         return url.scheme == "https" ? "lock.fill" : "globe"
     }
 
+    /// The style of the symbol before a page's site: an internal page's own color (`InternalPage.symbolColor`) in a main or small window, and `fallback`, the place's own style, for any other page and in a private window, whose palette keeps its own label colors.
+    static func symbolStyle(internalPage: InternalPage?, isPrivate: Bool, fallback: HierarchicalShapeStyle) -> AnyShapeStyle {
+        if let internalPage, !isPrivate { return AnyShapeStyle(internalPage.symbolColor) }
+        return AnyShapeStyle(fallback)
+    }
+
     var body: some View {
         let extensionName = self.extensionName
         let host = self.host(extensionName: extensionName)
@@ -67,7 +73,7 @@ struct AddressPillView: View {
                 HStack(spacing: 8) {
                     Image(systemName: Self.symbol(for: url, internalPage: windowModel.internalPage, isExtensionPage: extensionName != nil))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Self.symbolStyle(internalPage: windowModel.internalPage, isPrivate: windowModel.isPrivate, fallback: .tertiary))
                         .frame(width: 18)
                         .accessibilityHidden(true)
                     Text(host)

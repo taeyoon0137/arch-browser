@@ -350,7 +350,7 @@ private struct WhatsNewItemView: View {
 /// The notes' inline Markdown and screenshots.
 enum WhatsNewText {
     /// The symbol before the summary's label.
-    static let summarySymbol = "pin"
+    static let summarySymbol = "text.alignleft"
 
     /// Inline Markdown (emphasis, code, and links), as replies show it.
     static func inline(_ markdown: String) -> AttributedString { PageReply.text(markdown) }
