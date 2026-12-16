@@ -16,7 +16,7 @@ enum WebKitFileChooserAPI {
         flags.register(PrivateAPI(id: acceptedTypesAPIID, name: "WKOpenPanelParameters._acceptedMIMETypes and _acceptedFileExtensions", framework: "WebKit") {
             [mimeTypesKey, extensionsKey].allSatisfy { WKOpenPanelParameters.instancesRespond(to: NSSelectorFromString($0)) }
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "File types in WebKit pages' file choosers", apiIDs: [acceptedTypesAPIID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "File types in WebKit pages' file choosers", apiIDs: [acceptedTypesAPIID], area: .pages))
     }
 
     /// Whether the feature may run now. WebKit asks on the main thread, where the flags live.

@@ -56,7 +56,7 @@ enum ReceivedMessageTone {
         flags.register(PrivateAPI(id: apiID, name: "ToneLibrary AlertTones/ReceivedMessage.caf", framework: "ToneLibrary") {
             FileManager.default.isReadableFile(atPath: path)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Received-message tone for agent replies", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Received-message tone for agent replies", apiIDs: [apiID], area: .agents))
     }
 
     /// The tone's file while the flags allow it and it is on this Mac, else nil.

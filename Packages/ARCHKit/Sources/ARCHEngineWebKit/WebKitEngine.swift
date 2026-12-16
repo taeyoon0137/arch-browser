@@ -862,7 +862,7 @@ enum WebKitPopupGestureAPI {
         flags.register(PrivateAPI(id: apiID, name: "WKNavigationAction._isUserInitiated", framework: "WebKit") {
             WKNavigationAction.instancesRespond(to: getter)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Held pop-ups on WebKit", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Held pop-ups on WebKit", apiIDs: [apiID], area: .pages))
     }
 
     /// Whether the feature may run now. WebKit asks on the main thread, where the flags live.
@@ -897,7 +897,7 @@ enum WebKitPictureInPictureAPI {
         flags.register(PrivateAPI(id: apiID, name: "WKPreferences._allowsPictureInPictureMediaPlayback", framework: "WebKit") {
             WKPreferences.instancesRespond(to: setter)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Picture in picture on WebKit", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Picture in picture on WebKit", apiIDs: [apiID], area: .media))
     }
 
     static func enable(in preferences: WKPreferences) {

@@ -20,7 +20,7 @@ enum WebKitAudioMutingAPI {
         flags.register(PrivateAPI(id: setterAPI, name: "WKWebView._setPageMuted:", framework: "WebKit") {
             WKWebView.instancesRespond(to: setter)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Tab audio muting on WebKit", apiIDs: [stateAPI, setterAPI]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Tab audio muting on WebKit", apiIDs: [stateAPI, setterAPI], area: .media))
     }
 
     static func isAllowed(in webView: WKWebView) -> Bool {
@@ -66,7 +66,7 @@ enum WebKitAudibleStateAPI {
         flags.register(PrivateAPI(id: apiID, name: "WKWebView._isPlayingAudio", framework: "WebKit") {
             WKWebView.instancesRespond(to: getter)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Tab sound state on WebKit", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Tab sound state on WebKit", apiIDs: [apiID], area: .media))
     }
 
     static func isAllowed(in webView: WKWebView) -> Bool {

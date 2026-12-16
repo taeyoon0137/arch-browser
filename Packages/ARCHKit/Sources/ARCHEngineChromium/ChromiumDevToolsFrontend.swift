@@ -27,9 +27,9 @@ enum ChromiumDevToolsFrontend {
                                   framework: "Chromium developer tools", check: check))
         flags.register(PrivateAPI(id: modulesAPIID, name: "Developer tools front-end modules (ui/legacy, core/sdk, code_highlighter, codemirror, panels/elements, panels/console)",
                                   framework: "Chromium developer tools", check: check))
-        flags.register(PrivateAPIFeature(id: lookFeatureID, name: "Arch's fonts, colors, controls, and icons in Chromium's developer tools", apiIDs: [stylesAPIID]))
-        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, and Expand All in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID]))
-        flags.register(PrivateAPIFeature(id: seeThroughFeatureID, name: "The window's own background behind Chromium's developer tools", apiIDs: [stylesAPIID]))
+        flags.register(PrivateAPIFeature(id: lookFeatureID, name: "Arch's fonts, colors, controls, and icons in Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
+        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, and Expand All in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
+        flags.register(PrivateAPIFeature(id: seeThroughFeatureID, name: "The window's own background behind Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
     }
 
     /// Whether tools opened now let the window show through: the engine gives the tools a transparent base (`ARCHCEFRuntime.showsViewBehindDevTools`), the app passes its color tokens, and the look and its see-through part are allowed. Otherwise the tools paint the window's surface token, the same color without the material's grain.

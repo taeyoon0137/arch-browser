@@ -18,6 +18,8 @@ for arg in "$@"; do
   esac
 done
 fail() { echo "$1" >&2; exit 1; }
+# A published release carries the notes and version that `scripts/changeset.py release` wrote (`docs/updates.md`, Changesets).
+[ "$PUBLISH" = 0 ] || python3 "$ROOT/scripts/changeset.py" check || fail "the release notes are not ready; run scripts/changeset.py release on develop first"
 
 [ -d "$SOURCE/Contents" ] || fail "missing the app at $SOURCE; run scripts/bundle_app.sh release first"
 [ -x "$TOOLS/sign_update" ] || fail "missing Sparkle's tools in $TOOLS; run swift package resolve first"

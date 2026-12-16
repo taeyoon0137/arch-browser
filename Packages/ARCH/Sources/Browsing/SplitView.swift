@@ -274,7 +274,8 @@ private struct PagePaneView: View {
         let hasTopBanner = topClearance > 0
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, corners: corners, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
                             standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil,
-                            screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
+                            screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() },
+                            isContentDrawn: !(isSelected && windowModel.internalPage != nil))
             .background(PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay { if isSelected { InternalPageOverlay() } }
