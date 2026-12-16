@@ -122,14 +122,14 @@ struct AgentActivityIndicator: View {
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.leading, 8 + PageBar.rowInset)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        // Shown or hidden at once, as the rows are: the card's growth uncovers it.
-                        .animation(nil) { $0.opacity(isOpen ? 1 : 0) }
+                        // Never faded in place, as the rows: the card's growth uncovers it, and its shrinking covers it.
+                        .modifier(AgentCardRowsVisibility())
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityHidden(!isOpen)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                // Open Agent carries its own mark at its leading edge; the card has its title alone.
-                if !isIdleOpen, !isOpen {
+                // Only the burst shows a mark: Open Agent carries its own at its leading edge, and the card has its title alone, also on its way to and from the dot.
+                if burstSession != nil {
                     Button(action: isIdle ? openAgent : toggleList) {
                         AgentIndicatorMark(provider: burstSession.flatMap(provider(of:)), providers: AgentProviderLogo.distinctMarks(sessions.map(provider(of:))),
                                            isBursting: burstSession != nil)
@@ -148,8 +148,8 @@ struct AgentActivityIndicator: View {
             AgentIndicatorList(agents: agents, approvals: approvals, sessions: sessions, maxRowsHeight: maxRowsHeight, isOpen: isOpen, close: model.closeList)
                 .frame(width: Self.cardWidth)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
-                // Shown or hidden at once, never faded in place: the card grows down over the rows.
-                .animation(nil) { $0.opacity(isOpen ? 1 : 0) }
+                // Never faded in place: the card grows down over the rows and shrinks up over them.
+                .modifier(AgentCardRowsVisibility())
                 .allowsHitTesting(isOpen)
                 .accessibilityHidden(!isOpen)
         }
@@ -158,11 +158,9 @@ struct AgentActivityIndicator: View {
         .foregroundStyle(mark.color)
         // While the surface is the dot, what it holds is drawn small enough to fit inside it, and grows with it, as in the Google account handle.
         .scaleEffect(isGrown ? 1 : Self.dotSize / PageBar.height, anchor: .topTrailing)
-        // Shown or hidden at once, never faded in place: the scale and the surface carry the change.
-        .animation(nil) { $0.opacity(isGrown ? 1 : 0) }
-        .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: !isGrown, isCard: isOpen, dashEmphasis: breath)
+        // The surface's size on its way decides what shows, so the content goes with the surface and nothing fades in place (`AgentIndicatorGrowth`).
         // With no agent acting the resting dot is invisible; it still takes the pointer, which grows it into Open Agent.
-        .animation(nil) { $0.opacity(isIdle && !isGrown ? 0 : 1) }
+        .modifier(AgentIndicatorGrowth(width: width, height: height, radius: radius, isCard: isOpen, isIdle: isIdle, breath: breath))
         // The dot also takes the pointer and clicks around it, so it is easy to reach.
         .overlay {
             if !isGrown {
@@ -358,6 +356,8 @@ private struct AgentIndicatorList: View {
         .padding(.bottom, PageBar.rowInset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Agents"))
+        // Escape closes the card; assistive apps close it the same way.
+        .accessibilityAction(.escape, close)
     }
 }
 
@@ -465,5 +465,55 @@ enum AgentWaitingBreath {
     /// 0 at the faint end, 1 at the clear end.
     static func level(at date: Date) -> Double {
         0.5 - 0.5 * cos(date.timeIntervalSinceReferenceDate * 2 * .pi / period)
+    }
+}
+
+/// The indicator's surface on its way between the dot, the burst, and the card, read from its size as it animates rather than from where it is going: the content shows while the surface is larger than the dot, and the card's title and rows while it is taller than a bar (`AgentCardRowsVisibility`), so the growing surface uncovers them and the shrinking one covers them, and the surface keeps the card's look until it is the dot again, so it never fades in place.
+private struct AgentIndicatorGrowth: ViewModifier, Animatable {
+    var width: CGFloat
+    var height: CGFloat
+    var radius: CGFloat
+    let isCard: Bool
+    /// Whether no agent acts, when the dot is invisible.
+    let isIdle: Bool
+    let breath: Double
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(width, AnimatablePair(height, radius)) }
+        set {
+            width = newValue.first
+            height = newValue.second.first
+            radius = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let isDot = height <= AgentActivityIndicator.dotSize + 0.5
+        content
+            .environment(\.agentCardShowsRows, height > PageBar.height + 0.5)
+            .opacity(isDot ? 0 : 1)
+            .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: isDot, isCard: isCard, dashEmphasis: breath)
+            .opacity(isIdle && isDot ? 0 : 1)
+    }
+}
+
+private struct AgentCardShowsRowsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    /// Whether the indicator's surface is taller than a bar on its way, so the card's title and rows show (`AgentIndicatorGrowth`).
+    var agentCardShowsRows: Bool {
+        get { self[AgentCardShowsRowsKey.self] }
+        set { self[AgentCardShowsRowsKey.self] = newValue }
+    }
+}
+
+/// Shows the card's title and rows while the surface is taller than a bar, at once either way.
+private struct AgentCardRowsVisibility: ViewModifier {
+    @Environment(\.agentCardShowsRows) private var showsRows
+
+    func body(content: Content) -> some View {
+        content.animation(nil) { $0.opacity(showsRows ? 1 : 0) }
     }
 }
