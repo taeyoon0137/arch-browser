@@ -64,7 +64,7 @@ struct InternalPageView: View {
     }
 }
 
-/// An internal page's frame: its title with Close, then its content, in a column at most 720 points wide that scrolls on the window background.
+/// An internal page's frame: its title with a Close icon button, then its content, in a column at most 720 points wide that scrolls on the window background.
 struct InternalPageLayout<Content: View>: View {
     let page: InternalPage
     @ViewBuilder let content: Content
@@ -78,11 +78,12 @@ struct InternalPageLayout<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack {
                     Text(page.title)
                         .font(.system(size: 26, weight: .bold))
                     Spacer()
-                    Button(localized("Close"), action: windowModel.closeInternalPage)
+                    // Arch's icon button, as the agent panel and the developer tools close with, centered on the title.
+                    ArchIconButton(symbol: "xmark", label: localized("Close"), action: windowModel.closeInternalPage)
                         .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
                 }
                 content
