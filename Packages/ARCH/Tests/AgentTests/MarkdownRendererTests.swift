@@ -241,6 +241,35 @@ import WebKit
         #expect(AgentHTMLWebView.document("<html><body>x</body></html>") == "<html><body>x</body></html>")
     }
 
+    /// A page as tall as its box, as a model often writes one, keeps its content's height once the box takes it, rather than outgrowing each new height, and so leaves nothing to scroll up and down.
+    @Test func htmlOutputKeepsItsContentHeight() async throws {
+        final class Heights: NSObject, WKScriptMessageHandler {
+            var values: [Double] = []
+            func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+                if let value = message.body as? NSNumber { values.append(value.doubleValue) }
+            }
+        }
+        let heights = Heights()
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.addUserScript(WKUserScript(source: AgentHTMLWebView.baseStyleScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(source: AgentHTMLWebView.heightScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        configuration.userContentController.add(heights, name: "height")
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 40), configuration: configuration)
+        view.loadHTMLString("<!doctype html><html><head><style>html, body { height: 100% } body { margin: 8px; padding: 12px; min-height: 100vh }</style></head><body><div style=\"height: 60px\"></div></body></html>", baseURL: nil)
+        try await waitUntil { !heights.values.isEmpty }
+        // The box takes each reported height, as the panel does, until the page reports the height it already has.
+        for _ in 0..<5 {
+            let reported = heights.values.last ?? 0
+            view.frame.size.height = reported
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        // The content: 60 points, the body's 12-point padding and 8-point margin at top and bottom.
+        #expect(heights.values.last == 100)
+        let overflow = try await view.evaluateJavaScript("document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight") as? Double
+        #expect(overflow == 0)
+    }
+
     /// A table's columns follow their text: a narrow column keeps its width, wide ones share the rest in proportion, and extra width goes to every column in proportion.
     @Test func tableColumnsFollowTheirText() {
         // A step number, a short label, and two sentences, in 300 points: the number and the label keep their widths.
