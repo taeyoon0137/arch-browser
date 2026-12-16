@@ -1181,6 +1181,18 @@ public:
     // CEF calls this on a task after the tools' contents have gone and their view has left the container, so `showDevTools` may open new tools from here on.
     void OnDevToolsInViewClosed(CefRefPtr<CefBrowser> browser) override { FinishDevTools(); }
 
+#if defined(ARCH_CEF_DEVTOOLS_IN_VIEW_SCRIPT_API)
+    // Arch's engine asks on the UI thread, which is the main thread, each time the tools' front-end has loaded its document.
+    bool GetDevToolsInViewScript(CefRefPtr<CefBrowser> browser, CefString &script) override {
+        NSString *source = owner_.devToolsFrontendScript;
+        if (source.length == 0) {
+            return false;
+        }
+        script = CefString(source.UTF8String);
+        return true;
+    }
+#endif
+
     // Alloy style browsers leave a page's request to come to the front, as after a click on its notification, to the client (VI.8).
     void OnActivate(CefRefPtr<CefBrowser> browser) override { [owner_ handleActivate]; }
 

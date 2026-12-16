@@ -344,7 +344,37 @@ public protocol EngineDevTools: AnyObject {
     /// Called when the tools open in a view or close.
     var didChangeView: (() -> Void)? { get set }
     func open()
+    /// Opens the tools in Arch's color tokens, for tools whose look the engine can change; others open as `open()` does.
+    func open(colorTokens: EngineColorTokens)
+    /// Whether the tools, as last opened, paint no surface of their own, so the app's view behind them shows: the app then draws nothing behind them but the window. Tools that paint their own surfaces return false.
+    var showsViewBehind: Bool { get }
     func close()
+}
+
+extension EngineDevTools {
+    public func open(colorTokens: EngineColorTokens) { open() }
+    public var showsViewBehind: Bool { false }
+}
+
+/// Colors by role name, such as `surface-window` or `syntax-keyword`, each a CSS color, in the light and dark appearances: the app's color tokens as an engine's web screens take them.
+public struct EngineColorTokens: Equatable {
+    public var light: [String: String]
+    public var dark: [String: String]
+
+    public init(light: [String: String], dark: [String: String]) {
+        self.light = light
+        self.dark = dark
+    }
+
+    /// The tokens as CSS custom properties named `--arch-<role>`, sorted by role: the light values under `lightSelector` and the dark ones under `darkSelector`, such as `:root` and `:root.dark`. A selector that opens blocks of its own, such as `@media (prefers-color-scheme: dark) { :root`, gets its closing braces.
+    public func css(lightSelector: String, darkSelector: String) -> String {
+        func block(_ selector: String, _ values: [String: String]) -> String {
+            let lines = values.keys.sorted().map { "  --arch-\($0): \(values[$0]!);" }
+            let closing = String(repeating: " }", count: selector.filter { $0 == "{" }.count)
+            return "\(selector) {\n" + lines.joined(separator: "\n") + "\n}" + closing
+        }
+        return block(lightSelector, light) + "\n" + block(darkSelector, dark)
+    }
 }
 
 /// Input that the engine delivers to the page as the user's own: the page's handlers see its events with `isTrusted` true, and the page's default actions follow as for the user's mouse and keyboard. The agents' action tools use it when a tab offers it (`docs/agents.md`, Engine members).

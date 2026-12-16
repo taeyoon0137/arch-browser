@@ -1,12 +1,42 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "3D View" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D 보기"
+          }
+        }
+      }
+    },
     "Arch runs Manifest V3 extensions only." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arch는 Manifest V3 확장 프로그램만 실행합니다."
+          }
+        }
+      }
+    },
+    "Box Model" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "박스 모델"
+          }
+        }
+      }
+    },
+    "By Depth" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "깊이별"
           }
         }
       }
@@ -51,6 +81,36 @@
         }
       }
     },
+    "Collapse All" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 접기"
+          }
+        }
+      }
+    },
+    "Colors" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "색상"
+          }
+        }
+      }
+    },
+    "Connections" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결선"
+          }
+        }
+      }
+    },
     "Copy" : {
       "localizations" : {
         "ko" : {
@@ -77,6 +137,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "오려두기"
+          }
+        }
+      }
+    },
+    "Depth" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "깊이"
+          }
+        }
+      }
+    },
+    "Drag to turn · Shift-drag or scroll to move · Pinch or ⌘-scroll to zoom · Click to select" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "드래그해 돌리기 · Shift-드래그나 스크롤로 옮기기 · 핀치나 ⌘-스크롤로 확대 · 클릭해 선택"
+          }
+        }
+      }
+    },
+    "Drop dashed lines from each element’s corners to the element it nests in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 요소의 모서리에서 그 요소를 담은 요소까지 점선을 내림"
+          }
+        }
+      }
+    },
+    "Expand All" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 펼치기"
+          }
+        }
+      }
+    },
+    "Face Front" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정면 보기"
           }
         }
       }
@@ -131,12 +241,32 @@
         }
       }
     },
+    "Names" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름"
+          }
+        }
+      }
+    },
     "No Guesses Found" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "추측 단어 없음"
+          }
+        }
+      }
+    },
+    "Page Colors" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 색상"
           }
         }
       }
@@ -151,12 +281,112 @@
         }
       }
     },
+    "Refresh" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로 고침"
+          }
+        }
+      }
+    },
+    "Reset View" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보기 초기화"
+          }
+        }
+      }
+    },
     "Select All" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "모두 선택"
+          }
+        }
+      }
+    },
+    "Selection Only" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 요소만"
+          }
+        }
+      }
+    },
+    "Show each element’s margin, border, and padding" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 요소의 마진, 테두리, 패딩을 표시함"
+          }
+        }
+      }
+    },
+    "Show each element’s tag name, ID, and classes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 요소의 태그 이름, ID, 클래스를 표시함"
+          }
+        }
+      }
+    },
+    "Show only the selected element and the elements inside it" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 요소와 그 안의 요소만 표시함"
+          }
+        }
+      }
+    },
+    "Showing the first 5,000 elements" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음 5,000개 요소만 표시 중"
+          }
+        }
+      }
+    },
+    "Spacing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "간격"
+          }
+        }
+      }
+    },
+    "The page has no elements to show." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지에 보여 줄 요소가 없음."
+          }
+        }
+      }
+    },
+    "Wrap Lines" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "줄 바꿈"
           }
         }
       }
@@ -177,6 +407,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "아이콘"
+          }
+        }
+      }
+    },
+    "children" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자식"
+          }
+        }
+      }
+    },
+    "depth" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "깊이"
+          }
+        }
+      }
+    },
+    "margin" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마진"
+          }
+        }
+      }
+    },
+    "padding" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패딩"
           }
         }
       }

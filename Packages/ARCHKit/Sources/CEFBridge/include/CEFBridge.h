@@ -711,6 +711,10 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 + (void)shutdown;
 /// The version of the CEF distribution the bridge builds with, which the framework must match: the `CEF_VERSION` that `scripts/setup_cef.sh` pins.
 @property (class, nonatomic, readonly, copy) NSString *cefVersion;
+/// Whether the engine runs a browser's `devToolsFrontendScript`: Arch's engine API for it (`ARCH_CEF_DEVTOOLS_IN_VIEW_SCRIPT_API`) was in the distribution the bridge built with.
+@property (class, nonatomic, readonly) BOOL runsDevToolsFrontendScript;
+/// Whether developer tools shown in a client view have a transparent base background, so the view behind them shows where the front-end paints none of its own: Arch's engine change for it (`ARCH_CEF_DEVTOOLS_IN_VIEW_TRANSPARENT`) was in the distribution the bridge built with.
+@property (class, nonatomic, readonly) BOOL showsViewBehindDevTools;
 /// Builds the accessibility tree of every browser, now and as browsers open, or stops building it. Assistive apps then read Chromium pages as they read WebKit ones; the tree costs memory and time on every page.
 + (void)setAccessibilityEnabled:(BOOL)enabled;
 /// Helper process entry point. Returns the process exit code.
@@ -810,6 +814,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)captureScreenshotBeyondViewport:(BOOL)beyondViewport
                              completion:(void (^)(NSData *_Nullable pngData))completion NS_SWIFT_NAME(captureScreenshot(beyondViewport:completion:));
 /// Opens Chromium's developer tools for this browser inside a view that the bridge makes and reports through `cefBrowserDevToolsDidOpenView:`, or focuses the open tools. Does nothing while the tools close, from when `hasDevTools` turns NO until `cefBrowserDevToolsDidClose`.
+/// JavaScript that runs in the front-end of this browser's developer tools each time the front-end's document has loaded, with the front-end's own privileges. Nil runs nothing. Each browser keeps its own, so a front-end that reloads gets the script its tools opened with.
+@property (nonatomic, copy, nullable) NSString *devToolsFrontendScript;
 - (void)showDevTools;
 - (void)closeDevTools;
 /// Whether this browser's developer tools are open. NO as soon as they start closing.

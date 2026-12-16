@@ -7,6 +7,8 @@ struct WebContentsHostView: NSViewRepresentable {
     let contentView: NSView?
     /// The page frame's radius, or 0 while the page fills the window in fullscreen.
     var cornerRadius = PageFrameShape.cornerRadius
+    /// The corners that `cornerRadius` rounds, fewer where the page and docked developer tools share one frame.
+    var corners: PageFrameCorners = .all
     /// Runs when a click lands on the page, such as one in a split view pane that is not focused. `nil` when nothing needs to know.
     var onClick: (() -> Void)?
     /// Set while a prompt card covers the page, so that VoiceOver reads the card and not the page that waits under it.
@@ -28,6 +30,7 @@ struct WebContentsHostView: NSViewRepresentable {
 
     func updateNSView(_ container: ContainerView, context: Context) {
         container.layer?.cornerRadius = cornerRadius
+        container.layer?.maskedCorners = corners.layerCorners
         container.onClick = onClick
         container.hidesPageFromAccessibility = hidesPageFromAccessibility
         container.setContentView(contentView)

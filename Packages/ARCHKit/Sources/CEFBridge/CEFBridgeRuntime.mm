@@ -228,6 +228,22 @@ NSString *CanonicalCacheDirectory(NSString *path) {
 
 @implementation ARCHCEFRuntime
 
++ (BOOL)runsDevToolsFrontendScript {
+#if defined(ARCH_CEF_DEVTOOLS_IN_VIEW_SCRIPT_API)
+    return YES;
+#else
+    return NO;
+#endif
+}
+
++ (BOOL)showsViewBehindDevTools {
+#if defined(ARCH_CEF_DEVTOOLS_IN_VIEW_TRANSPARENT)
+    return YES;
+#else
+    return NO;
+#endif
+}
+
 + (void)setAccessibilityEnabled:(BOOL)enabled {
     gAccessibilityEnabled = enabled;
     for (ARCHCEFBrowser *browser in gBrowsers) {

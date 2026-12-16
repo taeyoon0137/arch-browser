@@ -2139,7 +2139,16 @@ public enum BrowserWindowKind {
     public func toggleDeveloperTools() {
         guard let devTools = selectedTab?.webContents.devTools else { return }
         devToolsDock.track(selectedTab)
-        devTools.isOpen ? devTools.close() : devTools.open()
+        guard !devTools.isOpen else { return devTools.close() }
+        let tokens = colorTokens
+        DevToolsUndockedWindows.shared.setSurface(tokens.windowSurface, for: devTools)
+        devTools.open(colorTokens: tokens.engineTokens)
+    }
+
+    /// Arch's color tokens for the current Space, which web screens such as the developer tools take when they open.
+    var colorTokens: ArchColorTokens {
+        let strength = UserDefaults.standard.string(forKey: TintStrength.defaultsKey).flatMap(TintStrength.init(rawValue:)) ?? .subtle
+        return ArchColorTokens(tint: currentSpace.tint, strength: strength, isPrivate: isPrivate)
     }
 
     // MARK: Zoom

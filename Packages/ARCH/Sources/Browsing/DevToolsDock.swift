@@ -4,6 +4,7 @@
 import AppKit
 import ARCHEngine
 import Combine
+import Controls
 import SwiftUI
 
 /// A dock edge for developer tools, or a separate floating window.
@@ -88,6 +89,9 @@ public final class DevToolsDock: ObservableObject {
         }.store(in: &observers)
     }
 
+    /// Whether the tools paint no surface of their own (`EngineDevTools.showsViewBehind`), so that the window's background shows through them; otherwise they paint the window's surface token.
+    var showsWindowBehind: Bool { devTools?.showsViewBehind ?? false }
+
     /// The side the page makes room on, or nil while the selected tab's tools are closed or float.
     var dockedSide: DevToolsSide? { view != nil && settings.side != .floating ? settings.side : nil }
 
@@ -115,6 +119,16 @@ public final class DevToolsDock: ObservableObject {
             undockedWindows.dock(devTools)
         }
     }
+
+    /// Docks the tools on `side`, or undocks them for `.floating`, as the Developer menu does: the side applies to every window's tools.
+    func choose(_ side: DevToolsSide) {
+        let floating = devTools.flatMap { undockedWindows.window(of: $0) != nil ? $0 : nil }
+        settings.side = side
+        if side != .floating, let floating { undockedWindows.dock(floating) }
+    }
+
+    /// Closes the tools this dock follows.
+    func closeTools() { devTools?.close() }
 
     /// The floating tools whose window is `window`, or nil for any other window, such as a browser window. While their window is key, the Developer menu acts on them, whichever tab the active window shows.
     public static func floatingDevTools(in window: NSWindow?) -> (any EngineDevTools)? {
@@ -145,6 +159,8 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
     let viewDidChange = PassthroughSubject<any EngineDevTools, Never>()
     /// The tools' windows, oldest first.
     private(set) var windows: [DevToolsWindow] = []
+    /// Each tools' surface for their own window: the window surface of the Space their tab was in when they last opened, which shows through tools that paint none.
+    private let surfaces = NSMapTable<AnyObject, NSColor>.weakToStrongObjects()
     /// The name the windows' frame is saved under, or nil to save none.
     private let frameName: String?
 
@@ -173,12 +189,20 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
         windows.first { $0 === window }?.devTools
     }
 
-    /// Moves the tools' view into their window, named after their tab. A new window comes forward at the saved frame, cascaded from the last tools window.
+    /// Keeps `surface` as the background of the tools' window, for tools opening now, and gives it to their window if they float.
+    func setSurface(_ surface: NSColor, for devTools: any EngineDevTools) {
+        surfaces.setObject(surface, forKey: devTools)
+        window(of: devTools)?.backgroundColor = surface
+    }
+
+    /// Moves the tools' view into their window, named after their tab, over the surface kept for them. A new window comes forward at the saved frame, cascaded from the last tools window.
     func show(_ devTools: any EngineDevTools, titles: AnyPublisher<String, Never>) {
         guard let view = devTools.view else { return }
         let window = window(of: devTools) ?? makeWindow(for: devTools)
         window.follow(titles)
-        guard let content = window.contentView, view.superview !== content else { return }
+        if let surface = surfaces.object(forKey: devTools) { window.backgroundColor = surface }
+        let content = window.toolsContainer
+        guard view.superview !== content else { return }
         view.frame = content.bounds
         view.autoresizingMask = [.width, .height]
         content.addSubview(view)
@@ -189,7 +213,7 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
     /// Gives the tools' view back to the page area and closes their window.
     func dock(_ devTools: any EngineDevTools) {
         guard let window = window(of: devTools) else { return }
-        if let view = window.toolsView, view.superview === window.contentView { view.removeFromSuperview() }
+        if let view = window.toolsView, view.superview === window.toolsContainer { view.removeFromSuperview() }
         window.close()
     }
 
@@ -229,25 +253,68 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
     }
 }
 
-/// The window of one tools view while the tools float. The Window menu lists it under its title.
+/// The window of one tools view while the tools float. The Window menu lists it under its title. Its title bar is clear, and Arch's strip runs along it as over docked tools: the window's title beside the traffic light buttons, the dock sides at the trailing end, and the quiet line under it, above the tools.
 final class DevToolsWindow: NSWindow {
     private(set) weak var devTools: (any EngineDevTools)?
     /// The view the window was given, until the page area takes it back.
     weak var toolsView: NSView?
+    /// Where the tools' view goes, under the strip.
+    let toolsContainer = NSView()
+    private let stripTitle = DevToolsWindowTitle()
     private var titleObserver: AnyCancellable?
 
+
     convenience init(devTools: any EngineDevTools) {
-        self.init(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        self.init(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: true)
         self.devTools = devTools
         title = Self.title(for: nil)
+        stripTitle.text = title
         isReleasedWhenClosed = false
         tabbingMode = .disallowed
+        titlebarAppearsTransparent = true
+        titleVisibility = .hidden
+        titlebarSeparatorStyle = .none
+        // Only the strip moves the window (`DevToolsWindowDragArea`): the tools' engine view would take a drag inside the tools for a move.
+        isMovableByWindowBackground = false
         contentMinSize = NSSize(width: DevToolsDock.minimumSize, height: DevToolsDock.minimumSize)
+        layOut()
+        placeStripAfterButtons()
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(placeStripAfterButtons), name: name, object: self)
+        }
+    }
+
+    /// Starts the strip's title past the traffic light buttons, as measured from the zoom button, or at the window's edge in full screen, where they are gone.
+    @objc private func placeStripAfterButtons() {
+        let buttons = styleMask.contains(.fullScreen) ? nil : standardWindowButton(.zoomButton)
+        stripTitle.leading = buttons.map { $0.convert($0.bounds, to: nil).maxX + 12 } ?? 12
+    }
+
+    /// The strip along the clear title bar and the tools' container under it.
+    private func layOut() {
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+        let stripHeight = DevToolsControlStrip.height + 1
+        let strip = DevToolsWindowStrip(title: stripTitle, dock: { [weak self] side in
+            DevToolsDockSettings.shared.side = side
+            if let devTools = self?.devTools { DevToolsDock.dock(devTools) }
+        })
+        let host = NSHostingView(rootView: strip)
+        host.frame = NSRect(x: 0, y: content.bounds.height - stripHeight, width: content.bounds.width, height: stripHeight)
+        host.autoresizingMask = [.width, .minYMargin]
+        toolsContainer.frame = NSRect(x: 0, y: 0, width: content.bounds.width, height: content.bounds.height - stripHeight)
+        toolsContainer.autoresizingMask = [.width, .height]
+        content.addSubview(toolsContainer)
+        content.addSubview(host)
+        contentView = content
     }
 
     /// Names the window after the tools' tab as its title changes.
     func follow(_ titles: AnyPublisher<String, Never>) {
-        titleObserver = titles.sink { [weak self] in self?.title = Self.title(for: $0) }
+        titleObserver = titles.sink { [weak self] in
+            guard let self else { return }
+            self.title = Self.title(for: $0)
+            self.stripTitle.text = self.title
+        }
     }
 
     /// Names the tools window, including the page title when available.
@@ -256,36 +323,62 @@ final class DevToolsWindow: NSWindow {
     }
 }
 
-/// Makes room for docked developer tools beside the page: the page narrows by the tools' size, and the tools' view fills the free space in the page's rounded frame. The margin between the page and the tools is a handle that resizes them. The tools show at their shared size, made to fit the page area (`DevToolsDock.shownSize(_:in:)`), so the page area never grows past the window.
+/// Makes room for docked developer tools beside the page: the page narrows by the tools' size, and the tools' view fills the free space. With one pane, the page's frame keeps its place, rounded edge, and shadow, and the page draws back from the tools' side only, as a card rounded at every corner that stays flush with the frame on its other three sides; the tools fill the rest of the frame as if behind the page, `innerInset` from the page's edge; in a split view, whose panes all lie on one side of the tools, the tools keep a frame of their own a margin away. The band between the page and the tools, or the margin, is a handle that resizes them. A strip over the tools picks their side, undocks them, and closes them. The tools show at their shared size, made to fit the page area (`DevToolsDock.shownSize(_:in:)`), so the page area never grows past the window.
 struct DevToolsDockSpace: ViewModifier {
     @ObservedObject var dock: DevToolsDock
     let isHidden: Bool
+    /// Whether the page area shows a split view, whose tools sit beside all its panes rather than one page.
+    let isSplit: Bool
     /// The page's margins, which the tools repeat on their outer edges.
     let margins: EdgeInsets
     /// The side and sizes, which every window's tools share.
     @ObservedObject var settings = DevToolsDockSettings.shared
+    @Environment(\.displayScale) private var displayScale
 
     private var side: DevToolsSide? { isHidden ? nil : dock.dockedSide }
+    /// Whether the page and the tools share one frame.
+    private var isJoined: Bool { side != nil && !isSplit }
+
+    /// How far the page's card sits from the tools in the shared frame.
+    static let innerInset: CGFloat = 6
 
     func body(content: Content) -> some View {
         GeometryReader { proxy in
             let room = side.map { self.room(for: $0, in: proxy.size) } ?? 0
             let size = DevToolsDock.shownSize(side == .bottom ? settings.height : settings.width, in: room)
             content
+                // The page keeps a card of its own, rounded at every corner, with its own fill, shadow, and edge.
+                .environment(\.pageFrameCorners, .all)
                 .padding(side == .right ? .trailing : side == .left ? .leading : .bottom, side == nil ? 0 : size + gap(for: side!))
+                // The frame's fill, shadow, and edge show only on the tools' side, from under the page card's rounded corners on, since the
+                // page card draws its own along the frame's other three sides.
+                .background { if isJoined, let side { DevToolsSharedFrame(seesThrough: dock.showsWindowBehind).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) } } }
                 .overlay(alignment: alignment) { if let side { space(for: side, size: size, room: room) } }
+                .overlay {
+                    if isJoined, let side {
+                        PageFrameShape().strokeBorder(PageFrameShape.edgeColor).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) }.allowsHitTesting(false)
+                    }
+                }
         }
+    }
+
+    /// The part of the page area on the tools' side, from under the page card's rounded corners to the window's edge.
+    private func toolsSide(_ side: DevToolsSide, size: CGFloat) -> some View {
+        let length = size + gap(for: side) + PageFrameShape.cornerRadius
+        return Rectangle().frame(width: side == .bottom ? nil : length + (side == .left ? margins.leading : margins.trailing),
+                                 height: side == .bottom ? length + margins.bottom : nil)
     }
 
     private var alignment: Alignment { side == .left ? .leading : side == .bottom ? .bottom : .trailing }
 
-    /// The length that the page and the tools share along the tools' side of the page area, `size`: the page area's length less the page's margins on that axis and the margin between the page and the tools.
+    /// The length that the page and the tools share along the tools' side of the page area, `size`: the page area's length less the page's margins on that axis and the gap between the page and the tools.
     private func room(for side: DevToolsSide, in size: CGSize) -> CGFloat {
         side == .bottom ? size.height - margins.top - margins.bottom - gap(for: side) : size.width - margins.leading - margins.trailing - gap(for: side)
     }
 
-    /// The page's own margin on that side already separates it from the tools, so only the tools' outer margin is added.
+    /// Between the page and the tools: the page card's inset in a shared frame, or a page margin between separate frames. The page's own margin on the far side already keeps the tools from the window's edge.
     private func gap(for side: DevToolsSide) -> CGFloat {
+        if isJoined { return Self.innerInset }
         switch side {
         case .left: return margins.leading
         case .bottom: return margins.bottom
@@ -295,48 +388,225 @@ struct DevToolsDockSpace: ViewModifier {
 
     /// The tools at `size`, the size they show at in `room`, with the handle that resizes them within it.
     @ViewBuilder private func space(for side: DevToolsSide, size: CGFloat, room: CGFloat) -> some View {
+        let tools = DevToolsPanel(dock: dock, side: side, corners: isJoined ? PageFrameCorners.tools(on: side) : .all)
         switch side {
         case .bottom:
             VStack(spacing: 0) {
                 DevToolsResizeHandle(axis: .vertical, size: $settings.height, shownSize: size, room: room, sign: -1)
-                    .frame(height: margins.bottom)
-                WebContentsHostView(contentView: dock.view)
-                    .modifier(DevToolsFrame())
-                    .frame(height: size)
+                    .frame(height: gap(for: side))
+                tools.frame(height: size)
             }
             .padding(EdgeInsets(top: 0, leading: margins.leading, bottom: margins.bottom, trailing: margins.trailing))
         case .left:
             HStack(spacing: 0) {
-                WebContentsHostView(contentView: dock.view)
-                    .modifier(DevToolsFrame())
-                    .frame(width: size)
+                tools.frame(width: size)
                 DevToolsResizeHandle(axis: .horizontal, size: $settings.width, shownSize: size, room: room, sign: 1)
-                    .frame(width: margins.leading)
+                    .frame(width: gap(for: side))
             }
             .padding(EdgeInsets(top: margins.top, leading: margins.leading, bottom: margins.bottom, trailing: 0))
         default:
             HStack(spacing: 0) {
                 DevToolsResizeHandle(axis: .horizontal, size: $settings.width, shownSize: size, room: room, sign: -1)
-                    .frame(width: margins.trailing)
-                WebContentsHostView(contentView: dock.view)
-                    .modifier(DevToolsFrame())
-                    .frame(width: size)
+                    .frame(width: gap(for: side))
+                tools.frame(width: size)
             }
             .padding(EdgeInsets(top: margins.top, leading: 0, bottom: margins.bottom, trailing: margins.trailing))
         }
     }
 }
 
-/// The page's rounded frame around docked tools: the page's background and shadow under the engine's view, and the page's faint edge over it.
-private struct DevToolsFrame: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(PageBackgroundView(isEmpty: false))
-            .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+/// The frame that the page's card and docked tools share: the page frame's shadow and, while the tools paint their own surface, the window's surface in it, which shows around the page's card as the tools' background. Tools that show the window through them leave the frame clear, and its shadow falls only outside it.
+private struct DevToolsSharedFrame: View {
+    let seesThrough: Bool
+    @Environment(\.spaceTheme) private var theme
+
+    var body: some View {
+        ZStack {
+            PageBackgroundView(isEmpty: false)
+            PageFrameShape().fill(theme.windowBackground.color)
+        }
+        .mask { if seesThrough { PageFrameOutside().fill(style: FillStyle(eoFill: true)) } else { Rectangle().padding(-8) } }
     }
 }
 
-/// The margin between the page and the tools. Dragging it resizes the tools from the size they show at, within `room` as `DevToolsDock.shownSize(_:in:)` limits it, and saves the result; `sign` is -1 where dragging toward the page enlarges them.
+/// Everything a little past a page frame but the frame itself, to keep a frame's shadow and clear its inside.
+private struct PageFrameOutside: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -8, dy: -8))
+        path.addPath(PageFrameShape().path(in: rect))
+        return path
+    }
+}
+
+/// The corners of a page frame that are rounded. Where the page and docked developer tools share one frame, the corners where they meet are square.
+struct PageFrameCorners: OptionSet, Hashable {
+    let rawValue: Int
+    static let topLeading = PageFrameCorners(rawValue: 1 << 0)
+    static let topTrailing = PageFrameCorners(rawValue: 1 << 1)
+    static let bottomLeading = PageFrameCorners(rawValue: 1 << 2)
+    static let bottomTrailing = PageFrameCorners(rawValue: 1 << 3)
+    static let all: PageFrameCorners = [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing]
+    static let top: PageFrameCorners = [.topLeading, .topTrailing]
+    static let bottom: PageFrameCorners = [.bottomLeading, .bottomTrailing]
+    static let leading: PageFrameCorners = [.topLeading, .bottomLeading]
+    static let trailing: PageFrameCorners = [.topTrailing, .bottomTrailing]
+
+    /// The tools' corners away from the page when they dock on `side`.
+    static func tools(on side: DevToolsSide) -> PageFrameCorners {
+        switch side {
+        case .right: return .trailing
+        case .left: return .leading
+        case .bottom: return .bottom
+        case .floating: return .all
+        }
+    }
+
+    /// The same corners in a layer's terms. The host views are not flipped, so a layer's minimum Y is the bottom.
+    var layerCorners: CACornerMask {
+        var mask: CACornerMask = []
+        if contains(.topLeading) { mask.insert(.layerMinXMaxYCorner) }
+        if contains(.topTrailing) { mask.insert(.layerMaxXMaxYCorner) }
+        if contains(.bottomLeading) { mask.insert(.layerMinXMinYCorner) }
+        if contains(.bottomTrailing) { mask.insert(.layerMaxXMinYCorner) }
+        return mask
+    }
+}
+
+private struct PageFrameCornersKey: EnvironmentKey {
+    static let defaultValue = PageFrameCorners.all
+}
+
+extension EnvironmentValues {
+    /// The corners a page pane rounds: all of them, or those away from docked developer tools that share its frame.
+    var pageFrameCorners: PageFrameCorners {
+        get { self[PageFrameCornersKey.self] }
+        set { self[PageFrameCornersKey.self] = newValue }
+    }
+}
+
+/// Docked tools in their part of the frame: Arch's strip of the tools' controls over the engine's view of the tools, on the page's background, rounded at `corners`.
+private struct DevToolsPanel: View {
+    @ObservedObject var dock: DevToolsDock
+    let side: DevToolsSide
+    let corners: PageFrameCorners
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.spaceTheme) private var theme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DevToolsControlStrip(side: side, title: localized("Developer Tools"), showsWindowControls: true, dock: { dock.choose($0) }, close: { dock.closeTools() })
+            Rectangle().fill((dock.showsWindowBehind ? theme.translucentDivider : theme.divider).color).frame(height: 1 / max(1, displayScale))
+            // The strip lies above, so only the frame's bottom corners can be the tools' view's.
+            WebContentsHostView(contentView: dock.view, corners: corners.intersection(.bottom))
+        }
+        // Tools that paint no surface of their own show the window's background through the strip and the tools alike. Otherwise the strip and the
+        // frame around the engine's view take the window's surface (`surface-window` of `ArchColorTokens`), which the tools' front-end takes too, so
+        // neither the title row nor an edge of the frame stands apart from the tools. The fill keeps the frame's corners.
+        .background {
+            if !dock.showsWindowBehind {
+                ZStack {
+                    PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all)
+                    PageFrameShape(corners: corners).fill(theme.windowBackground.color)
+                }
+            }
+        }
+        .overlay { if corners == .all { PageFrameShape().strokeBorder(PageFrameShape.edgeColor).allowsHitTesting(false) } }
+    }
+}
+
+/// Arch's controls for developer tools: the dock sides, Undock, and Close over docked tools, and the dock sides in the title bar of the tools' own window, whose close button closes them.
+struct DevToolsControlStrip: View {
+    /// The tools' side now, whose button shows as on.
+    let side: DevToolsSide
+    /// The name at the strip's leading edge, or nil for none.
+    let title: String?
+    /// Whether Undock and Close show; the tools' window has its own title bar and close button.
+    let showsWindowControls: Bool
+    let dock: (DevToolsSide) -> Void
+    let close: () -> Void
+
+    /// The strip's height: a small icon button's, with a little room.
+    static let height: CGFloat = 28
+
+    /// The symbol of each side, which shows where the tools go.
+    static func symbol(for side: DevToolsSide) -> String {
+        switch side {
+        case .right: return "rectangle.righthalf.inset.filled"
+        case .bottom: return "rectangle.bottomhalf.inset.filled"
+        case .left: return "rectangle.lefthalf.inset.filled"
+        case .floating: return "macwindow.on.rectangle"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: ArchButtonSize.iconSpacing) {
+            if let title {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .padding(.leading, 8)
+            }
+            Spacer(minLength: 4)
+            ForEach([DevToolsSide.left, .bottom, .right], id: \.self) { candidate in
+                ArchIconButton(symbol: Self.symbol(for: candidate), label: candidate.title, size: .small, isOn: candidate == side) { dock(candidate) }
+            }
+            if showsWindowControls {
+                ArchIconButton(symbol: Self.symbol(for: .floating), label: localized("Open in Separate Window"), size: .small) { dock(.floating) }
+                ArchIconButton(symbol: "xmark", label: localized("Close Developer Tools"), shortcut: "\u{2325}\u{2318}I", size: .small, action: close)
+            }
+        }
+        .padding(.horizontal, 3)
+        .frame(height: Self.height)
+    }
+}
+
+/// The title the strip of a tools window shows, which follows the tools' tab.
+final class DevToolsWindowTitle: ObservableObject {
+    @Published var text = ""
+    /// Where the title starts, past the traffic light buttons.
+    @Published var leading: CGFloat = 12
+}
+
+/// The strip along a tools window's clear title bar: room for the traffic light buttons, the window's title, and the dock sides, over the theme's quiet line.
+private struct DevToolsWindowStrip: View {
+    @ObservedObject var title: DevToolsWindowTitle
+    let dock: (DevToolsSide) -> Void
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // The strip pads its title by 11 points of its own.
+            DevToolsControlStrip(side: .floating, title: title.text, showsWindowControls: false, dock: dock, close: {})
+                .padding(.leading, max(0, title.leading - 11))
+                .background(DevToolsWindowDragArea())
+            // The tools paint no surface of their own over the window's, so the line is the translucent divider, as over docked tools that do the same.
+            Rectangle().fill(SpaceTheme.translucentDivider(in: colorScheme).color).frame(height: 1 / max(1, displayScale))
+        }
+        // The strip is the title bar's row, beside the traffic light buttons, not under the title bar's safe area.
+        .ignoresSafeArea()
+    }
+}
+
+/// The strip's background in a tools window, which moves the window as a title bar does; the strip's buttons take their own clicks.
+private struct DevToolsWindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class DragView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            guard event.clickCount == 2 else { return window?.performDrag(with: event) ?? () }
+            // A double click does what the system's setting for title bars says.
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "Minimize": window?.performMiniaturize(nil)
+            case "None": break
+            default: window?.performZoom(nil)
+            }
+        }
+    }
+}
+
+/// The band or the margin between the page and the tools. Dragging it resizes the tools from the size they show at, within `room` as `DevToolsDock.shownSize(_:in:)` limits it, and saves the result; `sign` is -1 where dragging toward the page enlarges them.
 private struct DevToolsResizeHandle: View {
     let axis: Axis
     /// The saved size, which every window's tools share.
@@ -346,34 +616,132 @@ private struct DevToolsResizeHandle: View {
     let room: CGFloat
     let sign: CGFloat
     @State private var startSize: CGFloat?
-    /// Whether the handle has pushed the resize pointer, which it pops once.
-    @State private var hasPushedCursor = false
 
     var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .accessibilityLabel(localized("Resize Developer Tools"))
-            .onHover { isInside in
-                guard isInside != hasPushedCursor else { return }
-                hasPushedCursor = isInside
-                if isInside {
-                    (axis == .horizontal ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push()
-                } else {
-                    NSCursor.pop()
-                }
+        DevToolsResizeArea(axis: axis, onDrag: drag, onEnd: { startSize = nil })
+    }
+
+    /// Resizes the tools by `translation`, the pointer's distance from where the drag began along the handle's axis, positive rightward and downward.
+    private func drag(_ translation: CGFloat) {
+        let start = startSize ?? shownSize
+        startSize = start
+        size = DevToolsDock.shownSize(start + sign * translation, in: room)
+    }
+}
+
+/// The area of a resize handle that takes the pointer: an AppKit view over the page's and the tools' engine views, so that the window gives it the pointer's clicks and its resize pointer rather than theirs. An engine view sets its own pointer as the pointer moves over it, which a SwiftUI hover above it cannot hold.
+private struct DevToolsResizeArea: NSViewRepresentable {
+    let axis: Axis
+    let onDrag: (CGFloat) -> Void
+    let onEnd: () -> Void
+
+    func makeNSView(context: Context) -> AreaView {
+        let view = AreaView()
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.splitter)
+        view.setAccessibilityLabel(localized("Resize Developer Tools"))
+        return view
+    }
+
+    func updateNSView(_ view: AreaView, context: Context) {
+        view.cursor = axis == .horizontal ? .resizeLeftRight : .resizeUpDown
+        view.isHorizontal = axis == .horizontal
+        view.onDrag = onDrag
+        view.onEnd = onEnd
+        view.window?.invalidateCursorRects(for: view)
+    }
+
+    final class AreaView: NSView {
+        var cursor = NSCursor.resizeLeftRight
+        var isHorizontal = true
+        var onDrag: ((CGFloat) -> Void)?
+        var onEnd: (() -> Void)?
+        private var dragStart: NSPoint?
+        private var trackingArea: NSTrackingArea?
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: cursor)
+        }
+
+        // The cursor update comes to the area even where an engine view lies under it, and sets the resize pointer over the one the engine set.
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func cursorUpdate(with event: NSEvent) { setCursorAfterEngines() }
+        override func mouseMoved(with event: NSEvent) { setCursorAfterEngines() }
+
+        override func mouseEntered(with event: NSEvent) {
+            setCursorAfterEngines()
+            // An engine view under the area sets its page's pointer again when its page answers a move, which can come after the move itself, so the area holds its pointer while the pointer stays.
+            holdTimer?.invalidate()
+            holdTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+                guard let self, self.isPointerInside else { return }
+                if NSCursor.currentSystem != self.cursor { self.cursor.set() }
             }
-            // Closing the tools removes the handle without ending its hover, which would leave the resize pointer on the page.
-            .onDisappear {
-                if hasPushedCursor { NSCursor.pop() }
-                hasPushedCursor = false
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            if dragStart == nil { stopHolding() }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil { stopHolding() }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        // AppKit asks for tracking areas when the view's geometry changes, not when it first joins a window, so the area sets its own then.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            updateTrackingAreas()
+            window.invalidateCursorRects(for: self)
+        }
+
+        private var holdTimer: Timer?
+
+        private func stopHolding() {
+            holdTimer?.invalidate()
+            holdTimer = nil
+        }
+
+        /// Whether the pointer is over the area, or drags it.
+        private var isPointerInside: Bool {
+            guard let window else { return false }
+            return dragStart != nil || bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        }
+
+        /// Sets the resize pointer, and again once the window has handed the move to every view that tracks it: a Chromium view under the area gets the same move, sets its page's pointer first, and only then finds that the move is not its own.
+        private func setCursorAfterEngines() {
+            cursor.set()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isPointerInside else { return }
+                self.cursor.set()
             }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { value in
-                    let start = startSize ?? shownSize
-                    startSize = start
-                    let delta = axis == .horizontal ? value.translation.width : value.translation.height
-                    size = DevToolsDock.shownSize(start + sign * delta, in: room)
-                }
-                .onEnded { _ in startSize = nil })
+        }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            dragStart = event.locationInWindow
+            cursor.set()
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let dragStart else { return }
+            let location = event.locationInWindow
+            // The window's y axis points up; the handle's translation points down, as SwiftUI's does.
+            onDrag?(isHorizontal ? location.x - dragStart.x : dragStart.y - location.y)
+            setCursorAfterEngines()
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            dragStart = nil
+            if !isPointerInside { stopHolding() }
+            onEnd?()
+        }
     }
 }

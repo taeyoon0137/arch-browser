@@ -98,7 +98,7 @@ struct PageAreaView: View {
                 }
             }
             .padding(isPageFullscreen ? EdgeInsets() : margins)
-            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen, margins: margins))
+            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen, isSplit: windowModel.paneTabs.count > 1, margins: margins))
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
             .onChange(of: isPageFullscreen) { _, isFullscreen in
                 guard let window = windowModel.nsWindow else { return }
@@ -254,6 +254,8 @@ private struct PagePaneView: View {
     let hasAgentIndicator: Bool
     @Environment(\.spaceTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The corners the page frame rounds, fewer while docked developer tools share the frame (`DevToolsDockSpace`).
+    @Environment(\.pageFrameCorners) private var corners
     /// The bottom edge of the tab-in-use banner over the pane, or 0 without one (`PaneTopClearances`).
     @State private var topClearance: CGFloat = 0
     /// Whether the tab holds windows its page opened, whose notice then takes the page frame's top center from the Google account tab.
@@ -270,10 +272,10 @@ private struct PagePaneView: View {
         let isCovered = (isSelected && windowModel.internalPage != nil) || windowModel.preview != nil
         let showsCard = PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered) != nil
         let hasTopBanner = topClearance > 0
-        WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
+        WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, corners: corners, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
                             standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil,
                             screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
-            .background(PageBackgroundView(isEmpty: false))
+            .background(PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay { if isSelected { InternalPageOverlay() } }
             .overlay {
@@ -342,10 +344,12 @@ private struct PagePaneView: View {
             .onReceive(tab.heldPopups.$entries.map { !$0.isEmpty }.removeDuplicates()) { hasHeldPopups = $0 }
     }
 
-    /// The ring that marks the focused pane of a split view, or the faint edge of any other page frame, which fullscreen drops.
+    /// The ring that marks the focused pane of a split view, or the faint edge of any other page frame, which fullscreen drops. A frame shared with docked developer tools gets its edge from the dock, around both.
     @ViewBuilder private var frameBorder: some View {
         if isSplit, isSelected {
             PageFrameShape().strokeBorder(theme.tint, lineWidth: 2)
+        } else if corners != .all {
+            EmptyView()
         } else {
             PageFrameShape().strokeBorder(Color.primary.opacity(isPageFullscreen ? 0 : 0.08))
         }

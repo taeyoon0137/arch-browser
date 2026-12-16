@@ -51,7 +51,10 @@ public final class ChromiumEngine: Engine {
             throw StartError.initializationFailed
         }
         // The engine starts on the main thread, where the flags live.
-        MainActor.assumeIsolated { accessibility.start() }
+        MainActor.assumeIsolated {
+            accessibility.start()
+            ChromiumDevToolsFrontend.register(frameworkPath: frameworkPath)
+        }
         ChromiumWebNotifications.start()
         return ChromiumApplication(configuration: configuration)
     }
@@ -898,6 +901,7 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
 
     fileprivate var hasDevTools: Bool { browser?.hasDevTools == true }
     fileprivate func showDevTools() { browser?.showDevTools() }
+    fileprivate func setDevToolsFrontendScript(_ script: String?) { browser?.devToolsFrontendScript = script }
     fileprivate func closeDevTools() { browser?.closeDevTools() }
 
     /// The address the app last asked to load, until the navigation delegate hears of it (`EngineNavigationAction.isAppLoad`) or a document commits.
@@ -1676,8 +1680,21 @@ final class ChromiumDevTools: EngineDevTools {
         didChangeView?()
     }
 
+    private(set) var showsViewBehind = false
+
     var isOpen: Bool { webContents.hasDevTools }
-    func open() { webContents.showDevTools() }
+    func open() {
+        open(with: nil)
+    }
+    func open(colorTokens: EngineColorTokens) {
+        open(with: colorTokens)
+    }
+    private func open(with colorTokens: EngineColorTokens?) {
+        let frontend = MainActor.assumeIsolated { ChromiumDevToolsFrontend.script(colorTokens: colorTokens) }
+        showsViewBehind = frontend?.seesThrough ?? false
+        webContents.setDevToolsFrontendScript(frontend?.script)
+        webContents.showDevTools()
+    }
     func close() { webContents.closeDevTools() }
 }
 
