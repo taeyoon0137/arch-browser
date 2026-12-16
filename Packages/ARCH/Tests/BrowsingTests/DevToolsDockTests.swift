@@ -207,6 +207,47 @@ import Testing
         #expect(PageFrameCorners.top.layerCorners == [.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
         #expect(PageFrameCorners.bottom.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner])
     }
+
+    /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder, and only the window that shows the page docks its tools, toggles them, searches the page, and docks the tools of the page that replaces it.
+    @Test func onlyTheWindowThatShowsATabDocksItsTools() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchDevToolsWindows-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(testRegistry: registry, directory: directory)
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let first = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let second = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let tab = session.openTab(url: URL(string: "https://example.org/tools"), in: space.id, select: false)
+        let page = try #require(tab.webContents as? PageDouble)
+        let tools = FakeDevTools()
+        page.devTools = tools
+        first.selectTab(tab.id)
+        #expect(first.canShowDeveloperTools)
+        first.toggleDeveloperTools()
+        #expect(tools.isOpen && first.devToolsDock.view === tools.view)
+
+        second.selectTab(tab.id)
+        #expect(second.shows(tab) && !first.shows(tab) && first.selectedTabID == tab.id)
+        #expect(second.devToolsDock.view === tools.view && first.devToolsDock.view == nil)
+        #expect(!first.canShowDeveloperTools && !first.isShowingDeveloperTools && !first.canChooseDevToolsSide)
+        #expect(second.canShowDeveloperTools && second.isShowingDeveloperTools)
+        // The Developer menu's command in the first window neither claims the tools' view nor closes them.
+        first.toggleDeveloperTools()
+        #expect(tools.closeRequests == 0 && first.devToolsDock.view == nil && second.devToolsDock.view === tools.view)
+        first.showFindBar()
+        #expect(!first.isFindBarVisible)
+
+        // A new page for the tab, as after an engine switch, docks its tools in the window that shows it.
+        let replacement = PageDouble(url: tab.url)
+        let newTools = FakeDevTools()
+        replacement.devTools = newTools
+        newTools.open()
+        session.replaceWebContents(of: tab, with: replacement)
+        #expect(second.devToolsDock.view === newTools.view && first.devToolsDock.view == nil)
+    }
 }
 
 /// Tools that open in a new view at once and close only when the test finishes closing them, as CEF reports a close on a later task.
