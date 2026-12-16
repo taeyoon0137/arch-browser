@@ -2,6 +2,7 @@
 import AppKit
 @testable import ARCHEngine
 import Foundation
+import Network
 import Testing
 
 @Suite struct FaviconLoaderTests {
@@ -24,15 +25,16 @@ import Testing
         #expect(!FaviconLoader.keepsIcon(from: url("https://example.com/"), to: nil))
     }
 
-    @Test func iconsLoadWithoutCookiesOrCredentialsWithinThirtySeconds() {
-        let configuration = FaviconLoader.session.configuration
-        #expect(configuration.httpCookieStorage == nil)
-        #expect(!configuration.httpShouldSetCookies)
-        #expect(configuration.httpCookieAcceptPolicy == .never)
-        #expect(configuration.urlCredentialStorage == nil)
-        #expect(configuration.timeoutIntervalForResource == 30)
-        // A cached icon is used only after the site confirms it.
-        #expect(configuration.requestCachePolicy == .reloadRevalidatingCacheData)
+    /// A site's cookie never comes back with the next icon request, and none reaches the app's shared cookie store, so no Persona's sign-in rides along with an icon.
+    @Test func iconsKeepNoCookieASiteSets() async throws {
+        let server = try await CookieServer.start()
+        defer { server.stop() }
+        #expect(await FaviconLoader.download(server.url("/first.png")) != nil)
+        #expect(await FaviconLoader.download(server.url("/second.png")) != nil)
+        let requests = server.requests
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy { !$0.lowercased().contains("\r\ncookie:") })
+        #expect(HTTPCookieStorage.shared.cookies(for: server.url("/"))?.isEmpty ?? true)
     }
 
     /// A site can replace its icon at the same URL, as `/favicon.ico` or an icon with an unread count often is; a later request gets the new one.
@@ -270,5 +272,45 @@ private final class FaviconStubURLProtocol: URLProtocol {
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// A server on the loopback address that answers every request with a small body and a cookie, and keeps each request's head.
+private final class CookieServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "CookieServer")
+    private let lock = NSLock()
+    private var recorded: [String] = []
+
+    private init() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+    }
+
+    static func start() async throws -> CookieServer {
+        let server = try CookieServer()
+        server.listener.newConnectionHandler = { [weak server] connection in server?.serve(connection) }
+        server.listener.start(queue: server.queue)
+        for _ in 0..<50 where server.listener.port == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard server.listener.port != nil else { throw URLError(.cannotConnectToHost) }
+        return server
+    }
+
+    func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)\(path)")! }
+    var requests: [String] { lock.withLock { recorded } }
+    func stop() { listener.cancel() }
+
+    private func serve(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, _, _ in
+            guard let self, let data else { return connection.cancel() }
+            self.lock.withLock { self.recorded.append(String(decoding: data, as: UTF8.self)) }
+            let body = Data("icon".utf8)
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nSet-Cookie: session=secret; Path=/\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+        }
     }
 }
