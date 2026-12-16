@@ -258,8 +258,8 @@ enum WebKitUserGestureAPI {
         flags.register(PrivateAPI(id: apiID, name: "WKWebView._evaluateJavaScript:withSourceURL:inFrame:inContentWorld:withUserGesture:completionHandler:", framework: "WebKit") {
             WKWebView.instancesRespond(to: selector)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Page scripts without the user's gesture", apiIDs: [apiID]))
-        flags.register(PrivateAPIFeature(id: pluginRunsFeatureID, name: "Plugins' page runs and messages", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Page scripts without the user's gesture", apiIDs: [apiID], area: .pages))
+        flags.register(PrivateAPIFeature(id: pluginRunsFeatureID, name: "Plugins' page runs and messages", apiIDs: [apiID], area: .pages))
     }
 
     /// Whether the feature may run now. The flags live on the main thread, where web views run scripts.

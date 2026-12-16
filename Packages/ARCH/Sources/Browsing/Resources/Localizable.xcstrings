@@ -8950,6 +8950,66 @@
           }
         }
       }
+    },
+    "Search Flags" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플래그 검색"
+          }
+        }
+      }
+    },
+    "No flag matches “%@”." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”와 일치하는 플래그가 없습니다."
+          }
+        }
+      }
+    },
+    "Pages and Plugins" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지와 플러그인"
+          }
+        }
+      }
+    },
+    "Media and Sound" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어와 소리"
+          }
+        }
+      }
+    },
+    "Accessibility" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손쉬운 사용"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기타"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

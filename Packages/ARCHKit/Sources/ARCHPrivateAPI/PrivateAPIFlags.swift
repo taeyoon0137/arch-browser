@@ -17,16 +17,28 @@ public struct PrivateAPI: Identifiable, Sendable {
     }
 }
 
+/// What a feature that uses private APIs is part of, which the `flags://` page groups its switches by.
+public enum PrivateAPIArea: String, CaseIterable, Sendable {
+    case pages
+    case media
+    case developerTools
+    case accessibility
+    case agents
+    case other
+}
+
 /// A feature that uses one or more private APIs.
 public struct PrivateAPIFeature: Identifiable, Sendable {
     public let id: String
     public let name: String
     public let apiIDs: [String]
+    public let area: PrivateAPIArea
 
-    public init(id: String, name: String, apiIDs: [String]) {
+    public init(id: String, name: String, apiIDs: [String], area: PrivateAPIArea = .other) {
         self.id = id
         self.name = name
         self.apiIDs = apiIDs
+        self.area = area
     }
 }
 
