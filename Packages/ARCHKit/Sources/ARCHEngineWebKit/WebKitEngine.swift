@@ -698,6 +698,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     public func exitFullscreen() { webView.closeAllMediaPresentations(completionHandler: nil) }
     /// Ends the page, with any replacement that waits to load and any wait for an extension. A web view keeps its page, with the page's media and scripts, for as long as anything holds it, so the page leaves its media presentations, pauses its media, and moves to a blank page without its delegates. The bridge goes first: its observations would report the blank page's address, which the load sets before it returns, to the tab and the profile's extensions.
     func discard() {
+        // A page waiting on its `alert`, `confirm`, or `prompt` stops there and would keep the blank page from loading, so the dialog gets its safe answer first, as Chromium dismisses a closing page's dialogs.
+        dismissDialogBeforeNavigation()
         pendingReplacement = nil
         stopWaitingForExtension()
         webView.stopLoading()
