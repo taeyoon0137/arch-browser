@@ -116,6 +116,8 @@ rounded:
 
 Motion should tell the user where something came from, what it belongs to and where to find it again. A panel entering from the trailing edge carries its contents with it. A control that changes location keeps its identity, using shared movement or coordinated exit and entry in the same direction. Never leave an interactive copy behind. Keep typing responsive during transitions.
 
+An element leaves sight in only two ways: another element visibly covers it, or it moves out of its own area past a visible boundary. It never vanishes suddenly or gets cut at an invisible line such as an inner padding edge. Do not hide such a cut with blur, a gradient or opacity; move the clip to the visible boundary instead, as the sidebar's space pages do.
+
 The sidebar's released spring uses response 0.35 seconds and damping fraction 0.88. A prompt enters from above with response 0.30 and damping 1. A spring response is not a fixed duration. The following fixed timings belong to prompt dismissal and reduced-motion presentation in `Browsing/PromptMotion.swift`.
 
 ```yaml

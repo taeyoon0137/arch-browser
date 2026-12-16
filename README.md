@@ -153,8 +153,8 @@ git config core.hooksPath .githooks
 
 ```plaintext
 arch-browser
-├── .changeset/                     # Pending changesets: each user-facing change's text and screenshots for Arch Changes
-├── .claude/skills/changeset/       # The skill for writing changesets
+├── .changeset/                     # Pending changesets, one plain note per user-facing change, used to create the text and screenshots for Arch Changes before a release
+├── .claude/skills/                 # The changeset skill for writing release notes and the release skill
 ├── .github/workflows/              # Release pipeline, run by each push to main; release notice after each release
 ├── .githooks/                      # Commit subject format hook
 ├── Packages/
