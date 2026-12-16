@@ -228,15 +228,8 @@ def merged_pull(repo, sha):
 
 
 def decision_paragraphs(text):
-    """Stack squash wraps prose. Keep headings, paragraph breaks and structured lines intact."""
-    blocks = text.replace("\r\n", "\n").strip().split("\n\n")
-    for index, block in enumerate(blocks):
-        lines = block.split("\n")
-        heading = lines.pop(0) + "\n" if len(lines) > 1 and lines[0].startswith("## ") else ""
-        if any(re.match(r"^(?:[\s#>|`~]|[-+*] |\d+[.)] )", line) or line.endswith(("  ", "\\")) for line in lines):
-            continue
-        blocks[index] = heading + " ".join(lines)
-    return blocks
+    """Stack squash rewraps prose, list items included, so compare the words in order."""
+    return " ".join(text.replace("\r\n", "\n").split())
 
 
 def verify_merges(base, head):
