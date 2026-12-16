@@ -95,17 +95,19 @@ struct InternalPageLayout<Content: View>: View {
     }
 }
 
-/// The switch for all private APIs, then each private API with whether this system has it, then each feature that uses them.
+/// The switch for all private APIs, then each private API with whether this system has it, then each feature that uses them. The page reads as Arch Changes does: its sentence in the notes' body text, and each group of switches on a box under a small heading, as a feature's How to Use.
 struct FlagsPageView: View {
     @ObservedObject var flags: PrivateAPIFlags
 
     var body: some View {
         InternalPageLayout(page: .flags) {
             Text("Private APIs are parts of macOS and the engines that are not documented for apps. Arch uses one only while its flags are on and the running system has it; otherwise the feature falls back or stays hidden.", bundle: .module)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 14))
+                .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Text("Use private APIs", bundle: .module)
+                    .font(.system(size: 13))
                     .accessibilityHidden(true)
                 Spacer()
                 Toggle(localized("Use private APIs"), isOn: Binding(get: { flags.allowsPrivateAPIs }, set: { flags.allowsPrivateAPIs = $0 }))
@@ -113,6 +115,7 @@ struct FlagsPageView: View {
                     .accessibilityLabel(localized("Use private APIs"))
                     .toggleStyle(.switch)
             }
+            .flagsBox()
             FlagsSection(title: localized("Private APIs"), emptyText: localized("Arch uses no private API yet."), isEmpty: flags.apis.isEmpty) {
                 ForEach(flags.apis) { api in
                     FlagRow(title: api.name, detail: "\(api.framework) · \(availabilityText(api.id))", isMonospaced: true,
@@ -147,7 +150,7 @@ struct FlagsPageView: View {
     }
 }
 
-/// Groups private API or feature switches under a heading.
+/// Groups private API or feature switches on a box under a heading.
 private struct FlagsSection<Content: View>: View {
     let title: String
     let emptyText: String
@@ -157,15 +160,26 @@ private struct FlagsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
             if isEmpty {
                 Text(emptyText)
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             } else {
                 content
             }
         }
+        .flagsBox()
+    }
+}
+
+private extension View {
+    /// The box that Arch Changes draws a feature's How to Use on, across the column.
+    func flagsBox() -> some View {
+        padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .archBox(cornerRadius: 12)
     }
 }
 
@@ -185,7 +199,7 @@ private struct FlagRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(detail)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
