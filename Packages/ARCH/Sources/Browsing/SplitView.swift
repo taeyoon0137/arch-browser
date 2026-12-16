@@ -507,6 +507,7 @@ struct ShownElsewhereView: View {
                     .archShadow(.scrimTextNear)
                     .archShadow(.scrimTextWide)
                     .archShadow(.scrimTextWide)
+                    .archShadow(.scrimTextWide)
                 Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
                     .controlSize(.large)
             }
