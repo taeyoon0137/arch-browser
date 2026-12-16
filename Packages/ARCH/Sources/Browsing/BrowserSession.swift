@@ -2034,14 +2034,14 @@ final class EngineRuntime {
         }
     }
 
-    /// Puts `replacement`, which the Persona's runtime for its engine owns, in place of the tab's web contents and closes the old one. Prompts and searches belong to the old page, and the window that selects the tab docks the new page's tools.
+    /// Puts `replacement`, which the Persona's runtime for its engine owns, in place of the tab's web contents and closes the old one. Prompts and searches belong to the old page, and the window that selects and shows the tab docks the new page's tools; a window that keeps the tab selected behind the placeholder has neither.
     func replaceWebContents(of tab: Tab, with replacement: any EngineWebContents) {
         let old = tab.webContents
         closePopups(ofTab: tab.id)
         abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
         endAgentFileChoosers(of: tab.id)
-        let window = windows.first { $0.selectedTabID == tab.id }
+        let window = windows.first { $0.shownSelectedTab === tab }
         if window?.isFindBarVisible == true { window?.hideFindBar() }
         tab.replaceWebContents(with: replacement)
         window?.devToolsDock.track(tab)

@@ -1258,7 +1258,8 @@ final class PageDouble: EngineWebContents {
     let isCapturingMedia = false
     let isInPictureInPicture = false
     let closingStopsDownloads = false
-    let devTools: (any EngineDevTools)? = nil
+    /// The page's developer tools, which tests give it; none by default.
+    var devTools: (any EngineDevTools)?
     var input: (any EngineInput)?
     /// The page scripts from the page's configuration and later calls to `setPageScripts(_:)`, or those of `listOwner`.
     var pageScripts: [EnginePageScript] { listOwner?.pageScripts ?? ownPageScripts }

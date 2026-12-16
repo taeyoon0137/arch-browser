@@ -294,7 +294,7 @@ public enum BrowserWindowKind {
         // 3.
         session.windowDidSelect(self)
         // 4. and 5. A tab whose page another window keeps until its last look is taken gets its tools, popups, and focus once it arrives (`showArrivedTab()`).
-        if !waitsForPage { devToolsDock.track(selectedTab) }
+        if !waitsForPage { devToolsDock.track(shownSelectedTab) }
         followSelectedTab()
         if !waitsForPage {
             followPopupHost()
@@ -306,7 +306,7 @@ public enum BrowserWindowKind {
     private func showArrivedTab() {
         let focuses = focusesArrivingPage
         focusesArrivingPage = false
-        devToolsDock.track(selectedTab)
+        devToolsDock.track(shownSelectedTab)
         followPopupHost()
         focusSelectedPane()
         if focuses { focusPage() }
@@ -1931,11 +1931,11 @@ public enum BrowserWindowKind {
 
     /// Shows or drops the collapsed find bar while Find's first press waits for a second. It shows only where Find would open the bar.
     public func setFindPending(_ pending: Bool) {
-        let shows = pending && !isFindBarVisible && selectedTab != nil && preview == nil && !hasPromptOnSelectedTab
+        let shows = pending && !isFindBarVisible && shownSelectedTab != nil && preview == nil && !hasPromptOnSelectedTab
         if isFindPending != shows { isFindPending = shows }
     }
 
-    /// Opens the bar and searches the current text. While the bar is open, this only returns focus to its field without moving the match. The bar does not open under the preview panel, whose page it would not search, or while the page waits for the answer to its tab's prompt.
+    /// Opens the bar and searches the current text. While the bar is open, this only returns focus to its field without moving the match. The bar does not open under the preview panel, whose page it would not search, while the page waits for the answer to its tab's prompt, or while another window shows the page.
     public func showFindBar() {
         // Find again, with the bar open, takes the keyboard back to its field with its text selected, as Find does in Mac apps; Escape and the close button close it.
         if isFindBarVisible {
@@ -1943,7 +1943,7 @@ public enum BrowserWindowKind {
             findBarFocusRequests += 1
             return
         }
-        guard selectedTab != nil, preview == nil, !hasPromptOnSelectedTab else { return }
+        guard shownSelectedTab != nil, preview == nil, !hasPromptOnSelectedTab else { return }
         // The page's engine view keeps the keyboard unless it lets go first, and the bar's field could not take it.
         nsWindow?.makeFirstResponder(nil)
         findBarFocusRequests += 1
@@ -2154,15 +2154,20 @@ public enum BrowserWindowKind {
 
     // MARK: Developer tools
 
-    /// Whether the selected tab's engine offers developer tools.
-    public var canShowDeveloperTools: Bool { selectedTab?.webContents.devTools != nil }
-    public var isShowingDeveloperTools: Bool { selectedTab?.webContents.devTools?.isOpen == true }
+    /// The selected tab while the window shows its page, or nil while another window shows it and this one shows the placeholder in its place. Only the window that shows a page docks its tools and searches it, because the page's view, and the tools' view with it, has one superview.
+    var shownSelectedTab: Tab? {
+        selectedTab.flatMap { shows($0) ? $0 : nil }
+    }
+
+    /// Whether the selected tab's engine offers developer tools and the window shows its page.
+    public var canShowDeveloperTools: Bool { shownSelectedTab?.webContents.devTools != nil }
+    public var isShowingDeveloperTools: Bool { shownSelectedTab?.webContents.devTools?.isOpen == true }
     /// Whether the docking side applies to the selected tab's tools. Tools that dock inside the page have their own controls.
-    public var canChooseDevToolsSide: Bool { selectedTab?.webContents.devTools?.isPlacedByApp == true }
-    /// Opens or closes the selected tab's developer tools when its engine provides them.
+    public var canChooseDevToolsSide: Bool { shownSelectedTab?.webContents.devTools?.isPlacedByApp == true }
+    /// Opens or closes the selected tab's developer tools when its engine provides them and the window shows its page.
     public func toggleDeveloperTools() {
-        guard let devTools = selectedTab?.webContents.devTools else { return }
-        devToolsDock.track(selectedTab)
+        guard let tab = shownSelectedTab, let devTools = tab.webContents.devTools else { return }
+        devToolsDock.track(tab)
         guard !devTools.isOpen else { return devTools.close() }
         let tokens = colorTokens
         DevToolsUndockedWindows.shared.setSurface(tokens.windowSurface, for: devTools)
