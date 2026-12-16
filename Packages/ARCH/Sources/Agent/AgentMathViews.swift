@@ -599,10 +599,11 @@ struct AgentHTMLWebView: NSViewRepresentable {
     """
 
     /// The panel's light or dark appearance and its font, and no background, at the lowest precedence, so that a page that sets its own keeps them.
+    /// The page and its body take their content's height, over a page's own, since the box takes the page's height: a page as tall as the box, through `height: 100%` or `min-height: 100vh`, would otherwise outgrow each new height by its margins and padding, up to the box's limit, and leave an empty box that scrolls inside.
     static let baseStyleScript = """
     (() => {
       const style = document.createElement("style");
-      style.textContent = ":where(html) { color-scheme: light dark; font: 13px -apple-system, sans-serif; background: transparent; }";
+      style.textContent = ":where(html) { color-scheme: light dark; font: 13px -apple-system, sans-serif; background: transparent; } html, body { height: auto !important; min-height: 0 !important; }";
       (document.head || document.documentElement).prepend(style);
     })();
     """
