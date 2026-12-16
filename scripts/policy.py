@@ -56,6 +56,15 @@ def check_pr(branch, base, title, body):
     decision(body)
 
 
+def check_changeset(title, base, head):
+    """A feature or fix reaches users, so its PR carries a plain changeset."""
+    if title_type(title) not in {"feat", "fix"}:
+        return
+    changed = git("diff", "--name-only", "--diff-filter=AM", f"{base}...{head}", "--", ".changeset").splitlines()
+    require(any(re.fullmatch(r"\.changeset/[^/]+\.md", path) and path != ".changeset/README.md" for path in changed),
+            "Add a changeset in .changeset/ for this feature or fix.")
+
+
 def check_commit(branch, message):
     lines = [line for line in message.splitlines() if not line.lstrip().startswith("#")]
     title = next((line for line in lines if line.strip()), "")
@@ -139,6 +148,7 @@ def check_final_pr(pulls, base, head):
         check_pr(name, target(pr), pr["title"], pr["body"] or "")
         require(git("merge-base", sha, revision) == revision, f"Rebase {name} onto {parent} before merging.")
         check_work(name, revision, sha)
+        check_changeset(pr["title"], revision, sha)
         # Pin the decision as well as the code without printing the PR text.
         record = [(pr.get("stack") or {}).get("id"), name, sha, pr["title"], pr["body"]]
         digest = hashlib.sha256(json.dumps(record).encode()).hexdigest()
@@ -250,6 +260,7 @@ def check_ci(event):
         pr = event["pull_request"]
         check_pr(pr["head"]["ref"], target(pr), pr["title"], pr["body"] or "")
         check_work(pr["head"]["ref"], pr["base"]["sha"], pr["head"]["sha"])
+        check_changeset(pr["title"], pr["base"]["sha"], pr["head"]["sha"])
         return
     branch = event["ref"].removeprefix("refs/heads/")
     before, head = event["before"], event["after"]

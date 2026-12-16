@@ -23,6 +23,12 @@ Users expect their tabs after a restart.
 Restored two tabs."""
 
 
+def add_changeset(name):
+    Path(".changeset").mkdir(exist_ok=True)
+    Path(f".changeset/{name}.md").write_text("---\nbump: minor\n---\n")
+    policy.git("add", ".changeset")
+
+
 class HistoryTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -74,10 +80,12 @@ class HistoryTests(unittest.TestCase):
 
     def test_stack_cannot_substitute_a_parent_or_rewrite_a_decision(self):
         policy.git("update-ref", "refs/remotes/origin/develop", self.base)
-        policy.git("commit", "--allow-empty", "-qm", TITLE)
+        add_changeset("restore-session")
+        policy.git("commit", "-qm", TITLE)
         parent = policy.git("rev-parse", "HEAD")
         wrapped = BODY.replace("last window's", "last\nwindow's")
-        policy.git("commit", "--allow-empty", "-qm", TITLE, "-m", wrapped)
+        add_changeset("restore-windows")
+        policy.git("commit", "-qm", TITLE, "-m", wrapped)
         head = policy.git("rev-parse", "HEAD")
         info = dict(id=8, number=8, base={"ref": "develop"})
         first = dict(id=1, number=1, title=TITLE, body=BODY, state="open", draft=False, merged_at=None,
@@ -108,6 +116,7 @@ class HistoryTests(unittest.TestCase):
         for path in ("scripts/policy.py", ".githooks/pre-push"):
             Path(path).parent.mkdir()
             shutil.copy2(ROOT / path, path)
+        add_changeset("restore-session")
         policy.git("add", "scripts", ".githooks")
         policy.git("commit", "-qm", TITLE)
         policy.git("config", "core.hooksPath", ".githooks")
@@ -156,6 +165,22 @@ class HistoryTests(unittest.TestCase):
         for branch in ("develop", "work/codex-handoff", "feat/Session"):
             with self.assertRaises(ValueError):
                 policy.branch_type(branch)
+
+    def test_features_and_fixes_need_a_changeset(self):
+        Path(".changeset/images").mkdir(parents=True, exist_ok=True)
+        Path(".changeset/README.md").write_text("Notes\n")
+        Path(".changeset/images/shot-light.png").write_bytes(b"png")
+        policy.git("add", ".")
+        policy.git("commit", "-qm", "Feat: Restore the last session")
+        head = policy.git("rev-parse", "HEAD")
+        for title in (TITLE, "Fix: Keep the active tab focused"):
+            with self.assertRaises(ValueError):
+                policy.check_changeset(title, self.base, head)
+        policy.check_changeset("Docs: Describe the session format", self.base, head)
+        Path(".changeset/restore-session.md").write_text("---\nbump: minor\n---\n")
+        policy.git("add", ".")
+        policy.git("commit", "-qm", "Docs: Add the changeset for session restore")
+        policy.check_changeset(TITLE, self.base, policy.git("rev-parse", "HEAD"))
 
 
 if __name__ == "__main__":
