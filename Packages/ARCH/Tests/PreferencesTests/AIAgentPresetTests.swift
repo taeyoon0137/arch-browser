@@ -15,7 +15,8 @@ import Testing
         #expect(draft.agent == kind)
         #expect(draft.executable == tool.path)
         #expect(draft.models == [AIModelConfiguration(name: "")])
-        #expect(draft.limits.concurrentRequests == 2)
+        // A preset runs more requests at once than another command-line tool, since each request is a session of its own.
+        #expect(draft.limits == .agentPreset && draft.limits.concurrentRequests > AIProviderLimits.commandLine.concurrentRequests)
         let configuration = try #require(draft.configuration)
         guard case .commandLine(let commandLine) = configuration.kind else {
             Issue.record("Expected a command-line provider")
