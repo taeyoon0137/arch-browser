@@ -58,7 +58,10 @@ struct AgentActivityIndicator: View {
         let isVisible = AgentActivityIndicatorModel.isVisible(isShown: isShown, isAnyAgentActing: agents.isAnyAgentActing)
         ZStack(alignment: .topTrailing) {
             if isShown {
-                surface(sessions: sessions)
+                // While an agent waits for the user, the dot breathes between its faint resting look and a clear one; it is a state, so it breathes under Reduce Motion too.
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: !isWaiting(sessions))) { context in
+                    surface(sessions: sessions, breath: isWaiting(sessions) ? AgentWaitingBreath.level(at: context.date) : 0)
+                }
                     // Escape or a click outside closes the card, whether the pointer or a click opened it.
                     .background(OutsideClickDismissal(isActive: model.shape == .list, dismiss: model.closeList))
                     .padding(.top, PageBar.topInset)
@@ -81,8 +84,13 @@ struct AgentActivityIndicator: View {
         .onChange(of: isVisible, initial: true) { _, visible in shownDidChange(visible) }
     }
 
-    /// One surface at the page area's top trailing corner in the window's own background: the circle, which widens leftward into the burst's rounded rectangle, or widens and grows down into the card, keeping its top trailing corner. What it holds is drawn at its place and shows as the surface reaches it.
-    private func surface(sessions: [AgentSession]) -> some View {
+    /// Whether an agent of the window's sessions or an outside client waits for the user.
+    private func isWaiting(_ sessions: [AgentSession]) -> Bool {
+        !approvals.pending.isEmpty || sessions.contains { $0.state == .waitingForUser }
+    }
+
+    /// One surface at the page area's top trailing corner in the window's own background: the dot itself, which widens leftward into the burst's rounded rectangle, or widens and grows down into the card, keeping its top trailing corner. What it holds is drawn at its place and shows as the surface reaches it. `breath` is how clear the resting dot is while an agent waits.
+    private func surface(sessions: [AgentSession], breath: Double) -> some View {
         // With no agent acting the dot is invisible, and the pointer over it grows it into a bar with Open Agent instead of the card.
         let isIdle = !agents.isAnyAgentActing
         let isOpen = model.shape == .list && !isIdle
@@ -96,7 +104,7 @@ struct AgentActivityIndicator: View {
         let height = isOpen ? PageBar.height + listHeight : isGrown ? PageBar.height : Self.dotSize
         let radius = isGrown ? PageBar.cornerRadius : Self.dotSize / 2
         let mark = PageBar.mark(on: theme)
-        let isWaiting = !approvals.pending.isEmpty || sessions.contains { $0.state == .waitingForUser }
+        let isWaiting = isWaiting(sessions)
         let contentWidth = max(Self.cardWidth, burstWidth, idleWidth)
         return VStack(alignment: .trailing, spacing: 0) {
             HStack(spacing: 0) {
@@ -120,11 +128,11 @@ struct AgentActivityIndicator: View {
                         .accessibilityHidden(!isOpen)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                // Open Agent carries its own mark at its leading edge.
-                if !isIdleOpen {
+                // Open Agent carries its own mark at its leading edge; the card has its title alone.
+                if !isIdleOpen, !isOpen {
                     Button(action: isIdle ? openAgent : toggleList) {
                         AgentIndicatorMark(provider: burstSession.flatMap(provider(of:)), providers: AgentProviderLogo.distinctMarks(sessions.map(provider(of:))),
-                                           isBursting: burstSession != nil, isWaiting: isWaiting)
+                                           isBursting: burstSession != nil)
                             .frame(width: PageBar.height, height: PageBar.height)
                             .contentShape(Rectangle())
                     }
@@ -132,6 +140,8 @@ struct AgentActivityIndicator: View {
                     .help(isIdle ? localized("Open Agent") : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
                     .accessibilityLabel(isIdle ? localized("Open Agent") : localized("Agents"))
                     .accessibilityValue(isIdle ? "" : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
+                    // It leaves and comes back at once as the card opens and closes, never fading in place.
+                    .transition(.identity)
                 }
             }
             .frame(width: contentWidth, height: PageBar.height)
@@ -150,17 +160,9 @@ struct AgentActivityIndicator: View {
         .scaleEffect(isGrown ? 1 : Self.dotSize / PageBar.height, anchor: .topTrailing)
         // Shown or hidden at once, never faded in place: the scale and the surface carry the change.
         .animation(nil) { $0.opacity(isGrown ? 1 : 0) }
-        .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: !isGrown, isCard: isOpen)
+        .pageBarSurface(width: width, height: height, cornerRadius: radius, alignment: .topTrailing, isDash: !isGrown, isCard: isOpen, dashEmphasis: breath)
         // With no agent acting the resting dot is invisible; it still takes the pointer, which grows it into Open Agent.
         .animation(nil) { $0.opacity(isIdle && !isGrown ? 0 : 1) }
-        // A dot whose agent waits for the user takes the accent color, as the mark's dot does when grown.
-        .overlay(alignment: .topTrailing) {
-            Circle()
-                .fill(Color.accentColor)
-                .frame(width: Self.dotSize, height: Self.dotSize)
-                .opacity(!isGrown && isWaiting ? 1 : 0)
-                .allowsHitTesting(false)
-        }
         // The dot also takes the pointer and clicks around it, so it is easy to reach.
         .overlay {
             if !isGrown {
@@ -219,13 +221,12 @@ struct AgentActivityIndicator: View {
     }
 }
 
-/// The circle's mark: the bursting session's provider mark, held still; otherwise the provider's mark while the window lists sessions of one provider, and the agents mark for several or none. A provider without artwork of its own shows the agents mark, as everywhere else (`AgentProviderLogo`). A dot in the accent color marks an agent waiting for the user.
+/// The burst's mark: the bursting session's provider mark, held still; otherwise the provider's mark while the window lists sessions of one provider, and the agents mark for several or none. A provider without artwork of its own shows the agents mark, as everywhere else (`AgentProviderLogo`).
 private struct AgentIndicatorMark: View {
     let provider: AIProviderConfiguration?
     /// One provider for each distinct mark, from `AgentProviderLogo.distinctMarks`.
     let providers: [AIProviderConfiguration?]
     let isBursting: Bool
-    let isWaiting: Bool
     var body: some View {
         Group {
             if isBursting {
@@ -235,14 +236,6 @@ private struct AgentIndicatorMark: View {
                 // One provider shows its mark; several, or none, show the agents mark.
                 AgentProviderLogo(provider: providers.count == 1 ? providers[0] : nil)
                     .transition(.identity)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if isWaiting {
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 5, height: 5)
-                    .offset(x: 4, y: -3)
             }
         }
         .accessibilityHidden(true)
@@ -399,7 +392,7 @@ private struct AgentIndicatorSessionRow: View {
     }
 }
 
-/// One row of the card: a mark, a title, and a second line in the secondary style, with the accent color's dot while it waits for the user.
+/// One row of the card: a mark, a title, and a second line in the secondary style, with a dot that breathes as the indicator's does while it waits for the user.
 private struct AgentIndicatorRow: View {
     var symbol: String?
     var provider: AIProviderConfiguration?
@@ -449,15 +442,28 @@ private struct AgentIndicatorRow: View {
             }
             Spacer(minLength: 8)
             if isWaiting {
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
+                TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                    Circle()
+                        .fill(ArchColor.dashTint)
+                        .overlay(Circle().fill(Color(nsColor: .secondaryLabelColor)).opacity(AgentWaitingBreath.level(at: context.date)))
+                }
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: ArchRowSize.twoLine.height, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// How clear a dot that marks an agent waiting for the user is: from the dash's faint resting tint to the secondary label color and back, on a sine over 4.1 seconds, the breath of the agent's acting glow (`AgentActingGlow`). It is a state, so it breathes under Reduce Motion too.
+enum AgentWaitingBreath {
+    static let period: TimeInterval = 4.1
+
+    /// 0 at the faint end, 1 at the clear end.
+    static func level(at date: Date) -> Double {
+        0.5 - 0.5 * cos(date.timeIntervalSinceReferenceDate * 2 * .pi / period)
     }
 }

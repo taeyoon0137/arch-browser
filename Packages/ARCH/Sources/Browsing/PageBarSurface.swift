@@ -26,6 +26,8 @@ struct PageBarSurface: ViewModifier {
     let alignment: Alignment
     var isDash = false
     var isCard = false
+    /// How far the dash's tint rises from its faint resting level to the secondary label color, 0 to 1, as the agents dot does while an agent waits (`AgentWaitingBreath`).
+    var dashEmphasis: Double = 0
     @Environment(\.spaceTheme) private var theme
 
     func body(content: Content) -> some View {
@@ -40,6 +42,7 @@ struct PageBarSurface: ViewModifier {
                     // The dash has no edge or shadow; a faint tint of the label color keeps it in view on a white page.
                     shape.fill(.ultraThinMaterial)
                         .overlay(shape.fill(ArchColor.dashTint))
+                        .overlay(shape.fill(Color(nsColor: .secondaryLabelColor)).opacity(dashEmphasis))
                         .opacity(isDash ? 1 : 0)
                     ZStack {
                         shape.fill(theme.windowBackground.color)
@@ -63,8 +66,8 @@ struct PageBarSurface: ViewModifier {
 
 extension View {
     /// Draws a page bar's surface around this content (`PageBarSurface`).
-    func pageBarSurface(width: CGFloat, height: CGFloat, cornerRadius: CGFloat, alignment: Alignment, isDash: Bool = false, isCard: Bool = false) -> some View {
-        modifier(PageBarSurface(width: width, height: height, cornerRadius: cornerRadius, alignment: alignment, isDash: isDash, isCard: isCard))
+    func pageBarSurface(width: CGFloat, height: CGFloat, cornerRadius: CGFloat, alignment: Alignment, isDash: Bool = false, isCard: Bool = false, dashEmphasis: Double = 0) -> some View {
+        modifier(PageBarSurface(width: width, height: height, cornerRadius: cornerRadius, alignment: alignment, isDash: isDash, isCard: isCard, dashEmphasis: dashEmphasis))
     }
 }
 
