@@ -316,6 +316,20 @@ struct SidebarSwipeHandlers {
     let ended: (CGFloat, CGFloat) -> Void
 }
 
+/// The sidebar column's clip: its frame, reaching `trailingAllowance` past its trailing edge.
+struct SidebarColumnClip: Shape {
+    var trailingAllowance: CGFloat
+
+    var animatableData: CGFloat {
+        get { trailingAllowance }
+        set { trailingAllowance = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width + trailingAllowance, height: rect.height))
+    }
+}
+
 /// The library opens to the sidebar's left and pushes it aside. When docked, the column draws `libraryWidening` past its own width, the gap around the dividing line and `libraryPeek`, while it keeps the sidebar's width in the window's layout: the page keeps its size and moves aside by that distance (`BrowserWindowView`). The library takes the sidebar's width; the sidebar's first `libraryPeek` points stay visible, dimmed and still, as does the page, until a click on either or a swipe brings them back. When floating, the library fills the card.
 struct SidebarColumn: View {
     /// About a quarter of the narrowest sidebar.
@@ -335,6 +349,8 @@ struct SidebarColumn: View {
     @Binding var swipeReveal: CGFloat?
     var isFloating = false
     var onResize: (CGFloat) -> Void = { _ in }
+    /// How far the address bar has moved toward the palette it opened, past the column's trailing edge (`addressPillPull`).
+    @Environment(\.addressPillPull) private var addressPillPull
 
     private var libraryWidth: CGFloat { width }
     private var peek: CGFloat { isFloating ? 0 : Self.libraryPeek }
@@ -401,7 +417,8 @@ struct SidebarColumn: View {
         }
         .offset(x: reveal - travel)
         .frame(width: width + widening * progress, alignment: .leading)
-        .clipped()
+        // The moving address bar draws past the trailing edge, over the page; the allowance animates with it, so the returning bar stays whole until it lands.
+        .clipShape(SidebarColumnClip(trailingAllowance: max(addressPillPull.width, 0)))
         // Clicks reach only what the clip shows.
         .contentShape(Rectangle())
         // A swipe over the open library or displaced sidebar closes the library.
