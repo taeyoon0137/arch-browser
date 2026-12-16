@@ -59,21 +59,22 @@ public extension View {
         modifier(ArchBox(shape: AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))))
     }
 
-    /// Draws a box in a capsule, as a chip.
-    func archCapsuleBox() -> some View {
-        modifier(ArchBox(shape: AnyShape(Capsule())))
+    /// Draws a chip at rest: the field fill in a capsule, with an edge under Increase Contrast.
+    func archChip() -> some View {
+        modifier(ArchBox(shape: AnyShape(Capsule()), isChip: true))
     }
 }
 
 private struct ArchBox: ViewModifier {
     let shape: AnyShape
+    var isChip = false
     @Environment(\.archControlColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content
-            .background(shape.fill(colors.boxFill(in: colorScheme)))
+            .background(shape.fill(isChip ? colors.fieldFill(in: colorScheme) : colors.boxFill(in: colorScheme)))
             .overlay {
                 if let edge = ArchControlColors.edge(contrast: contrast) {
                     shape.stroke(edge, lineWidth: 1).allowsHitTesting(false)

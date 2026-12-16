@@ -86,19 +86,19 @@ public enum TintStrength: String, CaseIterable {
 struct SpaceTheme: Equatable {
     /// Private-window tint and controls, resolved over the system's dark sidebar material.
     enum PrivatePalette {
-        static let backgroundStart = SRGBColor(NSColor(displayP3Red: 0.054, green: 0.060, blue: 0.075, alpha: 1), in: .dark)
+        static let backgroundStart = SRGBColor(ArchPrimitiveColor.nsBlueBlack, in: .dark)
         static let backgroundEnd = backgroundStart
-        static let field = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.07)
-        static let hover = SRGBColor(NSColor(displayP3Red: 0.98, green: 0.984, blue: 1, alpha: 0.15), in: .dark)
-        static let selected = SRGBColor(NSColor(displayP3Red: 0.98, green: 0.984, blue: 1, alpha: 0.2), in: .dark)
-        static let primary = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.8)
-        static let secondary = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.5)
-        static let tertiary = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.3)
-        static let separator = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.15)
-        static let buttonHover = Color.white.opacity(0.077)
+        static let field = SRGBColor(ArchPrimitiveColor.nsWhite7, in: .dark)
+        static let hover = SRGBColor(ArchPrimitiveColor.nsBlueWhite15, in: .dark)
+        static let selected = SRGBColor(ArchPrimitiveColor.nsBlueWhite20, in: .dark)
+        static let primary = SRGBColor(ArchPrimitiveColor.nsWhite80, in: .dark)
+        static let secondary = SRGBColor(ArchPrimitiveColor.nsWhite50, in: .dark)
+        static let tertiary = SRGBColor(ArchPrimitiveColor.nsWhite30, in: .dark)
+        static let separator = SRGBColor(ArchPrimitiveColor.nsWhite15, in: .dark)
+        static let buttonHover = ArchPrimitiveColor.white7_7
         static let buttonOn = buttonHover
         /// The Private Browsing badge's fill at the sidebar's top: a near-black at 30%.
-        static let badgeFill = Color(white: 0.11).opacity(0.3)
+        static let badgeFill = ArchPrimitiveColor.gray11Opacity30
     }
 
     /// A private window's palette for the shared controls: its field, row, button, and box fills.
@@ -171,7 +171,12 @@ struct SpaceTheme: Equatable {
     /// A space's symbol color: its tint, or the sidebar's text color where the wash comes too close to that tint.
     func symbolColor(for tint: SpaceTint) -> Color {
         let color = SRGBColor(tint.nsColor, in: colorScheme)
-        return color.contrast(with: wash) < Self.minimumSymbolContrast ? .primary : color.color
+        return color.contrast(with: wash) < Self.minimumSymbolContrast ? ArchColor.label : color.color
+    }
+
+    /// The current space's symbol in the bottom bar and while it is dragged: its symbol color, or the primary color for gray, which would otherwise match the other symbols.
+    func currentSymbolColor(for tint: SpaceTint) -> Color {
+        tint == .gray ? ArchColor.label : symbolColor(for: tint)
     }
 }
 

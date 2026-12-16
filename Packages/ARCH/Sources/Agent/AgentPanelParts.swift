@@ -63,7 +63,7 @@ extension AgentResultStatus {
         }
     }
 
-    var tint: Color { self == .ok ? .secondary : ArchColor.warning }
+    var tint: Color { self == .ok ? ArchColor.secondaryLabel : ArchColor.warning }
 
     /// How the step ended, in a word or two, which an open step line shows.
     var word: String {
@@ -159,8 +159,6 @@ struct AgentStatusStrip: View {
     var action: (() -> Void)?
     /// The action's help tag, such as its shortcut; the title when nil.
     var actionHelp: String?
-    @Environment(\.archControlColors) private var colors
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -180,7 +178,7 @@ struct AgentStatusStrip: View {
         .padding(.horizontal, AgentPanelMetrics.inset)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(colors.bubbleFill(in: colorScheme))
+        .background(ArchColor.stripFill)
         .accessibilityElement(children: .combine)
     }
 }
@@ -190,8 +188,6 @@ struct AgentWatchStrip: View {
     let watches: [AgentWatchRow]
     let stop: (String) -> Void
     let stopAll: () -> Void
-    @Environment(\.archControlColors) private var colors
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -215,7 +211,7 @@ struct AgentWatchStrip: View {
         .padding(.horizontal, AgentPanelMetrics.inset)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(colors.bubbleFill(in: colorScheme))
+        .background(ArchColor.stripFill)
     }
 
     private var rows: some View {
@@ -268,8 +264,6 @@ struct AgentStepResultText: View {
     let text: String
     var maxHeight: CGFloat = 220
     @State private var copied = false
-    @Environment(\.archControlColors) private var colors
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -279,7 +273,7 @@ struct AgentStepResultText: View {
                     ScrollView { content }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(colors.quoteFill(in: colorScheme)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ArchColor.resultFill))
             Button(copied ? localized("Copied") : localized("Copy Result")) {
                 AgentPasteboard.copy(text)
                 copied = true

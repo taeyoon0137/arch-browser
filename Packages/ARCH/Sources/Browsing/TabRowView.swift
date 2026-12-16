@@ -305,13 +305,15 @@ struct SidebarNameField: View {
 /// The number of a tab's ⌘-number shortcut, shown in the close button's place.
 struct TabShortcutBadge: View {
     let number: Int
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
 
     var body: some View {
         Text("\(number)")
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(.secondary)
             .frame(width: 16, height: 16)
-            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(ArchColor.badgeFill))
+            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(controlColors.fieldFill(in: colorScheme)))
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
     }
@@ -375,7 +377,7 @@ struct TabAudioBadge: View {
 struct TabUnreadDot: View {
     var body: some View {
         Circle()
-            .fill(Color.accentColor)
+            .fill(ArchColor.attention)
             .frame(width: 6, height: 6)
             .frame(width: 22, height: 22)
             .accessibilityLabel(localized("Unread"))

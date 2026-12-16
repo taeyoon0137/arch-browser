@@ -82,7 +82,7 @@ struct AgentApprovalCard: View {
             }
         }
         // Only a sensitive card carries an outline, in orange.
-        .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).strokeBorder(approval.isSensitive ? ArchColor.warning.opacity(0.6) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).strokeBorder(approval.isSensitive ? ArchColor.sensitiveEdge : Color.clear))
     }
 
     /// `hand_to_user`'s card: a headline that says what to do, the agent's words as body text, the page's name and site with Show Tab, the page itself while the panel holds it, then the note and the answers, with the hint beside them. Only an outside client's card names who asks, in a footer.
@@ -519,7 +519,7 @@ struct AgentApprovalCard: View {
         var address = AttributedString(marked.text)
         for part in marked.unseen {
             guard let range = Range(part, in: address) else { continue }
-            address[range].backgroundColor = ArchColor.warning.opacity(0.3)
+            address[range].backgroundColor = ArchColor.unseenTextFill
         }
         return Text(address)
     }
@@ -1118,7 +1118,7 @@ final class AgentPointerNSButton: NSButton {
         var fill = NSColor.clear
         appearance.performAsCurrentDrawingAppearance {
             if isProminent {
-                fill = isPressed ? ArchColor.nsAccentPressed : .controlAccentColor
+                fill = isPressed ? ArchColor.nsAccentPressed : ArchColor.nsAccent
             } else if isPressed {
                 // The pressed role (`pressedFill`): the primary color at 16%.
                 fill = ArchControlColors.nsPressedFill(for: appearance)
@@ -1139,7 +1139,7 @@ final class AgentPointerNSButton: NSButton {
         paragraph.alignment = .center
         paragraph.lineBreakMode = lineBreakMode
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: font, .foregroundColor: isProminent ? ArchColor.nsOnAccent : NSColor.labelColor, .paragraphStyle: paragraph,
+            .font: font, .foregroundColor: isProminent ? ArchColor.nsOnAccent : ArchColor.nsLabel, .paragraphStyle: paragraph,
         ])
     }
 

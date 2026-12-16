@@ -28,7 +28,7 @@ final class PeekLoadingTrackView: NSView {
     private var isLoading = false
     private var timedOut = false
     private var reduceMotion = false
-    private var foreground = NSColor.labelColor
+    private var foreground = ArchColor.nsLabel
     private var clock: Timer?
     private var loadStart = CACurrentMediaTime()
     private var motion = TrackMotion(value: 0, velocity: 0, target: 0, response: 0.8, damping: 0.92)
@@ -165,7 +165,7 @@ final class PeekLoadingTrackView: NSView {
         }
         let progress = reduceMotion ? (isLoading && !timedOut ? 1.0 : 0.0) : current.value
         var brightness: CGFloat = 0
-        var color = NSColor.labelColor.cgColor
+        var color = ArchColor.nsLabel.cgColor
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let resolved = foreground.usingColorSpace(.sRGB) ?? foreground
             brightness = resolved.brightnessComponent

@@ -57,14 +57,14 @@ struct ArchColorTokens: Equatable {
             // Surfaces: the window as the sidebar and its panels show it, the page card, and the window raised by the row hover fill and sunk by the
             // field fill, the steps Arch's controls take over it.
             "surface-window": cssColor(surface),
-            "surface-card": system(.windowBackgroundColor),
+            "surface-card": css(ArchColor.surface),
             "surface-raised": cssColor(srgb(controls.rowHoverFill(in: scheme)).over(surface, opacity: 1)),
             "surface-sunken": cssColor(srgb(controls.fieldFill(in: scheme)).over(surface, opacity: 1)),
             "divider": cssColor(theme.divider),
             "divider-translucent": cssColor(theme.translucentDivider),
             "text": system(.labelColor),
             "text-secondary": system(.secondaryLabelColor),
-            "text-tertiary": system(.tertiaryLabelColor),
+            "text-tertiary": css(ArchColor.tertiaryLabel),
             "accent": system(.controlAccentColor),
             "on-accent": system(.alternateSelectedControlTextColor),
             "selection-text": system(.selectedTextBackgroundColor),
@@ -75,7 +75,7 @@ struct ArchColorTokens: Equatable {
             "fill-row-hover": css(controls.rowHoverFill(in: scheme)),
             "fill-row-selected": css(controls.rowSelectedFill(in: scheme)),
             "fill-box": css(controls.boxFill(in: scheme)),
-            "scroll-thumb": system(.tertiaryLabelColor),
+            "scroll-thumb": css(ArchColor.tertiaryLabel),
             "status-error": css(ArchColor.error),
             "status-warning": css(ArchColor.warning),
             // Arch has no fill for status yet; the system color at 14% over the window reads as a tint behind a message.

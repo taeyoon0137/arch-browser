@@ -26,16 +26,15 @@ struct TabFolderRowView: View {
 
     private var isRenaming: Bool { windowModel.renamingFolderID == folder.id }
     private var isDropTarget: Bool { sidebarDrag.targetFolderID == folder.id }
-    private var dropColor: Color { theme.symbolColor(for: windowModel.currentSpace.tint) }
     /// The folder's symbol uses its color like a space symbol, falling back to the sidebar's text color when it is too close to the wash.
     private var symbolColor: Color {
-        if isDropTarget { return dropColor }
-        return folder.tint.map { theme.symbolColor(for: $0) } ?? .secondary
+        if isDropTarget { return ArchColor.dropTargetEdge }
+        return folder.tint.map { theme.symbolColor(for: $0) } ?? ArchColor.secondaryLabel
     }
 
     /// Rows ignore the pointer while a tab or folder is dragged over them; the folder under it lights up instead.
     private var fill: Color {
-        if isDropTarget { return dropColor.opacity(0.15) }
+        if isDropTarget { return ArchColor.dropTargetFill }
         return isHovering && !isDraggingTab ? controlColors.rowHoverFill(in: colorScheme) : .clear
     }
 
@@ -116,9 +115,7 @@ struct TabFolderRowView: View {
 /// An expanded empty folder's child row, highlighted while it accepts a dragged tab.
 struct EmptyFolderRow: View {
     let folderID: UUID
-    @EnvironmentObject private var windowModel: BrowserWindowModel
     @EnvironmentObject private var sidebarDrag: SidebarDragState
-    @Environment(\.spaceTheme) private var theme
 
     var body: some View {
         let isDropTarget = sidebarDrag.tabID != nil && sidebarDrag.targetFolderID == folderID
@@ -131,7 +128,7 @@ struct EmptyFolderRow: View {
             .padding(.trailing, 6)
             .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isDropTarget ? theme.symbolColor(for: windowModel.currentSpace.tint).opacity(0.15) : .clear))
+                .fill(isDropTarget ? ArchColor.dropTargetFill : .clear))
     }
 }
 

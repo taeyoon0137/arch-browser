@@ -92,7 +92,7 @@ let package = Package(
         .target(name: "AI", path: "Packages/ARCH/Sources/AI", resources: [.process("Resources")]),
         // Arch's shared controls: text fields, buttons, and their color roles, which every module with UI uses, so it depends on none of them.
         .target(name: "Controls", path: "Packages/ARCH/Sources/Controls"),
-        .target(name: "Terminal", path: "Packages/ARCH/Sources/Terminal", resources: [.process("Resources")]),
+        .target(name: "Terminal", dependencies: ["Controls"], path: "Packages/ARCH/Sources/Terminal", resources: [.process("Resources")]),
         .target(name: "Sync", dependencies: ["Browsing", "ARCHEngine", "Plugins"], path: "Packages/ARCH/Sources/Sync", resources: [.process("Resources")]),
         // libbsm reads process IDs from audit tokens.
         .target(name: "AgentControl", path: "Packages/ARCH/Sources/AgentControl", linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),

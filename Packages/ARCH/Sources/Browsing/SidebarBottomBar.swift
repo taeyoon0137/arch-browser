@@ -34,11 +34,6 @@ struct SidebarBottomBar: View {
         return max(0.3, pow(0.7, CGFloat(distance)))
     }
 
-    /// The current space's symbol in its tint, or in the primary color for gray, which would otherwise match the other symbols.
-    private func currentSymbolColor(for tint: SpaceTint) -> Color {
-        tint == .gray ? .primary : theme.symbolColor(for: tint)
-    }
-
     /// The symbols followed by the new space button, in Persona order. When scrolling, items also shrink toward the strip's ends so none appears cut off.
     private func strip(shrinksAtEdges: Bool) -> some View {
         HStack(spacing: 2) {
@@ -52,7 +47,7 @@ struct SidebarBottomBar: View {
                     // One font size, scaled down for the other spaces, so a change of space resizes the symbols with the bar's spring. The other spaces stay faint, brightening under the pointer.
                     Image(systemName: space.symbol)
                         .font(.system(size: 12))
-                        .foregroundStyle(isCurrent || isTabTarget ? currentSymbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? Color.primary : ArchColor.idleSymbol))
+                        .foregroundStyle(isCurrent || isTabTarget ? theme.currentSymbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? ArchColor.label : ArchColor.idleSymbol))
                         .scaleEffect(scale(at: index) * (isCurrent ? 1 : 0.75) * (isTabTarget ? 1.4 : 1))
                         .frame(width: Self.itemWidth, height: 26)
                         .contentShape(Rectangle())
@@ -155,7 +150,7 @@ private struct NewSpaceButton: View {
             Image(systemName: "plus")
                 .font(.system(size: 10, weight: .medium))
                 // Like the symbols, the plus ignores the pointer while an item is dragged.
-                .foregroundStyle(isHovering && sidebarDrag.item == nil ? Color.primary : Color.secondary)
+                .foregroundStyle(isHovering && sidebarDrag.item == nil ? ArchColor.label : ArchColor.secondaryLabel)
                 .scaleEffect(scale)
                 .frame(width: SidebarBottomBar.itemWidth, height: 26)
                 .contentShape(Rectangle())

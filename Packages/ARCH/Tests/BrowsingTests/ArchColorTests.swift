@@ -25,6 +25,11 @@ import Testing
             #expect(css(ArchControlColors.nsPressedFill(for: appearance), scheme) == css(colors.pressedFill(in: scheme), scheme), "\(scheme)")
             #expect(css(ArchControlColors.nsEdge(for: appearance), scheme) == css(ArchControlColors.edge(contrast: .increased)!, scheme), "\(scheme)")
             #expect(css(ArchColor.nsAccentPressed, scheme) == css(ArchColor.accentPressed, scheme), "\(scheme)")
+            #expect(css(ArchColor.nsAccent, scheme) == css(ArchColor.accent, scheme), "\(scheme)")
+            #expect(css(ArchColor.nsLabel, scheme) == css(ArchColor.label, scheme), "\(scheme)")
+            #expect(css(ArchColor.nsSecondaryLabel, scheme) == css(ArchColor.secondaryLabel, scheme), "\(scheme)")
+            #expect(css(ArchColor.nsTextSurface, scheme) == css(ArchColor.textSurface, scheme), "\(scheme)")
+            #expect(css(ArchColor.nsCodeSpanFill, scheme) == css(ArchColor.codeSpanFill, scheme), "\(scheme)")
         }
     }
 }

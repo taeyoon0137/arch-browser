@@ -185,7 +185,7 @@ private struct ArchButtonBody<Label: View>: View {
         case .hover: colors.hoverFill(in: colorScheme)
         case .on: colors.onFill(in: colorScheme)
         case .pressed: colors.pressedFill(in: colorScheme)
-        case .accent: .accentColor
+        case .accent: ArchColor.accent
         case .accentPressed: ArchColor.accentPressed
         case .disabled: ArchColor.tertiaryLabel
         }
@@ -197,7 +197,7 @@ private struct ArchButtonBody<Label: View>: View {
         case .secondary: AnyShapeStyle(.secondary)
         case .onAccent: AnyShapeStyle(ArchColor.onAccent)
         case .destructive: AnyShapeStyle(ArchColor.error)
-        case .accent: AnyShapeStyle(Color.accentColor)
+        case .accent: AnyShapeStyle(ArchColor.accent)
         }
     }
 }

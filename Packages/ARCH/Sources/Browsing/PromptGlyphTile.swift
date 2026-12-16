@@ -12,7 +12,7 @@ struct PromptGlyphTile: View {
     var body: some View {
         switch glyph {
         case let .symbol(name, tint, label):
-            let fill = tint == .neutral ? Color.primary : tint.color
+            let fill = tint == .neutral ? ArchColor.label : tint.color
             let opacity = (colorScheme == .dark ? 0.24 : 0.14) + (contrast == .increased ? 0.08 : 0)
             PromptSymbol(name: name, tint: tint, size: 15)
                 .frame(width: 32, height: 32)
@@ -78,7 +78,7 @@ extension PromptTint {
     /// The tint's color role. Neutral is the primary label color, which tiles use faintly.
     var color: Color {
         switch self {
-        case .accent: .accentColor
+        case .accent: ArchColor.accent
         case .camera: ArchColor.cameraInUse
         case .microphone: ArchColor.microphoneInUse
         case .screenCapture: ArchColor.screenCaptureInUse

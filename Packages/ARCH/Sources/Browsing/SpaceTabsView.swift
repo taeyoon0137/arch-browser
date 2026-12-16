@@ -74,7 +74,7 @@ private struct FavoriteDropArea: ViewModifier {
         content
             .overlay {
                 if sidebarDrag.targetFavoriteSpaceID == spaceID {
-                    RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 9).strokeBorder(ArchColor.dropTargetEdge, lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
@@ -889,10 +889,12 @@ struct SpaceTabsView: View {
 private struct DraggedSlot: View {
     let height: CGFloat
     let isLifted: Bool
+    @Environment(\.spaceTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(ArchColor.slotFill.opacity(isLifted ? 1 : 0))
+            .fill(ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate).opacity(isLifted ? 1 : 0))
             .frame(height: height)
             .accessibilityHidden(true)
     }
@@ -904,6 +906,8 @@ private struct CollapsedWhileDragged: ViewModifier {
     let isHidden: Bool
     let isLifted: Bool
     let isSettling: Bool
+    @Environment(\.spaceTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content
@@ -916,7 +920,7 @@ private struct CollapsedWhileDragged: ViewModifier {
             }
             .background {
                 if isHidden && !isCollapsed {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ArchColor.slotFill.opacity(isLifted ? 1 : 0))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate).opacity(isLifted ? 1 : 0))
                 }
             }
             .accessibilityHidden(isCollapsed)

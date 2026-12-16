@@ -50,7 +50,7 @@ private struct PluginSidebarItemRow: View {
                         .lineLimit(1)
                         .padding(.horizontal, 6)
                         .frame(minWidth: 18, minHeight: 18)
-                        .background(Capsule().fill(controlColors.fieldFill(in: colorScheme)))
+                        .background(Capsule().fill(ArchColor.countBadgeFill))
                 }
             }
             .frame(height: 36)

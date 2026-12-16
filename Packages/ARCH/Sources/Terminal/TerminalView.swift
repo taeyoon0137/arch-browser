@@ -2,6 +2,7 @@
 // It sends typed keys and pasted text to the program, and lets the user select text to copy.
 // Input methods compose text at the cursor, including Hangul and other composed input.
 import AppKit
+import Controls
 
 /// Draws a `TerminalScreen` and sends keys and pasted text to the program.
 final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
@@ -113,7 +114,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.textBackgroundColor.setFill()
+        ArchColor.nsTextSurface.setFill()
         dirtyRect.fill()
         let first = max(Int((dirtyRect.minY - Self.inset) / lineHeight), 0)
         let last = min(Int((dirtyRect.maxY - Self.inset) / lineHeight), screen.lineCount - 1)
@@ -196,7 +197,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
         let width = text.unicodeScalars.reduce(0) { $0 + $1.terminalWidth }
         var rect = cursorRect
         rect.size.width = CGFloat(max(width, 1)) * cellWidth
-        NSColor.textBackgroundColor.setFill()
+        ArchColor.nsTextSurface.setFill()
         rect.fill()
         let attributes: [NSAttributedString.Key: Any] = [.font: fonts.regular, .foregroundColor: NSColor.textColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
         (text as NSString).draw(at: rect.origin, withAttributes: attributes)
@@ -423,7 +424,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private static func colors(for style: TerminalStyle) -> (foreground: NSColor, background: NSColor?) {
         var foreground = color(style.foreground) ?? .textColor
         var background = color(style.background)
-        if style.isInverse { (foreground, background) = (background ?? .textBackgroundColor, foreground) }
+        if style.isInverse { (foreground, background) = (background ?? ArchColor.nsTextSurface, foreground) }
         if style.isFaint { foreground = foreground.withAlphaComponent(0.5) }
         return (foreground, background)
     }

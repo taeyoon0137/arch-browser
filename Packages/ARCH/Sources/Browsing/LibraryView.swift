@@ -298,7 +298,7 @@ struct LibraryButton: View {
                         .foregroundStyle(ArchColor.onAccent)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 14, minHeight: 14)
-                        .background(Capsule().fill(Color.accentColor))
+                        .background(Capsule().fill(ArchColor.attention))
                         .offset(x: 3, y: -2)
                 }
             }
@@ -331,7 +331,7 @@ struct DownloadProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(ArchColor.trackFill)
                 if let progress {
-                    Capsule().fill(Color.accentColor).frame(width: max(geometry.size.height, geometry.size.width * progress))
+                    Capsule().fill(ArchColor.progressFill).frame(width: max(geometry.size.height, geometry.size.width * progress))
                 } else {
                     SlidingSegment(width: geometry.size.width)
                 }
@@ -347,7 +347,7 @@ private struct SlidingSegment: View {
     @State private var isSliding = false
 
     var body: some View {
-        Capsule().fill(Color.accentColor)
+        Capsule().fill(ArchColor.progressFill)
             .frame(width: width * 0.4)
             .offset(x: isSliding ? width * 0.6 : 0)
             .onAppear {

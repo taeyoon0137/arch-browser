@@ -181,7 +181,7 @@ private struct SettingsAnchor: ViewModifier {
             .id(id)
             .overlay {
                 RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .strokeBorder(ArchColor.searchMatchOutline, lineWidth: 2)
                     .padding(-4)
                     .opacity(model.revealed == id ? 1 : 0)
                     .animation(.easeInOut(duration: 0.2), value: model.revealed == id)
