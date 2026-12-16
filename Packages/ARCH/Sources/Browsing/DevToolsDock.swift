@@ -619,7 +619,7 @@ private struct DevToolsWindowDragArea: NSViewRepresentable {
         let flags = PrivateAPIFlags.shared
         // The key is a value in the defaults, which reading never fails on; a Mac without it zooms.
         flags.register(PrivateAPI(id: apiID, name: "AppleActionOnDoubleClick in the global defaults domain", framework: "AppKit", check: { true }))
-        flags.register(PrivateAPIFeature(id: featureID, name: "Title bar double click in the developer tools' window", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Title bar double click in the developer tools' window", apiIDs: [apiID], area: .developerTools))
     }
 
     /// The action the setting names, or zoom while the flags do not allow reading it.
