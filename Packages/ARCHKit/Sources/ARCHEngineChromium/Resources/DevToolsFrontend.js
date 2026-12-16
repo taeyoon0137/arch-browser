@@ -153,6 +153,16 @@ ${tokenRules(true)}
   border-block: 6px solid transparent !important; background-clip: padding-box !important;
   border-radius: 6px / 12px !important; height: 34px !important; box-sizing: border-box !important;
 }
+/* A tab's fill sits 2 points in from its sides, so neighboring fills stand 4 points apart and a label is 8 points from
+   the fill's edge rather than the front-end's 10. The 2 points come out of the tab's padding, so the tab keeps the width
+   the front-end measures to fit its tabs, and labels keep their distance. A closeable tab, as an editor's file, gives up
+   the 2 points on its trailing side from the front-end's 4 beside its close button. The horizontal radius counts the
+   border. */
+.tabbed-pane-shadow:not(.vertical-tab-layout) .tabbed-pane-header-tab {
+  border-inline: 2px solid transparent !important; border-radius: 8px / 12px !important;
+}
+.tabbed-pane-shadow:not(.vertical-tab-layout) .tabbed-pane-header-tab:not(.closeable) { padding-inline: 8px !important; }
+.tabbed-pane-shadow:not(.vertical-tab-layout) .tabbed-pane-header-tab.closeable { padding-left: 8px !important; padding-right: 2px !important; }
 .tabbed-pane-shadow:not(.vertical-tab-layout) .tabbed-pane-header-tab:hover { background-color: var(--arch-fill-hover, var(--sys-color-state-hover-on-subtle)) !important; }
 .tabbed-pane-shadow:not(.vertical-tab-layout) .tabbed-pane-header-tab.selected {
   color: var(--sys-color-on-surface) !important; background-color: var(--arch-fill-on, var(--sys-color-state-hover-on-subtle)) !important;
@@ -232,7 +242,25 @@ input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: 0.4; }
   color: var(--sys-color-on-surface) !important;
 }
 .tree-outline:focus-visible { box-shadow: none !important; }
-.tree-outline.tree-variant-navigation li .selection { margin-left: 2px !important; border-radius: 12px !important; }
+/* Every navigation tree (\`tree-variant-navigation\`: the Application panel's sidebar, the Sources panel's Page, Workspace,
+   and Snippets trees, and the other panels' sidebars) takes one form: rows 24 points high and 2 apart, as Arch's lists are, filled under the pointer and
+   while selected with Arch's row fills at the 6-point corners of Arch's 22-point small menu and field (\`small-control\`),
+   the fill 6 points from the tree's edges on both sides and indented with its row, 12 points a level, as the sidebar's
+   folders are. Inside a row the disclosure arrow, the icon, and the text keep the front-end's columns: the arrow's
+   16-point box 1 point in from the fill, the 20-point icon box after it, and the text 6 points past the icon, at 12 points;
+   the text stops 8 points from the fill's trailing edge. A group's title (the front-end's \`*-group-list-item\` rows, as
+   Application's and Security's) is a 24-point row of its own, its text on the arrows' column, and keeps the front-end's
+   12 points above it after the first group. The Elements tree is code, not a list, and keeps the front-end's measures. */
+.tree-outline.tree-variant-navigation { padding: 4px 6px !important; }
+.tree-outline.tree-variant-navigation li {
+  height: 24px !important; min-height: 24px !important; margin-inline: 0 !important; margin-bottom: 2px !important;
+  padding: 0 8px 0 4px !important;
+}
+.tree-outline.tree-variant-navigation li .selection,
+.tree-outline.tree-variant-navigation li.hovered:not(.selected) .selection {
+  margin-left: 0 !important; left: 0 !important; right: 0 !important; border-radius: 6px !important;
+}
+.tree-outline.tree-variant-navigation li[class*="-group-list-item"] { padding: 0 8px !important; }
 /* The Settings screen: no logo before its title, and no shadows, since it covers the docked tools and its cards stand apart by
    their fill alone: none under the screen's own box, and none under its cards (the front-end's \`devtools-card\`, which casts
    it from the slot in its shadow root). */
