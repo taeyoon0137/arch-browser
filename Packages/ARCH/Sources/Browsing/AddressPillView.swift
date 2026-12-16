@@ -2,6 +2,7 @@
 import AppKit
 import ARCHEngine
 import Controls
+import Extensions
 import SwiftUI
 
 /// Shows the site's host. Clicking it opens the command palette with the full address, or for a new tab when no tab is open. The buttons at its end share the page and open the site settings. While the palette it opened is visible, the whole pill moves toward it and fades out, uncovering its trace in its place (`AddressPillTrace`).
@@ -267,7 +268,7 @@ struct AddressPillFrameKey: PreferenceKey {
     }
 }
 
-/// The site settings popover: a header that names the tab's site, then in boxes of rows the current tab's engine with whether AI features may send its pages, where the site opens, whether it may open pop-ups, the actions of its Persona's web extensions, clearing its site's data, and the engine for new tabs (`SiteSettingsParts.swift`). While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, without a header, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
+/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Capture, Capture Full Page, Save Page As…, and Site Settings, which opens the site's page in Settings; the actions of the Persona's web extensions as tiles five to a row, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
 struct SiteSettingsView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -278,95 +279,182 @@ struct SiteSettingsView: View {
     var close: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: SiteSettingsMetrics.sectionSpacing) {
             if let tab, !windowModel.isSelectedPageCovered {
-                SiteSettingsHeader(tab: tab)
-                TabEngineSection(session: session, tab: tab)
-                if !tab.isPrivate {
-                    SiteRulePopoverSection(session: session, tab: tab, close: close)
-                    SitePopupsSection(session: session, store: session.sitePermissions, tab: tab)
-                }
+                SiteQuickActions(session: session, tab: tab, close: close)
                 if let webExtensions = session.webExtensions(in: tab.personaID) {
                     WebExtensionActionsSection(session: session, webExtensions: webExtensions, tab: tab, close: close)
-                }
-                // The card that the row opens says what goes, so this sentence is only the row's help.
-                SiteSettingsGroup(localized("Site Data")) {
-                    SiteSettingsRow(symbol: "trash", title: localized("Clear Site Data\u{2026}"), help: localized("Removes the site\u{2019}s cookies and stored data from both engines and signs you out of it."), role: .destructive, action: {
+                } else {
+                    ExtensionTileGrid(add: {
                         close()
-                        windowModel.confirmClearSiteData()
-                    })
-                    .disabled(!windowModel.canClearSiteData)
+                        windowModel.openTab(url: WebStore.homeURL)
+                    }) { EmptyView() }
                 }
-            }
-            SiteSettingsGroup(localized("New Tabs"), footnote: localized("Tabs that a page opens use that page\u{2019}s engine.")) {
-                // The group's title says which tabs. “Engine for New Tabs” would leave the picker no room, so only VoiceOver reads it.
-                SiteSettingsRow(symbol: "plus.square.on.square", title: localized("Engine")) {
-                    Picker(localized("Engine for New Tabs"), selection: Binding(get: { session.defaultEngine }, set: { session.defaultEngine = $0 })) {
-                        ForEach(session.availableEngines, id: \.self) { Text($0.displayName).tag($0) }
+                Divider()
+                SiteSettingsHeader()
+                VStack(alignment: .leading, spacing: 0) {
+                    TabEngineRow(session: session, tab: tab)
+                    if !tab.isPrivate {
+                        SiteRulePopoverRow(session: session, tab: tab, close: close)
+                        SitePopupsRow(session: session, store: session.sitePermissions, tab: tab)
+                        PageAISiteRow(tab: tab)
                     }
-                    .pickerStyle(.segmented)
+                    if EngineDefaultStyles.isOn(), let url = tab.url, EngineDefaultsCompatibility.host(of: url) != nil {
+                        CompatibilityModeRow(session: session, url: url)
+                    }
+                    if windowModel.canShowDeveloperTools {
+                        DeveloperToolsRow()
+                    }
+                }
+            } else {
+                SiteSettingsMenuRow(title: localized("Engine for New Tabs"), value: session.defaultEngine.displayName,
+                                    help: localized("Tabs that a page opens use that page\u{2019}s engine.")) {
+                    NewTabEnginePicker(session: session)
                 }
             }
         }
-        // The address pill's 14-point font reaches the popover. The rows set their own sizes, and the controls take their control size's.
+        // The address pill's 14-point font reaches the popover. The parts set their own sizes.
         .font(nil)
-        .padding(12)
-        .frame(width: 300)
+        .padding(SiteSettingsMetrics.inset)
+        .frame(width: SiteSettingsMetrics.width)
     }
 }
 
-/// The This Site group: what becomes of the windows the site's pages open, Block, Ask, or Allow (`PopupPolicy`), as the tab's Persona remembers it in `SitePermissionStore` beside its answers to permission requests, so that Settings ▸ Websites lists and changes it. Ask, the choice without an answer, keeps no answer. It shows only for a web address in a Persona that remembers answers: a private tab's profile and the agent-only Persona's take none, so their sites ask.
-struct SitePopupsSection: View {
+/// The popover's first row: the page's main actions as four tiles of equal width, each of which closes the popover. Capture saves the visible part of the page and Capture Full Page the whole page, as View ▸ Capture Viewport and Capture Full Page do on both engines; Save Page As… saves the page as File ▸ Save Page As… does; Site Settings opens Settings ▸ Websites at the site in the tab's Persona, and is dimmed where the Persona keeps no answers for the address.
+struct SiteQuickActions: View {
+    @ObservedObject var session: BrowserSession
+    @ObservedObject var tab: Tab
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+    let close: () -> Void
+
+    var body: some View {
+        let origin = SitePopupsRow.origin(of: tab, in: session)
+        HStack(spacing: SiteSettingsMetrics.tileSpacing) {
+            SiteActionTile(symbol: "camera.viewfinder", title: localized("Capture Viewport"), help: localized("Saves the visible part of the page as a picture.")) {
+                close()
+                windowModel.captureViewport()
+            }
+            .disabled(!windowModel.canCapture)
+            SiteActionTile(symbol: "doc.viewfinder", title: localized("Capture Full Page"), help: localized("Saves the whole page as a picture, including the parts out of view.")) {
+                close()
+                windowModel.captureFullPage()
+            }
+            .disabled(!windowModel.canCapture)
+            SiteActionTile(symbol: "arrow.down.document", title: localized("Save Page As\u{2026}"), help: localized("Saves the page to a file.")) {
+                close()
+                windowModel.savePageAs()
+            }
+            .disabled(!windowModel.canSavePageAs)
+            SiteActionTile(symbol: "gearshape", title: localized("Site Settings"), help: localized("Opens this site\u{2019}s settings in Settings \u{25B8} Websites.")) {
+                close()
+                if let origin { session.showWebsiteSettings?(tab.personaID, origin) }
+            }
+            .disabled(origin == nil || session.showWebsiteSettings == nil)
+        }
+    }
+}
+
+/// The Compatibility Mode row, above Developer Tools: a click turns off Arch's engine defaults for the site, the system font for the page's default text, so that the site shows as the engine draws it, and turns them back on (`EngineDefaultsCompatibility`). It shows for a web page while the engine defaults are on.
+struct CompatibilityModeRow: View {
+    let session: BrowserSession
+    let url: URL
+    @State private var isOn = false
+
+    var body: some View {
+        SiteSettingsSwitchRow(symbol: "textformat", title: localized("Compatibility Mode"),
+                              help: localized("Shows this site as the engine draws it, without Arch\u{2019}s system font."), isOn: isOn) {
+            session.setCompatibilityMode(!isOn, for: url)
+            isOn = EngineDefaultsCompatibility.isOn(for: url)
+        }
+        .onAppear { isOn = EngineDefaultsCompatibility.isOn(for: url) }
+    }
+}
+
+/// The Developer Tools row: a switch that opens or closes the selected tab's developer tools beside the page, as Developer ▸ Show Developer Tools does. The popover shows it only where the tab's engine offers them: Chromium tabs, and WebKit tabs while the inspector's private API is on in `flags://`.
+struct DeveloperToolsRow: View {
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+    @State private var isOn = false
+
+    var body: some View {
+        SiteSettingsSwitchRow(symbol: "hammer.fill", title: localized("Developer Tools"),
+                              help: localized("Shows this tab\u{2019}s developer tools beside the page."), isOn: isOn) {
+            windowModel.toggleDeveloperTools()
+            isOn = windowModel.isShowingDeveloperTools
+        }
+        .onAppear { isOn = windowModel.isShowingDeveloperTools }
+    }
+}
+
+/// The choice of the engine for new tabs, as checked items of a menu.
+struct NewTabEnginePicker: View {
+    @ObservedObject var session: BrowserSession
+
+    var body: some View {
+        Picker(localized("Engine for New Tabs"), selection: Binding(get: { session.defaultEngine }, set: { session.defaultEngine = $0 })) {
+            ForEach(session.availableEngines, id: \.self) { Text($0.displayName).tag($0) }
+        }
+        .pickerStyle(.inline)
+        // The row names the choice, so the menu starts with the choices.
+        .labelsHidden()
+    }
+}
+
+/// The Pop-ups row: what becomes of the windows the site's pages open, Block, Ask, or Allow (`PopupPolicy`), as the tab's Persona remembers it in `SitePermissionStore` beside its answers to permission requests, so that Settings ▸ Websites lists and changes it. Ask, the choice without an answer, keeps no answer. It shows only for a web address in a Persona that remembers answers: a private tab's profile and the agent-only Persona's take none, so their sites ask.
+struct SitePopupsRow: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var store: SitePermissionStore
     @ObservedObject var tab: Tab
 
+    /// The origin whose answers the tab's Persona remembers, or nil where none are kept.
+    static func origin(of tab: Tab, in session: BrowserSession) -> String? {
+        guard !tab.isPrivate, tab.personaID != session.agentOnlyPersonaID else { return nil }
+        return tab.url.flatMap(SitePermissionStore.origin(of:))
+    }
+
     var body: some View {
-        if !tab.isPrivate, tab.personaID != session.agentOnlyPersonaID, let origin = tab.url.flatMap(SitePermissionStore.origin(of:)) {
-            SiteSettingsGroup(localized("This Site")) {
-                SiteSettingsRow(symbol: "macwindow.on.rectangle", title: localized("Pop-ups"), help: localized("Ask holds windows the site opens without your click or key until you open them. Block opens none.")) {
-                    Picker(localized("Pop-ups"), selection: Binding(get: { Self.shownChoice(store.decision(for: .popups, origin: origin, in: tab.personaID)) },
-                                                                   set: { store.set($0.decision, for: [.popups], origin: origin, in: tab.personaID) })) {
-                        ForEach(PopupPolicy.Choice.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+        if let origin = Self.origin(of: tab, in: session) {
+            let choice = Self.shownChoice(store.decision(for: .popups, origin: origin, in: tab.personaID))
+            SiteSettingsMenuRow(symbol: "macwindow.on.rectangle", title: localized("Pop-ups"), value: choice.title, isOn: choice == .allow,
+                                help: localized("Ask holds windows the site opens without your click or key until you open them. Block opens none.")) {
+                Picker(localized("Pop-ups"), selection: Binding(get: { choice }, set: { store.set($0.decision, for: [.popups], origin: origin, in: tab.personaID) })) {
+                    ForEach(PopupPolicy.Choice.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.inline)
+                // The row names the choice, so the menu starts with the choices.
+                .labelsHidden()
             }
         }
     }
 
-    /// The choice the picker shows: Ask without an answer.
+    /// The choice the row shows: Ask without an answer.
     static func shownChoice(_ decision: SitePermissionStore.Decision?) -> PopupPolicy.Choice {
         PopupPolicy.Choice(decision)
     }
 }
 
-/// The This Tab group. It observes the tab so the picker follows the switch.
-struct TabEngineSection: View {
+/// The engine row for this tab. It observes the tab so the row follows the switch. While the tab uses a temporary engine, its menu offers to keep it.
+struct TabEngineRow: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
 
     /// What switching does, or why the tab uses a temporary engine. WebKit gives the app no public way to let a page show notifications: a page's request is refused without asking the app, so Arch cannot tell whether a page asked, and a WebKit tab's note always says so.
-    private var note: String {
+    static func note(for tab: Tab) -> String {
         let switching = TemporaryEngineLabel.explanation(for: tab) ?? localized("Switching loads the page again in the other engine.")
         return tab.engineKind == .webKit ? switching + " " + localized("Websites can\u{2019}t show notifications in WebKit tabs.") : switching
     }
 
     var body: some View {
-        SiteSettingsGroup(localized("This Tab"), footnote: note) {
-            SiteSettingsRow(symbol: "gearshape.2", title: localized("Engine")) {
-                Picker(localized("Engine for This Tab"), selection: Binding(get: { tab.engineKind }, set: { session.switchEngine(of: tab, to: $0) })) {
-                    ForEach(session.availableEngines, id: \.self) { Text($0.displayName).tag($0) }
-                }
-                .pickerStyle(.segmented)
+        SiteSettingsMenuRow(symbol: "square.stack.3d.up", title: localized("Engine"), value: tab.engineKind.displayName, help: Self.note(for: tab)) {
+            Picker(localized("Engine for This Tab"), selection: Binding(get: { tab.engineKind }, set: { session.switchEngine(of: tab, to: $0) })) {
+                ForEach(session.availableEngines, id: \.self) { Text($0.displayName).tag($0) }
             }
+            .pickerStyle(.inline)
+            // The row names the choice, so the menu starts with the choices.
+            .labelsHidden()
             if tab.preferredEngine != tab.engineKind {
-                SiteSettingsDivider()
-                SiteSettingsRow(symbol: "checkmark.circle", title: localized("Keep Using \(tab.engineKind.displayName)"), action: {
-                    session.switchEngine(of: tab, to: tab.engineKind)
-                })
+                Divider()
+                Button(localized("Keep Using \(tab.engineKind.displayName)")) { session.switchEngine(of: tab, to: tab.engineKind) }
             }
-            if !tab.isPrivate { PageAISiteRow(tab: tab) }
         }
     }
 }

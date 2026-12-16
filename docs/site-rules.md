@@ -68,7 +68,7 @@ A rule's site is a host and an optional path prefix.
 ## Where rules are edited
 
 - Settings ▸ Tabs & Appearance ▸ Opening Links has a Where Sites Open row ("Choose a Space and window for matching sites. Applies across Personas.") that opens the Where Sites Open screen, with Back to Tabs & Appearance above its title and the sentence "New links and typed addresses for these sites open in the Space you choose." Its table has Site (host and prefix, such as "example.com/work"), Opens In ("Work / Mail"), and Window (In Its Space or In a New Window); Add Rule…, Edit Rule…, and Remove Rule act on the selection. The screen is app-wide and has no Persona picker.
-- The address pill's site settings popover gains a group, Open This Site In, with a picker: Anywhere (no rule) and the destinations. Choosing one adds or changes the rule for the tab's host, without a prefix. When the tab is in another Persona / Space, the group's footnote offers Move This Tab, which uses Move to Space, and says the page loads signed out in another Persona. The rule never moves the tab by itself.
+- The address pill's site settings popover gains an Always Open in This Space row, whose menu offers Not Set (no rule) and the destinations. Choosing one adds or changes the rule for the tab's host, without a prefix. When the tab is in another Persona / Space, the menu offers Move This Tab, which uses Move to Space, and the row's tooltip says the page loads signed out in another Persona. The rule never moves the tab by itself.
 - The tab row's context menu and the Tab menu gain Always Open This Site In ▸, with the destinations listed as in Move to Space (`MoveToSpaceMenu`) and Anywhere, checked according to the matching rule. The palette gains "Always Open This Site In…" rows, one per destination.
 - Placeholder: the user chooses the symbol for Where Sites Open; code uses an SF Symbol until then and adds no graphic asset.
 
@@ -147,7 +147,7 @@ Hooks may still extend it:
 6. Destination. One "Persona / Space", with In Its Space (default) or In a New Window; no "any space of a Persona" in phase 1.
 7. Background openings. A Command-click joins the destination space unselected and unread, and no window switches.
 8. A deleted destination space. Keep the rule, open in its Persona's preferred space, and mark it in Settings; delete rules with their Persona.
-9. Where rules are edited. The Where Sites Open screen in Settings ▸ Tabs & Appearance, Open This Site In in the site settings popover, and Always Open This Site In ▸ in the tab menus and the palette; choosing a rule never moves an open tab automatically.
+9. Where rules are edited. The Where Sites Open screen in Settings ▸ Tabs & Appearance, the Always Open in This Space row of the site settings popover, and Always Open This Site In ▸ in the tab menus and the palette; choosing a rule never moves an open tab automatically.
 10. Sync. Sync rules with the sidebar as end-to-end encrypted `SiteRule` records while sync is on; local otherwise.
 11. Hooks or a built-in table. The built-in table, since only it decides before the first request; hooks see routed tabs through `tabOpened` now and may propose rules through a `siteRules` permission later.
 

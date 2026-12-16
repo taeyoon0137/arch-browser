@@ -62,7 +62,11 @@ import Foundation
     @Published var suggestedTitle: SuggestedTitle?
     @Published public private(set) var url: URL?
     /// The address of the document the tab shows, which its events carry and a hook's name goes by. WebKit reports a navigation's address before it commits and the earlier address again once the navigation fails, stops, or becomes a download, so the tab takes a new document's address when the engine commits it, and `url` at once when it changes while the page does not load, as within the document, and otherwise once the load or its document's load ends.
-    @Published private(set) var committedURL: URL?
+    @Published private(set) var committedURL: URL? {
+        didSet { if EngineDefaultsCompatibility.host(of: committedURL) != EngineDefaultsCompatibility.host(of: oldValue) { followCompatibilityMode() } }
+    }
+    /// The web contents that compatibility mode took the engine defaults' sheet out of (`followCompatibilityMode()`).
+    var withheldEngineDefaultsFrom: ObjectIdentifier?
     @Published public private(set) var isLoading: Bool
     @Published public private(set) var canGoBack: Bool
     @Published public private(set) var canGoForward: Bool

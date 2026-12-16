@@ -8761,26 +8761,6 @@
         }
       }
     },
-    "Choosing Anywhere removes %@; %@ will still apply. Edit rules in Settings ▸ Tabs & Appearance ▸ Where Sites Open." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "어디서나를 선택하면 %1$@ 규칙이 제거되지만 %2$@ 규칙은 계속 적용됩니다. 규칙은 설정 ▸ 탭 및 모양 ▸ 사이트를 여는 위치에서 편집하세요."
-          }
-        }
-      }
-    },
-    "This page still follows %@. Edit path rules in Settings ▸ Tabs & Appearance ▸ Where Sites Open." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 페이지는 여전히 %@ 규칙을 따릅니다. 경로 규칙은 설정 ▸ 탭 및 모양 ▸ 사이트를 여는 위치에서 편집하세요."
-          }
-        }
-      }
-    },
     "Personas, Spaces, favorite tabs and folders, and pinned tabs." : {
       "localizations" : {
         "ko" : {
@@ -9017,6 +8997,206 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "모양"
+          }
+        }
+      }
+    },
+    "Where this site’s links open from now on." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 사이트의 링크가 앞으로 열릴 위치입니다."
+          }
+        }
+      }
+    },
+    "Capture Viewport" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보이는 영역 캡처"
+          }
+        }
+      }
+    },
+    "Capture Full Page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 페이지 캡처"
+          }
+        }
+      }
+    },
+    "Save Page As…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 이름으로 페이지 저장…"
+          }
+        }
+      }
+    },
+    "Saves the visible part of the page as a picture." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지에서 보이는 부분을 그림으로 저장합니다."
+          }
+        }
+      }
+    },
+    "Saves the whole page as a picture, including the parts out of view." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보이지 않는 부분까지 페이지 전체를 그림으로 저장합니다."
+          }
+        }
+      }
+    },
+    "Saves the page to a file." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지를 파일로 저장합니다."
+          }
+        }
+      }
+    },
+    "Opens this site’s settings in Settings ▸ Websites." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 ▸ 웹사이트에서 이 사이트의 설정을 엽니다."
+          }
+        }
+      }
+    },
+    "Shows this tab’s developer tools beside the page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 탭의 개발자 도구를 페이지 옆에 보여 줍니다."
+          }
+        }
+      }
+    },
+    "Not Set" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 안 함"
+          }
+        }
+      }
+    },
+    "Get Extensions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확장 프로그램 받기"
+          }
+        }
+      }
+    },
+    "Opens the Web Store in a new tab to add an extension." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 탭에서 Web Store를 열어 확장 프로그램을 추가합니다."
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔"
+          }
+        }
+      }
+    },
+    "Always Open in This Space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상 이 Space에서 열기"
+          }
+        }
+      }
+    },
+    "In This Space" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Space에서 엶"
+          }
+        }
+      }
+    },
+    "In %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 엶"
+          }
+        }
+      }
+    },
+    "%@ removes %@; %@ still applies." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 선택 시 %2$@ 규칙만 없어지고 %3$@ 규칙은 남습니다."
+          }
+        }
+      }
+    },
+    "This page follows %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지는 %@ 규칙을 따릅니다."
+          }
+        }
+      }
+    },
+    "Compatibility Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "호환성 모드"
+          }
+        }
+      }
+    },
+    "Shows this site as the engine draws it, without Arch’s system font." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch의 시스템 서체 없이 엔진이 그리는 그대로 이 사이트를 보여 줍니다."
           }
         }
       }

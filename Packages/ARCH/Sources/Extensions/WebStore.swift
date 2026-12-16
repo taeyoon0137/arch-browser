@@ -11,6 +11,8 @@ public enum WebStore {
     static let pageHosts = ["chromewebstore.google.com", "chrome.google.com"]
     /// The path to an extension's page on each of `pageHosts`, in the same order, before the optional slug and the identifier: `/detail/` on the current host, and `/webstore/detail/` on the older one, which redirects there.
     static let pagePaths: [[String]] = [["detail"], ["webstore", "detail"]]
+    /// The store's front page on the current host, which the site settings popover's add tile opens in a new tab, where a store page's row then installs an extension.
+    public static var homeURL: URL { URL(string: "https://\(pageHosts[0])/")! }
 
     /// Whether `text` is the update address that a Chromium-format profile records in the manifest of an extension from the Web Store (`update_url`): the update endpoint, over `https` or `http`, in any case, with or without a closing slash. Another store's update address is not.
     public static func isUpdateURL(_ text: String) -> Bool {

@@ -38,11 +38,13 @@ public enum EngineDefaultStyles {
 
     /// The page script for an engine without user style sheets, for every frame from document start, or nil when the sheet is off or empty.
     /// It attaches the sheet in its layer as a constructed sheet (`document.adoptedStyleSheets`), which the page's `style-src` policy does not govern, and names the layer in a style element first in the head, or in the root before the head exists, so the layer ranks below every layer of the page. The sheet does not reach shadow trees. A policy that blocks inline styles blocks the element: the page's unlayered rules still win there, and its layered ones then rank below the sheet.
-    public static func pageScript(enabled: Bool = isOn(), css: String = css) -> EnginePageScript? {
+    public static func pageScript(enabled: Bool = isOn(), css: String = css, offHosts: Set<String> = EngineDefaultsCompatibility.hosts()) -> EnginePageScript? {
         guard let rules = rules(enabled: enabled, css: css) else { return nil }
         let json = { (text: String) in (try? String(decoding: JSONEncoder().encode(text), as: UTF8.self)) ?? "\"\"" }
         return EnginePageScript(world: world, source: """
         () => {
+          // A site in compatibility mode keeps the engine's own look.
+          if (\(json(offHosts.sorted().joined(separator: "\n"))).split("\\n").includes(location.hostname.toLowerCase())) return;
           const sheet = new CSSStyleSheet();
           sheet.replaceSync(\(json("@layer \(layerName) {\n\(rules)\n}")));
           let order = null, blocked = false, awaitsRoot = null;
@@ -71,6 +73,11 @@ public enum EngineDefaultStyles {
         """, injectionTime: .documentStart, mainFrameOnly: false)
     }
 
+    /// The page script for a tab's web contents: none where its user style sheets carry the defaults, also while compatibility mode withholds them from its site (`Tab.followCompatibilityMode()`).
+    @MainActor static func pageScript(for tab: Tab) -> EnginePageScript? {
+        tab.webContents.appliesUserStyleSheets || tab.withholdsEngineDefaultSheets ? nil : pageScript()
+    }
+
     /// The page script for an existing web contents: none where its user style sheets are in effect, since they carry the defaults there.
     static func pageScript(for webContents: any EngineWebContents) -> EnginePageScript? {
         webContents.appliesUserStyleSheets ? nil : pageScript(css: css)
@@ -94,5 +101,62 @@ extension BrowserSession {
                 }
             }
         }
+    }
+}
+
+/// The sites shown without Arch's engine defaults, Compatibility Mode in the site settings popover: the engine's own look, without the system font for the page's default text. Kept by host in the app's defaults, for every Persona.
+public enum EngineDefaultsCompatibility {
+    public static let defaultsKey = "ARCHEngineDefaultsOffSites"
+
+    /// The host whose setting applies to `url`, in lowercase, for a web page only.
+    static func host(of url: URL?) -> String? {
+        guard let url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host(percentEncoded: false), !host.isEmpty else { return nil }
+        return host.lowercased()
+    }
+
+    /// The hosts in compatibility mode.
+    public static func hosts(in defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: defaultsKey) ?? [])
+    }
+
+    /// Whether the site of `url` is in compatibility mode.
+    public static func isOn(for url: URL?, in defaults: UserDefaults = .standard) -> Bool {
+        host(of: url).map(hosts(in: defaults).contains) ?? false
+    }
+
+    /// Turns compatibility mode on or off for the site of `url`.
+    static func set(_ isOn: Bool, for url: URL, in defaults: UserDefaults = .standard) {
+        guard let host = host(of: url) else { return }
+        var hosts = hosts(in: defaults)
+        if isOn { hosts.insert(host) } else { hosts.remove(host) }
+        defaults.set(hosts.sorted(), forKey: defaultsKey)
+    }
+}
+
+extension Tab {
+    /// Takes the engine defaults' user style sheet out of the tab's documents while its committed site is in compatibility mode, and puts it back once it is not. The documents already open take the change at once. Where the sheet was never in effect, as on an engine without user style sheets, the defaults' page script skips the site from the next document on instead (`EngineDefaultStyles.pageScript(enabled:css:offHosts:)`).
+    func followCompatibilityMode() {
+        let isOff = EngineDefaultStyles.isOn() && EngineDefaultsCompatibility.isOn(for: committedURL ?? url)
+        if isOff, !withholdsEngineDefaultSheets, webContents.appliesUserStyleSheets {
+            webContents.setUserStyleSheets([])
+            withheldEngineDefaultsFrom = ObjectIdentifier(webContents)
+        } else if !isOff, withholdsEngineDefaultSheets {
+            webContents.setUserStyleSheets(EngineDefaultStyles.userStyleSheet(css: EngineDefaultStyles.css).map { [$0] } ?? [])
+            withheldEngineDefaultsFrom = nil
+        }
+    }
+
+    /// Whether compatibility mode took the engine defaults' sheet out of the tab's current web contents.
+    var withholdsEngineDefaultSheets: Bool { withheldEngineDefaultsFrom == ObjectIdentifier(webContents) }
+}
+
+extension BrowserSession {
+    /// Turns compatibility mode on or off for the site of `url`, and applies it to every open tab of the site at once where the engine's user style sheets carry the defaults, or from each tab's next document on where a page script does.
+    func setCompatibilityMode(_ isOn: Bool, for url: URL) {
+        EngineDefaultsCompatibility.set(isOn, for: url)
+        let host = EngineDefaultsCompatibility.host(of: url)
+        let tabs = allTabs.filter { EngineDefaultsCompatibility.host(of: $0.committedURL ?? $0.url) == host }
+        tabs.forEach { $0.followCompatibilityMode() }
+        refreshPageScripts(ofTabs: Set(allTabs.map(\.id)))
     }
 }

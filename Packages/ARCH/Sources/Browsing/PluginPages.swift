@@ -55,7 +55,7 @@ final class PluginPages {
         let list = tab.webContents.pageScriptListID
         let sharesList = tabs.contains { $0 !== tab && $0.webContents.pageScriptListID == list }
         return TabUnloading.pageScripts(withPluginScripts: sharesList ? shared : shared + plugins.accessPageScripts(forTab: tab.id), inAgentTab: tab.agentOwnerID != nil,
-                                        engineDefaults: EngineDefaultStyles.pageScript(for: tab.webContents))
+                                        engineDefaults: EngineDefaultStyles.pageScript(for: tab))
             + (session?.agentNetwork.pageScripts(for: tab) ?? [])
     }
 

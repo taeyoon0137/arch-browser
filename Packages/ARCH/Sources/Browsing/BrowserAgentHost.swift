@@ -485,7 +485,7 @@ import Foundation
                         self.followed[tabID] = nil
                         if let tab = self.agentVisibleTabs.first(where: { $0.id == tabID }) {
                             let plugins = self.session.plugins(in: tab.personaID).contributions.pageScripts
-                            tab.webContents.setPageScripts(TabUnloading.pageScripts(withPluginScripts: plugins, inAgentTab: tab.agentOwnerID != nil, engineDefaults: EngineDefaultStyles.pageScript(for: tab.webContents)) + self.session.agentNetwork.pageScripts(for: tab))
+                            tab.webContents.setPageScripts(TabUnloading.pageScripts(withPluginScripts: plugins, inAgentTab: tab.agentOwnerID != nil, engineDefaults: EngineDefaultStyles.pageScript(for: tab)) + self.session.agentNetwork.pageScripts(for: tab))
                         }
                         self.agentTabDidReport?(owner, tabID, .takenOver)
                     }
