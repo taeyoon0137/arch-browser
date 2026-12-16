@@ -133,7 +133,7 @@ struct SpaceTheme: Equatable {
         }
         let tintColor = SRGBColor(tint.nsColor, in: colorScheme)
         // The window background stands in for the sidebar material, whose color depends on what lies behind the window.
-        let material = SRGBColor(.windowBackgroundColor, in: colorScheme)
+        let material = SRGBColor(ArchPrimitiveColor.nsWindowBackground, in: colorScheme)
         let wash = tintColor.over(material, opacity: (strength.opacities.start + strength.opacities.end) / 2)
         let windowText = colorScheme == .dark ? SRGBColor.white : .black
         let otherText = colorScheme == .dark ? SRGBColor.black : .white
@@ -148,9 +148,9 @@ struct SpaceTheme: Equatable {
     /// The window's background as it shows: the wash over the system material, opaque, for something drawn in the window's own color, such as the Google account pill.
     var windowBackground: SRGBColor { wash }
 
-    /// The quiet line between parts of a surface in the window's background, such as the page and docked developer tools: the window's text color at 8% over the window's background, the edge the page frame draws, made opaque so that it reads the same over the page and the tools instead of the system separator's light line in the dark appearance.
+    /// The quiet line between parts of a surface in the window's background, such as the page and docked developer tools: the window's text color at 8%, cool as Arch's grays are, over the window's background, the edge the page frame draws, made opaque so that it reads the same over the page and the tools instead of the system separator's light line in the dark appearance.
     var divider: SRGBColor {
-        (colorScheme == .dark ? SRGBColor.white : .black).over(wash, opacity: 0.08)
+        Self.translucentDivider(in: colorScheme).over(wash, opacity: 1)
     }
 
     /// The divider for something that lets the window show through it, such as docked developer tools over the window's material: the window's text color at 8%, translucent.
@@ -158,9 +158,7 @@ struct SpaceTheme: Equatable {
 
     /// The translucent divider in `scheme`, which needs no Space: for a window of the tools' own, for one.
     static func translucentDivider(in scheme: ColorScheme) -> SRGBColor {
-        var line = scheme == .dark ? SRGBColor.white : .black
-        line.alpha = 0.08
-        return line
+        SRGBColor(ArchCoolGray.color(scheme == .dark ? .white : .black, opacity: 0.08), in: scheme)
     }
 
     /// Both window kinds wash the system material with their tint at the theme's strength.
@@ -246,6 +244,8 @@ public struct SpaceThemeModifier: ViewModifier {
             .environment(\.spaceTheme, SpaceTheme(tint: tint, strength: strength, colorScheme: colorScheme, isPrivate: isPrivate))
             // A private window's shared controls draw with its palette.
             .environment(\.archControlColors, isPrivate ? SpaceTheme.privateControlColors : ArchControlColors())
+            // Text and symbols take Arch's cool label colors at every level of the foreground style.
+            .foregroundStyle(ArchColor.label, ArchColor.secondaryLabel, ArchColor.tertiaryLabel)
             .onReceive(NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)) { _ in systemColorChanges += 1 }
     }
 }

@@ -41,13 +41,16 @@ import Testing
     }
 
     @Test func buttonFillsResolveInTheirOwnAppearance() {
-        // The primary color at 8%, 10%, and 16%: black over the light appearance and white over the dark one, whatever the app's own appearance.
+        // The primary color at 8%, 10%, and 16%: a near-black over the light appearance and a near-white over the dark one, whatever the app's own appearance.
+        func channels(_ css: String) -> [Int] {
+            stride(from: 1, to: 7, by: 2).map { Int(css.dropFirst($0).prefix(2), radix: 16)! }
+        }
         for role in ["fill-hover", "fill-on", "fill-pressed"] {
             let light = blue.light[role]!
             let dark = blue.dark[role]!
             #expect(light.count == 9 && dark.count == 9, "\(role) \(light) \(dark)")
-            #expect(light.hasPrefix("#000000"), "\(role) \(light)")
-            #expect(dark.hasPrefix("#ffffff"), "\(role) \(dark)")
+            #expect(channels(light).allSatisfy { $0 < 0x20 }, "\(role) \(light)")
+            #expect(channels(dark).allSatisfy { $0 > 0xE0 }, "\(role) \(dark)")
         }
         #expect(blue.light["fill-hover"] != blue.light["fill-pressed"])
     }

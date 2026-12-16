@@ -1,6 +1,6 @@
 // Arch's color tokens: one definition of the colors that screens drawn with web content take, by role, resolved for the
 // current Space's tint and each appearance. Surfaces and the divider come from `SpaceTheme`, control fills from
-// `ArchControlColors`, text and the accent from the system's label and accent colors, and the syntax palette is defined
+// `ArchControlColors`, text from Arch's label colors and the accent from the system's, and the syntax palette is defined
 // here once. Web screens read them as CSS custom properties named `--arch-<role>` (`EngineColorTokens.css`); Chromium's
 // developer tools take them through `EngineDevTools.open(colorTokens:)`.
 import AppKit
@@ -62,8 +62,8 @@ struct ArchColorTokens: Equatable {
             "surface-sunken": cssColor(srgb(controls.fieldFill(in: scheme)).over(surface, opacity: 1)),
             "divider": cssColor(theme.divider),
             "divider-translucent": cssColor(theme.translucentDivider),
-            "text": system(.labelColor),
-            "text-secondary": system(.secondaryLabelColor),
+            "text": css(ArchColor.label),
+            "text-secondary": css(ArchColor.secondaryLabel),
             "text-tertiary": css(ArchColor.tertiaryLabel),
             "accent": system(.controlAccentColor),
             "on-accent": system(.alternateSelectedControlTextColor),
