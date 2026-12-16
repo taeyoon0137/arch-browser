@@ -485,6 +485,23 @@ struct SidebarTopRow: View {
     private func shortcut(_ action: String) -> String? { windowModel.session.menuShortcut(action) }
 }
 
+/// Where the sidebar's address pill starts: below the top row, which centers on the window buttons, at the sidebar's row spacing. A window laid out as a browser window is, such as Settings, starts its sidebar's first control there.
+public enum SidebarAddressRow {
+    /// The top before the window buttons are measured.
+    public static var defaultTop: CGFloat { top(below: WindowButtonMetrics()) }
+
+    static func top(below windowButtons: WindowButtonMetrics) -> CGFloat {
+        SidebarTopRow.topPadding(below: windowButtons) + SidebarTopRow.height + SidebarView.rowSpacing
+    }
+}
+
+public extension View {
+    /// Reports the top of the sidebar's address pill in this view's window, from the window's top edge, as the window's buttons are measured and move.
+    func onSidebarAddressRowTopChange(_ action: @escaping (CGFloat) -> Void) -> some View {
+        background(WindowButtonsReader { action(SidebarAddressRow.top(below: $0)) })
+    }
+}
+
 /// A toolbar symbol button: Arch's regular icon button (`ArchIconButton`), as in the sidebar's top and address rows and the panels' headers. `label` names it in its tooltip, after which comes its `shortcut` when it has one, and for VoiceOver.
 struct SidebarIconButton: View {
     let symbol: String
