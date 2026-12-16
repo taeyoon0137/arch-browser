@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Arch's changesets and release notes (docs/updates.md, Changesets).
 
-Each user-facing change adds one file to `.changeset/`, written as `.claude/skills/changeset/SKILL.md` says: front matter naming its bump (`major`, `minor`, or `patch`) and, for a feature, its screenshot pair, then an `## en` and an `## ko` part. A feature's part has a `### ` title, paragraphs, `> ` lines that say how to use it, and, when its screenshot shows a page or asset that someone else owns, a `^ ` line that credits it; a fix's part is one paragraph. A release's summary is a changeset of its own with `kind: summary` and no bump: a paragraph or two in each language, which go under the version's heading, before its features. Screenshots live in `.changeset/images/` as `<name>-light.png` and `<name>-dark.png`, with optional Korean ones as `<name>-ko-light.png` and `<name>-ko-dark.png`.
+Each user-facing change adds one file to `.changeset/`, written as `.claude/skills/changeset/SKILL.md` says: front matter naming its bump (`major`, `minor`, or `patch`) and, for a feature, its screenshot pair, then an `## en` and an `## ko` part. A feature's part has a `### ` title, paragraphs, `> ` lines that say how to use it, and, when its screenshot shows a page or asset that someone else owns, a `^ ` line that credits it; a fix's part is one paragraph. A release's summary is a changeset of its own with `kind: summary` and no bump: a list of one to three short `- ` items in each language, which go under the version's heading as `* ` lines, before its features. Screenshots live in `.changeset/images/` as `<name>-light.png` and `<name>-dark.png`, with optional Korean ones as `<name>-ko-light.png` and `<name>-ko-dark.png`.
 
 Before a release, `release` gathers them: it picks the next version, writes the day's `## yyyy. m. d.` heading and the version's `### x.y.z` heading, with the features and fixes, into the English notes (`Resources/WhatsNew.md`) and the Korean notes (`Resources/ko.lproj/WhatsNew.md`) of the Browsing module, copies the screenshots beside them as `WhatsNew-<name>-light.png` and `-dark.png`, sets `VERSION` in `scripts/bundle_app.sh`, and deletes the changesets and screenshots it used.
 
@@ -26,6 +26,8 @@ RESOURCES = ROOT / "Packages/ARCH/Sources/Browsing/Resources"
 LANGUAGES = {"en": RESOURCES, "ko": RESOURCES / "ko.lproj"}
 BUNDLE_SCRIPT = ROOT / "scripts/bundle_app.sh"
 BUMPS = ("major", "minor", "patch")
+# The most items a release's summary lists, so it stays a glance.
+SUMMARY_ITEMS = 3
 VERSION_LINE = re.compile(r'^VERSION="(\d+)\.(\d+)\.(\d+)"$', re.MULTILINE)
 
 
@@ -67,10 +69,16 @@ class Changeset:
             if language not in self.parts:
                 fail(f"{relative(path)} has no ## {language} part")
             part = self.parts[language]
+            if self.is_summary:
+                if part["title"] or part["guide"] or part["credit"] or part["paragraphs"]:
+                    fail(f"{relative(path)} is a summary, so its ## {language} part is only a list of - items")
+                if not 1 <= len(part["items"]) <= SUMMARY_ITEMS:
+                    fail(f"{relative(path)} is a summary with {len(part['items'])} items in its ## {language} part; write 1 to {SUMMARY_ITEMS}")
+                continue
+            if part["items"]:
+                fail(f"{relative(path)} has - items in its ## {language} part; only a summary lists items")
             if not part["paragraphs"]:
                 fail(f"{relative(path)} has no text in its ## {language} part")
-            if self.is_summary and (part["title"] or part["guide"] or part["credit"]):
-                fail(f"{relative(path)} is a summary, so its ## {language} part has only paragraphs")
             if part["credit"] and not self.image:
                 fail(f"{relative(path)} credits a picture in its ## {language} part, but names no image")
             if self.is_feature and not part["title"]:
@@ -86,7 +94,7 @@ class Changeset:
 
     @staticmethod
     def parse(body):
-        title, paragraphs, guide, credit, lines = None, [], [], None, []
+        title, paragraphs, guide, credit, items, lines = None, [], [], None, [], []
 
         def end():
             if lines:
@@ -106,10 +114,13 @@ class Changeset:
             elif line.startswith("^ "):
                 end()
                 credit = line[2:].strip()
+            elif line.startswith("- "):
+                end()
+                items.append(line[2:].strip())
             else:
                 lines.append(line)
         end()
-        return {"title": title, "paragraphs": paragraphs, "guide": guide, "credit": credit}
+        return {"title": title, "paragraphs": paragraphs, "guide": guide, "credit": credit, "items": items}
 
     def feature_text(self, language):
         part = self.parts[language]
@@ -167,10 +178,10 @@ def newest_version_in_notes(notes):
 
 
 def version_section(version, changesets, language):
-    summary = [paragraph for changeset in changesets if changeset.is_summary for paragraph in changeset.parts[language]["paragraphs"]]
+    summary = [item for changeset in changesets if changeset.is_summary for item in changeset.parts[language]["items"]]
     features = [changeset.feature_text(language) for bump in BUMPS for changeset in changesets if changeset.bump == bump and changeset.is_feature]
     fixes = [changeset.fix_text(language) for changeset in changesets if not changeset.is_feature and not changeset.is_summary]
-    return f"### {version}\n\n" + "".join(f"{paragraph}\n\n" for paragraph in summary) + "".join(features) + "".join(f"- {fix}\n" for fix in fixes) + ("\n" if fixes else "")
+    return f"### {version}\n\n" + "".join(f"* {item}\n" for item in summary) + ("\n" if summary else "") + "".join(features) + "".join(f"- {fix}\n" for fix in fixes) + ("\n" if fixes else "")
 
 
 def write_notes(notes, date, version, section):
@@ -194,7 +205,7 @@ def status(_):
     print(f"version {text(version)}; {len(changesets)} pending changeset(s)")
     for changeset in changesets:
         part = changeset.parts["en"]
-        print(f"  {changeset.path.name} ({'summary' if changeset.is_summary else changeset.bump}{', image ' + changeset.image if changeset.image else ''}): {part['title'] or changeset.fix_text('en')}")
+        print(f"  {changeset.path.name} ({'summary' if changeset.is_summary else changeset.bump}{', image ' + changeset.image if changeset.image else ''}): {part['title'] or changeset.fix_text('en') or '; '.join(part['items'])}")
     if any(not changeset.is_summary for changeset in changesets):
         print(f"next release: {text(next_version(version, {changeset.bump for changeset in changesets if not changeset.is_summary}))}")
 

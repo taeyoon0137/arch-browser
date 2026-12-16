@@ -4,7 +4,7 @@ import Controls
 import Foundation
 import SwiftUI
 
-/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, with the paragraphs before its first feature as its summary, each `#### ` heading a new feature with an optional `![…](name)` screenshot and a `^ ` line under it that credits what the screenshot shows, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
+/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, with `* ` lines that sum it up, at most three, each `#### ` heading a new feature with an optional `![…](name)` screenshot and a `^ ` line under it that credits what the screenshot shows, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
 public struct WhatsNewNotes: Equatable {
     /// The file's text as written, comments included.
     public let source: String
@@ -31,7 +31,7 @@ public struct WhatsNewNotes: Equatable {
     /// One version: its number, its summary, its features, and its fixes.
     public struct Version: Equatable {
         public var number: String
-        /// The paragraphs that sum up the version, or none for a version without a summary.
+        /// The short items that sum up the version, or none for a version without a summary.
         public var summary: [String] = []
         public var items: [Item] = []
         public var fixes: [String] = []
@@ -54,11 +54,7 @@ public struct WhatsNewNotes: Equatable {
             paragraph = []
             guard !days.isEmpty, !days[days.count - 1].versions.isEmpty else { return }
             let version = days[days.count - 1].versions.count - 1
-            // A paragraph before the version's first feature sums the version up.
-            guard !days[days.count - 1].versions[version].items.isEmpty else {
-                days[days.count - 1].versions[version].summary.append(joined)
-                return
-            }
+            guard !days[days.count - 1].versions[version].items.isEmpty else { return }
             days[days.count - 1].versions[version].items[days[days.count - 1].versions[version].items.count - 1].paragraphs.append(joined)
         }
         func edit(_ change: (inout Version) -> Void) {
@@ -83,6 +79,9 @@ public struct WhatsNewNotes: Equatable {
             } else if line.hasPrefix("^ ") {
                 endParagraph()
                 edit { version in if !version.items.isEmpty { version.items[version.items.count - 1].credit = String(line.dropFirst(2)) } }
+            } else if line.hasPrefix("* ") {
+                endParagraph()
+                edit { $0.summary.append(String(line.dropFirst(2))) }
             } else if line.hasPrefix("- ") {
                 endParagraph()
                 edit { $0.fixes.append(String(line.dropFirst(2))) }
@@ -230,13 +229,25 @@ private struct WhatsNewVersionView: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, -12)
             if !version.summary.isEmpty {
-                // On the shared box, as How to Use is, so the summary reads as one unit under the version's number.
+                // How to Use's callout, with its label and box, holding the version's items as the fixes list theirs.
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(version.summary.enumerated()), id: \.offset) { _, paragraph in
-                        Text(WhatsNewText.inline(paragraph))
-                            .font(.system(size: 15))
-                            .lineSpacing(6)
-                            .fixedSize(horizontal: false, vertical: true)
+                    // The symbol before the label at the 8-point gap an icon keeps from its text (DESIGN.md, search-icon-gap).
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: WhatsNewText.summarySymbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Text(localized("Summary"))
+                            .internalPageHeading()
+                    }
+                    ForEach(Array(version.summary.enumerated()), id: \.offset) { _, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(verbatim: "\u{2022}").foregroundStyle(.tertiary)
+                            Text(WhatsNewText.inline(item))
+                                .lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.system(size: 14))
                     }
                 }
                 .padding(16)
@@ -338,6 +349,9 @@ private struct WhatsNewItemView: View {
 
 /// The notes' inline Markdown and screenshots.
 enum WhatsNewText {
+    /// The symbol before the summary's label.
+    static let summarySymbol = "pin"
+
     /// Inline Markdown (emphasis, code, and links), as replies show it.
     static func inline(_ markdown: String) -> AttributedString { PageReply.text(markdown) }
 
