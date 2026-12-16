@@ -228,7 +228,7 @@ def merged_pull(repo, sha):
 
 
 def decision_paragraphs(text):
-    """Stack squash rewraps prose, list items included, so compare the words in order."""
+    """A squash rewraps prose, list items included, so compare the words in order."""
     return " ".join(text.replace("\r\n", "\n").split())
 
 
@@ -243,9 +243,8 @@ def verify_merges(base, head):
         title, _, body = git("show", "-s", "--format=%B", sha).partition("\n")
         require(title in {pr["title"], f'{pr["title"]} (#{pr["number"]})'}, "Squash title mismatch.")
         expected = pr["body"].replace("\r\n", "\n").strip()
-        if body.strip() != expected:
-            require(pr.get("stack") and decision_paragraphs(body) == decision_paragraphs(expected),
-                    "Squash body mismatch.")
+        # GitHub rewraps every squash body near 72 columns, stacked or not.
+        require(decision_paragraphs(body) == decision_paragraphs(expected), "Squash body mismatch.")
 
 
 def check_ci(event):
