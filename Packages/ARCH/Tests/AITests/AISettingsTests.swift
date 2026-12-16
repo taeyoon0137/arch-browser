@@ -371,3 +371,23 @@ private final class WaitLog: @unchecked Sendable {
         #expect(FileManager.default.fileExists(atPath: file.appendingPathExtension("unreadable").path))
     }
 }
+
+@MainActor
+@Suite struct ProviderEditSaveTests {
+    /// Models that discovery adds while an edit sheet is open survive its Save, and a model the edit removed stays removed.
+    @Test func savingAnEditKeepsTheModelsAddedMeanwhile() {
+        let store = AISettingsStore(fileURL: temporaryDirectory().appendingPathComponent("ai.json"), keys: InMemoryKeys())
+        let original = provider("Tool", models: [AIModelConfiguration(name: "a"), AIModelConfiguration(name: "b")])
+        store.providers = [original]
+        var discovered = original
+        discovered.models.append(AIModelConfiguration(name: "c"))
+        store.save(discovered)
+        var edited = original
+        edited.name = "Renamed"
+        edited.models = [AIModelConfiguration(name: "a", inputCharacterLimit: 1000)]
+        store.save(edited, editedFrom: original.models)
+        #expect(store.providers.first?.name == "Renamed")
+        #expect(store.providers.first?.models.map(\.name) == ["a", "c"])
+        #expect(store.providers.first?.models.first?.inputCharacterLimit == 1000)
+    }
+}

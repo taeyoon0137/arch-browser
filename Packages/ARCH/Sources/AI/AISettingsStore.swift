@@ -142,6 +142,17 @@ public final class AISettingsStore: ObservableObject {
         removeRouteModels { ref in ref.provider == provider.id && !provider.models.contains(where: { $0.name == ref.model }) }
     }
 
+    /// Saves a provider from an edit that started from `original`, its models when the edit opened, keeping each model the saved provider gained meanwhile, as from model discovery while the sheet was open, unless the edit has one by that name. A model the edit removed stays removed, since `original` had it.
+    public func save(_ provider: AIProviderConfiguration, editedFrom original: [AIModelConfiguration]) {
+        var provider = provider
+        if let saved = providers.first(where: { $0.id == provider.id }) {
+            provider.models += saved.models.filter { model in
+                !original.contains { $0.name == model.name } && !provider.models.contains { $0.name == model.name }
+            }
+        }
+        save(provider)
+    }
+
     /// Removes the provider's key, then the provider and its models from every route; a route left empty falls back as before. A key the Keychain keeps leaves the provider in place, so that removing it can be tried again.
     public func removeProvider(_ id: AIProviderID) async throws {
         try await keys.removeKey(for: id)

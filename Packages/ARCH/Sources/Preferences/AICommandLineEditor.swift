@@ -34,6 +34,8 @@ struct AICommandLineDraft: Identifiable {
     /// Set for the Claude Code and Codex presets, whose arguments, output, and tools Arch decides.
     var agent: AIAgentKind?
     var models: [AIModelConfiguration]
+    /// The saved models when the edit opened, so that saving keeps the models that discovery added meanwhile (`AISettingsStore.save(_:editedFrom:)`).
+    var originalModels: [AIModelConfiguration] = []
     var limits: AIProviderLimits
 
     /// A new tool starts with the tool's own default model.
@@ -69,6 +71,7 @@ struct AICommandLineDraft: Identifiable {
         runsWithoutTools = tool.runsWithoutTools
         agent = tool.agent
         models = provider.models
+        originalModels = provider.models
         limits = provider.limits
     }
 
@@ -493,7 +496,7 @@ struct AICommandLineEditor: View {
 
     private func save() async {
         guard let configuration = draft.configuration else { return }
-        settings.save(configuration)
+        settings.save(configuration, editedFrom: draft.originalModels)
         dismiss()
     }
 

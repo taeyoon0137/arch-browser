@@ -138,6 +138,8 @@ struct AIProviderDraft: Identifiable {
     var newKey = ""
     var removesKey = false
     var models: [AIModelConfiguration]
+    /// The saved models when the edit opened, so that saving keeps the models added meanwhile (`AISettingsStore.save(_:editedFrom:)`).
+    var originalModels: [AIModelConfiguration] = []
     var limits: AIProviderLimits
 
     init() {
@@ -161,6 +163,7 @@ struct AIProviderDraft: Identifiable {
         headers = AINameValue.rows(http.headers)
         hasKey = http.hasKey
         models = provider.models
+        originalModels = provider.models
         limits = provider.limits
     }
 
@@ -339,7 +342,7 @@ private struct AIProviderEditor: View {
                 return
             }
         }
-        settings.save(configuration)
+        settings.save(configuration, editedFrom: draft.originalModels)
         do {
             if !key.isEmpty {
                 try await settings.setKey(key, for: configuration.id)
