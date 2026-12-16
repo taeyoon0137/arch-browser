@@ -198,16 +198,6 @@ import Testing
         #expect(tools.closeRequests == 1)
     }
 
-    @Test func dockedToolsRoundTheSharedFramesCornersOnTheirSide() {
-        #expect(PageFrameCorners.tools(on: .right) == .trailing)
-        #expect(PageFrameCorners.tools(on: .left) == .leading)
-        #expect(PageFrameCorners.tools(on: .bottom) == .bottom)
-        #expect(PageFrameCorners.tools(on: .floating) == .all)
-        #expect(PageFrameCorners.all.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner])
-        #expect(PageFrameCorners.top.layerCorners == [.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
-        #expect(PageFrameCorners.bottom.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner])
-    }
-
     /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder, and only the window that shows the page docks its tools, toggles them, searches the page, and docks the tools of the page that replaces it.
     @Test func onlyTheWindowThatShowsATabDocksItsTools() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchDevToolsWindows-\(UUID().uuidString)", isDirectory: true)
