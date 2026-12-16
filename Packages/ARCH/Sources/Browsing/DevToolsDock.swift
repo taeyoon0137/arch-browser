@@ -707,9 +707,16 @@ private struct DevToolsResizeArea: NSViewRepresentable {
             setCursorAfterEngines()
             // An engine view under the area sets its page's pointer again when its page answers a move, which can come after the move itself, so the area holds its pointer while the pointer stays.
             holdTimer?.invalidate()
+            // The hold ends once the pointer leaves or the window stops being key, which ends the tracking area's reports without an exit, unless a drag goes on.
             holdTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
-                guard let self, self.isPointerInside else { return }
-                if NSCursor.currentSystem != self.cursor { self.cursor.set() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    guard self.isPointerInside, self.window?.isKeyWindow == true else {
+                        if self.dragStart == nil { self.stopHolding() }
+                        return
+                    }
+                    if NSCursor.currentSystem != self.cursor { self.cursor.set() }
+                }
             }
         }
 

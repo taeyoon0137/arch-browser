@@ -79,10 +79,17 @@ struct PictureInPictureVisibility {
         }
         // The page's visibility decides, not focus: deactivating Arch or giving the keyboard to another window leaves a visible page inline.
         let notifications: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.willMiniaturizeNotification,
-            NSWindow.didDeminiaturizeNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification,
-            UserDefaults.didChangeNotification]
-        let publishers = notifications.map { NotificationCenter.default.publisher(for: $0) }
-            + [NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)]
+            NSWindow.didDeminiaturizeNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification]
+        // Of the defaults, only the setting's own value matters; other keys change often, as the developer tools' size on each step of a drag.
+        let setting = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in AutomaticPictureInPictureSetting.isEnabled() }
+            .prepend(AutomaticPictureInPictureSetting.isEnabled())
+            .removeDuplicates()
+            .dropFirst()
+            .map { _ in Notification(name: UserDefaults.didChangeNotification) }
+        let publishers = notifications.map { NotificationCenter.default.publisher(for: $0).eraseToAnyPublisher() }
+            + [NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification).eraseToAnyPublisher(),
+               setting.eraseToAnyPublisher()]
         for publisher in publishers {
             publisher
                 .receive(on: DispatchQueue.main)
