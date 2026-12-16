@@ -19,6 +19,8 @@ struct WebContentsHostView: NSViewRepresentable {
     var screenTime: ScreenTimePage? = nil
     /// Runs when Screen Time blocks the shown page's site and covers it, so that its media stops.
     var onScreenTimeBlock: (() -> Void)? = nil
+    /// False while an internal page covers the pane (`InternalPageOverlay`). The page then draws nothing, so the frame has one clipped edge, the internal page's, over the page background of the same color, and a light page's antialiased corners cannot show through its edge. Only its drawing goes: the page stays in the window, visible to its engine, so its media, timers, and picture in picture go on as under any cover.
+    var isContentDrawn = true
 
     func makeNSView(context: Context) -> ContainerView {
         let container = ContainerView()
@@ -31,6 +33,7 @@ struct WebContentsHostView: NSViewRepresentable {
     func updateNSView(_ container: ContainerView, context: Context) {
         container.layer?.cornerRadius = cornerRadius
         container.layer?.maskedCorners = corners.layerCorners
+        container.alphaValue = isContentDrawn ? 1 : 0
         container.onClick = onClick
         container.hidesPageFromAccessibility = hidesPageFromAccessibility
         container.setContentView(contentView)

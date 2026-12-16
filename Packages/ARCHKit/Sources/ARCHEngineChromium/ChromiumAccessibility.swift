@@ -20,7 +20,7 @@ final class ChromiumAccessibility {
         let flags = PrivateAPIFlags.shared
         // The attributes arrive from the assistive app, so there is nothing to look up.
         flags.register(PrivateAPI(id: Self.apiID, name: "AXEnhancedUserInterface, AXManualAccessibility", framework: "macOS accessibility", check: { true }))
-        flags.register(PrivateAPIFeature(id: Self.featureID, name: "Chromium pages for assistive apps that ask through undocumented attributes", apiIDs: [Self.apiID]))
+        flags.register(PrivateAPIFeature(id: Self.featureID, name: "Chromium pages for assistive apps that ask through undocumented attributes", apiIDs: [Self.apiID], area: .accessibility))
         (NSApp as? ARCHCEFApplication)?.accessibilityAttributeHandler = { [weak self] attribute, value in
             guard Self.attributes.contains(attribute) else { return }
             self?.isRequestedByAssistiveApp = (value as? NSNumber)?.boolValue ?? false

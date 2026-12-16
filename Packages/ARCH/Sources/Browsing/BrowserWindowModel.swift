@@ -1324,8 +1324,8 @@ public enum BrowserWindowKind {
 
     public func focusCommandBar(from origin: CommandPaletteOrigin = .keyboard) { showCommandPalette(selectedTab == nil ? .newTab : .editCurrent, from: origin) }
 
-    /// Shows an internal page over the page area, as the command palette does for its address.
-    func showInternalPage(_ page: InternalPage) {
+    /// Shows an internal page over the page area, as the command palette does for its address, and as Help ▸ Arch Changes does.
+    public func showInternalPage(_ page: InternalPage) {
         internalPage = page
     }
 

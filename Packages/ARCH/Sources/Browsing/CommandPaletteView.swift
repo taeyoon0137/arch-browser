@@ -240,7 +240,10 @@ struct CommandPaletteView: View {
     @ViewBuilder private func rowView(for row: PaletteItem, isSelected: Bool) -> some View {
         switch row {
         case .primary:
-            PaletteRow(symbol: isSelected ? "arrow.turn.down.left" : actionSymbol, title: actionLabel, subtitle: windowModel.siteRuleHint(for: text), isPrimary: true, isSelected: isSelected)
+            // An internal page's symbol takes the page's color, as the address pill shows it; the Return symbol of the selected row keeps the rows' own.
+            PaletteRow(symbol: isSelected ? "arrow.turn.down.left" : actionSymbol,
+                       symbolStyle: isSelected ? nil : AddressPillView.symbolStyle(internalPage: InternalPage(address: text.trimmingCharacters(in: .whitespaces)), isPrivate: windowModel.isPrivate, fallback: .secondary),
+                       title: actionLabel, subtitle: windowModel.siteRuleHint(for: text), isPrimary: true, isSelected: isSelected)
         case .typedStore:
             PaletteRow(symbol: "puzzlepiece.extension", title: PaletteWebStoreRows.typedTitle, isSelected: isSelected)
         case .askAgent(let offer):
@@ -738,6 +741,8 @@ extension Animation {
 /// One row of the command palette: a symbol, a title, an optional second line, and dim trailing text.
 struct PaletteRow: View {
     let symbol: String
+    /// The symbol's style in place of the rows' secondary color, such as an internal page's own color.
+    var symbolStyle: AnyShapeStyle?
     /// A site's icon, drawn as a tab row draws one, in place of `symbol`.
     var icon: NSImage?
     let title: String
@@ -762,7 +767,7 @@ struct PaletteRow: View {
                 } else {
                     Image(systemName: symbol)
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(symbolStyle ?? AnyShapeStyle(.secondary))
                 }
             }
             .frame(width: 20)

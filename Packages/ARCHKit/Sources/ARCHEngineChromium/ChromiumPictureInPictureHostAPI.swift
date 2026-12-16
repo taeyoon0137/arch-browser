@@ -29,7 +29,7 @@ final class ChromiumPictureInPictureHostAPI {
             NSClassFromString("PIPPanel") is NSWindow.Type &&
                 NSClassFromString("AVPictureInPictureCALayerHostView") is NSView.Type
         }))
-        flags.register(PrivateAPIFeature(id: Self.featureID, name: "Chromium picture in picture scaling", apiIDs: [Self.apiID]))
+        flags.register(PrivateAPIFeature(id: Self.featureID, name: "Chromium picture in picture scaling", apiIDs: [Self.apiID], area: .media))
         guard flags.allows(Self.featureID),
               let panelClass = NSClassFromString("PIPPanel") as? NSWindow.Type,
               let overlayClass = NSClassFromString("AVPictureInPictureCALayerHostView") as? NSView.Type else { return false }

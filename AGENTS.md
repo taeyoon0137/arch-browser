@@ -64,6 +64,8 @@ Write code comments, documents and commit subjects in English. Use `ARCH*` for p
 
 Keep other browser product names out of code and documents except the README introduction, the DMG tribute, the import source definitions, interface and documentation including their plan and feature rows, and the Web Store constants in `Packages/ARCH/Sources/Extensions/WebStore.swift` and [Web Store documentation](docs/web-store.md). Tests use the constants.
 
+A change a user can notice adds a changeset in `.changeset/`, with its English and Korean text, how-to guide and screenshots, written with the `changeset` skill (`.claude/skills/changeset/SKILL.md`). Before a release, `scripts/changeset.py release` on `develop` writes Arch Changes and the next version from them: 1.0.0 next, then minor for features and patch for fixes ([updates](docs/updates.md#changesets)).
+
 Update only the documentation affected by the change. Keep Current State and the feature index accurate. Distinguish planned, implemented and actually verified behavior. Close a requested queue item only when its acceptance conditions are met. Keep session logs out of permanent rules. Escape Markdown placeholders and table pipes, including pipes inside code spans. Check paired tildes and dollar signs in prose.
 
 ## Branches

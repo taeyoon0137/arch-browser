@@ -22,7 +22,7 @@ enum WebKitInspectorAPI {
         flags.register(PrivateAPI(id: developerExtrasAPIID, name: "WKPreferences._developerExtrasEnabled", framework: "WebKit") {
             WKPreferences.instancesRespond(to: NSSelectorFromString("_setDeveloperExtrasEnabled:"))
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Web Inspector inside WebKit pages", apiIDs: [inspectorAPIID, developerExtrasAPIID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Web Inspector inside WebKit pages", apiIDs: [inspectorAPIID, developerExtrasAPIID], area: .developerTools))
     }
 
     /// Whether the feature may run now. The flags live on the main thread, where web views are made.

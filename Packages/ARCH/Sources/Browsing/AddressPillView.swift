@@ -50,11 +50,17 @@ struct AddressPillView: View {
 
     /// The symbol before a page's site, in the address pill and the small window: the internal page's, a search with no page, a file, a web extension's page, whose site is the extension's name (`extensionName(ofPageAt:in:session:)`), or the connection, secure or not.
     static func symbol(for url: URL?, internalPage: InternalPage?, isExtensionPage: Bool = false) -> String {
-        if internalPage != nil { return "flag" }
+        if let internalPage { return internalPage.symbol }
         guard let url else { return "magnifyingglass" }
         if url.isFileURL { return "doc" }
         if isExtensionPage { return "puzzlepiece.extension" }
         return url.scheme == "https" ? "lock.fill" : "globe"
+    }
+
+    /// The style of an internal page's symbol wherever it shows (the page's title, the address pill, the small window, the palette, and the covered tab's sidebar row), and of the symbol before any other page's site: an internal page's own color (`InternalPage.symbolColor`) in a main or small window, and `fallback`, the place's own gray, for any other page and everywhere in a private window.
+    static func symbolStyle(internalPage: InternalPage?, isPrivate: Bool, fallback: HierarchicalShapeStyle) -> AnyShapeStyle {
+        if let internalPage, !isPrivate { return AnyShapeStyle(internalPage.symbolColor) }
+        return AnyShapeStyle(fallback)
     }
 
     var body: some View {
@@ -67,7 +73,7 @@ struct AddressPillView: View {
                 HStack(spacing: 8) {
                     Image(systemName: Self.symbol(for: url, internalPage: windowModel.internalPage, isExtensionPage: extensionName != nil))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Self.symbolStyle(internalPage: windowModel.internalPage, isPrivate: windowModel.isPrivate, fallback: .tertiary))
                         .frame(width: 18)
                         .accessibilityHidden(true)
                     Text(host)

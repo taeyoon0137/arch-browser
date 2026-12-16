@@ -703,7 +703,7 @@ enum AgentHTMLTransparency {
         flags.register(PrivateAPI(id: apiID, name: "WKWebView _setDrawsBackground:", framework: "WebKit") {
             WKWebView.instancesRespond(to: NSSelectorFromString("_setDrawsBackground:"))
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Transparent HTML output in agent replies", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Transparent HTML output in agent replies", apiIDs: [apiID], area: .agents))
     }
 
     @MainActor static func apply(to webView: WKWebView) {
