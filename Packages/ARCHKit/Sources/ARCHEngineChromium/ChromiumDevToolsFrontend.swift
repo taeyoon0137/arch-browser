@@ -23,12 +23,12 @@ enum ChromiumDevToolsFrontend {
         let flags = PrivateAPIFlags.shared
         let resources = URL(fileURLWithPath: frameworkPath).appendingPathComponent("Resources/resources.pak").path
         let check: @Sendable () -> Bool = { ARCHCEFRuntime.runsDevToolsFrontendScript && FileManager.default.fileExists(atPath: resources) }
-        flags.register(PrivateAPI(id: stylesAPIID, name: "Developer tools front-end styles (class names, --sys-color-* and --image-file-* properties, ShadowRoot.adoptedStyleSheets, Element.attachShadow)",
+        flags.register(PrivateAPI(id: stylesAPIID, name: "Developer tools front-end styles (class names, --sys-color-*, --app-color-*, and --image-file-* properties, ShadowRoot.prototype.adoptedStyleSheets, Element.prototype.attachShadow)",
                                   framework: "Chromium developer tools", check: check))
-        flags.register(PrivateAPI(id: modulesAPIID, name: "Developer tools front-end modules (ui/legacy, core/sdk, code_highlighter, codemirror, panels/elements, panels/console)",
+        flags.register(PrivateAPI(id: modulesAPIID, name: "Developer tools front-end modules (ui/legacy, core/sdk, core/common, ui/components/code_highlighter, third_party/codemirror.next, panels/elements, panels/console, panels/sources)",
                                   framework: "Chromium developer tools", check: check))
         flags.register(PrivateAPIFeature(id: lookFeatureID, name: "Arch's fonts, colors, controls, and icons in Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
-        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, and Expand All in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
+        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, Expand All, and Wrap Lines in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
         flags.register(PrivateAPIFeature(id: seeThroughFeatureID, name: "The window's own background behind Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
     }
 
