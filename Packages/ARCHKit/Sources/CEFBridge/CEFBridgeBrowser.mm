@@ -1540,8 +1540,8 @@ private:
     CefRefPtr<BridgeDevToolsObserver> _devToolsObserver;
     CefRefPtr<CefRegistration> _devToolsRegistration;
     NSMutableDictionary<NSNumber *, ARCHCEFDownload *> *_downloads;
-    /// Set while `tryCloseWithCompletion:` waits for the page's `beforeunload` handlers.
-    void (^_pendingClose)(BOOL);
+    /// The completions of every `tryCloseWithCompletion:` call while the page's `beforeunload` handlers run, each called once with the outcome.
+    NSMutableArray<void (^)(BOOL)> *_pendingCloses;
     /// Set while the page waits for the answer to an `alert`, `confirm`, or `prompt` dialog.
     void (^_pendingDialog)(BOOL, NSString *_Nullable);
     /// The frame the last context menu opened on, where its edit commands run.
@@ -2007,15 +2007,17 @@ private:
 }
 
 - (void)finishPendingClose:(BOOL)closing {
-    void (^completion)(BOOL) = _pendingClose;
-    _pendingClose = nil;
-    if (completion) {
+    NSArray<void (^)(BOOL)> *completions = _pendingCloses;
+    _pendingCloses = nil;
+    if (completions.count > 0) {
         // A close the user stays from no longer counts as the app's.
         if (!closing) {
             _closeRequested = NO;
             [self endTransition];
         }
-        completion(closing);
+        for (void (^completion)(BOOL) in completions) {
+            completion(closing);
+        }
     }
 }
 
@@ -3298,7 +3300,12 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
         completion(YES);
         return;
     }
-    _pendingClose = [completion copy];
+    // A second call while the page's handlers run waits for the same outcome rather than asking the page again.
+    if (_pendingCloses) {
+        [_pendingCloses addObject:[completion copy]];
+        return;
+    }
+    _pendingCloses = [NSMutableArray arrayWithObject:[completion copy]];
     [gBrowsersInTransition addObject:self];
     _browser->GetHost()->CloseBrowser(false);
 }
