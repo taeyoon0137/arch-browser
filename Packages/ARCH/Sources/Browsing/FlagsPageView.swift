@@ -64,16 +64,11 @@ struct InternalPageView: View {
     }
 }
 
-/// An internal page's frame: its title with a Close icon button, then its content, in a column at most 720 points wide that scrolls on the window background.
+/// An internal page's frame: its title with a Close icon button, then its content, in a column at most 720 points wide that scrolls on the window background. The page covers a tab, so Escape leaves it alone, as it does a tab; Close, ⌘W, and selecting a tab leave it.
 struct InternalPageLayout<Content: View>: View {
     let page: InternalPage
     @ViewBuilder let content: Content
     @EnvironmentObject private var windowModel: BrowserWindowModel
-
-    /// Escape closes the page only while no field above it, such as the palette's or the find bar's, needs Escape.
-    private var closesOnEscape: Bool {
-        windowModel.commandPaletteMode == nil && !windowModel.isFindBarVisible && windowModel.renamingSpaceID == nil && windowModel.renamingTabID == nil && windowModel.renamingFolderID == nil
-    }
 
     var body: some View {
         ScrollView {
@@ -84,7 +79,6 @@ struct InternalPageLayout<Content: View>: View {
                     Spacer()
                     // Arch's icon button, as the agent panel and the developer tools close with, centered on the title.
                     ArchIconButton(symbol: "xmark", label: localized("Close"), action: windowModel.closeInternalPage)
-                        .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
                 }
                 content
             }
