@@ -49,8 +49,9 @@ public struct ArchRowFill: ViewModifier {
         content
             .background(shape.fill(isSelected ? colors.rowSelectedFill(in: colorScheme) : isHovering ? colors.rowHoverFill(in: colorScheme) : .clear))
             .overlay {
+                // Drawn inside the row's edge, so that a list that clips at the row's bounds keeps all four sides at the same width.
                 if let edge = ArchControlColors.edge(contrast: contrast), isSelected || isHovering {
-                    shape.stroke(edge, lineWidth: 1).allowsHitTesting(false)
+                    shape.strokeBorder(edge, lineWidth: 1).allowsHitTesting(false)
                 }
             }
     }
@@ -97,22 +98,25 @@ public struct ArchRowButtonStyle: ButtonStyle {
     let isSelected: Bool
     /// Whether the label is drawn in the secondary color, as the sidebar's tool rows are.
     let isSecondary: Bool
+    /// Whether the row has the keyboard, for a row in a list that takes the focus itself and moves its selection with the arrow keys, as Settings' sidebar does: inside such a list every row reads the list's focus as its own, so the list says which one has it. Nil leaves it to the row's own focus.
+    let isFocused: Bool?
 
-    public init(size: ArchRowSize = .regular, isSelected: Bool = false, isSecondary: Bool = false) {
+    public init(size: ArchRowSize = .regular, isSelected: Bool = false, isSecondary: Bool = false, isFocused: Bool? = nil) {
         self.size = size
         self.isSelected = isSelected
         self.isSecondary = isSecondary
+        self.isFocused = isFocused
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        ArchRowBody(size: size, isSelected: isSelected, isSecondary: isSecondary, isPressed: configuration.isPressed) { configuration.label }
+        ArchRowBody(size: size, isSelected: isSelected, isSecondary: isSecondary, isPressed: configuration.isPressed, focus: isFocused) { configuration.label }
     }
 }
 
 public extension ButtonStyle where Self == ArchRowButtonStyle {
     /// Arch's row at `size`.
-    static func archRow(_ size: ArchRowSize = .regular, isSelected: Bool = false, isSecondary: Bool = false) -> ArchRowButtonStyle {
-        ArchRowButtonStyle(size: size, isSelected: isSelected, isSecondary: isSecondary)
+    static func archRow(_ size: ArchRowSize = .regular, isSelected: Bool = false, isSecondary: Bool = false, isFocused: Bool? = nil) -> ArchRowButtonStyle {
+        ArchRowButtonStyle(size: size, isSelected: isSelected, isSecondary: isSecondary, isFocused: isFocused)
     }
 }
 
@@ -121,6 +125,7 @@ private struct ArchRowBody<Label: View>: View {
     let isSelected: Bool
     let isSecondary: Bool
     let isPressed: Bool
+    let focus: Bool?
     @ViewBuilder let label: () -> Label
     @State private var isHovering = false
     @Environment(\.isEnabled) private var isEnabled
@@ -139,10 +144,10 @@ private struct ArchRowBody<Label: View>: View {
             .opacity(isEnabled ? 1 : 0.4)
             .archRowFill(isHovering: (isHovering || isPressed) && isEnabled, isSelected: isSelected)
             .overlay {
-                // Without full keyboard access a row takes no focus, and `isFocused` then reports a focused container, so every row in it would ring.
-                if isFocused && NSApp.isFullKeyboardAccessEnabled {
+                // Without full keyboard access a row takes no focus, and `isFocused` then reports a focused container, so every row in it would ring. The ring lies inside the row's edge, since rows stand 2 points apart in lists that clip at their edges: one drawn outside would be cut off at the list's edges and cross the next row.
+                if (focus ?? isFocused) && NSApp.isFullKeyboardAccessEnabled {
                     RoundedRectangle(cornerRadius: ArchRowSize.cornerRadius, style: .continuous)
-                        .stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).padding(-2).allowsHitTesting(false)
+                        .strokeBorder(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).allowsHitTesting(false)
                 }
             }
             .onHover { isHovering = $0 }
