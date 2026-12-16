@@ -3254,7 +3254,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     return *current >= 0 && index != *current && index >= 0 && index < (NSInteger)entries.count && [entries[index].url isEqualToString:url];
 }
 
-// CEF has no call to navigate to a list index. The DevTools protocol's call would leave a debugger attached to the tab, preventing Chromium from timing out hung pages. Use the page's `history.go` instead.
+// CEF has no call to navigate to a list index. The DevTools protocol's call would leave a debugger attached to the tab, preventing Chromium from timing out hung pages. Use `history.go` instead, in a world of Arch's own, whose `history` the page cannot replace.
 - (void)goToNavigationEntryAtIndex:(NSInteger)index url:(NSString *)url {
     NSInteger current = -1;
     if (!_browser || ![self entryAtIndex:index hasURL:url currentIndex:&current]) {
@@ -3268,9 +3268,8 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
             return;
         }
     }
-    CefRefPtr<CefFrame> frame = _browser->GetMainFrame();
-    // A page can declare its own global `history`, but not `window`.
-    frame->ExecuteJavaScript(CefString("window.history.go(" + std::to_string(index - current) + ")"), frame->GetURL(), 0);
+    NSString *go = [NSString stringWithFormat:@"() => { window.history.go(%ld); }", (long)(index - current)];
+    [self callPageScriptFunction:go inWorld:@"arch.history" completion:^(BOOL, NSString *_Nullable) {}];
 }
 
 - (BOOL)isOpen {
