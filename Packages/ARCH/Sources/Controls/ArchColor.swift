@@ -35,6 +35,13 @@ public enum ArchColor {
         isPrivate ? ArchPrimitiveColor.black45 : scheme == .dark ? ArchPrimitiveColor.black8 : ArchPrimitiveColor.black4
     }
 
+    // MARK: Internal pages
+
+    /// The symbol beside Arch Changes' title, which marks the release notes as a page of their own, apart from the accent that actions take: the system's purple.
+    public static let releaseNotesSymbol = ArchPrimitiveColor.systemPurple
+    /// The symbol beside Flags' title, which marks the page of switches for undocumented parts of macOS and the engines, apart from the accent that actions take: the system's orange.
+    public static let flagsSymbol = ArchPrimitiveColor.systemOrange
+
     // MARK: Text
 
     /// Text and symbols on the accent color or on a Space's tint, such as a count badge or the armed back swipe's arrow: white.

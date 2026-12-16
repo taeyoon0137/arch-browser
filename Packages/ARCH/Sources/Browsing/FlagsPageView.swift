@@ -39,6 +39,14 @@ public enum InternalPage {
         }
     }
 
+    /// The color of the symbol beside the page's title, which marks the page as its own.
+    var symbolColor: Color {
+        switch self {
+        case .flags: return ArchColor.flagsSymbol
+        case .whatsNew: return ArchColor.releaseNotesSymbol
+        }
+    }
+
     /// Accepts the address with or without its slashes.
     init?(address: String) {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -166,10 +174,10 @@ struct InternalPageLayout<Content: View>: View {
                         .font(.system(size: 30, weight: .bold))
                         .tracking(-0.5)
                         .accessibilityAddTraits(.isHeader)
-                    // The symbol the page's address shows in the address pill, the small window, and the palette, in the secondary label role so the title stays the strong line.
+                    // The symbol the page's address shows in the address pill, the small window, and the palette, in the page's own color.
                     Image(systemName: page.symbol)
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(page.symbolColor)
                         .accessibilityHidden(true)
                 }
                 if let lead {
