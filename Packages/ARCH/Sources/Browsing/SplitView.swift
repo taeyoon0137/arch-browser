@@ -504,6 +504,7 @@ struct ShownElsewhereView: View {
                     // A close edge and a wide glow keep the white letters legible over a light page's dim, and are lost in a dark one's.
                     .archShadow(.scrimTextNear)
                     .archShadow(.scrimTextWide)
+                    .archShadow(.scrimTextWide)
                 Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
                     .controlSize(.large)
             }

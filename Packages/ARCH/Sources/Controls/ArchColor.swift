@@ -195,8 +195,8 @@ public extension ArchShadow {
     static let contact = ArchShadow(opacity: 0.06, radius: 0.5, y: 0.5)
     /// White text on a dim over a page that may be light, as the placeholder's notice: a close dark edge around the letters, black, 3 points wide, under `scrimTextWide`.
     static let scrimTextNear = ArchShadow(opacity: 1, radius: 3, y: 0)
-    /// The wide dark glow around such text over `scrimTextNear`, which keeps a light page from showing right behind the letters: black, 12 points wide.
-    static let scrimTextWide = ArchShadow(opacity: 1, radius: 12, y: 0)
+    /// The wide dark glow around such text over `scrimTextNear`, which keeps a light page from showing right behind the letters: black, 16 points wide, laid twice so it stays dark right behind the letters.
+    static let scrimTextWide = ArchShadow(opacity: 1, radius: 16, y: 0)
 
     /// This shadow while `isShown`, else the same shadow at no opacity, so that it fades rather than shrinks as it comes and goes.
     func shown(_ isShown: Bool) -> ArchShadow {
