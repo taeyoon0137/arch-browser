@@ -164,18 +164,18 @@ extension BrowserSession {
         }
     }
 
-    /// Quick controls edit the host rule. A more specific path can keep its destination, and removing one match can reveal another.
-    func quickRuleNote(for url: URL, removing: Bool = false) -> String? {
+    /// Quick controls edit the host rule. A more specific path can keep its destination, and removing one match can reveal another. `noneTitle` names the menu's choice without a rule, which the note on removing a match names. Both notes are short, so that the menus they sit in stay narrow; Settings ▸ Tabs & Appearance ▸ Where Sites Open edits the rules.
+    func quickRuleNote(for url: URL, removing: Bool = false, noneTitle: String = localized("Anywhere")) -> String? {
         guard let matching = siteRule(for: url) else { return nil }
         let site = matching.displayedSite
         if removing {
             guard let remaining = SiteRuleSet.match(url: url, rules: siteRules.rules.filter { $0.id != matching.id }) else { return nil }
             let remainingSite = remaining.displayedSite
-            return localized("Choosing Anywhere removes \(site); \(remainingSite) will still apply. Edit rules in Settings ▸ Tabs & Appearance ▸ Where Sites Open.")
+            return localized("\(noneTitle) removes \(site); \(remainingSite) still applies.")
         }
         guard let host = url.host, let current = try? SiteRuleSite(host: host, pathPrefix: ""),
               matching.host == current.host, !matching.pathPrefix.isEmpty else { return nil }
-        return localized("This page still follows \(site). Edit path rules in Settings ▸ Tabs & Appearance ▸ Where Sites Open.")
+        return localized("This page follows \(site).")
     }
 
     func setSiteRuleFromMenu(for url: URL, destination: Space?) {
@@ -222,7 +222,8 @@ struct SiteRuleMenu: View {
     }
 }
 
-struct SiteRulePopoverSection: View {
+/// The site settings popover's Always Open in This Space row, which says where the site always opens: Not Set without a rule, In This Space for the tab's own space, or In \<Persona> / \<Space> for another. Its menu offers the same choices, with the notes on path rules right after Not Set, as the tab menu has them, and moves the tab to the destination where it can go. The note that a move to another Persona loads the page signed out is the row's tooltip.
+struct SiteRulePopoverRow: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
     @ObservedObject private var store: SiteRuleStore
@@ -236,27 +237,35 @@ struct SiteRulePopoverSection: View {
         store = session.siteRules
     }
 
+    /// How the row and its menu name a destination: In This Space for the tab's space, otherwise In and its place.
+    private func opens(in space: Space) -> String {
+        space.id == tab.spaceID ? localized("In This Space") : localized("In \(session.siteRulePlace(space))")
+    }
+
     var body: some View {
         if !tab.isPrivate, let url = tab.url, (try? SiteRuleSite(parsing: url.absoluteString)) != nil {
             let destination = session.siteRule(for: url).flatMap(session.siteRuleDestination)
-            let notes = [session.quickRuleNote(for: url), session.quickRuleNote(for: url, removing: true),
-                         destination?.resolvedPersonaID != nil && destination?.resolvedPersonaID != tab.personaID
-                         ? localized("Moving this tab to another Persona loads the page signed out.") : nil].compactMap { $0 }
-            SiteSettingsGroup(localized("Open This Site In"), footnote: notes.isEmpty ? nil : notes.joined(separator: " ")) {
-                SiteSettingsRow(symbol: "arrow.up.forward.app", title: localized("Opens In")) {
-                    Picker(localized("Open This Site In"), selection: Binding<UUID?>(get: { destination?.id }, set: { id in
-                        session.setSiteRuleFromMenu(for: url, destination: session.siteRuleDestinations.first { $0.id == id })
-                    })) {
-                        Text("Anywhere", bundle: .module).tag(nil as UUID?)
-                        ForEach(session.siteRuleDestinations) { space in Text(session.siteRulePlace(space)).tag(Optional(space.id)) }
-                    }.disabled(store.isReadOnly)
+            let signsOut = destination?.resolvedPersonaID != nil && destination?.resolvedPersonaID != tab.personaID
+            let notSet = localized("Not Set")
+            SiteSettingsMenuRow(symbol: "arrow.up.forward.app", title: localized("Always Open in This Space"), value: destination.map(opens(in:)) ?? notSet, isOn: destination != nil,
+                                help: signsOut ? localized("Moving this tab to another Persona loads the page signed out.") : localized("Where this site\u{2019}s links open from now on.")) {
+                Group {
+                    Toggle(notSet, isOn: Binding(get: { destination == nil }, set: { _ in session.setSiteRuleFromMenu(for: url, destination: nil) }))
+                    ForEach([session.quickRuleNote(for: url, removing: true, noneTitle: notSet), session.quickRuleNote(for: url)].compactMap { $0 }, id: \.self) { note in
+                        Button(note) {}.disabled(true)
+                    }
+                    Divider()
+                    ForEach(session.siteRuleDestinations) { space in
+                        Toggle(opens(in: space), isOn: Binding(get: { destination?.id == space.id }, set: { _ in session.setSiteRuleFromMenu(for: url, destination: space) }))
+                    }
                 }
+                .disabled(store.isReadOnly)
                 if let destination, session.canCarryTab(tab.id, toSpace: destination.id) {
-                    SiteSettingsDivider()
-                    SiteSettingsRow(symbol: "arrow.right", title: localized("Move This Tab"), action: {
+                    Divider()
+                    Button(localized("Move This Tab")) {
                         close()
                         session.moveTab(tab.id, toSpace: destination.id, windowsFollow: false, activating: windowModel)
-                    })
+                    }
                 }
             }
         }

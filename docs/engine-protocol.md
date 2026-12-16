@@ -59,6 +59,8 @@ Arch's engine defaults are one app-wide sheet that ranks between the engine's ow
 
 What it holds, by the user's decision: the Apple system font (`system-ui`) at the root, on both engines, so body text and headings that a page leaves to the engine's default font, a serif face on WebKit, take it. A page's own fonts win, and monospaced elements and form controls keep the engines' own fonts. The sheet sets nothing on controls: making Chromium's form controls, scroll bars, focus rings, and dark canvas match WebKit's is engine work planned for the next release, not a job for this sheet.
 
+Compatibility Mode in the site settings popover turns the sheet off for a site by host, for every Persona (`EngineDefaultsCompatibility`, `ARCHEngineDefaultsOffSites` in the app's defaults), so the site shows as the engine draws it. Where the sheet is a user style sheet, as on Chromium with Arch's engine and on WebKit while its private user style sheets are on, a tab takes it out of its web contents when it commits a page of such a site and puts it back when it commits another site (`Tab.followCompatibilityMode()`), and the pages already open change at once, without a reload. Where the sheet is a page script, the script skips the site's documents, from the next document on.
+
 ## Web extensions
 
 `EngineExtensions` represents an engine's web extensions in one browser context. It follows the app's interactions with extensions, so every engine that runs them answers the same calls:
