@@ -476,12 +476,16 @@ struct AICommandLineEditor: View {
                 checkResult = try await service.check(configuration).trimmingCharacters(in: .whitespacesAndNewlines)
             } catch AIError.cancelled {
                 checkResult = nil
+            } catch is CancellationError {
+                // Stop ends a Claude Code or Codex check with its commands' `CancellationError` (`AIAgentCommand.run`) rather than `AIError.cancelled`; it is no failure either.
+                checkResult = nil
             } catch {
                 checkResult = settings.message(for: error)
                 checkFailed = true
             }
             checkTask = nil
-            if draft.agent != nil { await loadStatus() }
+            // A stopped check reads no status: its commands would end at once with the same cancellation.
+            if draft.agent != nil, !Task.isCancelled { await loadStatus() }
         }
     }
 
