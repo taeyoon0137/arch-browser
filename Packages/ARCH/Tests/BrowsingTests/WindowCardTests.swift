@@ -142,6 +142,40 @@ import Testing
         #expect(host.hitTest(NSPoint(x: 10, y: 10)) == nil)
     }
 
+    @Test func aContainerForAnotherWindowLocksItsCloseButtonWhileACardShows() throws {
+        let content = NSViewController()
+        content.view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        // The container registers its layer as it joins the window, as Settings' and onboarding's do.
+        window.contentViewController = WindowCardContainerController(content: content)
+        #expect(content.view.window === window)
+        let close = try #require(window.standardWindowButton(.closeButton))
+        #expect(close.isEnabled)
+        var answered = false
+        WindowCards.show(.notice(title: "Nothing was imported.", message: nil), on: window) { _ in answered = true }
+        #expect(WindowCards.isShowing(on: window))
+        #expect(!close.isEnabled)
+        try #require(window.contentViewController?.view.subviews.last as? WindowCardHostView).queue.pressReturn()
+        #expect(answered)
+        #expect(close.isEnabled)
+    }
+
+    @Test func aCardForARegisteredWindowThatClosedShowsInThePanel() throws {
+        _ = NSApplication.shared
+        let (window, queue) = registeredWindow()
+        // Settings' window stays registered after Close.
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        var answer: WindowCardAnswer??
+        WindowCards.show(.notice(title: "The hook could not be saved.", message: nil), on: window) { answer = .some($0) }
+        #expect(queue.entries.isEmpty)
+        #expect(!WindowCards.isShowing(on: window))
+        #expect(WindowCards.isShowingPanel)
+        try #require(WindowCards.panelQueue).pressReturn()
+        #expect(answer != nil)
+        #expect(!WindowCards.isShowingPanel)
+    }
+
     @Test func backToBackCardsGiveTheKeysBackToWhatHadThemBeforeTheFirst() async throws {
         let queue = WindowCardQueue()
         let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 200, height: 24))
