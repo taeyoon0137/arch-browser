@@ -160,16 +160,17 @@ struct InternalPageLayout<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    // The symbol the page's address shows in the address pill, the small window, and the palette.
-                    Image(systemName: page.symbol)
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+                // The title starts on the content's leading edge, and the symbol follows it at the 8-point gap an icon keeps from its text (DESIGN.md, search-icon-gap).
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(page.title)
                         .font(.system(size: 30, weight: .bold))
                         .tracking(-0.5)
                         .accessibilityAddTraits(.isHeader)
+                    // The symbol the page's address shows in the address pill, the small window, and the palette, in the secondary label role so the title stays the strong line.
+                    Image(systemName: page.symbol)
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 if let lead {
                     // Secondary, so the title stays the page's one strong line and the content under it reads first.

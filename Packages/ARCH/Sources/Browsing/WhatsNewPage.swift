@@ -201,7 +201,7 @@ private struct WhatsNewDayView: View {
                     let top = dot.maxY + Self.dotGap
                     let bottom = isLast ? proxy.size.height : proxy.size.height + dot.minY - Self.dotGap
                     Rectangle()
-                        .fill(Color(nsColor: .separatorColor))
+                        .fill(ArchColor.edge)
                         .frame(width: 1, height: max(0, bottom - top))
                         .offset(x: dot.midX - 0.5, y: top)
                 }
