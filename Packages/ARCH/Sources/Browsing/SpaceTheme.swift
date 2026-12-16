@@ -146,6 +146,21 @@ struct SpaceTheme: Equatable {
     /// The window's background as it shows: the wash over the system material, opaque, for something drawn in the window's own color, such as the Google account pill.
     var windowBackground: SRGBColor { wash }
 
+    /// The quiet line between parts of a surface in the window's background, such as the page and docked developer tools: the window's text color at 8% over the window's background, the edge the page frame draws, made opaque so that it reads the same over the page and the tools instead of the system separator's light line in the dark appearance.
+    var divider: SRGBColor {
+        (colorScheme == .dark ? SRGBColor.white : .black).over(wash, opacity: 0.08)
+    }
+
+    /// The divider for something that lets the window show through it, such as docked developer tools over the window's material: the window's text color at 8%, translucent.
+    var translucentDivider: SRGBColor { Self.translucentDivider(in: colorScheme) }
+
+    /// The translucent divider in `scheme`, which needs no Space: for a window of the tools' own, for one.
+    static func translucentDivider(in scheme: ColorScheme) -> SRGBColor {
+        var line = scheme == .dark ? SRGBColor.white : .black
+        line.alpha = 0.08
+        return line
+    }
+
     /// Both window kinds wash the system material with their tint at the theme's strength.
     var backgroundColors: [Color] {
         [tint.opacity(strength.opacities.start), tint.opacity(strength.opacities.end)]

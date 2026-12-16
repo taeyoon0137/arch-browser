@@ -121,6 +121,16 @@
         }
       }
     },
+    "Close Developer Tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구 닫기"
+          }
+        }
+      }
+    },
     "Close Player" : {
       "localizations" : {
         "ko" : {
@@ -407,6 +417,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "세션 열기"
+          }
+        }
+      }
+    },
+    "Open in Separate Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "별도 창에서 열기"
           }
         }
       }

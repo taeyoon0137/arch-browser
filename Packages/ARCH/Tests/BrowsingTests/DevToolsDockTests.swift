@@ -39,7 +39,7 @@ import Testing
         let view = try #require(tools.view)
         settings.side = .floating
         let window = try #require(windows.window(of: tools))
-        #expect(view.superview === window.contentView)
+        #expect(view.superview === window.toolsContainer)
         #expect(window.title == "Developer Tools \u{2014} Example")
         #expect(dock.dockedSide == nil)
         settings.side = .left
@@ -56,10 +56,28 @@ import Testing
         dock.track(tools, titles: titles)
         tools.open()
         let window = try #require(windows.window(of: tools))
-        #expect(tools.view?.superview === window.contentView)
+        #expect(tools.view?.superview === window.toolsContainer)
         #expect(dock.dockedSide == nil)
         tools.finishClosing()
         #expect(windows.windows.isEmpty)
+    }
+
+    @Test func eachToolsWindowKeepsTheSurfaceOfItsOwnTools() throws {
+        settings.side = .floating
+        let first = FakeDevTools(), second = FakeDevTools()
+        windows.setSurface(.systemBlue, for: first)
+        windows.setSurface(.systemGreen, for: second)
+        // Two docks, as two windows or two tabs: the second one's tools do not recolor the first one's window.
+        let firstDock = makeDock(), secondDock = makeDock()
+        firstDock.track(first, titles: titles)
+        first.open()
+        secondDock.track(second, titles: titles)
+        second.open()
+        #expect(try #require(windows.window(of: first)).backgroundColor == .systemBlue)
+        #expect(try #require(windows.window(of: second)).backgroundColor == .systemGreen)
+        // Tools that open again in another Space take its surface in the window they already have.
+        windows.setSurface(.systemPink, for: first)
+        #expect(try #require(windows.window(of: first)).backgroundColor == .systemPink)
     }
 
     @Test func theWindowsCloseButtonClosesTheToolsBeforeTheWindow() throws {
@@ -160,6 +178,34 @@ import Testing
         #expect(DevToolsDock.shownSize(480, in: 150) == 150)
         #expect(DevToolsDock.shownSize(480, in: -20) == 0)
         #expect(DevToolsDock.shownSize(50, in: 1200) == DevToolsDock.minimumSize)
+    }
+
+    @Test func theStripsButtonsDockUndockAndClose() throws {
+        let dock = makeDock()
+        let tools = FakeDevTools()
+        dock.track(tools, titles: titles)
+        tools.open()
+        dock.choose(.bottom)
+        #expect(settings.side == .bottom)
+        #expect(dock.dockedSide == .bottom)
+        dock.choose(.floating)
+        let window = try #require(windows.window(of: tools))
+        #expect(tools.view?.superview === window.toolsContainer)
+        dock.choose(.left)
+        #expect(windows.window(of: tools) == nil)
+        #expect(dock.dockedSide == .left)
+        dock.closeTools()
+        #expect(tools.closeRequests == 1)
+    }
+
+    @Test func dockedToolsRoundTheSharedFramesCornersOnTheirSide() {
+        #expect(PageFrameCorners.tools(on: .right) == .trailing)
+        #expect(PageFrameCorners.tools(on: .left) == .leading)
+        #expect(PageFrameCorners.tools(on: .bottom) == .bottom)
+        #expect(PageFrameCorners.tools(on: .floating) == .all)
+        #expect(PageFrameCorners.all.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner])
+        #expect(PageFrameCorners.top.layerCorners == [.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
+        #expect(PageFrameCorners.bottom.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner])
     }
 }
 

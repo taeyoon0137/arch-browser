@@ -360,10 +360,19 @@ struct WindowButtonsVisibility: NSViewRepresentable {
 /// The rounded frame of the page, concentric with the window's corner (about 17 points with the unified toolbar) 8 points away. `WebContentsHostView` clips the engine's view with the same radius.
 struct PageFrameShape: InsettableShape {
     static let cornerRadius: CGFloat = 9
+    /// The faint edge a page frame draws: the primary text color at 8%.
+    static let edgeColor = Color.primary.opacity(0.08)
+    /// The corners that are rounded. A page that shares its frame with docked developer tools squares the corners where they meet (`PageFrameCorners`).
+    var corners: PageFrameCorners = .all
     var insetAmount: CGFloat = 0
 
     func path(in rect: CGRect) -> Path {
-        RoundedRectangle(cornerRadius: Self.cornerRadius - insetAmount, style: .continuous).path(in: rect.insetBy(dx: insetAmount, dy: insetAmount))
+        let radius = Self.cornerRadius - insetAmount
+        let rect = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        guard corners != .all else { return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect) }
+        let radii = RectangleCornerRadii(topLeading: corners.contains(.topLeading) ? radius : 0, bottomLeading: corners.contains(.bottomLeading) ? radius : 0,
+                                         bottomTrailing: corners.contains(.bottomTrailing) ? radius : 0, topTrailing: corners.contains(.topTrailing) ? radius : 0)
+        return UnevenRoundedRectangle(cornerRadii: radii, style: .continuous).path(in: rect)
     }
 
     func inset(by amount: CGFloat) -> PageFrameShape {
@@ -466,13 +475,17 @@ struct PageCrashNoticeView: View {
 /// Fills the page frame: the window background under a page, or, with no tab open, the window material and space tint, slightly darker than the sidebar.
 struct PageBackgroundView: View {
     let isEmpty: Bool
+    /// The rounded corners, fewer where the page and docked developer tools share one frame.
+    var corners: PageFrameCorners = .all
+    /// Whether the frame casts the page's shadow. A page and docked developer tools that share one frame cast one shadow under both, so neither part shades the other.
+    var castsShadow = true
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if isEmpty {
-            PageFrameShape().fill(Color.black.opacity(colorScheme == .dark ? 0.12 : 0.05))
+            PageFrameShape(corners: corners).fill(Color.black.opacity(colorScheme == .dark ? 0.12 : 0.05))
         } else {
-            PageFrameShape().fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+            PageFrameShape(corners: corners).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(castsShadow ? 0.12 : 0), radius: 2, y: 1)
         }
     }
 }
