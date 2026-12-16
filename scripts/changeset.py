@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Arch's changesets and release notes (docs/updates.md, Changesets).
 
-Each user-facing change adds one file to `.changeset/`, written as `.claude/skills/changeset/SKILL.md` says: front matter naming its bump (`major`, `minor`, or `patch`) and, for a feature, its screenshot pair, then an `## en` and an `## ko` part. A feature's part has a `### ` title, paragraphs, and `> ` lines that say how to use it; a fix's part is one paragraph. Screenshots live in `.changeset/images/` as `<name>-light.png` and `<name>-dark.png`, with optional Korean ones as `<name>-ko-light.png` and `<name>-ko-dark.png`.
+Each user-facing change adds one file to `.changeset/`, written as `.claude/skills/changeset/SKILL.md` says: front matter naming its bump (`major`, `minor`, or `patch`) and, for a feature, its screenshot pair, then an `## en` and an `## ko` part. A feature's part has a `### ` title, paragraphs, `> ` lines that say how to use it, and, when its screenshot shows a page or asset that someone else owns, a `^ ` line that credits it; a fix's part is one paragraph. Screenshots live in `.changeset/images/` as `<name>-light.png` and `<name>-dark.png`, with optional Korean ones as `<name>-ko-light.png` and `<name>-ko-dark.png`.
 
 Before a release, `release` gathers them: it picks the next version, writes the day's `## yyyy. m. d.` heading and the version's `### x.y.z` heading, with the features and fixes, into the English notes (`Resources/WhatsNew.md`) and the Korean notes (`Resources/ko.lproj/WhatsNew.md`) of the Browsing module, copies the screenshots beside them as `WhatsNew-<name>-light.png` and `-dark.png`, sets `VERSION` in `scripts/bundle_app.sh`, and deletes the changesets and screenshots it used.
 
@@ -66,6 +66,8 @@ class Changeset:
             part = self.parts[language]
             if not part["paragraphs"]:
                 fail(f"{relative(path)} has no text in its ## {language} part")
+            if part["credit"] and not self.image:
+                fail(f"{relative(path)} credits a picture in its ## {language} part, but names no image")
             if self.is_feature and not part["title"]:
                 fail(f"{relative(path)} is a {self.bump} change, so its ## {language} part needs a ### title")
         if self.image:
@@ -79,7 +81,7 @@ class Changeset:
 
     @staticmethod
     def parse(body):
-        title, paragraphs, guide, lines = None, [], [], []
+        title, paragraphs, guide, credit, lines = None, [], [], None, []
 
         def end():
             if lines:
@@ -96,16 +98,21 @@ class Changeset:
             elif line.startswith("> "):
                 end()
                 guide.append(line[2:].strip())
+            elif line.startswith("^ "):
+                end()
+                credit = line[2:].strip()
             else:
                 lines.append(line)
         end()
-        return {"title": title, "paragraphs": paragraphs, "guide": guide}
+        return {"title": title, "paragraphs": paragraphs, "guide": guide, "credit": credit}
 
     def feature_text(self, language):
         part = self.parts[language]
         text = f"#### {part['title']}\n\n"
         if self.image:
             text += f"![{part['title']}]({self.image})\n\n"
+            if part["credit"]:
+                text += f"^ {part['credit']}\n\n"
         text += "".join(f"{paragraph}\n\n" for paragraph in part["paragraphs"])
         text += "".join(f"> {line}\n" for line in part["guide"]) + ("\n" if part["guide"] else "")
         return text

@@ -4,7 +4,7 @@ import Controls
 import Foundation
 import SwiftUI
 
-/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, each `#### ` heading a new feature with an optional `![…](name)` screenshot, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
+/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, each `#### ` heading a new feature with an optional `![…](name)` screenshot and a `^ ` line under it that credits what the screenshot shows, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
 public struct WhatsNewNotes: Equatable {
     /// The file's text as written, comments included.
     public let source: String
@@ -19,10 +19,11 @@ public struct WhatsNewNotes: Equatable {
         return WhatsNewNotes(source: source ?? "")
     }()
 
-    /// One feature: its title, the name of its screenshot pair, its paragraphs, and the lines that say how to use it.
+    /// One feature: its title, the name of its screenshot pair and the credit under it, its paragraphs, and the lines that say how to use it.
     public struct Item: Equatable {
         public var title: String
         public var image: String?
+        public var credit: String?
         public var paragraphs: [String] = []
         public var guide: [String] = []
     }
@@ -73,6 +74,9 @@ public struct WhatsNewNotes: Equatable {
             } else if line.hasPrefix("> ") {
                 endParagraph()
                 edit { version in if !version.items.isEmpty { version.items[version.items.count - 1].guide.append(String(line.dropFirst(2))) } }
+            } else if line.hasPrefix("^ ") {
+                endParagraph()
+                edit { version in if !version.items.isEmpty { version.items[version.items.count - 1].credit = String(line.dropFirst(2)) } }
             } else if line.hasPrefix("- ") {
                 endParagraph()
                 edit { $0.fixes.append(String(line.dropFirst(2))) }
@@ -228,7 +232,7 @@ private struct WhatsNewVersionView: View {
     }
 }
 
-/// One feature: its title, its screenshot in the window's appearance, its paragraphs, and how to use it on a box.
+/// One feature: its title, its screenshot in the window's appearance with the credit under it, its paragraphs, and how to use it on a box.
 private struct WhatsNewItemView: View {
     let item: WhatsNewNotes.Item
     @Environment(\.colorScheme) private var colorScheme
@@ -248,6 +252,13 @@ private struct WhatsNewItemView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
                     .accessibilityLabel(item.title)
+                if let credit = item.credit {
+                    Text(WhatsNewText.inline(credit))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, -8)
+                }
             }
             ForEach(Array(item.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                 Text(WhatsNewText.inline(paragraph))

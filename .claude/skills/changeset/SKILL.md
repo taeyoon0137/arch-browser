@@ -95,6 +95,7 @@ A feature with something to see gets a pair of screenshots named in its front ma
   - A scene in a browser window shows the whole window, so it reads as Arch: capture the window with its shadow (`screencapture -l <window>`) at a compact size, such as 960 × 860 points, and set it on a plain backdrop with even margins of about 36 points around the window.
   - A setting or control shows its part of the window at close to its real size: make the window as small as it goes, then crop to the setting's group with even margins of a few points of the surface it sits on, no slivers of neighboring controls, and no cut-off text at the crop's edges.
   - Use the same size and crop for every appearance and language, then scale each file to 1100 pixels wide.
+- When a picture shows a page, a logo, or another asset that someone else owns, such as GitHub's or Apple's, credit it with a `^ ` line under the picture's place in each language, as in `^ The GitHub interface in the picture belongs to GitHub, Inc.` and `^ 그림 속 GitHub 화면은 GitHub, Inc.의 자산입니다.` Arch Changes shows it in small text under the picture.
 - Capture a Korean pair whenever the picture shows interface text, from the Korean interface with the same scene.
 - Look at every image at full size before committing it: the feature is in view and large enough to read, nothing is cut off or overlapping, nothing personal or test-like shows, no other browser is named, and the light, dark, and Korean images match.
 

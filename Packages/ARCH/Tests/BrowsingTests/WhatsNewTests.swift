@@ -15,6 +15,8 @@ import Testing
 
         ![Second Feature](second)
 
+        ^ The page in the picture belongs to its owner.
+
         It does a second thing,
         on two lines.
 
@@ -41,7 +43,7 @@ import Testing
         let days = Self.notes.days
         #expect(days.map(\.date) == ["2026. 12. 17.", "2026. 12. 16."])
         #expect(days[0].versions.map(\.number) == ["1.1.0", "1.0.1"])
-        #expect(days[0].versions[0].items == [WhatsNewNotes.Item(title: "Second Feature", image: "second",
+        #expect(days[0].versions[0].items == [WhatsNewNotes.Item(title: "Second Feature", image: "second", credit: "The page in the picture belongs to its owner.",
                                                                  paragraphs: ["It does a second thing, on two lines.", "Another paragraph."], guide: ["Open it from Help."])])
         #expect(days[0].versions[0].fixes == ["A fix."])
         #expect(days[0].versions[1].fixes == ["An earlier fix."])
