@@ -1,0 +1,53 @@
+---
+name: release
+description: Use this skill to release Arch only when the maintainer explicitly requests a release. Start with the release notes. Each user-facing change comes with a plain changeset. The agent checks for missing changesets. Codex then turns the changesets into the release notes, screenshots, and summary shown in Arch Changes. Ship only after the maintainer approves the notes and gives the final go-ahead.
+---
+
+# Releasing Arch
+
+A release publishes builds to every user. Start only when the maintainer explicitly requests a release, and ship only after their final go-ahead. The only actions in this procedure that publish builds are pushing to `main` and dispatching the release workflow (`docs/updates.md`, Release pipeline).
+
+## 1. Check the pending changesets
+
+Each user-facing change lands with a plain changeset in `.changeset/` (`.claude/skills/changeset/SKILL.md`, With each change). Check that none are missing.
+
+- Find the newest `v*` tag on `origin/main` with `git describe --tags --abbrev=0 --match 'v*' origin/main`. That tag marks the last release. Read every commit from that tag to `develop`. If a commit subject is unclear, read the changes themselves.
+- If a user-facing change lacks a changeset, add a plain one now following the changeset skill. Leave out work users cannot notice, such as refactors, tests, scripts, and documentation. A significant performance improvement may have a changeset.
+- Do not merge, rank, or polish the changesets at this stage. Codex does that in the next step.
+
+## 2. Have Codex write the release notes
+
+From the repository root, give the list to Codex using the default model and medium reasoning. The screenshots need screen capture, which the `workspace-write` sandbox blocks, so Codex runs with full access.
+
+```bash
+codex exec -c model_reasoning_effort=medium --sandbox danger-full-access "<prompt>" </dev/null
+```
+
+Tell Codex to follow `.claude/skills/changeset/SKILL.md`, which sets all the rules for the release notes. Codex then follows these steps.
+
+1. Merge related entries and drop changes too small to mention.
+2. Rank the remaining changes by how much they benefit or matter to users. Put plain bug fixes last.
+3. Write the changesets in `.changeset/` in ranked order. Introduce each change to the public in English and Korean. Capture the screenshots the skill requires in both languages. Write a summary at the top as a bullet list of at most three lines.
+
+Codex may read only the changeset skill, `.changeset/`, the string catalogs that contain the interface labels, and anything the screenshot rules require to build and run the review app. If Codex cannot complete a step, such as capturing a screenshot, it stops and identifies the step and the reason. The agent reports this to the maintainer without trying another way to complete the step.
+
+## 3. Check the notes and get approval
+
+- Compare every changeset with the plain changesets it replaced and with the code. Check that no facts have changed, nothing has been added, the build does everything described, and both languages say the same thing. Review every screenshot at full size against the skill's screenshot rules.
+- Run `scripts/changeset.py status` and `scripts/changeset.py release --dry-run`. Read the notes in both languages as they will appear in Arch Changes.
+- Send the maintainer the notes in both languages and every screenshot with a Korean caption. Wait for approval. Follow the same steps to apply any corrections from the maintainer.
+
+## 4. Write the notes and verify the build
+
+- On a branch created from `develop`, run `scripts/changeset.py release`. The script writes both notes files, copies the screenshots, sets `VERSION`, and deletes the changesets (`docs/updates.md`, Changesets).
+- Commit only the changes the command made. Use the commit message `Chore: Write the release notes for <version>`.
+- Run `swift build` and `swift test`. Check the test run's own exit code and test count. Bundle the app with `./scripts/bundle_app.sh`, then open Arch Changes in an isolated review app to see the new version's notes as users will see them.
+- Run `scripts/changeset.py check`. The release workflow runs this check too.
+- Bring the commit into `develop` through a pull request as described in `AGENTS.md` under Branches. Show the maintainer the scope of the changes and the check results. Open the pull request after the maintainer approves, and squash merge it on GitHub only if that approval includes merging. Use the commit message above as the pull request title and record the version and the checks in the body. The squash commit contains the same files, so there is no need to rerun checks that passed.
+
+## 5. Release after the final go-ahead
+
+- Report the version, commit, and check results. Wait for the maintainer's final go-ahead.
+- Then fetch, fast-forward `main` to `origin/develop`, and push `main`. The push triggers the release workflow, which builds, notarizes, signs, and publishes the release. The release notice workflow follows.
+- Check each workflow run no more than once every two minutes until it finishes. If a run fails, report the failed step and its log. Do not push or dispatch again without the maintainer's permission.
+- Once the release is published, install it at `/Applications/Arch.app` on this Mac.

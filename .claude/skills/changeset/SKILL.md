@@ -1,17 +1,36 @@
 ---
 name: changeset
-description: Write the changeset for a user-facing change to Arch, the text, screenshots, and how-to guide that Arch Changes (the What's New page) shows after an update, in English and Korean. Use when a change adds or fixes something a user can notice, before its commit lands on develop, and when reviewing or rewriting files in .changeset/.
+description: Write Arch's release notes in English and Korean, including the changesets, screenshots, how-to guides, and summary that Arch Changes (the What's New page) shows after an update. During a release, Codex follows this skill using the list of changes since the last release (the release skill, .claude/skills/release/SKILL.md). Also use this skill when reviewing or rewriting files in .changeset/.
 ---
 
 # Writing an Arch changeset
 
-Every change a user can notice gets one file in `.changeset/`. At release, `scripts/changeset.py release` turns the pending files into the release's section of the English and Korean notes, `Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md` and `ko.lproj/WhatsNew.md`, which Arch shows as Arch Changes after the update (`docs/updates.md`, Changesets). Users read every word and look at every picture, so write and capture it as product content, not as a commit message.
+Arch's release notes start as plain changesets in `.changeset/`. The agent making each user-facing change includes one changeset with it. Before a release, Codex turns the changesets into release notes following the release skill (`.claude/skills/release/SKILL.md`). At release time, `scripts/changeset.py release` uses the pending files to add a new section to both the English notes (`Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md`) and the Korean notes (`ko.lproj/WhatsNew.md`). After the update, Arch displays the notes in Arch Changes (`docs/updates.md`, Changesets). The notes are public. Use every word and screenshot to introduce the change to users. Avoid the style of a commit message.
+
+## With each change: the plain changeset
+
+For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request.
+
+- Name the file after the change using lowercase words separated by hyphens, as in `.changeset/keep-mac-awake.md`. Omit the rank number.
+- In the front matter, use `bump: minor` for something new or `bump: patch` for a fix.
+- In both `## en` and `## ko`, explain in one or two plain sentences what changed for users and, if applicable, where to find it. Use the names shown in the interface. For a feature, also include a `### ` title. Leave polishing, how-to lines, credits, and screenshots until release preparation.
+- Describe what the build does and check your description against the code.
+
+## Before a release: the release notes
+
+Codex follows these steps to replace all pending plain changesets with the release notes.
+
+
+1. Merge related entries into one, such as several changes to the same feature or several fixes of the same kind. Drop changes too small to be worth a user's attention.
+2. Rank the remaining changes by how much they benefit users or how strongly users will feel their effects. Put plain bug fixes last.
+3. Write one changeset per entry in ranked order, following the instructions below. Write the text and how-to guide in both languages. For each feature with something to show, include screenshots in both languages.
+4. Start with a bulleted summary of the release that users can understand at a glance. Keep the list to three lines or fewer and follow the guidance in the Voice section.
 
 ## The file
 
-Name it after the change in lowercase words joined by hyphens, such as `.changeset/keep-mac-awake.md`. One change per file.
+Use one file per entry. Start the filename with the two-digit rank, then describe the change in lowercase words separated by hyphens, as in `.changeset/30-keep-mac-awake.md`. The script `scripts/changeset.py` processes files in filename order, with features before fixes. Name the summary `00-summary.md`.
 
-A feature (`minor`, or `major` when the maintainer asks for one):
+A feature uses `minor`, or `major` when the maintainer requests a major release.
 
 ```markdown
 ---
@@ -36,7 +55,7 @@ While an agent works, the Mac no longer goes to sleep on its own, so a long task
 > 설정 ▸ AI ▸ 에이전트 작업에서 ‘에이전트가 작업하는 동안 Mac 잠자기 방지’를 끄면 됩니다.
 ```
 
-A fix (`patch`) is one paragraph per language, without a title, picture, or guide:
+A fix (`patch`) has one paragraph per language and no title, screenshot, or guide.
 
 ```markdown
 ---
@@ -52,57 +71,73 @@ The sidebar's media card stays when you switch Persona or Space.
 Persona나 Space를 바꿔도 사이드바의 미디어 카드가 그대로 남습니다.
 ```
 
-- `bump: minor` adds something the user can use: a feature, a setting, a command, a new place to find something. `patch` fixes something that went wrong. `major` only when the maintainer asks for a major release. The first release after 0.x is 1.0.0 whatever the bumps say.
-- A release's summary is one file of its own, such as `.changeset/release-summary.md`, with `kind: summary` and no bump in its front matter, and a list of at most three `- ` items in `## en` and `## ko`, each short enough for one line, that only shorten what the release's changesets say; `scripts/changeset.py` refuses more than three, and Arch Changes shows them under Summary on a callout under the version's number, and a version without one shows no box.
-- Internal work a user cannot notice (refactors, tests, scripts, documentation) gets no changeset.
-- Both `## en` and `## ko` are required, and they say the same thing.
-- A feature's title never repeats the page's own name, Arch Changes, or the version heading above it; each version already shows under its own number. The script refuses a feature without a `###` title in either language.
+- Use `bump: minor` when users gain a feature, a setting, a command, or a new place to find something. Use `patch` for fixes and `major` only when the maintainer requests a major release. The first release after 0.x is 1.0.0 regardless of the bumps.
+- Give the release summary its own file, `.changeset/00-summary.md`. Include `kind: summary` in the front matter and omit the bump. In each of `## en` and `## ko`, write at most three `- ` items, each short enough to fit on one line. Summarize only what the release's changesets say. The script `scripts/changeset.py` rejects more than three items. Arch Changes displays the list under Summary in a callout below the version number. Versions without a summary have no callout.
+- Omit changesets for internal work users cannot notice, such as refactors, tests, scripts, and documentation. You may include a changeset for a significant performance improvement.
+- Include both `## en` and `## ko`. They must say the same thing.
+- Never repeat the page name, Arch Changes, or the version heading in a feature title. Each version already appears under its own number. The script rejects a feature if either language lacks a `###` title.
+
+## Voice
+
+The notes announce the release to the people who use Arch. Write each line as news about what this release brings them. Avoid general descriptions of what Arch can do. Name the feature and say whether it was added, was redesigned, or now works differently. Use the same voice in the summary and the body.
+
+Here are the maintainer's examples for the summary.
+
+| Instead of | Write |
+| --- | --- |
+| 업데이트 후 달라진 점과 새 기능 사용법을 확인할 수 있습니다. | 이제 Arch를 업데이트하면 무엇이 달라졌는지 소개해 드립니다. |
+| 화면이 꺼져도 에이전트가 긴 작업을 이어 갑니다. | 화면이 꺼져도 에이전트가 긴 작업을 이어 가도록 잠자기 방지 기능이 추가되었습니다. |
+| Chromium 개발자 도구에서 페이지를 3D로 살펴볼 수 있습니다. | Chromium 개발자 도구가 리뉴얼되었습니다. 새 디자인과 3D 도구 등이 추가되었습니다. |
+
+Use the same voice in English. "Arch now introduces what changed after each update.", "Developer tools for Chromium pages are redesigned, with a new design and a 3D View."
 
 ## The text
 
-1. Say what changed for the user, from their side of the screen: what they can now do, see, or stop worrying about. Not how it was built.
-2. Title: the feature's name or what it lets the user do, in title case in English, at most about six words.
-3. Paragraphs: one or two, each at most about 40 words, in the present tense. Start with the change, not with "Added", "Fixed", or "Now". Say what it is for, not only what it is.
-4. A fix describes the corrected behavior, not the bug's mechanism: "Picture in picture starts only when you leave the page, not when Arch loses focus."
-5. No internal names: no types, files, modules, flags, keys, branch or task names, engine internals, or Arch's code words. Say "Chromium pages", not "CEF".
-6. No commit voice: no "Fix:", "Feat:", ticket IDs, "we", or apologies. No exclamation marks or marketing words ("blazing", "seamless", "powerful").
-7. Never name another browser product. Browser import may say "another browser".
-8. Do not promise what the build does not do, and leave out a change that a later changeset in the same release undoes.
+1. Write from the user's perspective. Explain what they can now do, see, or stop worrying about. Leave out implementation details.
+2. Use the feature's name or what it lets users do as the title, in title case in English. About six words or fewer is recommended, but a title need not be forced to fit.
+3. Write one or two paragraphs. Announce the change as news from Arch to the user. Name the new or changed feature and say whether it was added, was redesigned, or now works differently. Then describe what it lets the user do. Explain what the feature is for.
+4. For a fix, describe the corrected behavior and omit the cause of the bug. For example, "Picture in picture starts only when you leave the page, not when Arch loses focus."
+5. Omit internal names for types, files, modules, flags, keys, branches, and tasks. Leave out engine internals and Arch's code words. Say "Chromium pages" instead of "CEF".
+6. Avoid commit language. Leave out "Fix:", "Feat:", ticket IDs, "we", and apologies. Do not use exclamation marks or marketing words such as "blazing", "seamless", or "powerful".
+7. Never name another browser product. For browser import, you may say "another browser".
+8. Promise only what the build does. Omit any change that a later changeset in the same release reverses.
 
 ## The how-to guide
 
-Every feature has one to three `> ` lines that tell the user how to start using it:
+Give every feature one to three `> ` lines explaining how to start using it.
 
-- Where to find or turn it on, with the interface's own names and ▸ between levels, such as Settings ▸ AI ▸ Agent Tasks, View ▸ Developer ▸ Show Developer Tools, or ⌥⌘I.
-- What to do first, in the imperative: "Choose", "Press", "Turn off".
-- Check every name against the string catalogs (`Resources/Localizable.xcstrings` of the owning module) in both languages. The Korean guide uses the Korean interface's names, such as 설정 ▸ AI ▸ 에이전트 작업.
+- Show where to find or enable the feature. Use the names shown in the interface and separate levels with ▸, as in Settings ▸ AI ▸ Agent Tasks, View ▸ Developer ▸ Show Developer Tools, or ⌥⌘I.
+- Tell users what to do first. Use imperative verbs such as "Choose", "Press", or "Turn off".
+- Check every name in both languages against the owning module's string catalogs (`Resources/Localizable.xcstrings`). Use the Korean interface labels in the Korean guide, as in 설정 ▸ AI ▸ 에이전트 작업.
 
 ## English and Korean
 
-- English: plain, direct product English, as the interface writes it. "You" for the user is fine; avoid "we".
-- Korean: natural Korean in 합니다체, written for Korean readers rather than translated word for word. Keep Persona, Space, Arch, Chromium, and WebKit in English; never 페르소나 or 스페이스. Put Korean names in quotation marks (‘ ’) only when quoting a control's label in a sentence. Use only Hangul, Latin letters, digits, and symbols, never Chinese characters or kana.
-- Read the two side by side: the same facts, the same guide steps, nothing added in one language.
+- Write in the same plain, direct English as the interface. You may address the user as "you". Avoid "we".
+- Write natural Korean in 합니다체 for Korean readers. Avoid word-for-word translations. Keep Persona, Space, Arch, Chromium, and WebKit in English. Never use 페르소나 or 스페이스. Put Korean names in quotation marks (‘ ’) only when quoting a control's label in a sentence. Use only Hangul, Latin letters, digits, and symbols. Never use Chinese characters or kana.
+- Read both versions side by side. Check that they give the same facts and guide steps, with nothing extra in either language.
 
 ## Screenshots
 
-A feature with something to see gets a pair of screenshots named in its front matter as `image: <name>`, stored as `.changeset/images/<name>-light.png` and `<name>-dark.png`. Korean-interface screenshots, when the picture shows interface text, go beside them as `<name>-ko-light.png` and `<name>-ko-dark.png`; the Korean notes show those, and the English ones otherwise. Fixes get no pictures.
+For each feature with something to show, name the screenshot pair in the front matter with `image: <name>`. Save the pair as `.changeset/images/<name>-light.png` and `<name>-dark.png`. If the screenshots show interface text, save a Korean pair alongside them as `<name>-ko-light.png` and `<name>-ko-dark.png`. The Korean notes use the Korean pair when available and the English pair otherwise. Do not include screenshots for fixes.
 
-- Capture from an isolated review app built from the change, never from the user's own Arch. Stamp its binary with the current SDK (`xcrun vtool -set-build-version macos <min> "$(xcrun --sdk macosx --show-sdk-version)" -replace`, then re-sign, as `scripts/bundle_app.sh` does) and check `otool -l` shows it, or the window draws the old design.
-- The review app runs with a temporary home (`CFFIXED_USER_HOME`), its own bundle identifier, no keychain prompts, no activation, and no real input, on a display the user is not working on. Open what the picture needs through the app's own menus by accessibility actions or a prepared session file.
-- Each picture is product content that could stand as a marketing image: a real scene of Arch in use, not a developer's test window. Capture it from the running app; never draw, mock up, or retouch a screen.
-- Set the scene as someone would use Arch. Show real public web pages that need no account, such as Arch's repository on GitHub (`https://github.com/taeyoon0137/arch-browser`) or Apple's home page (`https://www.apple.com/`), never a page made for the picture, and never sign in. Set the sidebar up as one used for a long time, so the sidebar holds no empty placeholders: several pinned tabs in the top grid, favorite tabs in the Space's list with a folder of two or three tabs and a collapsed folder, and open tabs with a folder, all of such pages with their own titles and icons, in a Persona and Space named "Personal" (Korean: "개인"; folder names in the interface's language). Pick pages that show no account, personal data, sign-in prompt, banner, or console error. Show nothing that reads as a test: no "test", "probe", or "check" in names, no first-run notices or tips, and no scroll bars (pass `-AppleShowScrollBars WhenScrolling`).
-- Never show another browser's name, including Chromium's own notices that name its product, such as the developer tools' language bar. Turn such notices off in the review profile before capturing, as the developer tools' `disable-locale-info-bar` preference does.
-- Show nothing of a person: no accounts, names, history, messages, or file paths of a real user. Check every pixel for personal data before saving.
-- Each picture shows a part of Arch's window, enlarged, on a translucent gray backdrop, as the user would see the window on their desktop: capture the window with its shadow (`screencapture -l <window>`), then crop a rectangle that leaves backdrop beyond the window's edges on one or two sides, such as its top and leading edges, and lets the window run past the picture's other edges. The window's own corner, edge, and shadow show that it is a window, and the picture reads as a close look at part of it, not as a loose control. Never crop flush to a control or group. Do not use a macOS desktop picture unless Apple's terms that allow it are checked first.
-  - The backdrop is black at 5% in the light pictures and white at 7% in the dark ones, so the notes' surface shows through.
-  - Crop to the feature and its context, such as the page and its developer tools under the window's toolbar, or a setting's group in the Settings window beside its sidebar, about 700 to 800 points of the window across, so its text reads at the notes' width.
-- Size each picture for the notes column, about 600 points wide, and check it there: open Arch Changes in the review app with the notes built from the changesets and confirm the picture's interface text reads at that width.
+- Capture screenshots from an isolated review app built from the change. Never use the user's own Arch. Stamp the binary with the current SDK by running `xcrun vtool -set-build-version macos <min> "$(xcrun --sdk macosx --show-sdk-version)" -replace` and then re-signing it, as `scripts/bundle_app.sh` does. Verify that `otool -l` shows the current SDK. Without the stamp, the window uses the old design.
+- Run the review app on a display the user is not working on. The `lldb` session keeps the app from activating. Never let the session continue until its breakpoints are set. Never detach or pause it while the app is running. Use a temporary home (`CFFIXED_USER_HOME`) and a separate bundle identifier. Do not trigger keychain prompts, activate the app, or use real input. To open what you need for the screenshot, use accessibility actions on the app's own menus or a prepared session file.
+  - Launch it under `lldb` with `CFFIXED_USER_HOME` set in `target.env-vars`, `--use-mock-keychain` among its arguments, and breakpoints that keep it quiet: on `SecItemCopyMatching` and `SecItemAdd`, call `SecKeychainSetUserInteractionAllowed(0)` and continue; on `-[NSApplication activateIgnoringOtherApps:]`, `-[NSApplication activate]`, and `-[NSRunningApplication activateWithOptions:]`, return at once without activating.
+  - Never set `ARCH_NO_LOGIN_KEYCHAIN`: it marks a test process, and `LoginKeychainGuard` stops the app on purpose when anything reaches the login keychain.
+- Each screenshot should be good enough to use in marketing. Show Arch in real use and avoid developer test windows. Capture the running app. Never draw, mock up, or retouch a screen.
+- Set up a realistic scene. Use real public pages that require no account, such as Arch's repository on GitHub (`https://github.com/taeyoon0137/arch-browser`) or Apple's home page (`https://www.apple.com/`). Never use a page made for the screenshot or sign in. Make the sidebar look well used, with no empty placeholders. Pin several tabs in the top grid. In the Space's list, include favorite tabs with a folder of two or three tabs and a collapsed folder. Include open tabs with a folder too. Use public pages with their own titles and icons for all these tabs. Name both the Persona and the Space "Personal" ("개인" in Korean). Name folders in the interface language. Choose pages that show no account, personal data, sign-in prompt, banner, or console error. Leave no sign of testing. Keep "test", "probe", and "check" out of names. Hide first-run notices, tips, and scroll bars (pass `-AppleShowScrollBars WhenScrolling`).
+- Never show another browser's name. This includes Chromium notices that name its product, such as the developer tools' language bar. Disable these notices in the review profile before capturing, as the developer tools' `disable-locale-info-bar` preference does.
+- Show no personal information, including a real user's accounts, names, history, messages, or file paths. Check every pixel for personal data before saving.
+- Show an enlarged part of the Arch window against a translucent gray backdrop, as it would appear on the user's desktop. Capture the window with its shadow (`screencapture -l <window>`). Crop a rectangle that leaves the backdrop visible beyond one or two window edges, such as the top and leading edges. Let the window extend past the other edges of the image. Keep the window's corner, edge, and shadow visible so the image looks like a close-up of a window. Never crop flush to a control or group. Use a macOS desktop picture only after checking that Apple's terms allow it.
+  - Use black at 5% opacity for light screenshots and white at 7% opacity for dark screenshots so the notes' surface shows through.
+  - Crop to the feature and its surroundings. For example, show a page and its developer tools below the window toolbar, or a group of settings beside the Settings window's sidebar. Include about 700 to 800 points of the window's width so the text stays readable at the width of the notes.
+- Size each screenshot for the notes column, about 600 points wide. Open Arch Changes in the review app with the notes built from the changesets. Check that the interface text in the screenshot is readable at that width.
   - Use the same window size and crop for every appearance and language, then scale each file to 1200 pixels wide.
-- When a picture shows a page, a logo, or another asset that someone else owns, such as GitHub's or Apple's, credit it with a `^ ` line under the picture's place in each language, as in `^ The GitHub interface in the picture belongs to GitHub, Inc.` and `^ 그림 속 GitHub 화면은 GitHub, Inc.의 자산입니다.` Arch Changes shows it in small text under the picture.
-- Capture a Korean pair whenever the picture shows interface text, from the Korean interface with the same scene.
-- Look at every image at full size before committing it: the feature is in view and large enough to read, nothing is cut off or overlapping, nothing personal or test-like shows, no other browser is named, and the light, dark, and Korean images match.
+- If a screenshot shows a page, logo, or other asset owned by someone else, such as GitHub or Apple, credit the owner in both languages. Place a `^ ` line below the screenshot's position in each language, as in `^ The GitHub interface in the picture belongs to GitHub, Inc.` and `^ 그림 속 GitHub 화면은 GitHub, Inc.의 자산입니다.` Arch Changes displays the credit in small text below the screenshot.
+- Whenever a screenshot shows interface text, capture a Korean pair using the Korean interface and the same scene.
+- Before committing, inspect every image at full size. Check that the feature is visible and large enough to read, nothing is cut off or overlaps, nothing looks personal or test-related, no other browser is named, and the light, dark, and Korean images match.
 
 ## Check before committing
 
-- Read every sentence as a user who never saw the code. Would they know what to try or what no longer happens?
-- Run `scripts/changeset.py status` to see every pending change and the version they make, and `scripts/changeset.py release --dry-run` to read both languages' notes as the page will show them. No two entries say the same thing.
+- Read every sentence as a user who has never seen the code. Would they know what to try or what no longer happens?
+- Run `scripts/changeset.py status` to see all pending changes and the resulting version. Run `scripts/changeset.py release --dry-run` to read the notes in both languages as they will appear on the page. Check that no two entries say the same thing.
