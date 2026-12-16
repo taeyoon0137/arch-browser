@@ -3,26 +3,64 @@ import ARCHTestSupport
 import Testing
 
 @Suite struct WhatsNewTests {
-    /// The shipped notes have a release heading, and their instructions stay out of the page.
-    @Test func bundledNotesHaveALatestHeadingAndHideTheirComments() throws {
-        let notes = WhatsNewNotes.bundled
-        #expect(notes.latestHeading?.isEmpty == false)
-        #expect(!notes.text.contains("<!--"))
-        #expect(InternalPage(address: "whats-new://") == .whatsNew)
+    /// Notes in the shape `scripts/changeset.py release` writes: dates, versions under them, features with a screenshot, paragraphs, and a guide, and fixes.
+    private static let notes = WhatsNewNotes(source: """
+        <!-- How to write it -->
+
+        ## 2026. 12. 17.
+
+        ### 1.1.0
+
+        #### Second Feature
+
+        ![Second Feature](second)
+
+        It does a second thing,
+        on two lines.
+
+        Another paragraph.
+
+        > Open it from Help.
+
+        - A fix.
+
+        ### 1.0.1
+
+        - An earlier fix.
+
+        ## 2026. 12. 16.
+
+        ### 1.0.0
+
+        #### First Feature
+
+        It does a thing.
+        """)
+
+    @Test func readsDatesVersionsFeaturesAndFixes() {
+        let days = Self.notes.days
+        #expect(days.map(\.date) == ["2026. 12. 17.", "2026. 12. 16."])
+        #expect(days[0].versions.map(\.number) == ["1.1.0", "1.0.1"])
+        #expect(days[0].versions[0].items == [WhatsNewNotes.Item(title: "Second Feature", image: "second",
+                                                                 paragraphs: ["It does a second thing, on two lines.", "Another paragraph."], guide: ["Open it from Help."])])
+        #expect(days[0].versions[0].fixes == ["A fix."])
+        #expect(days[0].versions[1].fixes == ["An earlier fix."])
+        #expect(days[1].versions[0].items.map(\.title) == ["First Feature"])
+        #expect(Self.notes.tabTitle == "Arch Changes: 2026. 12. 17.")
+        #expect(WhatsNewNotes(source: "<!-- none yet -->").tabTitle == "Arch Changes")
     }
 
-    /// The page opens once per new heading, never for a new profile, and not again for notes that did not change.
-    @Test func opensOnceForEachNewHeading() {
+    /// The page opens once per new version, never for a new profile, and not again for notes that did not change.
+    @Test func opensOnceForEachNewVersion() {
         let suite = TestDefaults()
         defer { suite.remove() }
         let record = WhatsNewRecord(defaults: suite.defaults)
-        let first = WhatsNewNotes(source: "<!-- How to write it -->\n\n## 1.0\n\n- One")
-        let next = WhatsNewNotes(source: "## 1.1\n\n- Two\n\n## 1.0\n\n- One")
-        #expect(first.latestHeading == "1.0")
+        let first = WhatsNewNotes(source: "## 2026. 12. 16.\n\n### 1.0.0\n\n- One")
         #expect(!record.opensAtLaunch(first, isFirstRun: true))
         #expect(!record.opensAtLaunch(first, isFirstRun: false))
-        #expect(record.opensAtLaunch(next, isFirstRun: false))
-        #expect(!record.opensAtLaunch(next, isFirstRun: false))
+        #expect(record.opensAtLaunch(Self.notes, isFirstRun: false))
+        #expect(!record.opensAtLaunch(Self.notes, isFirstRun: false))
         #expect(!record.opensAtLaunch(WhatsNewNotes(source: ""), isFirstRun: false))
+        #expect(InternalPage(address: "whats-new://") == .whatsNew)
     }
 }

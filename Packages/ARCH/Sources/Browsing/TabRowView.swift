@@ -45,7 +45,7 @@ struct TabRowView: View {
     /// The internal page that covers the tab in this window, such as `flags://` or `whats-new://`, whose name and symbol the selected tab's row shows while it is open, as the address pill and the window's title do.
     private var coveringPage: InternalPage? { isSelected ? windowModel.internalPage : nil }
     /// The row's title: the covering internal page's name, or the tab's title (`Tab.shownTitle`).
-    private var rowTitle: String { coveringPage?.title ?? tab.shownTitle }
+    private var rowTitle: String { coveringPage?.tabTitle ?? tab.shownTitle }
     /// The row truncates long titles, so the tooltip has the whole title and the address.
     private var rowHelp: String { ([rowTitle] + [coveringPage?.address ?? tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n") }
     /// A tab without its page, as one restored from the last session or unloaded since (bookmark rules 4 and 5), gets it again only when a window shows it, and its icon and title are dimmed until then, so the sidebar shows which tabs have pages.

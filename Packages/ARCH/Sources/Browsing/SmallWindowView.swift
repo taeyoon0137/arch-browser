@@ -133,7 +133,7 @@ private struct SmallWindowTopRow: View {
 
     private func row(compact: Bool) -> some View {
         let extensionName = self.extensionName
-        let pageTitle = windowModel.internalPage?.title ?? tab.shownPageTitle
+        let pageTitle = windowModel.internalPage?.tabTitle ?? tab.shownPageTitle
         return HStack(spacing: 4) {
             SmallWindowPlaceMenu(session: session, tab: tab)
                 .layoutPriority(1)

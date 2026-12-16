@@ -1,4 +1,4 @@
-// Internal pages open by address from the command palette and cover the page area until the user closes them, selects a tab, or goes to another address. `flags://` shows the private API flags, and `whats-new://` the bundled notes of the release (`WhatsNewPageView`).
+// Internal pages open by address from the command palette and cover the page area until the user closes them, selects a tab, or goes to another address. `flags://` shows the private API flags, and `whats-new://` Arch Changes, the bundled release notes (`WhatsNewPageView`).
 import ARCHPrivateAPI
 import Controls
 import SwiftUI
@@ -19,7 +19,15 @@ public enum InternalPage {
     var title: String {
         switch self {
         case .flags: return localized("Flags")
-        case .whatsNew: return localized("What\u{2019}s New")
+        case .whatsNew: return "Arch Changes"
+        }
+    }
+
+    /// The name of the selected tab's sidebar row and of the window while the page is open: the page's name, with the newest release date for Arch Changes (`WhatsNewNotes.tabTitle`).
+    var tabTitle: String {
+        switch self {
+        case .flags: return title
+        case .whatsNew: return WhatsNewNotes.bundled.tabTitle
         }
     }
 

@@ -1,9 +1,10 @@
-// The What's New page (`whats-new://`, Help ▸ What's New) shows the release notes bundled in this module's resources, `Resources/WhatsNew.md`, which the maintainer fills in before each release (docs/updates.md, What's New). It draws them as Markdown with the agent panel's native text and reads nothing from the network.
-import Agent
+// Arch Changes (`whats-new://`, Help ▸ What's New) shows the release notes bundled in this module's resources: `Resources/WhatsNew.md` in English and `Resources/ko.lproj/WhatsNew.md` in Korean, with their screenshots, which `scripts/changeset.py release` writes from `.changeset/` (docs/updates.md, Changesets). It draws them natively as a timeline and reads nothing from the network.
+import AppKit
+import Controls
 import Foundation
 import SwiftUI
 
-/// The bundled release notes: Markdown in which each `## ` heading begins one release's section, the newest first.
+/// The bundled release notes: Markdown in which each `## ` heading is a release date, each `### ` heading under it a version released that day, the newest first, each `#### ` heading a new feature with an optional `![…](name)` screenshot, paragraphs, and `> ` lines that say how to use it, and `- ` lines the version's fixes.
 public struct WhatsNewNotes: Equatable {
     /// The file's text as written, comments included.
     public let source: String
@@ -12,28 +13,92 @@ public struct WhatsNewNotes: Equatable {
         self.source = source
     }
 
-    /// The notes in this build's resources, or empty notes when the file is missing.
-    public static var bundled: WhatsNewNotes {
-        let source = Bundle.module.url(forResource: "WhatsNew", withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    /// The notes in this build's resources, in Arch's language, or empty notes when the file is missing. The file does not change while Arch runs.
+    public static let bundled: WhatsNewNotes = {
+        let source = WhatsNewText.resource("WhatsNew", withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
         return WhatsNewNotes(source: source ?? "")
+    }()
+
+    /// One feature: its title, the name of its screenshot pair, its paragraphs, and the lines that say how to use it.
+    public struct Item: Equatable {
+        public var title: String
+        public var image: String?
+        public var paragraphs: [String] = []
+        public var guide: [String] = []
     }
 
-    /// The text the page shows: the file without its HTML comments, which hold the instructions for writing it.
-    public var text: String {
-        source.replacingOccurrences(of: #"<!--[\s\S]*?-->"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    /// One version: its number, its features, and its fixes.
+    public struct Version: Equatable {
+        public var number: String
+        public var items: [Item] = []
+        public var fixes: [String] = []
     }
 
-    /// The newest release's heading, the first `## ` line, which tells notes that the user has seen from new ones.
-    public var latestHeading: String? {
-        text.split(separator: "\n").lazy
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.hasPrefix("## ") }
-            .map { String($0.dropFirst(3)).trimmingCharacters(in: .whitespaces) }
+    /// One release date and the versions released that day, the newest first.
+    public struct Day: Equatable {
+        public var date: String
+        public var versions: [Version] = []
     }
+
+    /// The notes' days, the newest first, without the file's HTML comments, which hold the instructions for writing it.
+    public var days: [Day] {
+        let text = source.replacingOccurrences(of: #"<!--[\s\S]*?-->"#, with: "", options: .regularExpression)
+        var days: [Day] = []
+        var paragraph: [String] = []
+        func endParagraph() {
+            guard !paragraph.isEmpty else { return }
+            let joined = paragraph.joined(separator: " ")
+            paragraph = []
+            guard !days.isEmpty, !days[days.count - 1].versions.isEmpty else { return }
+            let version = days[days.count - 1].versions.count - 1
+            guard !days[days.count - 1].versions[version].items.isEmpty else { return }
+            days[days.count - 1].versions[version].items[days[days.count - 1].versions[version].items.count - 1].paragraphs.append(joined)
+        }
+        func edit(_ change: (inout Version) -> Void) {
+            guard !days.isEmpty, !days[days.count - 1].versions.isEmpty else { return }
+            change(&days[days.count - 1].versions[days[days.count - 1].versions.count - 1])
+        }
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { endParagraph(); continue }
+            if line.hasPrefix("#### ") {
+                endParagraph()
+                edit { $0.items.append(Item(title: String(line.dropFirst(5)))) }
+            } else if line.hasPrefix("### ") {
+                endParagraph()
+                if !days.isEmpty { days[days.count - 1].versions.append(Version(number: String(line.dropFirst(4)))) }
+            } else if line.hasPrefix("## ") {
+                endParagraph()
+                days.append(Day(date: String(line.dropFirst(3))))
+            } else if line.hasPrefix("> ") {
+                endParagraph()
+                edit { version in if !version.items.isEmpty { version.items[version.items.count - 1].guide.append(String(line.dropFirst(2))) } }
+            } else if line.hasPrefix("- ") {
+                endParagraph()
+                edit { $0.fixes.append(String(line.dropFirst(2))) }
+            } else if line.hasPrefix("!["), let open = line.lastIndex(of: "("), line.hasSuffix(")") {
+                endParagraph()
+                let name = String(line[line.index(after: open)..<line.index(before: line.endIndex)])
+                edit { version in if !version.items.isEmpty { version.items[version.items.count - 1].image = name } }
+            } else {
+                paragraph.append(line)
+            }
+        }
+        endParagraph()
+        return days
+    }
+
+    /// The newest version, which tells notes that the user has seen from new ones.
+    public var latestVersion: String? { days.first?.versions.first?.number }
+
+    /// The newest release date, as the notes write it (`yyyy. m. d.`).
+    public var latestDate: String? { days.first?.date }
+
+    /// The tab's name while the page is open: Arch Changes and the newest release date, in every language.
+    public var tabTitle: String { latestDate.map { "Arch Changes: \($0)" } ?? "Arch Changes" }
 }
 
-/// Whether the What's New page opens by itself at launch, kept in Arch's defaults: once for each newest heading that the user has not seen, so an update with new notes shows them once, and one whose notes did not change shows nothing. A new profile, whose onboarding shows at this launch, takes the heading as seen without the page.
+/// Whether Arch Changes opens by itself at launch, kept in Arch's defaults: once for each newest version that the user has not seen, so an update with new notes shows them once, and one whose notes did not change shows nothing. A new profile, whose onboarding shows at this launch, takes the version as seen without the page.
 public struct WhatsNewRecord {
     static let seenKey = "ARCHWhatsNewSeen"
 
@@ -45,38 +110,191 @@ public struct WhatsNewRecord {
 
     /// Whether to open the page at this launch. Either answer marks the notes as seen.
     public func opensAtLaunch(_ notes: WhatsNewNotes, isFirstRun: Bool) -> Bool {
-        guard let heading = notes.latestHeading, defaults.string(forKey: Self.seenKey) != heading else { return false }
-        defaults.set(heading, forKey: Self.seenKey)
+        guard let version = notes.latestVersion, defaults.string(forKey: Self.seenKey) != version else { return false }
+        defaults.set(version, forKey: Self.seenKey)
         return !isFirstRun
     }
 
     /// Marks the notes as seen, as the page does each time it shows.
     public func markSeen(_ notes: WhatsNewNotes) {
-        guard let heading = notes.latestHeading else { return }
-        defaults.set(heading, forKey: Self.seenKey)
+        guard let version = notes.latestVersion else { return }
+        defaults.set(version, forKey: Self.seenKey)
     }
 }
 
-/// The release notes, newest first, as Markdown in the body text that agent replies use. A link opens in a new tab of the window.
+/// The release notes as a timeline: each date with its dot in the leading column, the dots joined by a line, and beside it the day's versions, each with its features (title, screenshot, paragraphs, and how to use it) and its fixes. A link opens in a new tab of the window.
 struct WhatsNewPageView: View {
     let notes: WhatsNewNotes
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
         InternalPageLayout(page: .whatsNew) {
-            let text = notes.text
-            if text.isEmpty {
+            let days = notes.days
+            if days.isEmpty {
                 Text(localized("This build has no release notes."))
                     .foregroundStyle(.secondary)
             } else {
-                AgentMarkdownText(text: text, inline: PageReply.text)
-                    .font(.body)
-                    .environment(\.openURL, OpenURLAction { url in
-                        windowModel.openTab(url: url)
-                        return .handled
-                    })
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(days.enumerated()), id: \.offset) { index, day in
+                        WhatsNewDayView(day: day, isLast: index == days.count - 1)
+                    }
+                }
+                .environment(\.openURL, OpenURLAction { url in
+                    windowModel.openTab(url: url)
+                    return .handled
+                })
             }
         }
         .onAppear { WhatsNewRecord().markSeen(notes) }
+    }
+}
+
+/// One date of the timeline: the dot and date in the leading column, with the line down to the next date, and the day's versions beside them.
+private struct WhatsNewDayView: View {
+    let day: WhatsNewNotes.Day
+    let isLast: Bool
+
+    /// The leading column's width, which the dates take, and the room between it and the notes.
+    static let dateColumn: CGFloat = 132
+    static let columnGap: CGFloat = 24
+    static let dotSize: CGFloat = 7
+    /// The dot's center below the row's top, on the first line of the date.
+    static let dotCenter: CGFloat = 9
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Self.columnGap) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Circle()
+                    .fill(.secondary)
+                    .frame(width: Self.dotSize, height: Self.dotSize)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                Text(day.date)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: Self.dateColumn, alignment: .leading)
+            VStack(alignment: .leading, spacing: 40) {
+                ForEach(Array(day.versions.enumerated()), id: \.offset) { _, version in
+                    WhatsNewVersionView(version: version)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // The line joins this date's dot to the next one's, through the room between the days, and ends with the last day's notes.
+        .padding(.bottom, isLast ? 0 : 56)
+        .background(alignment: .topLeading) {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+                .padding(.top, Self.dotCenter + Self.dotSize / 2 + 4)
+                .padding(.bottom, isLast ? 0 : -(Self.dotCenter - Self.dotSize / 2 - 4))
+                .offset(x: Self.dotSize / 2 - 0.5)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// One version: its number, then its features, then its fixes.
+private struct WhatsNewVersionView: View {
+    let version: WhatsNewNotes.Version
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            Text(localized("Version \(version.number)"))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, -20)
+            ForEach(Array(version.items.enumerated()), id: \.offset) { _, item in
+                WhatsNewItemView(item: item)
+            }
+            if !version.fixes.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(localized("Fixes"))
+                        .font(.system(size: 13, weight: .semibold))
+                    ForEach(Array(version.fixes.enumerated()), id: \.offset) { _, fix in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(verbatim: "\u{2022}").foregroundStyle(.tertiary)
+                            Text(WhatsNewText.inline(fix))
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.system(size: 13))
+                    }
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
+/// One feature: its title, its screenshot in the window's appearance, its paragraphs, and how to use it on a box.
+private struct WhatsNewItemView: View {
+    let item: WhatsNewNotes.Item
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(item.title)
+                .font(.system(size: 20, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if let name = item.image, let image = WhatsNewText.image(named: name, dark: colorScheme == .dark) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(image.size, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    // The page frame's corner and edge, as the screenshot shows a window of Arch's.
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+                    .accessibilityLabel(item.title)
+            }
+            ForEach(Array(item.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                Text(WhatsNewText.inline(paragraph))
+                    .font(.system(size: 14))
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !item.guide.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(localized("How to Use"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(item.guide.enumerated()), id: \.offset) { _, line in
+                        Text(WhatsNewText.inline(line))
+                            .font(.system(size: 13))
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .archBox(cornerRadius: 12)
+            }
+        }
+        // Every feature takes the column's width, so its screenshot does as well, whatever its text.
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The notes' inline Markdown and screenshots.
+enum WhatsNewText {
+    /// Inline Markdown (emphasis, code, and links), as replies show it.
+    static func inline(_ markdown: String) -> AttributedString { PageReply.text(markdown) }
+
+    /// The screenshot `name` in the light or dark appearance (`WhatsNew-<name>-light.png` or `-dark.png`), in Arch's language when the notes have one in it.
+    static func image(named name: String, dark: Bool) -> NSImage? {
+        resource("WhatsNew-\(name)-\(dark ? "dark" : "light")", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    }
+
+    /// A notes resource in Arch's language: the language's own copy in its `.lproj` folder, or else the English one beside the module's other resources. `Bundle`'s lookups, with a localization or without, find the English copy first, because they look at resources outside the `.lproj` folders before those in them.
+    static func resource(_ name: String, withExtension ext: String) -> URL? {
+        if let folder = Bundle.module.resourceURL {
+            for language in Bundle.module.preferredLocalizations {
+                let url = folder.appendingPathComponent("\(language).lproj/\(name).\(ext)")
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
+        }
+        return Bundle.module.url(forResource: name, withExtension: ext)
     }
 }
