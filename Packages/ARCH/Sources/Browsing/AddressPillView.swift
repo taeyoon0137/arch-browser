@@ -57,7 +57,7 @@ struct AddressPillView: View {
         return url.scheme == "https" ? "lock.fill" : "globe"
     }
 
-    /// The style of the symbol before a page's site: an internal page's own color (`InternalPage.symbolColor`) in a main or small window, and `fallback`, the place's own style, for any other page and in a private window, whose palette keeps its own label colors.
+    /// The style of an internal page's symbol wherever it shows (the page's title, the address pill, the small window, the palette, and the covered tab's sidebar row), and of the symbol before any other page's site: an internal page's own color (`InternalPage.symbolColor`) in a main or small window, and `fallback`, the place's own gray, for any other page and everywhere in a private window.
     static func symbolStyle(internalPage: InternalPage?, isPrivate: Bool, fallback: HierarchicalShapeStyle) -> AnyShapeStyle {
         if let internalPage, !isPrivate { return AnyShapeStyle(internalPage.symbolColor) }
         return AnyShapeStyle(fallback)

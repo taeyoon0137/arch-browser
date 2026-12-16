@@ -174,10 +174,10 @@ struct InternalPageLayout<Content: View>: View {
                         .font(.system(size: 30, weight: .bold))
                         .tracking(-0.5)
                         .accessibilityAddTraits(.isHeader)
-                    // The symbol the page's address shows in the address pill, the small window, and the palette, in the page's own color.
+                    // The symbol the page's address shows in the address pill, the small window, the palette, and the selected tab's row, in the page's own color, and in a private window in the secondary label color its other symbols take.
                     Image(systemName: page.symbol)
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(page.symbolColor)
+                        .foregroundStyle(AddressPillView.symbolStyle(internalPage: page, isPrivate: windowModel.isPrivate, fallback: .secondary))
                         .accessibilityHidden(true)
                 }
                 if let lead {

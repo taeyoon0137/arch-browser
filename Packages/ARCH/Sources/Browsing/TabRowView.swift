@@ -68,7 +68,7 @@ struct TabRowView: View {
                     // The symbol the address pill gives the page, at the size and weight of the globe for a page without an icon.
                     Image(systemName: page.symbol)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AddressPillView.symbolStyle(internalPage: page, isPrivate: windowModel.isPrivate, fallback: .secondary))
                         .accessibilityHidden(true)
                 } else {
                     TabIconView(tab: tab)
