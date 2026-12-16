@@ -5,6 +5,7 @@ import AgentControl
 import AI
 import AppKit
 import Browsing
+import Controls
 import SwiftUI
 
 // MARK: - Command-line tools
@@ -160,7 +161,7 @@ struct AgentCommandLineToolsSection: View {
                 ForEach(installed, id: \.location.path) { AgentPathText(AgentCommandLineTools.line($0)) }
             }
             if let problem {
-                Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if let outcome {
                 Text(outcome).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
@@ -470,7 +471,7 @@ struct AgentSkillsSection: View {
                         .settingsAnchor("agentSkills.\(row.target.rawValue)")
                 }
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 } else if let outcome {
                     Text(outcome).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }

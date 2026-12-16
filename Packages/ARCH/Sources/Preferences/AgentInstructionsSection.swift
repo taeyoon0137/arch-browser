@@ -76,7 +76,7 @@ struct AgentSiteInstructionsRows: View {
                         .labelsHidden()
                         .lineLimit(2...8)
                     if let problem = rule.problem, !rule.pattern.isEmpty || !rule.text.isEmpty {
-                        Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     HStack {
                         Spacer()

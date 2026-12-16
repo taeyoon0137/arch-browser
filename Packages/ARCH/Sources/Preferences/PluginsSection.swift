@@ -6,6 +6,7 @@ import AppKit
 import ARCHEngine
 import Browsing
 import Combine
+import Controls
 import Extensions
 import Plugins
 import SwiftUI
@@ -472,7 +473,7 @@ struct ErrorText: View {
 
     var body: some View {
         Text(text)
-            .foregroundStyle(.red)
+            .foregroundStyle(ArchColor.error)
             .textSelection(.enabled)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -650,17 +651,17 @@ struct FailureNotes: View {
     var body: some View {
         if let reason = plugin.failure {
             Text(reason)
-                .foregroundStyle(.red)
+                .foregroundStyle(ArchColor.error)
         }
         if plugin.isEnabled, let scriptFailure {
             Text(scriptFailure)
-                .foregroundStyle(.red)
+                .foregroundStyle(ArchColor.error)
         }
         // A plugin that failed on every engine is off, and its failure says why.
         if plugin.isEnabled {
             ForEach(EngineKind.allCases.compactMap { plugin.engineFailures[$0] }, id: \.self) { reason in
                 Text(reason)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
             }
         }
     }

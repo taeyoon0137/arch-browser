@@ -51,9 +51,12 @@ public struct ArchControlColors: Equatable {
         rowSelected ?? (scheme == .dark ? .white.opacity(0.13) : .white.opacity(0.8))
     }
 
-    /// A box's fill, as a card, a code block, a chip, or a suggestion under the keys: the system's quaternary fill.
+    /// The standard box fill: the system's quaternary fill.
+    public static let standardBoxFill = Color(nsColor: .quaternarySystemFill)
+
+    /// A box's fill, as a card, a code block, a chip, or a suggestion under the keys: `standardBoxFill` unless the palette sets its own.
     public func boxFill(in scheme: ColorScheme) -> Color {
-        box ?? Color(nsColor: .quaternarySystemFill)
+        box ?? Self.standardBoxFill
     }
 
     /// A button's fill while pressed: the primary color at 16%.
@@ -78,7 +81,7 @@ public struct ArchControlColors: Equatable {
 
     /// The ring around a focused or invalid control.
     public static func ring(isInvalid: Bool) -> Color {
-        isInvalid ? Color(nsColor: .systemRed) : Color(nsColor: .keyboardFocusIndicatorColor)
+        isInvalid ? ArchColor.error : Color(nsColor: .keyboardFocusIndicatorColor)
     }
 
     /// The same roles for AppKit views that draw a control themselves, such as a text view or a button: the field fill for `appearance`.
@@ -86,14 +89,34 @@ public struct ArchControlColors: Equatable {
         isDark(appearance) ? NSColor.white.withAlphaComponent(0.07) : NSColor.black.withAlphaComponent(0.05)
     }
 
-    /// A button's or choice row's fill under the pointer for AppKit views: the label color at 8%.
+    /// A button's or choice row's fill under the pointer for AppKit views: the primary color at 8%, as `hoverFill(in:)`.
     public static func nsHoverFill(for appearance: NSAppearance) -> NSColor {
-        (isDark(appearance) ? NSColor.white : NSColor.black).withAlphaComponent(0.08)
+        primary(0.08, for: appearance)
     }
 
-    /// A button's or choice row's fill while it is on or pressed for AppKit views: the label color at 10%.
+    /// A button's or choice row's fill while it is on or pressed for AppKit views: the primary color at 10%, as `onFill(in:)`.
     public static func nsOnFill(for appearance: NSAppearance) -> NSColor {
-        (isDark(appearance) ? NSColor.white : NSColor.black).withAlphaComponent(0.1)
+        primary(0.1, for: appearance)
+    }
+
+    /// A button's fill while pressed for AppKit views: the primary color at 16%, as `pressedFill(in:)`.
+    public static func nsPressedFill(for appearance: NSAppearance) -> NSColor {
+        primary(0.16, for: appearance)
+    }
+
+    /// The edge of a control with Increase Contrast for AppKit views: the primary color at 50%, as `edge(contrast:)`.
+    public static func nsEdge(for appearance: NSAppearance) -> NSColor {
+        primary(0.5, for: appearance)
+    }
+
+    /// The label color in `appearance` at `opacity` of its own opacity, as SwiftUI's `.primary.opacity(_:)` draws it.
+    private static func primary(_ opacity: CGFloat, for appearance: NSAppearance) -> NSColor {
+        var color = NSColor.labelColor
+        appearance.performAsCurrentDrawingAppearance {
+            let label = NSColor.labelColor.usingColorSpace(.sRGB) ?? NSColor.labelColor
+            color = label.withAlphaComponent(label.alphaComponent * opacity)
+        }
+        return color
     }
 
     /// The focus ring color for AppKit views.

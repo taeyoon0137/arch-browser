@@ -1,5 +1,6 @@
 // Drag and drop in the sidebar. Favorites and space symbols lift into the window's drag layer as tab and folder rows do. Dragging a space symbol over another moves it there; the favorites grid opens a gap where a dragged favorite or tab lands (`FavoritesGridView.swift`). A tab or folder released over the symbol of another space of its Persona moves to that space, and one released over a folder's row goes into that folder. Links, addresses, and files that other apps drop onto the tab list open in new tabs. The drag state that these drags share with tab and folder rows is in `SidebarDragState.swift`.
 import AppKit
+import Controls
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -35,7 +36,7 @@ struct SidebarItemDrag: ViewModifier {
             .opacity(isDragged ? 0 : 1)
             .background {
                 if isDragged && showsSlot {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(Color.primary.opacity(sidebarDrag.isLifted ? 0.06 : 0))
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(ArchColor.slotFill.opacity(sidebarDrag.isLifted ? 1 : 0))
                 }
             }
             .background(GeometryReader { proxy in
@@ -92,14 +93,14 @@ struct SidebarItemDragLayer: View {
                 SidebarTabDragPreview(session: session, tab: sidebarDrag.liftedTab, favorite: favorite,
                                       size: sidebarDrag.frame.size, tileFraction: sidebarDrag.tileFraction,
                                       isLifted: sidebarDrag.isLifted, anchor: sidebarDrag.previewAnchor)
-                    .shadow(color: .black.opacity(sidebarDrag.isLifted ? 0.18 : 0), radius: 5, y: 2)
+                    .archShadow(ArchShadow.lifted.shown(sidebarDrag.isLifted))
                     .offset(x: sidebarDrag.previewPosition.x, y: sidebarDrag.previewPosition.y)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             } else {
                 liftedItem
-                    .shadow(color: .black.opacity(sidebarDrag.isLifted ? 0.18 : 0), radius: 5, y: 2)
+                    .archShadow(ArchShadow.lifted.shown(sidebarDrag.isLifted))
                     .frame(width: sidebarDrag.frame.width, height: sidebarDrag.frame.height)
                     .offset(x: sidebarDrag.frame.minX, y: sidebarDrag.frame.minY)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

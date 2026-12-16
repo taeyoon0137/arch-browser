@@ -3,6 +3,7 @@
 import AI
 import ARCHEngine
 import Browsing
+import Controls
 import Plugins
 import SwiftUI
 
@@ -154,7 +155,7 @@ struct OtherPersonasResult: View {
             }
             ForEach(result.failed, id: \.persona) { failure in
                 Text("Could not install in \(name(failure.persona)): \(failure.reason)", bundle: .module)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
             }
             HStack {
                 Spacer()

@@ -993,6 +993,7 @@ enum AgentScreenshot {
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         if let element, let viewport, viewport.w > 0 {
             let scale = Double(image.width) / viewport.w
+            // Drawn into the screenshot the model reads, not shown in Arch, so it is image data rather than a color role.
             context.setStrokeColor(NSColor.systemOrange.cgColor)
             context.setLineWidth(max(3, scale * 2))
             context.stroke(CGRect(x: element.x * scale - 3, y: Double(image.height) - (element.y + element.h) * scale - 3, width: element.w * scale + 6, height: element.h * scale + 6))

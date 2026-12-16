@@ -1,5 +1,6 @@
 // The first row of a prompt card, which says who asks: the site's icon or a symbol, its name, a lock for an encrypted connection, a tag such as "Proxy", and where the asker is. For a page's own dialog, which has no title of Arch's, the row heads the card in the title's weight. Where the asker is takes the name's size in regular weight and the secondary color, since it tells the user that a frame from another site asks, and the name keeps its room first, since it says who asks; each shows whole in its tooltip.
 import AppKit
+import Controls
 import SwiftUI
 
 /// The row that says who asks, at the top of a `PromptCard` and as the site settings popover's header.
@@ -40,7 +41,7 @@ struct PromptIdentityRow: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .background(Capsule().fill(ArchColor.badgeFill))
                     .lineLimit(1)
             }
             if let context = identity.context {

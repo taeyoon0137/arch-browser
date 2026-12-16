@@ -33,7 +33,7 @@ struct PageAuthoredTextView: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(controlColors.fieldFill(in: colorScheme)))
             .overlay {
                 if contrast == .increased {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.35)).allowsHitTesting(false)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(ArchControlColors.edge(contrast: contrast) ?? .clear).allowsHitTesting(false)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

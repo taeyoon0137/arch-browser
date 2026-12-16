@@ -4,6 +4,7 @@ import AppKit
 import Agent
 import AI
 import ARCHEngine
+import Controls
 import QuartzCore
 import SwiftUI
 
@@ -459,12 +460,12 @@ struct PeekCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(shape.fill(Color(nsColor: .windowBackgroundColor)))
+            .background(shape.fill(ArchColor.surface))
             .clipShape(shape)
             // The shadow stands behind the clipped card, which would otherwise cut it off.
-            .background(shape.fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(isRaised ? 0.2 : 0), radius: 12, y: 4))
+            .background(shape.fill(ArchColor.surface).archShadow(ArchShadow.floating.shown(isRaised)))
             .overlay {
-                shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                shape.strokeBorder(ArchColor.edge, lineWidth: 1)
                     .opacity(isRaised ? 1 : 0)
                     .allowsHitTesting(false)
             }
@@ -759,7 +760,7 @@ private struct PreviewControlFeedback: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .shadow(color: .black.opacity(isHovered ? 0.3 : 0.2),
+            .shadow(color: ArchColor.shadow(isHovered ? 0.3 : 0.2),
                     radius: isHovered && !isPressed ? 6 : 4, y: 1)
             .offset(y: isHovered && !reduceMotion ? -1 : 0)
             .animation(reduceMotion ? nil : .spring(response: 0.15, dampingFraction: 0.95, blendDuration: 0), value: isHovered)

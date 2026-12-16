@@ -57,7 +57,7 @@ public struct WindowCard {
 
     /// The color of the symbol's tile beside the title.
     public enum Tint {
-        case accent, red, orange, neutral
+        case accent, destructive, warning, neutral
     }
 
     public var title: String
@@ -86,14 +86,14 @@ public struct WindowCard {
 
     /// Cancel and `action`. Return presses `action`, or for a destructive one Cancel, as the tab's Clear Site Data card does, so that a key alone never destroys anything.
     public static func confirm(title: String, message: String?, action: String, isDestructive: Bool = false, symbol: String? = nil, fields: [Field] = []) -> WindowCard {
-        WindowCard(title: title, message: message, symbol: symbol, tint: isDestructive ? .red : .accent, fields: fields,
+        WindowCard(title: title, message: message, symbol: symbol, tint: isDestructive ? .destructive : .accent, fields: fields,
                    buttons: [Button(id: cancelID, title: localized("Cancel")), Button(id: actionID, title: action, isDestructive: isDestructive)],
                    defaultButtonID: isDestructive ? cancelID : actionID, cancelButtonID: cancelID)
     }
 
     /// A notice with one OK button, which Return and Escape both press.
     public static func notice(title: String, message: String?, symbol: String? = "exclamationmark.triangle.fill") -> WindowCard {
-        WindowCard(title: title, message: message, symbol: symbol, tint: .orange, buttons: [Button(id: actionID, title: localized("OK"))],
+        WindowCard(title: title, message: message, symbol: symbol, tint: .warning, buttons: [Button(id: actionID, title: localized("OK"))],
                    defaultButtonID: actionID, cancelButtonID: actionID)
     }
 
@@ -131,8 +131,8 @@ private extension WindowCard.Tint {
     var promptTint: PromptTint {
         switch self {
         case .accent: .accent
-        case .red: .red
-        case .orange: .orange
+        case .destructive: .destructive
+        case .warning: .warning
         case .neutral: .neutral
         }
     }

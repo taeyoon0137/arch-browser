@@ -161,7 +161,7 @@ private struct ExtensionActionRow: View {
                     .lineLimit(1)
                     .padding(.horizontal, 6)
                     .frame(minWidth: 18, minHeight: 18)
-                    .background(Capsule().fill(Color.primary.opacity(0.1)))
+                    .background(Capsule().fill(ArchColor.countBadgeFill))
             }
         }
         .disabled(item.action?.isEnabled != true)

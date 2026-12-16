@@ -201,11 +201,11 @@ public struct BrowserWindowView: View {
                 SidebarColumn(session: session, windowButtons: buttons, width: width, swipeReveal: $librarySwipeReveal, isFloating: true)
                     .background {
                         ZStack {
-                            RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(isCardDocking ? 0 : 0.25), radius: 16, y: 4)
+                            RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous).fill(ArchColor.surface).shadow(color: ArchColor.shadow(isCardDocking ? 0 : 0.25), radius: 16, y: 4)
                             SpaceBackgroundView(cornerRadius: Self.cardCornerRadius)
                         }
                     }
-                    .overlay(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous).strokeBorder(Color.primary.opacity(isCardDocking ? 0 : 0.08)).allowsHitTesting(false))
+                    .overlay(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous).strokeBorder(ArchColor.frameEdge.opacity(isCardDocking ? 0 : 1)).allowsHitTesting(false))
                     .contentShape(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous))
                     .padding(EdgeInsets(top: top, leading: leading, bottom: leading, trailing: 0))
                     .environment(\.sidebarWidth, width)
@@ -360,8 +360,6 @@ struct WindowButtonsVisibility: NSViewRepresentable {
 /// The rounded frame of the page, concentric with the window's corner (about 17 points with the unified toolbar) 8 points away. `WebContentsHostView` clips the engine's view with the same radius.
 struct PageFrameShape: InsettableShape {
     static let cornerRadius: CGFloat = 9
-    /// The faint edge a page frame draws: the primary text color at 8%.
-    static let edgeColor = Color.primary.opacity(0.08)
     /// The corners that are rounded. A page that shares its frame with docked developer tools squares the corners where they meet (`PageFrameCorners`).
     var corners: PageFrameCorners = .all
     var insetAmount: CGFloat = 0
@@ -467,7 +465,7 @@ struct PageCrashNoticeView: View {
             .multilineTextAlignment(.center)
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(PageFrameShape().fill(Color(nsColor: .windowBackgroundColor)))
+            .background(PageFrameShape().fill(ArchColor.surface))
         }
     }
 }
@@ -483,9 +481,9 @@ struct PageBackgroundView: View {
 
     var body: some View {
         if isEmpty {
-            PageFrameShape(corners: corners).fill(Color.black.opacity(colorScheme == .dark ? 0.12 : 0.05))
+            PageFrameShape(corners: corners).fill(ArchColor.emptyPageFill(in: colorScheme))
         } else {
-            PageFrameShape(corners: corners).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(castsShadow ? 0.12 : 0), radius: 2, y: 1)
+            PageFrameShape(corners: corners).fill(ArchColor.surface).shadow(color: ArchColor.shadow(castsShadow ? 0.12 : 0), radius: 2, y: 1)
         }
     }
 }

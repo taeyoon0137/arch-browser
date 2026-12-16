@@ -37,7 +37,7 @@ struct ShortcutsSection: View {
                     if let error = shortcuts.globalShortcutError {
                         Text(error)
                             .font(.callout)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(ArchColor.error)
                     }
                 }
             }

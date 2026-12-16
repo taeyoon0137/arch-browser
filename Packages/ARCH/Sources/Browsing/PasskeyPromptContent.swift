@@ -56,7 +56,7 @@ extension TabPromptContent {
             content.title = localized("Reaching your phone or tablet")
             content.message = localized("Keep it near this Mac.")
         case .deviceConnected:
-            content.glyph = .symbol("iphone", tint: .green, label: localized("Phone or Tablet"))
+            content.glyph = .symbol("iphone", tint: .nearbyDevice, label: localized("Phone or Tablet"))
             content.title = localized("Go on with your phone or tablet")
             content.message = localized("Follow what it shows to finish.")
         case .pinEntry:
@@ -96,7 +96,7 @@ extension TabPromptContent {
             }
         case let .error(failure):
             let words = failureWords(failure, site: site)
-            content.glyph = .symbol("exclamationmark.triangle.fill", tint: .yellow, label: localized("Passkey"))
+            content.glyph = .symbol("exclamationmark.triangle.fill", tint: .caution, label: localized("Passkey"))
             content.title = words.title
             content.message = words.message
             let close = PromptButton(id: "cancel", title: localized("Close"))

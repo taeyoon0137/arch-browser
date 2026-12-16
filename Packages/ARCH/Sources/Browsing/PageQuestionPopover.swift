@@ -63,9 +63,9 @@ private struct PageQuestionPopover: View {
         // Narrower in a narrow pane, so the popover stays over its page.
         .frame(maxWidth: 380)
         // A solid background, as the find bar has: a material over the engine's view cannot sample it.
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+        .background(ArchColor.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ArchColor.edge))
+        .archShadow(.floating)
         .onAppear { DispatchQueue.main.async { isFieldFocused = true } }
         .onChange(of: tab.documentID) { _, current in
             if current != question.documentID { dismiss() }

@@ -356,7 +356,7 @@ struct DevToolsDockSpace: ViewModifier {
                 .overlay(alignment: alignment) { if let side { space(for: side, size: size, room: room) } }
                 .overlay {
                     if isJoined, let side {
-                        PageFrameShape().strokeBorder(PageFrameShape.edgeColor).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) }.allowsHitTesting(false)
+                        PageFrameShape().strokeBorder(ArchColor.frameEdge).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) }.allowsHitTesting(false)
                     }
                 }
         }
@@ -510,7 +510,7 @@ private struct DevToolsPanel: View {
                 }
             }
         }
-        .overlay { if corners == .all { PageFrameShape().strokeBorder(PageFrameShape.edgeColor).allowsHitTesting(false) } }
+        .overlay { if corners == .all { PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false) } }
     }
 }
 

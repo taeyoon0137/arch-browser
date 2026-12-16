@@ -1,6 +1,7 @@
 // What a package asks for, in plain words, for the install and update review and an extension's detail screen in Settings ▸ Extensions (`docs/plan.md`, Settings window).
 // A web extension's lines come from its `manifest.json` as written, since the normalized `PluginManifest` leaves out optional declarations, object-form arguments, and the website patterns Arch's site controls cannot hold. Every declaration gets a line; one this build cannot describe says so by its identifier. Nothing here grants, revokes, or changes access.
 import AI
+import Controls
 import Foundation
 import Plugins
 import SwiftUI
@@ -419,7 +420,7 @@ struct PermissionLineRow: View {
             }
         } icon: {
             Image(systemName: line.symbol)
-                .foregroundStyle(line.isUnknown ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .foregroundStyle(line.isUnknown ? AnyShapeStyle(ArchColor.warning) : AnyShapeStyle(.secondary))
                 .accessibilityLabel(line.isUnknown ? localized("Warning") : "")
                 .accessibilityHidden(!line.isUnknown)
         }
@@ -433,7 +434,7 @@ struct NewBadge: View {
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .background(Capsule().fill(Color.accentColor.opacity(0.2)))
+            .background(Capsule().fill(ArchColor.newBadgeFill))
     }
 }
 

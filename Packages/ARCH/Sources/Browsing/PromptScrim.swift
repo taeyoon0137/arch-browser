@@ -1,5 +1,6 @@
 // The dimming over a page while its tab's prompt shows. It takes every click, scroll, and gesture meant for the page, so the page waits for the answer while the sidebar, other panes, and other windows go on working. VoiceOver skips it.
 import AppKit
+import Controls
 import SwiftUI
 
 /// The dimming over a page while its tab's prompt shows; `PanePromptLayer` puts it under the card.
@@ -18,7 +19,7 @@ struct PromptScrim: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.black.opacity(Self.opacity(colorScheme: colorScheme, contrast: contrast)))
+            .fill(ArchColor.scrim(Self.opacity(colorScheme: colorScheme, contrast: contrast)))
             .overlay(ScrimEvents(onMouseDown: onMouseDown))
             .accessibilityHidden(true)
     }

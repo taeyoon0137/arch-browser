@@ -111,7 +111,7 @@ import Terminal
             title = localized("Arch couldn’t open its data folder.")
             message = error.localizedDescription
         }
-        let card = WindowCard(title: title, message: message, symbol: "exclamationmark.triangle.fill", tint: .orange,
+        let card = WindowCard(title: title, message: message, symbol: "exclamationmark.triangle.fill", tint: .warning,
                               buttons: [WindowCard.Button(id: WindowCard.cancelID, title: localized("Quit")), WindowCard.Button(id: WindowCard.actionID, title: localized("Try Again"))],
                               defaultButtonID: WindowCard.actionID, cancelButtonID: WindowCard.cancelID)
         WindowCards.show(card, on: nil) { [weak self] answer in
@@ -139,7 +139,7 @@ import Terminal
         } else {
             message = error.localizedDescription
         }
-        let card = WindowCard(title: localized("Arch couldn’t start a browser engine."), message: message, symbol: "exclamationmark.triangle.fill", tint: .orange,
+        let card = WindowCard(title: localized("Arch couldn’t start a browser engine."), message: message, symbol: "exclamationmark.triangle.fill", tint: .warning,
                               buttons: [WindowCard.Button(id: WindowCard.actionID, title: localized("Quit"))])
         // A card that ends without an answer ended because Arch quits already.
         WindowCards.show(card, on: nil) { answer in
@@ -422,7 +422,7 @@ import Terminal
         guard let session, case let .failure(error) = session.saveNow() else { return answer(true) }
         let card = WindowCard(title: localized("Arch couldn’t save your session."),
                               message: localized("\(error.localizedDescription)\n\nIf you quit now, changes to your tabs, windows, and sidebar since the last save may be lost."),
-                              symbol: "exclamationmark.triangle.fill", tint: .orange,
+                              symbol: "exclamationmark.triangle.fill", tint: .warning,
                               buttons: [WindowCard.Button(id: WindowCard.actionID, title: localized("Quit Without Saving"), isDestructive: true),
                                         WindowCard.Button(id: WindowCard.cancelID, title: localized("Keep Working"))],
                               defaultButtonID: WindowCard.cancelID, cancelButtonID: WindowCard.cancelID)

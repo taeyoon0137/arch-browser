@@ -39,12 +39,12 @@ struct PageBarSurface: ViewModifier {
                 ZStack {
                     // The dash has no edge or shadow; a faint tint of the label color keeps it in view on a white page.
                     shape.fill(.ultraThinMaterial)
-                        .overlay(shape.fill(Color.primary.opacity(0.16)))
+                        .overlay(shape.fill(ArchColor.dashTint))
                         .opacity(isDash ? 1 : 0)
                     ZStack {
                         shape.fill(theme.windowBackground.color)
-                            .shadow(color: .black.opacity(0.06), radius: 0.5, y: 0.5)
-                            .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: isCard ? 16 : 8, y: isCard ? 6 : 3)
+                            .archShadow(.contact)
+                            .shadow(color: ArchColor.shadow(scheme == .dark ? 0.4 : 0.14), radius: isCard ? 16 : 8, y: isCard ? 6 : 3)
                         // The window's own background: the same material and tint the sidebar shows.
                         SpaceBackgroundView(cornerRadius: cornerRadius)
                             .clipShape(shape)
@@ -53,7 +53,7 @@ struct PageBarSurface: ViewModifier {
                 }
             }
             .overlay {
-                shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                shape.strokeBorder(ArchColor.edge, lineWidth: 1)
                     .environment(\.colorScheme, scheme)
                     .opacity(isDash ? 0 : 1)
                     .allowsHitTesting(false)

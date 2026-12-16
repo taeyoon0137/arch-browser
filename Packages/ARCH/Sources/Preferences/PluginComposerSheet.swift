@@ -69,7 +69,7 @@ struct PluginComposerSheet: View {
                 }
             } else if let failure {
                 Text(AIService.shared.settings.message(for: failure))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
                 if Self.isFixedInSettings(failure) {
                     Button(localized("Open AI Settings")) {

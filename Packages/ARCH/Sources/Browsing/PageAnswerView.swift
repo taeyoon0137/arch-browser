@@ -86,7 +86,7 @@ struct PageExchangeView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(error is AIError ? settings.message(for: error) : error is PageConversation.PageReloaded ? localized("The page reloaded before the question went out.") : localized("Arch could not read this page."))
                 .font(.system(size: 12))
-                .foregroundStyle(.red)
+                .foregroundStyle(ArchColor.error)
                 .fixedSize(horizontal: false, vertical: true)
             if let action = action(for: error) {
                 Button(action.title, action: action.perform)
@@ -127,7 +127,7 @@ struct SelectionQuote: View {
             .foregroundStyle(.secondary)
             .lineLimit(3)
             .padding(.leading, 8)
-            .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.4)).frame(width: 2) }
+            .overlay(alignment: .leading) { Rectangle().fill(ArchColor.quoteBar).frame(width: 2) }
     }
 }
 

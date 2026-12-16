@@ -200,11 +200,11 @@ struct SidebarView: View {
                     .lineLimit(1)
             }
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.white.opacity(0.3))
+            .foregroundStyle(SpaceTheme.PrivatePalette.tertiary.color)
             .padding(.vertical, 4)
             .padding(.leading, 5)
             .padding(.trailing, 6)
-            .background(Color(white: 0.11).opacity(0.3), in: Capsule())
+            .background(SpaceTheme.PrivatePalette.badgeFill, in: Capsule())
             .padding(.horizontal, 5)
             if let panel = windowModel.sidebarPanel, panel.spaceID == windowModel.currentSpaceID {
                 GeometryReader { proxy in
@@ -371,7 +371,7 @@ struct SidebarColumn: View {
                 .allowsHitTesting(progress > 0)
                 .accessibilityHidden(progress == 0)
             // The line sits in the middle of the gap, from below the window buttons' row to above the bottom bar, at the sidebar's spacing from each.
-            Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
+            Rectangle().fill(ArchColor.columnDivider).frame(width: 1)
                 .padding(.top, SidebarTopRow.topPadding(below: windowButtons) + SidebarTopRow.height + SidebarView.rowSpacing)
                 .padding(.bottom, SidebarView.bottomMargin + SidebarBottomBar.height + SidebarView.rowSpacing)
                 .frame(width: gap)

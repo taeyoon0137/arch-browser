@@ -1,6 +1,7 @@
 // Settings ▸ General ▸ Copy Page Address: the built-in Page Address plugin of one Persona, its switch, its Markdown choice, private windows, and, folded, what it may reach, its version, and where it comes from. Its failures stay in view outside the fold. Settings ▸ Extensions does not list it.
 import ARCHEngine
 import Browsing
+import Controls
 import Plugins
 import SwiftUI
 
@@ -108,7 +109,7 @@ private struct CopyPageAddressSettings: View {
         ForEach(Array(lines.compactMap { $0 }.enumerated()), id: \.offset) { line in
             Text(line.element)
                 .font(.callout)
-                .foregroundStyle(.red)
+                .foregroundStyle(ArchColor.error)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -116,7 +117,7 @@ private struct CopyPageAddressSettings: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(listFailure)
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(localized("Try Again")) { plugins.writeListAgain() }

@@ -110,7 +110,7 @@ enum TabPromptContent {
 
     /// Clear Site Data for the site of the tab's page, which `identity` names by its host, as the tab's other cards do. The card takes the command's name, and its words say "website", as the app's other sentences do. With several Personas, the message names the Persona whose data goes as `BrowserWindowModel.sheetName(ofPersona:space:among:)` does, as "the Persona of “Work / Research”" (Persona rule 7). Clear is destructive, so Return and Escape both press Cancel.
     static func clearSiteData(persona: String?, identity: PromptIdentity) -> PromptContent {
-        return PromptContent(kind: .clearSiteData, identity: identity, glyph: .symbol("trash.fill", tint: .red, label: localized("Clear Site Data")),
+        return PromptContent(kind: .clearSiteData, identity: identity, glyph: .symbol("trash.fill", tint: .destructive, label: localized("Clear Site Data")),
                              title: localized("Clear the data stored by this website?"),
                              message: persona.map { localized("Its cookies and other website data are removed from both engines in \($0), which signs you out of the website. Its open tabs load again.") }
                                  ?? localized("Its cookies and other website data are removed from both engines, which signs you out of the website. Its open tabs load again."),
@@ -151,7 +151,7 @@ enum TabPromptContent {
 
     /// Arch's notice about the tab's page, such as a capture that failed. A detail that is a file path truncates in the middle and shows whole in its tooltip.
     static func notice(title: String, detail: String?, detailIsPath: Bool = false, identity: PromptIdentity) -> PromptContent {
-        PromptContent(kind: .notice, identity: identity, glyph: .symbol("exclamationmark.triangle.fill", tint: .yellow, label: localized("Warning")),
+        PromptContent(kind: .notice, identity: identity, glyph: .symbol("exclamationmark.triangle.fill", tint: .caution, label: localized("Warning")),
                       title: title, message: detail, messageStyle: detailIsPath ? .path : .text,
                       buttons: [PromptButton(id: "ok", title: localized("OK"))], defaultButtonID: "ok", cancelButtonID: "ok")
     }

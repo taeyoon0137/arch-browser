@@ -178,7 +178,7 @@ struct AICommandLineEditor: View {
             LabeledContent(localized("Version"), value: status?.version ?? (statusError == nil && draft.executableURL != nil ? localized("Checking\u{2026}") : "\u{2014}"))
             LabeledContent(localized("Sign-in"), value: signInText)
             if let statusError {
-                Text(statusError).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                Text(statusError).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -298,7 +298,7 @@ struct AICommandLineEditor: View {
         if isLocating {
             AIProgressRow(text: localized("Looking in your login shell\u{2019}s PATH\u{2026}"))
         } else if let locateFailure {
-            Text(locateFailure).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            Text(locateFailure).font(.callout).foregroundStyle(ArchColor.error).fixedSize(horizontal: false, vertical: true)
         } else if draft.executableURL == nil {
             Text("Enter the tool\u{2019}s full path, or its name and click Find.", bundle: .module).font(.callout).foregroundStyle(.secondary)
         }
@@ -462,7 +462,7 @@ struct AICommandLineEditor: View {
             }
         }
         if let checkResult {
-            Text(checkResult).foregroundStyle(checkFailed ? .red : .secondary).textSelection(.enabled)
+            Text(checkResult).foregroundStyle(checkFailed ? ArchColor.error : Color.secondary).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

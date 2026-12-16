@@ -1,5 +1,6 @@
 // The sidebar's bottom bar: the library button, the strip of space symbols with the new space button, which scrolls and shrinks toward its ends when the symbols do not fit, and a dot on the symbol of another space whose agent session waits for the user. The agents indicator shows over the page area (`AgentActivityIndicator`).
 import AppKit
+import Controls
 import SwiftUI
 
 /// The library button at the leading end, and one symbol per space in the middle with the new space button floating after them. With several Personas, a divider separates each Persona's group of symbols. Dragging a symbol moves its space among the others of its Persona; a tab or folder dragged over another space's symbol, of any Persona, lights it up (`SidebarDragState.spaceDestination(forTab:at:session:)`).
@@ -51,7 +52,7 @@ struct SidebarBottomBar: View {
                     // One font size, scaled down for the other spaces, so a change of space resizes the symbols with the bar's spring. The other spaces stay faint, brightening under the pointer.
                     Image(systemName: space.symbol)
                         .font(.system(size: 12))
-                        .foregroundStyle(isCurrent || isTabTarget ? currentSymbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? Color.primary : Color.primary.opacity(0.35)))
+                        .foregroundStyle(isCurrent || isTabTarget ? currentSymbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? Color.primary : ArchColor.idleSymbol))
                         .scaleEffect(scale(at: index) * (isCurrent ? 1 : 0.75) * (isTabTarget ? 1.4 : 1))
                         .frame(width: Self.itemWidth, height: 26)
                         .contentShape(Rectangle())

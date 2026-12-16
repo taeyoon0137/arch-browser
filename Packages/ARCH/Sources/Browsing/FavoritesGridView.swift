@@ -357,7 +357,7 @@ struct FavoritesGridView: View {
                         }
                     case .gap:
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
+                            .fill(ArchColor.slotFill)
                             .accessibilityHidden(true)
                             .transition(.opacity)
                     }
@@ -499,7 +499,7 @@ struct FavoriteTileView: View {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(controlColors.fieldFill(in: colorScheme))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(isActive ? 1 : 0))
-            .shadow(color: .black.opacity(isActive && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 0.5)
+            .archShadow(ArchShadow.selectedRow.shown(isActive && colorScheme == .light))
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(controlColors.rowHoverFill(in: colorScheme).opacity(isHovering && !isActive ? 1 : 0)))
             .frame(maxWidth: .infinity)
             .frame(height: FavoriteTileLayout.height)

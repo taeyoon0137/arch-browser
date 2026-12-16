@@ -61,7 +61,7 @@ public struct SiteRulesSection: View {
                 Spacer()
             }
             .disabled(store.isReadOnly)))
-            if removalFailed { Text("Couldn’t Remove Site Rule", bundle: .module).font(.callout).foregroundStyle(.red) }
+            if removalFailed { Text("Couldn’t Remove Site Rule", bundle: .module).font(.callout).foregroundStyle(ArchColor.error) }
         } footer: {
             // The store also refuses changes when its file is unreadable, not only when a newer version wrote it.
             if store.isReadOnly {
@@ -127,7 +127,7 @@ private struct SiteRuleEditor: View {
                     Text("In Its Space", bundle: .module).tag(SiteRule.Window.space)
                     Text("In a New Window", bundle: .module).tag(SiteRule.Window.newWindow)
                 }
-                if let error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
+                if let error { Text(error).foregroundStyle(ArchColor.error).font(.callout).textSelection(.enabled) }
             }
             .formStyle(.grouped)
             HStack {

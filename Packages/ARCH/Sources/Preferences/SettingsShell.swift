@@ -211,8 +211,8 @@ struct SettingsRootView: View {
         .background(SpaceCardBackground())
         .clipShape(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous))
         .background(RoundedRectangle(cornerRadius: Self.cardCornerRadius, style: .continuous)
-            .fill(Color(nsColor: .windowBackgroundColor))
-            .shadow(color: .black.opacity(0.12), radius: 2, y: 1))
+            .fill(ArchColor.surface)
+            .shadow(color: ArchColor.shadow(0.12), radius: 2, y: 1))
     }
 }
 

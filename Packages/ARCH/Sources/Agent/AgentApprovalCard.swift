@@ -82,7 +82,7 @@ struct AgentApprovalCard: View {
             }
         }
         // Only a sensitive card carries an outline, in orange.
-        .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).strokeBorder(approval.isSensitive ? Color.orange.opacity(0.6) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous).strokeBorder(approval.isSensitive ? ArchColor.warning.opacity(0.6) : Color.clear))
     }
 
     /// `hand_to_user`'s card: a headline that says what to do, the agent's words as body text, the page's name and site with Show Tab, the page itself while the panel holds it, then the note and the answers, with the hint beside them. Only an outside client's card names who asks, in a footer.
@@ -150,7 +150,7 @@ struct AgentApprovalCard: View {
             if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
                 Text(AgentCardText.policy(AgentPolicy.secretWarning))
                     .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             let says = approval.agentSays?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -312,7 +312,7 @@ struct AgentApprovalCard: View {
             if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
                 Text(AgentCardText.policy(AgentPolicy.secretWarning))
                     .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(AgentCardText.handOffHeadline(reason, showsPage: handedPage != nil || isOnPage))
@@ -420,7 +420,7 @@ struct AgentApprovalCard: View {
             if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
                 Text(AgentCardText.policy(AgentPolicy.secretWarning))
                     .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(AgentCardText.naming(approval.shownAction, handle: approval.tabHandle, tab: approval.tabID.flatMap { tab?($0) }))
@@ -519,7 +519,7 @@ struct AgentApprovalCard: View {
         var address = AttributedString(marked.text)
         for part in marked.unseen {
             guard let range = Range(part, in: address) else { continue }
-            address[range].backgroundColor = Color.orange.opacity(0.3)
+            address[range].backgroundColor = ArchColor.warning.opacity(0.3)
         }
         return Text(address)
     }
@@ -1114,15 +1114,14 @@ final class AgentPointerNSButton: NSButton {
 
     private func updateFill() {
         let appearance = effectiveAppearance
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let isPressed = (isHighlighted || isTrackingPress) && isEnabled
         var fill = NSColor.clear
         appearance.performAsCurrentDrawingAppearance {
             if isProminent {
-                fill = isPressed ? NSColor.controlAccentColor.withAlphaComponent(0.8) : .controlAccentColor
+                fill = isPressed ? ArchColor.nsAccentPressed : .controlAccentColor
             } else if isPressed {
                 // The pressed role (`pressedFill`): the primary color at 16%.
-                fill = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.16)
+                fill = ArchControlColors.nsPressedFill(for: appearance)
             } else if isHovering && isEnabled {
                 fill = paletteOn ?? ArchControlColors.nsOnFill(for: appearance)
             } else {
@@ -1132,7 +1131,7 @@ final class AgentPointerNSButton: NSButton {
             // Increase Contrast draws the edge Arch's buttons draw (`ArchControlColors.edge`): the primary color at 50%.
             let edge = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             layer?.borderWidth = edge ? 1 : 0
-            layer?.borderColor = edge ? NSColor.labelColor.withAlphaComponent(0.5).cgColor : nil
+            layer?.borderColor = edge ? ArchControlColors.nsEdge(for: appearance).cgColor : nil
         }
         alphaValue = isEnabled ? 1 : 0.4
         let font = NSFont.systemFont(ofSize: isSmall ? 12 : 13, weight: .medium)
@@ -1140,7 +1139,7 @@ final class AgentPointerNSButton: NSButton {
         paragraph.alignment = .center
         paragraph.lineBreakMode = lineBreakMode
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: font, .foregroundColor: isProminent ? NSColor.white : NSColor.labelColor, .paragraphStyle: paragraph,
+            .font: font, .foregroundColor: isProminent ? ArchColor.nsOnAccent : NSColor.labelColor, .paragraphStyle: paragraph,
         ])
     }
 

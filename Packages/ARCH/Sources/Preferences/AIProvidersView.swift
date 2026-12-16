@@ -223,7 +223,7 @@ private struct AIProviderEditor: View {
             TextField(localized("Name"), text: $draft.name)
             TextField(localized("Address"), text: $draft.baseURL, prompt: Text(verbatim: "https://api.example.com/v1"))
             if !draft.baseURL.isEmpty, draft.validBaseURL == nil {
-                Text("Use an https address, or http for a server on this Mac.", bundle: .module).font(.callout).foregroundStyle(.red)
+                Text("Use an https address, or http for a server on this Mac.", bundle: .module).font(.callout).foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Picker(localized("API Format"), selection: $draft.format) {
@@ -287,7 +287,7 @@ private struct AIProviderEditor: View {
             if isRefreshing {
                 AIProgressRow(text: localized("Asking the provider for its models\u{2026}"))
             } else if let refreshResult {
-                Text(refreshResult).font(.callout).foregroundStyle(refreshFailed ? .red : .secondary).textSelection(.enabled)
+                Text(refreshResult).font(.callout).foregroundStyle(refreshFailed ? ArchColor.error : Color.secondary).textSelection(.enabled)
             }
         } header: {
             Text("Models", bundle: .module)
@@ -594,7 +594,7 @@ struct AIConnectionSheetFooter: View {
         VStack(alignment: .leading, spacing: 12) {
             if let failure {
                 Text(failure)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }

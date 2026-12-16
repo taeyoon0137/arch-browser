@@ -185,10 +185,10 @@ struct AIActivityPage: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                         Spacer()
-                        Text(Self.result(of: entry)).foregroundStyle(Self.isFailure(entry) ? .red : .secondary)
+                        Text(Self.result(of: entry)).foregroundStyle(Self.isFailure(entry) ? ArchColor.error : Color.secondary)
                     }
                     if case .failed(let error) = entry.result {
-                        Text(settings.message(for: error)).font(.callout).foregroundStyle(.red)
+                        Text(settings.message(for: error)).font(.callout).foregroundStyle(ArchColor.error)
                     }
                     Text(details(of: entry)).font(.subheadline).foregroundStyle(.secondary)
                     // A request that records no content, as an agent hook's run at Keep Nothing, has nothing to show.

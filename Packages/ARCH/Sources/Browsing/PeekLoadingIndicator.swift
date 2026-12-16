@@ -1,4 +1,5 @@
 import AppKit
+import Controls
 import SwiftUI
 
 /// The modal's loading track pulses before becoming a moving bar on longer loads.
@@ -11,9 +12,7 @@ struct PeekLoadingIndicator: NSViewRepresentable {
     func makeNSView(context: Context) -> PeekLoadingTrackView { PeekLoadingTrackView() }
 
     func updateNSView(_ view: PeekLoadingTrackView, context: Context) {
-        let foreground = theme.isPrivate || colorScheme == .dark
-            ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.8)
-            : NSColor(displayP3Red: 14.0 / 255, green: 15.0 / 255, blue: 16.0 / 255, alpha: 0.9)
+        let foreground = ArchColor.nsInk(isDark: theme.isPrivate || colorScheme == .dark)
         view.update(isLoading: isLoading, reduceMotion: reduceMotion, foreground: foreground)
     }
 

@@ -270,7 +270,7 @@ private struct PinnedTabLayoutGroup: View {
                 HStack(spacing: 4) {
                     ForEach(0..<max(row.element, 1), id: \.self) { _ in
                         RoundedRectangle(cornerRadius: 5)
-                            .fill(Color.secondary.opacity(0.2))
+                            .fill(ArchColor.placeholderFill)
                             .frame(height: 18)
                     }
                 }

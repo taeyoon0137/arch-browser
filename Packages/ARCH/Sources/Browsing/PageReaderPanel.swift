@@ -102,7 +102,7 @@ private struct PageReaderPanel: View {
         }
         // The page's frame beside it, with the same faint shadow.
         .background(PageBackgroundView(isEmpty: false))
-        .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+        .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
     }
 }
 

@@ -100,7 +100,7 @@ let package = Package(
         // `AI` gives site patterns and `AgentControl` the agent channel's address reduction and untrusted blocks, which the outside view uses.
         .target(name: "Events", dependencies: ["ARCHEngine", "AI", "AgentControl"], path: "Packages/ARCH/Sources/Events"),
         // `Agent` gives the agent run's values and the sealed file, `AgentControl` the JSON values that keep a later build's members of `hooks.json`, and `Plugins` the script runtime that JavaScript hooks run in.
-        .target(name: "Hooks", dependencies: ["Events", "AI", "Plugins", "Agent", "AgentControl"], path: "Packages/ARCH/Sources/Hooks", resources: [.process("Resources")]),
+        .target(name: "Hooks", dependencies: ["Events", "AI", "Plugins", "Agent", "AgentControl", "Controls"], path: "Packages/ARCH/Sources/Hooks", resources: [.process("Resources")]),
         .target(name: "Preferences", dependencies: ["ARCHEngine", "Browsing", "AI", "Plugins", "Extensions", "Agent", "AgentControl", "Events", "Hooks", "Sync", "Controls", "Onboarding", "Import"], path: "Packages/ARCH/Sources/Preferences", resources: [.process("Resources")]),
         .target(name: "Import", dependencies: ["Browsing", "History", "Extensions", "AI"], path: "Packages/ARCH/Sources/Import", resources: [.process("Resources")], linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "Onboarding", dependencies: ["Browsing", "Import", "Agent", "AI", "Controls"], path: "Packages/ARCH/Sources/Onboarding", resources: [.process("Resources")]),

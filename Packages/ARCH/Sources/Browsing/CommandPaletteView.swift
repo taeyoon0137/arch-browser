@@ -626,7 +626,7 @@ struct CommandPaletteLayer: View {
     var body: some View {
         ZStack {
             if shownPaletteMode != nil {
-                Color.black.opacity(isPaletteLeaving ? 0 : 0.15)
+                ArchColor.scrim(isPaletteLeaving ? 0 : 0.15)
                     .onTapGesture { windowModel.dismissCommandPalette() }
                     .transition(.opacity)
             }
@@ -678,7 +678,7 @@ struct PaletteSurface<S: Shape>: ViewModifier {
         } else {
             content
                 .background(.regularMaterial, in: shape)
-                .shadow(color: .black.opacity(0.2), radius: 20, y: 6)
+                .shadow(color: ArchColor.shadow(0.2), radius: 20, y: 6)
         }
     }
 }
@@ -838,8 +838,6 @@ extension View {
 struct PaletteRowHighlight: ViewModifier {
     static let panelRadius: CGFloat = 26
     static let panelInset: CGFloat = 8
-    /// The accent's opacity behind the row that the keyboard selects, here and in the tab switcher, which shares the panel.
-    static let selectedOpacity = 0.16
 
     var isSelected = false
     @State private var isHovering = false
@@ -850,7 +848,7 @@ struct PaletteRowHighlight: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: Self.panelRadius - Self.panelInset, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(isHovering ? 0.24 : Self.selectedOpacity) : isHovering ? controlColors.rowHoverFill(in: colorScheme) : .clear))
+                .fill(isSelected ? ArchColor.keyboardRowFill(isHovering: isHovering) : isHovering ? controlColors.rowHoverFill(in: colorScheme) : .clear))
             .onHover { isHovering = $0 }
     }
 }

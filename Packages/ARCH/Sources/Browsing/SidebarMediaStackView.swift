@@ -222,8 +222,7 @@ private struct SidebarMediaCard: View {
                     Spacer().frame(width: 4)
                     Text(item.title)
                         .font(.system(size: 13))
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.8)
-                            : Color(nsColor: NSColor(displayP3Red: 14.0 / 255, green: 15.0 / 255, blue: 16.0 / 255, alpha: 0.9)))
+                        .foregroundStyle(ArchColor.ink(in: colorScheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help([item.title, item.artist].compactMap { $0 }.joined(separator: " — "))
@@ -278,16 +277,16 @@ private struct SidebarMediaCard: View {
         }
         .frame(height: expanded ? 66 : 33)
         .background {
-            (colorScheme == .dark ? Color.black : Color.white)
+            ArchColor.mediaCard(in: colorScheme)
                 .overlay(theme.tint.opacity(colorScheme == .dark ? 0.15 : 0.02))
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(.white.opacity(colorScheme == .dark ? 0.1 : 0), lineWidth: 0.5)
+                .strokeBorder(ArchColor.mediaCardEdge(in: colorScheme), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.2 : 0.08), radius: 4)
+        .shadow(color: ArchColor.shadow(colorScheme == .dark ? 0.2 : 0.08), radius: 4)
         .task(id: item.artworkURL) {
             artwork = nil
             guard let url = item.artworkURL, let scheme = url.scheme?.lowercased(),
@@ -298,7 +297,7 @@ private struct SidebarMediaCard: View {
         }
     }
 
-    private var controlColor: Color { colorScheme == .dark ? Color.white.opacity(0.66) : Color.black.opacity(0.5) }
+    private var controlColor: Color { ArchColor.mediaControl(in: colorScheme) }
 
     private func control(_ symbol: String, label: String, command: SidebarMediaControl, enabled: Bool = true) -> some View {
         Button { action(command) } label: {

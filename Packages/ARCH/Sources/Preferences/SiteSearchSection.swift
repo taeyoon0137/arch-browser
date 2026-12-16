@@ -1,5 +1,6 @@
 // Settings ▸ Search: the search engine for text that is not an address, then the keyword shortcuts that search a site from the command palette. A sheet adds, edits, and removes each shortcut.
 import Browsing
+import Controls
 import SwiftUI
 
 /// The search engine, and, with a session, its shortcuts by name, site, and keyword in the store's order.
@@ -104,7 +105,7 @@ private struct SiteSearchEditor: View {
                     VStack(alignment: .leading, spacing: 4) {
                         TextField(localized("Keyword"), text: $shortcut.keyword, prompt: Text(verbatim: "ex"))
                         if store.isKeywordInUse(shortcut.keyword, except: shortcut.id) {
-                            Text("Another shortcut uses this keyword.", bundle: .module).font(.callout).foregroundStyle(.red)
+                            Text("Another shortcut uses this keyword.", bundle: .module).font(.callout).foregroundStyle(ArchColor.error)
                         }
                     }
                     // Verbatim text keeps `%s` from being read as a format specifier.

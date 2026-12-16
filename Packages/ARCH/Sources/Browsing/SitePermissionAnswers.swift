@@ -180,9 +180,9 @@ final class SitePermissionAnswers {
     private static func glyph(for types: [EnginePermissionType]) -> PromptGlyph {
         let order: [EnginePermissionType] = [.screenCapture, .camera, .microphone, .geolocation, .notifications, .clipboard, .midi]
         switch order.first(where: types.contains) ?? .camera {
-        case .screenCapture: return .symbol("rectangle.dashed.badge.record", tint: .purple, label: localized("Screen Recording"))
-        case .camera: return .symbol("video.fill", tint: .green, label: localized("Camera"))
-        case .microphone: return .symbol("mic.fill", tint: .orange, label: localized("Microphone"))
+        case .screenCapture: return .symbol("rectangle.dashed.badge.record", tint: .screenCapture, label: localized("Screen Recording"))
+        case .camera: return .symbol("video.fill", tint: .camera, label: localized("Camera"))
+        case .microphone: return .symbol("mic.fill", tint: .microphone, label: localized("Microphone"))
         case .geolocation: return .symbol("location.fill", tint: .accent, label: localized("Location"))
         case .notifications: return .symbol("bell.badge.fill", tint: .accent, label: localized("Notifications"))
         case .clipboard: return .symbol("doc.on.clipboard", tint: .accent, label: localized("Clipboard"))

@@ -76,11 +76,11 @@ struct ArchColorTokens: Equatable {
             "fill-row-selected": css(controls.rowSelectedFill(in: scheme)),
             "fill-box": css(controls.boxFill(in: scheme)),
             "scroll-thumb": system(.tertiaryLabelColor),
-            "status-error": system(.systemRed),
-            "status-warning": system(.systemYellow),
+            "status-error": css(ArchColor.error),
+            "status-warning": css(ArchColor.warning),
             // Arch has no fill for status yet; the system color at 14% over the window reads as a tint behind a message.
-            "status-error-surface": cssColor(SRGBColor(.systemRed, in: scheme).over(surface, opacity: 0.14)),
-            "status-warning-surface": cssColor(SRGBColor(.systemYellow, in: scheme).over(surface, opacity: 0.14)),
+            "status-error-surface": cssColor(srgb(ArchColor.error).over(surface, opacity: 0.14)),
+            "status-warning-surface": cssColor(srgb(ArchColor.warning).over(surface, opacity: 0.14)),
         ]
         for (role, value) in SyntaxPalette.values(scheme) {
             values[role] = value
