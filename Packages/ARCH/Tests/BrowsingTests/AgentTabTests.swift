@@ -827,19 +827,18 @@ extension AgentTabTests {
         #expect(window.agentPageExpansion?.hidesPage == true && window.agentPageReturnImage != nil && page.placementZoom == AgentPanelMetrics.handedPageZoom)
         window.expandAgentPage(tab, from: nil)
         #expect(window.agentPageReturnImage == nil && page.placementZoom == nil)
-        // The block's look comes with the expansion from the block, stays while the page turns around on its way back, and goes once the panel lets go of the tab.
+        // Expanded from the block with its look, the page keeps the panel's zoom until the card holds it, and the expansion goes once the panel lets go of the tab.
         window.endAgentPageExpansion(of: tab.id)
         let look = NSImage(size: NSSize(width: 2, height: 2))
         window.expandAgentPage(tab, from: source, blockImage: look)
-        // With the block's look, the page keeps the panel's zoom until the card holds it.
-        #expect(window.agentPageBlockImage === look && page.placementZoom == AgentPanelMetrics.handedPageZoom)
+        #expect(window.agentPageBlockImage === look && window.agentPageExpansion?.waitsForCard == true && page.placementZoom == AgentPanelMetrics.handedPageZoom)
         window.agentPageReachedCard(tab)
         #expect(window.agentPageExpansion?.waitsForCard == false && page.placementZoom == nil)
-        window.collapseAgentPage()
-        window.expandAgentPage(tab, from: nil, blockImage: nil)
-        #expect(window.agentPageBlockImage === look)
+        // The look goes once the card has drawn the page, and does not come back on the way back.
+        window.agentPageCardDrewPage(tab)
+        #expect(window.agentPageBlockImage == nil)
         window.endAgentPageExpansion(of: tab.id)
-        #expect(window.agentPageBlockImage == nil && window.agentPageExpansion == nil)
+        #expect(window.agentPageReturnImage == nil && window.agentPageExpansion == nil)
 
         // A selection here takes the page to the pane: the expansion ends at once, and the page has its site's zoom, while Bring Back can still return it, so the engine keeps what it needs for the panel's zoom.
         window.selectTab(handed.id)

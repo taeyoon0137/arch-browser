@@ -81,6 +81,8 @@ public struct BrowserWindowView: View {
                 // While the library is open, the page and the panel beside it move aside at their size, dimmed and still, as the sidebar's visible part is; a click on them closes the library.
                 HStack(spacing: 0) {
                     PageAreaView(session: session, sidebarDrag: sidebarDrag, margins: pageMargins)
+                        // The agent panel's expanded page grows from its block in the panel and lands there, over the panel.
+                        .zIndex(windowModel.agentPageExpansion != nil ? 1 : 0)
                         // In the page's own corner, so an agent panel or page reader beside the page keeps its controls.
                         .overlay(alignment: .bottomTrailing) {
                             if !windowModel.isPrivate, !windowModel.isSidebarVisible, !isSidebarPeeking, !windowModel.isPageFullscreen {

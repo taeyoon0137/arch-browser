@@ -1,7 +1,8 @@
 // The agent panel's page, expanded over the page area with Peek's interaction (docs/agents.md, The agent panel).
 // It is its own presentation of the tab the panel holds for `hand_to_user`, not a Peek: Peek's preview, state, and model stay apart. It shares Peek's card measures, growth spring, recede and dimming, rail controls, and dismissal keys and clicks (`PeekMotion`, `PeekRecede`, `PeekRailButton`, `PreviewDismissal`).
-// The page grows from its block in the panel at the site's own zoom, and goes back into the block, where it takes the panel's zoom again (`AgentPanelMetrics.handedPageZoom`). The block's look, taken before the page leaves it, stays in the block meanwhile and covers the card as it leaves and lands, so the block never shows the page at another zoom (`BrowserWindowModel.agentPageBlockImage`).
+// The page grows from its block in the panel at the site's own zoom, and goes back into the block, where it takes the panel's zoom again (`AgentPanelMetrics.handedPageZoom`). The card takes the block's place at its size from its first frame, with the block's Expand Page on its corner, and the block holds the place empty with a notice; Expand Page fades as the card grows, and the rail follows the card's trailing edge in. The card draws over the panel all the way, and its return runs this backward.
 import Agent
+import Controls
 import AppKit
 import SwiftUI
 
@@ -109,19 +110,27 @@ struct AgentPageExpansionOverlay: View {
                         }
                     }
                     .frame(height: presentation.height, alignment: .top)
-                    // The block's look covers the card as it leaves the block and as it lands there, as Peek's source image does, so the card grows from and settles into what the block showed.
+                    // The block's look covers the card in the block's place for its first frames, while the engine draws the page at the card's size, and goes at once.
                     .overlay(alignment: .top) {
-                        if expansion?.sourceRectInWindow != nil, let image = windowModel.agentPageBlockImage {
+                        if let image = windowModel.agentPageBlockImage {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                                 .clipped()
-                                .opacity(isExpanded || reduceMotion ? 0 : 1)
-                                .animation(PeekMotion.sourceSnapshotMotion(closing: !isExpanded, reduceMotion: reduceMotion), value: isExpanded)
+                                .transition(.identity)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
                     }
                     .modifier(PeekCardSurface(cornerRadius: presentation.cornerRadius, isRaised: isExpanded))
+                    // The block's Expand Page rides on the card's corner at its own size from the block, and fades as the card grows; it comes back as the card lands.
+                    .overlay(alignment: .topTrailing) {
+                        ArchPageCornerButton(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Expand Page"), action: {})
+                            .padding(ArchPageCornerButton.inset)
+                            .modifier(PeekCounterScale(scale: presentation.scale, anchor: .topTrailing))
+                            .opacity(isExpanded || reduceMotion ? 0 : 1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     // The tab's own cards, as a passkey or sign-in step, show over the expanded page as over a pane.
                     .overlay {
                         PanePromptLayer(prompts: prompts, promptID: tab.id, pageView: tab.webContents.view, isOnScreen: true, isFocusedPane: true,
@@ -136,6 +145,9 @@ struct AgentPageExpansionOverlay: View {
                 }
                 .disabled(!isExpanded)
                 .frame(width: PeekMotion.controlSize)
+                // The rail keeps its size and follows the card's trailing edge, coming in as the card grows and going as it lands.
+                .modifier(PeekCounterScale(scale: presentation.scale, anchor: .topLeading))
+                .opacity(isExpanded ? 1 : 0)
             }
             .frame(width: card.width + railWidth, height: presentation.height, alignment: .top)
             // The presentation scales; the live page keeps its viewport.
@@ -173,7 +185,10 @@ struct AgentPageExpansionOverlay: View {
         .accessibilityLabel(tab.shownTitle)
         .accessibilityHidden(!isExpanded)
         .onAppear {
-            if expansion?.sourceRectInWindow == nil || reduceMotion { appeared = true }
+            if expansion?.sourceRectInWindow == nil || reduceMotion {
+                appeared = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageDrawWait) { windowModel.agentPageCardDrewPage(tab) }
+            }
             windowModel.agentPageReachedCard(tab)
             windowModel.focusAgentPage(tab)
         }
@@ -182,9 +197,13 @@ struct AgentPageExpansionOverlay: View {
     private func receiveSourceRect(_ rect: CGRect) {
         sourceRectInPanel = rect
         guard !appeared else { return }
-        // The card first draws at the block's frame, then grows from there.
+        // The card first draws at the block's frame, then grows from there; the block's look over it goes once the engine has drawn the page at the card's size.
         DispatchQueue.main.async { appeared = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageDrawWait) { windowModel.agentPageCardDrewPage(tab) }
     }
+
+    /// How long the engine takes at most to draw the page at the card's size: a few frames.
+    static let pageDrawWait: TimeInterval = 0.05
 
     /// Opens the page as this window's selected tab, which closes the card and leaves the panel the page's last look with Bring Back, as choosing the tab in the sidebar does.
     private func openAsTab() {
@@ -219,5 +238,21 @@ struct AgentPageExpansionOverlay: View {
         let local = content.isFlipped ? cardFrameInWindow
             : CGRect(x: cardFrameInWindow.minX, y: content.bounds.height - cardFrameInWindow.maxY, width: cardFrameInWindow.width, height: cardFrameInWindow.height)
         return window.convertToScreen(content.convert(local, to: nil))
+    }
+}
+
+/// Undoes the presentation's scale for a control on a card, about `anchor`, so the control keeps its size while it follows the scaled card's edge. The scale animates as the card's does, so the two stay in step on the way.
+struct PeekCounterScale: GeometryEffect {
+    var scale: CGFloat
+    let anchor: UnitPoint
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let factor = 1 / max(0.01, scale)
+        let x = anchor.x * size.width, y = anchor.y * size.height
+        return ProjectionTransform(CGAffineTransform(translationX: x, y: y).scaledBy(x: factor, y: factor).translatedBy(x: -x, y: -y))
     }
 }
