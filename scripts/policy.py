@@ -257,7 +257,8 @@ def verify_merges(base, head):
 
 def check_ci(event):
     if "pull_request" in event:
-        pr = event["pull_request"]
+        # The event payload omits the stack, so read the PR as the merge check does.
+        pr = github(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), f"pulls/{event['pull_request']['number']}")
         check_pr(pr["head"]["ref"], target(pr), pr["title"], pr["body"] or "")
         check_work(pr["head"]["ref"], pr["base"]["sha"], pr["head"]["sha"])
         check_changeset(pr["title"], pr["base"]["sha"], pr["head"]["sha"])
