@@ -153,7 +153,7 @@ Start with no tests. Keep a test only when a likely regression could cause serio
 
 The pull request check reuses successful local results when their inputs and tool versions match. It always verifies the current base and head. Checks for app behavior, UI, and engines still require the bundle and the isolated review app (`AGENTS.md`, Verify the requested result).
 
-The repository variable `ARCH_CHECKS_ENABLED` turns on the Check workflow (`.github/workflows/check.yml`), which runs the same history and pull request checks on GitHub. The workflow is off when the variable is unset or `false`. A skipped job verifies nothing. Local hooks can be bypassed.
+The Check workflow (`.github/workflows/check.yml`) runs the same history and pull request checks on GitHub for every pull request and every push except pushes to `main`. Local hooks can be bypassed, so `./scripts/check-pr.sh` also waits for the workflow's Verify job to pass on every pull request it checks.
 
 <a id="docs"></a>
 
@@ -209,7 +209,7 @@ The repository variable `ARCH_CHECKS_ENABLED` turns on the Check workflow (`.git
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
 | `./scripts/dmg_background.sh` | Renders the DMG window's background, `resources/dmg/background.svg`, to `resources/dmg/background.tiff` at 1× and 2×. |
 | `./scripts/verify.sh` | Runs the smallest set of local checks needed for your working changes or, with `--since <base>`, for a branch. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
-| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It uses `scripts/policy.py` to check the order, commit SHAs, titles, bodies, and history. It runs `git diff --check` and `./scripts/verify.sh --since` with the base as the argument. It prints the checked revision. |
+| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It uses `scripts/policy.py` to check the order, commit SHAs, titles, bodies, and history. It runs `git diff --check` and `./scripts/verify.sh --since` with the base as the argument. It waits for the Check workflow's Verify job to pass on each pull request, then prints the checked revision. |
 | `python3 scripts/policy.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The Git hooks run the same script for commit titles and pushes. |
 | `./scripts/readme_update.sh` | Regenerates `README.md` and `resources/readme-hero.svg` from `resources/README.preset.md` and `resources/readme-hero.preset.svg`. |
 | `./scripts/check_markdown.py` | Finds Markdown that GitHub renders differently from the text in `README.md`, `AGENTS.md`, the README preset, and `docs/`: angle-bracket placeholders outside code, pipes inside code spans in table cells, and paired tildes or dollar signs in prose. `--fix` escapes the placeholders. |
@@ -222,7 +222,7 @@ The repository variable `ARCH_CHECKS_ENABLED` turns on the Check workflow (`.git
 arch-browser
 ├── .changeset/                     # Pending changesets, one plain note per user-facing change, used to create the text and screenshots for Arch Changes before a release
 ├── .claude/skills/                 # The changeset skill for writing release notes and the release skill
-├── .github/                        # Pull request template and workflows for the release pipeline on each push to main, the release notice after each release, and the optional Check workflow
+├── .github/                        # Pull request template, the Check workflow, and workflows that run the release pipeline on each push to main and send the release notice after each release
 ├── .githooks/                      # Hooks that run scripts/policy.py to check commit titles and pushes
 ├── Packages/
 │   ├── ARCH/Sources/               # Feature modules: Agent, AgentControl, AI, Browsing, Controls, Events, Extensions, History, Hooks, Import, Onboarding, Plugins, Preferences, Sync, Terminal
