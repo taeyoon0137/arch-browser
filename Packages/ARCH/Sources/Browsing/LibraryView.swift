@@ -80,8 +80,8 @@ struct LibraryView: View {
             }
             .onAppear { closedHistory = windowModel.libraryHistoryModel }
             .frame(maxHeight: .infinity, alignment: .top)
-            // The clip keeps the sliding lists inside the panel and leaves room for the rows' focus rings.
-            .clipShape(Rectangle().inset(by: -4))
+            // The sliding lists draw past the panel's sides, over the line between the library and the sidebar, and fade out beyond it, so no edge cuts them; above and below, the room is for the rows' focus rings.
+            .mask { LibraryListEdgeFade() }
             .animation(reduceMotion ? nil : SidebarView.pageSpring, value: windowModel.libraryTab)
             Divider().padding(.horizontal, 10)
             VStack(spacing: 2) {
@@ -348,5 +348,23 @@ private struct SlidingSegment: View {
             .onAppear {
                 withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { isSliding = true }
             }
+    }
+}
+
+/// Where the library's sliding lists can draw: past each side of the panel as far as the line between the library and the sidebar (`SidebarView.inset` and `SidebarColumn.dividerMargin`), and then over a fade as long as a scroll edge's (`ScrollEdgeFade.length`), so the lists fade out past the line instead of being cut at it.
+private struct LibraryListEdgeFade: View {
+    static let overshoot = SidebarView.inset + SidebarColumn.dividerMargin
+    static let fade = ScrollEdgeFade.length
+
+    var body: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Self.fade)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Self.fade)
+        }
+        .padding(.horizontal, -(Self.overshoot + Self.fade))
+        .padding(.vertical, -4)
     }
 }
