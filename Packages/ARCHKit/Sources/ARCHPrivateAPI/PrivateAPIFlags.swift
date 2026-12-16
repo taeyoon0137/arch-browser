@@ -22,6 +22,7 @@ public enum PrivateAPIArea: String, CaseIterable, Sendable {
     case pages
     case media
     case developerTools
+    case appearance
     case accessibility
     case agents
     case other

@@ -422,6 +422,7 @@ private struct FlagsContent: View {
         case .pages: return localized("Pages and Plugins")
         case .media: return localized("Media and Sound")
         case .developerTools: return localized("Developer Tools")
+        case .appearance: return localized("Appearance")
         case .accessibility: return localized("Accessibility")
         case .agents: return localized("Agents")
         case .other: return localized("Other")
