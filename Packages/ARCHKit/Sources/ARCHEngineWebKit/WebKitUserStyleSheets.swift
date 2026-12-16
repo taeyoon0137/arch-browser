@@ -24,7 +24,7 @@ enum WebKitUserStyleSheetAPI {
             return sheetClass.instancesRespond(to: initializer) && WKUserContentController.instancesRespond(to: add)
                 && WKUserContentController.instancesRespond(to: remove)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "User style sheets (Arch's engine defaults)", apiIDs: [apiID]))
+        flags.register(PrivateAPIFeature(id: featureID, name: "User style sheets (Arch's engine defaults)", apiIDs: [apiID], area: .pages))
     }
 
     /// Whether web contents may apply user style sheets now. The flags live on the main actor, where web views are made.
