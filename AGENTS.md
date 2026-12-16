@@ -71,8 +71,10 @@ Update only the documentation affected by the change. Keep Current State and the
 ## Branches
 
 - Commit only when asked. Stage only relevant hunks, one purpose per commit. The [commit hook](.githooks/commit-msg) is enabled once per checkout with `git config core.hooksPath .githooks`. Maintenance prefixes are `Feat`, `Docs`, `Refactor`, `Fix`, `Chore` and `Test`, as in `Fix: Keep the active tab focused`. Planned work uses `Task(I.1.1): Verify the baseline` with the actual task ID. Omit attribution trailers unless requested.
-- Feature branches start from `develop` as `feat/<topic>`. For requested integration, rebase the feature on `develop` and squash it into one commit on `develop`. Keep shared history linear. Confirm integration and ownership before deleting a branch.
-- A commit request alone does not authorize a push or release. The normal integration push targets `develop`. Push a feature branch only on request. Only an explicit release request authorizes fast-forwarding `main` to `develop` and pushing `main` or dispatching the release workflow. Either release trigger publishes builds.
+- Work on a task branch created from `develop`, such as `feat/<topic>`. All changes to `develop` must go through pull requests, even for administrators. Keep the history of both `develop` and `main` linear.
+- Show the user the scope of the changes and the check results. Open a pull request to `develop` only after the user approves. Merge only if that approval includes merging. Use a squash merge on GitHub at the revision you checked. The squash commit uses the pull request's title and body, so follow the commit prefixes above for the title and record the decisions, the reasons for them and the checks in the body. GitHub deletes the branch after the merge.
+- Run only the checks the change requires. Reuse a passing result as long as the inputs stay the same. Opening, updating or merging a pull request alone does not warrant rerunning the check.
+- A commit request alone does not authorize a push, a pull request or a release. Only an explicit release request authorizes either fast-forwarding `main` to `develop` and pushing `main`, or dispatching the release workflow. Either action publishes builds.
 
 ## Finish
 

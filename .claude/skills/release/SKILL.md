@@ -39,14 +39,15 @@ Codex may read only the changeset skill, `.changeset/`, the string catalogs that
 
 ## 4. Write the notes and verify the build
 
-- On `develop`, run `scripts/changeset.py release`. It writes both notes files, copies the screenshots, sets `VERSION`, and deletes the changesets (`docs/updates.md`, Changesets).
+- On a branch created from `develop`, run `scripts/changeset.py release`. The script writes both notes files, copies the screenshots, sets `VERSION`, and deletes the changesets (`docs/updates.md`, Changesets).
 - Commit only the changes the command made. Use the commit message `Chore: Write the release notes for <version>`.
 - Run `swift build` and `swift test`. Check the test run's own exit code and test count. Bundle the app with `./scripts/bundle_app.sh`, then open Arch Changes in an isolated review app to see the new version's notes as users will see them.
 - Run `scripts/changeset.py check`. The release workflow runs this check too.
+- Bring the commit into `develop` through a pull request as described in `AGENTS.md` under Branches. Show the maintainer the scope of the changes and the check results. Open the pull request after the maintainer approves, and squash merge it on GitHub only if that approval includes merging. Use the commit message above as the pull request title and record the version and the checks in the body. The squash commit contains the same files, so there is no need to rerun checks that passed.
 
 ## 5. Release after the final go-ahead
 
 - Report the version, commit, and check results. Wait for the maintainer's final go-ahead.
-- Then fast-forward `main` to `develop` and push both branches. The push starts the release workflow, which builds, notarizes, signs, and publishes the release. The release notice workflow runs next.
+- Then fetch, fast-forward `main` to `origin/develop`, and push `main`. The push triggers the release workflow, which builds, notarizes, signs, and publishes the release. The release notice workflow follows.
 - Check each workflow run no more than once every two minutes until it finishes. If a run fails, report the failed step and its log. Do not push or dispatch again without the maintainer's permission.
 - Once the release is published, install it at `/Applications/Arch.app` on this Mac.
