@@ -24,10 +24,7 @@ public struct BrowserImportStatus: Equatable {
         case .importing(let phase):
             (text, details, showsProgress, canCancel, canStart, isFailure) = (Self.text(of: phase), [], true, true, false, false)
         case .finished(let outcome):
-            let failed = !outcome.hasAdditions && !outcome.failures.isEmpty
-            let text = outcome.wasStopped ? localized("The import stopped.")
-                : failed ? localized("The import could not bring anything.") : outcome.hasAdditions ? localized("The import finished.") : localized("Nothing was imported.")
-            (self.text, details, showsProgress, canCancel, canStart, isFailure) = (text, outcome.lines + outcome.failures, false, false, true, failed)
+            (self.text, details, showsProgress, canCancel, canStart, isFailure) = (outcome.title, outcome.lines + outcome.failures, false, false, true, outcome.isFailure)
         }
     }
 

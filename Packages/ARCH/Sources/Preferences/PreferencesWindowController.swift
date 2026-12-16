@@ -95,7 +95,10 @@ public final class PreferencesWindowController: NSWindowController {
             SettingsPages.page(section, route: route, services: services)
         }
         let controller = NSHostingController(rootView: root)
-        let window = NSWindow(contentViewController: controller)
+        // The view fills the card container that holds it, as a browser window's view does, so the hosting controller sets no size of its own on the window; the window's own content sizes below bound it.
+        controller.sizingOptions = []
+        // Cards over Settings, as the import's summary and the connection editor's questions, need a layer of their own above the SwiftUI content.
+        let window = NSWindow(contentViewController: WindowCardContainerController(content: controller))
         window.title = localized("Settings")
         window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         // As the browser windows do: the content reaches under a clear title bar, whose empty unified toolbar gives it the standard height and centers the traffic lights over the sidebar, and the title shows only in the Window menu.

@@ -35,10 +35,13 @@ import Testing
             (Self.outcome(lines: ["Everything checked was in Arch already."], hasAdditions: false), false),
             (Self.outcome(failures: ["The cookies could not be read."], hasAdditions: false), true),
             (Self.outcome(failures: ["Stopped."], hasAdditions: false, wasStopped: true), true),
+            (Self.outcome(hasAdditions: false, wasStopped: true), true),
+            (Self.outcome(lines: ["Added 2 pinned tabs."], hasAdditions: true, wasStopped: true), false),
         ]
         for (outcome, isFailure) in ends {
             let status = BrowserImportStatus(.finished(outcome))
-            #expect(status.text != nil)
+            // The status line says what the summary card's title says.
+            #expect(status.text == outcome.title)
             #expect(status.canStart)
             #expect(!status.canCancel)
             #expect(!status.showsProgress)

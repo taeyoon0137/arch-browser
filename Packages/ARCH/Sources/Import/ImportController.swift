@@ -240,7 +240,8 @@ import SwiftUI
     /// Sums up an import in a window card over `window` and ends the import once the card closes. When nothing came in, the title says so, and `emptyLine`, if any, takes the place of the lines. The user can close `window` while the files are read or the pages go in; the summary then shows on the last main window, or in a card of its own in the middle of the screen when that has a sheet or no main window is open.
     private func show(_ summary: ImportSummary, emptyLine: String?, in window: NSWindow, completion: @escaping () -> Void = {}) {
         let outcome = summary.outcome(emptyLine: emptyLine)
-        var card = WindowCard.notice(title: summary.hasAdditions ? localized("The import finished.") : localized("Nothing was imported."),
+        // The title is the one the import's status line beside Import from Browser… shows (`BrowserImportOutcome.title`).
+        var card = WindowCard.notice(title: outcome.title,
                                      message: (outcome.lines + outcome.failures).joined(separator: "\n"), symbol: "square.and.arrow.down")
         card.tint = summary.hasAdditions ? .accent : .neutral
         // A card over a window that shows a sheet would wait under the sheet, so it shows without a window then. The import's own sheet, which Import just ended, may still be leaving.
@@ -284,11 +285,10 @@ struct ImportSummary {
         if !failures.contains(reason) { failures.append(reason) }
     }
 
-    /// The summary as its card shows it: when nothing came in, `emptyLine`, if any, takes the place of the lines, and a stopped import says so after the failures.
+    /// The summary as its card shows it: when nothing came in, `emptyLine`, if any, takes the place of the lines. A stopped import says so in its title alone.
     func outcome(emptyLine: String?) -> BrowserImportOutcome {
         let lines = hasAdditions ? self.lines : emptyLine.map { [$0] } ?? self.lines
-        let stopped = wasStopped ? [localized("The import stopped before the rest came in.")] : []
-        return BrowserImportOutcome(lines: lines, failures: failures + stopped, hasAdditions: hasAdditions, wasStopped: wasStopped)
+        return BrowserImportOutcome(lines: lines, failures: failures, hasAdditions: hasAdditions, wasStopped: wasStopped)
     }
 
     /// Imports each Persona's pages, one import after another, and completes with the pages the store added or changed, counting an address once in each Persona.

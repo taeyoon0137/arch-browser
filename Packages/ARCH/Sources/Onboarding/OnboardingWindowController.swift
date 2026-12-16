@@ -35,9 +35,10 @@ import SwiftUI
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         let host = NSHostingController(rootView: OnboardingView(model: model, window: { [weak window] in window }, finish: { [weak self] in self?.end() }))
-        // The view fills whatever the window gives it, so the hosting controller does not size the window's content rect to it, which would leave the title bar's height below the view.
+        // The view fills the card container that holds it, as a browser window's view does, so the hosting controller sets no size of its own on the window.
         host.sizingOptions = []
-        window.contentViewController = host
+        // Cards over the window, as the import's summary, need a layer of their own above the SwiftUI content.
+        window.contentViewController = WindowCardContainerController(content: host)
         // The full-size content view takes the whole frame, title bar included.
         window.setFrame(NSRect(origin: window.frame.origin, size: size), display: false)
         window.delegate = self

@@ -34,6 +34,16 @@ public struct BrowserImportOutcome: Equatable, Sendable {
     public let hasAdditions: Bool
     /// Whether Cancel stopped the import before its last step.
     public let wasStopped: Bool
+
+    /// How the import ended, in one line, which the summary card's title and the status line beside Import from Browser… both say.
+    public var title: String {
+        wasStopped ? localized("The import stopped before the rest came in.")
+            : isFailure ? localized("The import could not bring anything.")
+            : hasAdditions ? localized("The import finished.") : localized("Nothing was imported.")
+    }
+
+    /// Whether the import brought nothing and has failures to say why, or was stopped before it brought anything.
+    public var isFailure: Bool { !hasAdditions && (!failures.isEmpty || wasStopped) }
 }
 
 /// Runs the cookie and history steps of a browser import, given the stores' calls, which the app passes from its session and the tests replace.

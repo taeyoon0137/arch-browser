@@ -103,7 +103,8 @@ private let exampleItem = BrowserSource.KeychainItem(service: "Example Safe Stor
         #expect(summary.wasStopped)
         let outcome = summary.outcome(emptyLine: nil)
         #expect(outcome.wasStopped)
-        #expect(outcome.failures.last == catalogText("The import stopped before the rest came in."))
+        #expect(outcome.title == catalogText("The import stopped before the rest came in."))
+        #expect(!outcome.failures.contains(outcome.title))
     }
 
     @MainActor @Test func aLateOrSecondCallbackIsIgnored() async {

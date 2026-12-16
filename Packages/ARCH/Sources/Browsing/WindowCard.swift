@@ -208,9 +208,12 @@ public struct WindowCardAnswer: Equatable {
         queue.chromeLock?.lock()
         if queue === panelQueue {
             showPanel()
-        } else if let window = queue.window, let host = queue.host, !queue.holdsFocus(window.firstResponder) {
+        } else if let window = queue.window, let host = queue.host {
+            // A layer in a cover window over a SwiftUI window or sheet takes the keys in that window, which comes in front of the one it covers.
+            let keys = host.window ?? window
+            if keys !== window, window.isKeyWindow || NSApp.keyWindow == nil { keys.makeKey() }
             // The keys go to the card's layer at once, before the card takes them, so Return never reaches the view under it, as a terminal's program.
-            window.makeFirstResponder(host)
+            if !queue.holdsFocus(keys.firstResponder) { keys.makeFirstResponder(host) }
         }
         return WindowCardHandle(id: id, queue: queue)
     }
@@ -251,8 +254,11 @@ public struct WindowCardAnswer: Equatable {
     }
 
     private static func queue(for window: NSWindow?) -> WindowCardQueue {
-        // A browser window's layer shows its cards whenever the window shows.
-        if let window, let queue = registeredQueue(of: window) { return queue }
+        // A window's own layer shows its cards, which wait while it is hidden or minimized. A window that stays registered after it closes, as Settings does, gives its cards to the panel until it shows again, so that they show rather than wait unseen.
+        if let window, let queue = registeredQueue(of: window) {
+            if window.isVisible { queue.windowIsClosed = false }
+            return queue.windowIsClosed ? panelQueue ?? makePanelQueue() : queue
+        }
         guard let window, window.isVisible, let content = window.contentView else { return panelQueue ?? makePanelQueue() }
         // A window without a layer of its own gets one over its content view while its cards show.
         let queue = WindowCardQueue()
@@ -260,17 +266,31 @@ public struct WindowCardAnswer: Equatable {
         overlay.frame = content.bounds
         overlay.autoresizingMask = [.width, .height]
         content.addSubview(overlay, positioned: .above, relativeTo: nil)
+        // A SwiftUI content view, as a SwiftUI sheet's, keeps no layer for an AppKit view added over it, so the layer would take clicks and keys but never draw; it goes in a cover window over the window instead.
+        var cover: WindowCardCoverWindow?
+        if content.layer != nil, let layer = overlay.layer, layer.superlayer == nil {
+            overlay.removeFromSuperview()
+            cover = WindowCardCoverWindow(over: window, host: overlay)
+        }
         register(queue, for: window, host: overlay)
         // The title bar's close button and the toolbar, which lie outside the content view, wait with the window.
         let chrome = WindowChromeLock(window: window)
         queue.chromeLock = chrome
         queue.onEmpty = { [weak queue, weak overlay, weak window] in
             chrome.unlock()
+            if let cover {
+                // Clicks reach the window again while the last card leaves, and the window takes back its keys.
+                cover.ignoresMouseEvents = true
+                if cover.isKeyWindow { window?.makeKey() }
+            }
             // The last card leaves first.
             DispatchQueue.main.asyncAfter(deadline: .now() + PromptMotion.departureDuration(reduceMotion: false)) {
                 guard let queue, queue.current == nil else { return }
                 overlay?.removeFromSuperview()
+                cover?.remove()
                 if let window, registeredQueue(of: window) === queue { queues[ObjectIdentifier(window)] = nil }
+                // The cover window holds the layer, whose queue holds this closure, which holds the cover window; the queue is done.
+                queue.onEmpty = nil
             }
         }
         return queue
@@ -327,6 +347,8 @@ public struct WindowCardAnswer: Equatable {
     /// What had the window's keys before the queue's first card, which takes them back once the queue is empty. A card that follows another keeps it, and never takes a card's own view in its place.
     private(set) weak var previousResponder: NSResponder?
     private var closeObserver: NSObjectProtocol?
+    /// Whether the window closed and has not shown since, as Settings, which stays registered after Close; its cards then show in the panel rather than wait unseen.
+    var windowIsClosed = false
 
     deinit {
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
@@ -366,7 +388,10 @@ public struct WindowCardAnswer: Equatable {
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
         self.window = window
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dismissAll() }
+            MainActor.assumeIsolated {
+                self?.windowIsClosed = true
+                self?.dismissAll()
+            }
         }
     }
 
@@ -469,21 +494,29 @@ final class WindowCardHostView: NSHostingView<WindowCardLayer> {
     override var acceptsFirstResponder: Bool { queue.current != nil }
 }
 
-/// A browser window's content: its own view, and over it the view that draws the window's cards, above everything the window's view holds, the sidebar, the toolbar's area, and the pages included, so a card dims and blocks the whole window.
-final class WindowCardContainerController: NSViewController {
+/// A browser window's content, or another window's whose content is SwiftUI, as Settings' and onboarding's: its own view, and over it the view that draws the window's cards, above everything the window's view holds, the sidebar, the toolbar's area, and the pages included, so a card dims and blocks the whole window. A window whose content view is an `NSHostingView` needs it: the hosting view keeps no layer for an AppKit view added over it, so a card layer added there takes clicks and keys but never draws.
+public final class WindowCardContainerController: NSViewController {
     private let content: NSViewController
     private let queue: WindowCardQueue
+    /// Whether the window's close button and toolbar items wait while a card shows, as for a window that is not a browser window, whose closing nothing else holds back.
+    private let locksChrome: Bool
 
-    init(content: NSViewController, queue: WindowCardQueue) {
+    init(content: NSViewController, queue: WindowCardQueue, locksChrome: Bool = false) {
         self.content = content
         self.queue = queue
+        self.locksChrome = locksChrome
         super.init(nibName: nil, bundle: nil)
+    }
+
+    /// `content` with a card layer of its own over it, for a window that is not a browser window.
+    public convenience init(content: NSViewController) {
+        self.init(content: content, queue: WindowCardQueue(), locksChrome: true)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override func loadView() {
+    override public func loadView() {
         addChild(content)
         let contentView = content.view
         let container = WindowCardContainerView(frame: contentView.frame)
@@ -494,6 +527,7 @@ final class WindowCardContainerController: NSViewController {
         overlay.frame = container.bounds
         overlay.autoresizingMask = [.width, .height]
         container.overlay = overlay
+        container.locksChrome = locksChrome
         container.addSubview(overlay)
         view = container
     }
@@ -502,12 +536,18 @@ final class WindowCardContainerController: NSViewController {
 /// While a card shows, only the card answers key equivalents within the window, so the window's own shortcuts wait; the menus still validate theirs (`WindowCards.isShowing(on:)`).
 final class WindowCardContainerView: NSView {
     weak var overlay: WindowCardHostView?
+    var locksChrome = false
 
     /// The window's cards belong to it as soon as the view joins it, before anything can ask, so a window has one queue.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window, let overlay else { return }
         WindowCards.register(overlay.queue, for: window, host: overlay)
+        if locksChrome, overlay.queue.chromeLock == nil {
+            let chrome = WindowChromeLock(window: window)
+            overlay.queue.chromeLock = chrome
+            overlay.queue.onEmpty = { chrome.unlock() }
+        }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -592,6 +632,42 @@ final class WindowCardPanel: NSPanel {
         let size = contentView.fittingSize
         guard size.width > 0, size.height > 0 else { return }
         setContentSize(size)
+    }
+}
+
+/// A borderless, see-through child window over a window whose content view cannot hold the card layer, which it holds instead, at the window's size.
+final class WindowCardCoverWindow: NSWindow {
+    private var resizeObserver: NSObjectProtocol?
+
+    init(over window: NSWindow, host: NSView) {
+        super.init(contentRect: window.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isReleasedWhenClosed = false
+        appearance = window.effectiveAppearance
+        host.frame = NSRect(origin: .zero, size: window.frame.size)
+        host.autoresizingMask = [.width, .height]
+        contentView = host
+        setFrame(window.frame, display: false)
+        window.addChildWindow(self, ordered: .above)
+        // A child window moves with its window; it takes the window's new size itself.
+        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window else { return }
+                self.setFrame(window.frame, display: true)
+            }
+        }
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    /// Leaves the window it covers.
+    func remove() {
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+        resizeObserver = nil
+        parent?.removeChildWindow(self)
+        orderOut(nil)
     }
 }
 
