@@ -196,6 +196,45 @@ import Testing
         }
     }
 
+    /// The open library pushes the sidebar aside, and the sidebar's visible part runs up to the page frame's edge with no strip of the window between them, as the window draws them: the page frame's leading edge, the address pill, and the window's own background are all read from the drawing of the window, where the pill's fill must reach the page.
+    @Test func theOpenLibraryLeavesNoGapBetweenTheSidebarAndThePage() async throws {
+        try await withSession { session, window, space in
+            _ = session.openTab(url: URL(string: "https://example.org/page")!, in: space.id, select: true)
+            let host = NSHostingView(rootView: BrowserWindowView(session: session, window: window))
+            host.frame = CGRect(x: 0, y: 0, width: 1100, height: 700)
+            let offscreen = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            offscreen.contentView = host
+            defer { offscreen.contentView = nil }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { window.isLibraryVisible = true }
+            try await Task.sleep(for: .milliseconds(500))
+            host.layoutSubtreeIfNeeded()
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+            func gray(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                guard let color = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return -1 }
+                return (color.redComponent + color.greenComponent + color.blueComponent) / 3 * 255
+            }
+            // The page frame's leading edge at mid-height: the first point, from the library's side, of the page's own fill seen at the window's middle.
+            let midY = host.bounds.midY
+            let pageFill = gray(host.bounds.maxX - 200, midY)
+            let pageMinX = try #require(stride(from: CGFloat(300), to: host.bounds.maxX - 200, by: 0.5).first { abs(gray($0, midY) - pageFill) < 2 })
+            // The window's own background just left of the page, below the sidebar's rows, and the first row from the top that differs from it there: the address pill.
+            let probeX = pageMinX - 12
+            let background = gray(probeX, host.bounds.maxY - 60)
+            let row = try #require(stride(from: CGFloat(20), to: CGFloat(200), by: 1).first { abs(gray(probeX, $0) - background) > 4 })
+            let pillY = row + 8
+            let fill = gray(probeX, pillY)
+            // Right before the page frame's edge the pill still shows, not the window behind it.
+            for x in [pageMinX - 1.5, pageMinX - 2.5] {
+                let value = gray(x, pillY)
+                #expect(abs(value - fill) < abs(value - background), "at \(x): \(value), pill \(fill), window \(background)")
+            }
+        }
+    }
+
     private func hosting(session: BrowserSession, window: BrowserWindowModel, drag: SidebarDragState, frames: PagingFrames) -> NSHostingView<PagingFixture> {
         let host = NSHostingView(rootView: PagingFixture(session: session, window: window, drag: drag, frames: frames))
         host.frame = CGRect(x: 0, y: 0, width: 260, height: 600)

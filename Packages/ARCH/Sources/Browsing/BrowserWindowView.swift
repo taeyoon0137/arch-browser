@@ -81,6 +81,8 @@ public struct BrowserWindowView: View {
                 // While the library is open, the page and the panel beside it move aside at their size, dimmed and still, as the sidebar's visible part is; a click on them closes the library.
                 HStack(spacing: 0) {
                     PageAreaView(session: session, sidebarDrag: sidebarDrag, margins: pageMargins)
+                        // The agent panel's expanded page grows from its block in the panel and lands there, over the panel.
+                        .zIndex(windowModel.agentPageExpansion != nil ? 1 : 0)
                         // In the page's own corner, so an agent panel or page reader beside the page keeps its controls.
                         .overlay(alignment: .bottomTrailing) {
                             if !windowModel.isPrivate, !windowModel.isSidebarVisible, !isSidebarPeeking, !windowModel.isPageFullscreen {
@@ -97,13 +99,8 @@ public struct BrowserWindowView: View {
                         }
                     }
                 }
-                // The window's own background over the whole area dims it as one: an opacity on the area would reach each page and panel the AppKit views draw on its own, and they would show through one another. Over opaque content this draws what the opacity drew, the content mixed with the background behind it.
-                .overlay {
-                    SpaceBackgroundView()
-                        .opacity(SidebarColumn.displacedDimming * libraryPush / SidebarColumn.libraryWidening)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+                // Each page and panel frame dims under the window's own background (`DisplacedDim`): an opacity on the area would reach each page and panel the AppKit views draw on its own, and they would show through one another. Over opaque content this draws what the opacity drew, the content mixed with the background behind it. Only the frames dim, so the margins and the window around them keep the window's own look.
+                .environment(\.displacedDimming, SidebarColumn.displacedDimming * libraryPush / SidebarColumn.libraryWidening)
                 .offset(x: libraryPush)
                 .allowsHitTesting(libraryPush == 0)
                 .overlay {
@@ -486,6 +483,35 @@ struct PageBackgroundView: View {
             PageFrameShape(corners: corners).fill(ArchColor.emptyPageFill(in: colorScheme))
         } else {
             PageFrameShape(corners: corners).fill(ArchColor.surface).shadow(color: ArchColor.shadow(castsShadow ? 0.12 : 0), radius: 2, y: 1)
+        }
+    }
+}
+
+private struct DisplacedDimmingKey: EnvironmentKey {
+    static let defaultValue: Double = 0
+}
+
+extension EnvironmentValues {
+    /// How strongly the open library dims the page and panel frames it pushes aside, 0 while it is closed (`DisplacedDim`).
+    var displacedDimming: Double {
+        get { self[DisplacedDimmingKey.self] }
+        set { self[DisplacedDimmingKey.self] = newValue }
+    }
+}
+
+/// Dims a page or panel frame that the open library pushes aside under the window's own background, inside the frame's shape and its corners only, so the margins and the window around it are left as they are.
+struct DisplacedDim: ViewModifier {
+    @Environment(\.displacedDimming) private var amount
+    /// The page frame's corners where docked developer tools share it, or all of them.
+    @Environment(\.pageFrameCorners) private var corners
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            SpaceBackgroundView()
+                .opacity(amount)
+                .clipShape(PageFrameShape(corners: corners))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

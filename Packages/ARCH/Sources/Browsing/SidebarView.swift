@@ -319,14 +319,21 @@ struct SidebarSwipeHandlers {
 /// The sidebar column's clip: its frame, reaching `trailingAllowance` past its trailing edge.
 struct SidebarColumnClip: Shape {
     var trailingAllowance: CGFloat
+    /// How far the library is open on its way, as the column's width moves with it; while it is open at all, the column also reaches `libraryAllowance` past its edge.
+    var libraryProgress: CGFloat = 0
+    var libraryAllowance: CGFloat = 0
 
-    var animatableData: CGFloat {
-        get { trailingAllowance }
-        set { trailingAllowance = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(trailingAllowance, libraryProgress) }
+        set {
+            trailingAllowance = newValue.first
+            libraryProgress = newValue.second
+        }
     }
 
     func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width + trailingAllowance, height: rect.height))
+        let allowance = max(trailingAllowance, libraryProgress > 0.001 ? libraryAllowance : 0)
+        return Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width + allowance, height: rect.height))
     }
 }
 
@@ -340,6 +347,8 @@ struct SidebarColumn: View {
     static let libraryWidening: CGFloat = 2 * dividerMargin + libraryPeek
     /// How much the open library dims what it pushes aside: the sidebar's visible part and the page.
     static let displacedDimming: Double = 0.5
+    /// How far the pushed-aside sidebar draws past the column while the library is open: across the gap beside the page, the page's leading margin, to the page frame's edge.
+    static let pageGap: CGFloat = BrowserWindowView.sidebarGap - SidebarView.inset
 
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -417,8 +426,8 @@ struct SidebarColumn: View {
         }
         .offset(x: reveal - travel)
         .frame(width: width + widening * progress, alignment: .leading)
-        // The moving address bar draws past the trailing edge, over the page; the allowance animates with it, so the returning bar stays whole until it lands.
-        .clipShape(SidebarColumnClip(trailingAllowance: max(addressPillPull.width, 0)))
+        // The moving address bar draws past the trailing edge, over the page; the allowance animates with it, so the returning bar stays whole until it lands. While the library pushes the sidebar aside, all the way on its way in and out, the sidebar also reaches across the gap beside the page to the page frame's edge, so its rows end where the page begins instead of short of it with a gap.
+        .clipShape(SidebarColumnClip(trailingAllowance: max(addressPillPull.width, 0), libraryProgress: progress, libraryAllowance: Self.pageGap))
         // Clicks reach only what the clip shows.
         .contentShape(Rectangle())
         // A swipe over the open library or displaced sidebar closes the library.
