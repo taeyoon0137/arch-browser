@@ -79,13 +79,15 @@ import UserNotifications
         let suite = TestDefaults()
         defer { suite.remove() }
         let defaults = suite.defaults
-        #expect(SoundEffects.enabledByDefault && SoundEffects.areEnabled(defaults))
+        #expect(SoundEffects.enabledByDefault && SoundEffects.areEnabled(defaults, followsSystem: true))
         defaults.set(0, forKey: SoundEffects.systemInterfaceSoundsKey)
-        #expect(!SoundEffects.areEnabled(defaults))
+        #expect(!SoundEffects.areEnabled(defaults, followsSystem: true))
+        // With a flag off, only Arch's setting counts.
+        #expect(SoundEffects.areEnabled(defaults, followsSystem: false))
         defaults.set(1, forKey: SoundEffects.systemInterfaceSoundsKey)
-        #expect(SoundEffects.areEnabled(defaults))
+        #expect(SoundEffects.areEnabled(defaults, followsSystem: true))
         defaults.set(false, forKey: SoundEffects.defaultsKey)
-        #expect(!SoundEffects.areEnabled(defaults))
+        #expect(!SoundEffects.areEnabled(defaults, followsSystem: true) && !SoundEffects.areEnabled(defaults, followsSystem: false))
     }
 
     @Test func theNoticesForTheSameMomentsCarryNoSoundOfTheirOwn() {

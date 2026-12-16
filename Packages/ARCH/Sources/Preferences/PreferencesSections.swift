@@ -89,7 +89,9 @@ struct GeneralPage: View {
             SettingsGroup(localized("Sound")) {
                 Toggle(isOn: $playsSoundEffects) {
                     Text(localized("Play Sound Effects"))
-                    Text(localized("Also follows macOS\u{2019}s \u{201C}Play user interface sound effects\u{201D} setting."))
+                    if SoundEffects.followsSystem() {
+                        Text(localized("Also follows macOS\u{2019}s \u{201C}Play user interface sound effects\u{201D} setting."))
+                    }
                 }
                 .settingsAnchor("general.soundEffects")
             }
