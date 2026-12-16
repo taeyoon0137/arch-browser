@@ -193,10 +193,8 @@ public extension ArchShadow {
     static let selectedRow = ArchShadow(opacity: 0.08, radius: 1.5, y: 0.5)
     /// The thin shadow along a surface's lower edge under its larger shadow, as a prompt's and a page bar's: black at 6%, half a point wide, half a point down.
     static let contact = ArchShadow(opacity: 0.06, radius: 0.5, y: 0.5)
-    /// White text on a dim over a page that may be light, as the placeholder's notice: a soft dark edge around the letters, black at 90%, 3 points wide, under `scrimTextWide`.
-    static let scrimTextNear = ArchShadow(opacity: 0.9, radius: 3, y: 0)
-    /// The wide, light glow around such text over `scrimTextNear`, laid three times so it darkens right behind the letters while it fades far out: black at 60%, 24 points wide.
-    static let scrimTextWide = ArchShadow(opacity: 0.6, radius: 24, y: 0)
+    /// White text on a dim over a page that may be light, as the placeholder's notice: one wide, light glow around the letters, black at 30%, 24 points wide.
+    static let scrimTextWide = ArchShadow(opacity: 0.3, radius: 24, y: 0)
 
     /// This shadow while `isShown`, else the same shadow at no opacity, so that it fades rather than shrinks as it comes and goes.
     func shown(_ isShown: Bool) -> ArchShadow {
