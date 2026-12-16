@@ -3,6 +3,7 @@
 // Undock moves the same view to an app window, preserving the tools' state.
 import AppKit
 import ARCHEngine
+import ARCHPrivateAPI
 import Combine
 import Controls
 import SwiftUI
@@ -596,12 +597,39 @@ private struct DevToolsWindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
         override func mouseDown(with event: NSEvent) {
             guard event.clickCount == 2 else { return window?.performDrag(with: event) ?? () }
-            // A double click does what the system's setting for title bars says.
-            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-            case "Minimize": window?.performMiniaturize(nil)
-            case "None": break
-            default: window?.performZoom(nil)
+            // A double click does what the system's setting for title bars says where the flags allow reading it, and zooms otherwise.
+            switch TitleBarDoubleClickAction.current() {
+            case .minimize: window?.performMiniaturize(nil)
+            case .nothing: break
+            case .zoom: window?.performZoom(nil)
             }
+        }
+    }
+}
+
+/// What a double click on a title bar does, as the system's Desktop & Dock setting says. AppKit has no public API for the setting, so Arch reads its undocumented key of the global domain, `AppleActionOnDoubleClick`, behind `flags://` (Private APIs); with a flag off, a double click zooms the window, the system's default.
+@MainActor enum TitleBarDoubleClickAction: Equatable {
+    case zoom, minimize, nothing
+
+    static let apiID = "appKit.actionOnDoubleClick"
+    static let featureID = "devToolsWindowDoubleClick"
+    static let key = "AppleActionOnDoubleClick"
+
+    static func register() {
+        let flags = PrivateAPIFlags.shared
+        // The key is a value in the defaults, which reading never fails on; a Mac without it zooms.
+        flags.register(PrivateAPI(id: apiID, name: "AppleActionOnDoubleClick in the global defaults domain", framework: "AppKit", check: { true }))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Title bar double click in the developer tools' window", apiIDs: [apiID]))
+    }
+
+    /// The action the setting names, or zoom while the flags do not allow reading it.
+    static func current() -> TitleBarDoubleClickAction {
+        register()
+        guard PrivateAPIFlags.shared.allows(featureID) else { return .zoom }
+        switch UserDefaults.standard.string(forKey: key) {
+        case "Minimize": return .minimize
+        case "None": return .nothing
+        default: return .zoom
         }
     }
 }
