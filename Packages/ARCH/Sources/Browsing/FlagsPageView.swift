@@ -64,17 +64,24 @@ struct InternalPageView: View {
     }
 }
 
-/// The internal pages' shared type and spacing: a bold page title, a lead sentence in secondary text at a reading measure, and small uppercase headings over hairline-ruled groups, so Flags and Arch Changes read as one kind of page.
+/// The internal pages' shared type and spacing: an icon and a bold title, a lead sentence in secondary text at a reading measure, a leading column for Arch Changes' dates beside the content, and small uppercase headings over hairline-ruled groups, so Flags and Arch Changes read as one kind of page.
 enum InternalPageMetrics {
-    static let column: CGFloat = 720
+    static let column: CGFloat = 840
     static let sideMargin: CGFloat = 48
-    static let topMargin: CGFloat = 44
+    /// The room above the title, which leaves the Close button in the page's corner a band of its own.
+    static let topMargin: CGFloat = 64
     static let bottomMargin: CGFloat = 72
-    /// The room between the page's header (title and lead) and its content, and between Flags' groups.
+    /// The room between the page's header (title and lead) and its content.
     static let headerGap: CGFloat = 40
-    static let groupGap: CGFloat = 44
+    /// The leading column's width and the room between it and the content.
+    static let leadingColumn: CGFloat = 132
+    static let columnGap: CGFloat = 32
     /// The longest line the lead and the notes' paragraphs take, so they stay easy to read in a wide window.
     static let measure: CGFloat = 560
+    /// The Close button's inset from the page area's top and trailing edges: the page margin, as the page sits in the window.
+    static let closeInset: CGFloat = 8
+    /// The room between Flags' groups.
+    static let groupGap: CGFloat = 44
 }
 
 extension Text {
@@ -88,7 +95,7 @@ extension Text {
     }
 }
 
-/// An internal page's frame: its title with a Close icon button, an optional lead sentence under it, then its content, in a column at most 720 points wide that scrolls on the window background. The page covers a tab, so Escape leaves it alone, as it does a tab; Close, ⌘W, and selecting a tab leave it.
+/// An internal page's frame: its symbol and title, an optional lead sentence under them, then its content, in a column at most 840 points wide that scrolls on the window background, with a Close icon button fixed in the page area's top trailing corner. The page covers a tab, so Escape leaves it alone, as it does a tab; Close, ⌘W, and selecting a tab leave it.
 struct InternalPageLayout<Content: View>: View {
     let page: InternalPage
     var lead: Text?
@@ -98,17 +105,19 @@ struct InternalPageLayout<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    // The symbol the page's address shows in the address pill, the small window, and the palette.
+                    Image(systemName: page.symbol)
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(page.title)
                         .font(.system(size: 30, weight: .bold))
                         .tracking(-0.5)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    // Arch's icon button, as the agent panel and the developer tools close with, centered on the title.
-                    ArchIconButton(symbol: "xmark", label: localized("Close"), action: windowModel.closeInternalPage)
                 }
                 if let lead {
-                    // Secondary, so the title stays the page's one strong line and the groups under it read first.
+                    // Secondary, so the title stays the page's one strong line and the content under it reads first.
                     lead
                         .font(.system(size: 15))
                         .lineSpacing(6)
@@ -127,6 +136,12 @@ struct InternalPageLayout<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .background(ArchColor.surface)
+        // In the page area's corner rather than the column's, so it stays where a window's close control is looked for at any width. The column's side margin keeps the content clear of it while the page scrolls.
+        .overlay(alignment: .topTrailing) {
+            ArchIconButton(symbol: "xmark", label: localized("Close"), action: windowModel.closeInternalPage)
+                .padding(.top, InternalPageMetrics.closeInset)
+                .padding(.trailing, InternalPageMetrics.closeInset)
+        }
     }
 }
 

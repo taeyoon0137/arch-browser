@@ -126,7 +126,7 @@ public struct WhatsNewRecord {
     }
 }
 
-/// The release notes as a timeline: a dot for each date on a line down the leading edge, and beside it the date, then each version released that day under its number, with its features (title, screenshot and its credit, paragraphs, and how to use it) and its fixes. A link opens in a new tab of the window.
+/// The release notes as a timeline: each date with its dot in the leading column, the dots joined by a line, and beside it each version released that day under its number, with its features (title, screenshot and its credit, paragraphs, and how to use it) and its fixes. A link opens in a new tab of the window.
 struct WhatsNewPageView: View {
     let notes: WhatsNewNotes
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -160,39 +160,36 @@ private struct WhatsNewDotKey: PreferenceKey {
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
-/// One date of the timeline: its dot on the leading line beside the date, which heads the day's versions, and the line from the dot down to the next date's.
+/// One date of the timeline: the dot and date in the leading column, on the baseline of the day's first version number, with the line from the dot down to the next date's, and the day's versions beside them.
 private struct WhatsNewDayView: View {
     let day: WhatsNewNotes.Day
     let isLast: Bool
 
-    /// The timeline's gutter, which holds the dots and the line, and the dot's size.
-    static let gutter: CGFloat = 24
     static let dotSize: CGFloat = 7
     /// The room between the line and a dot, above and below it.
     static let dotGap: CGFloat = 5
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: InternalPageMetrics.columnGap) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Circle()
                     .fill(.secondary)
                     .frame(width: Self.dotSize, height: Self.dotSize)
-                    // The dot's center on the date's lowercase letters and digits.
+                    // The dot's center on the date's digits.
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
                     .anchorPreference(key: WhatsNewDotKey.self, value: .bounds) { $0 }
-                    .frame(width: Self.gutter, alignment: .leading)
                     .accessibilityHidden(true)
                 Text(day.date)
                     .font(.system(size: 13, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
+            .frame(width: InternalPageMetrics.leadingColumn, alignment: .leading)
             VStack(alignment: .leading, spacing: 56) {
                 ForEach(Array(day.versions.enumerated()), id: \.offset) { _, version in
                     WhatsNewVersionView(version: version)
                 }
             }
-            .padding(.leading, Self.gutter)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.bottom, isLast ? 0 : 72)
