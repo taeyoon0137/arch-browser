@@ -64,10 +64,9 @@ struct InternalPageView: View {
     }
 }
 
-/// An internal page's frame: its title with Close, then its content, in a column at most 720 points wide that scrolls on the window background. Without its header, as Arch Changes starts with its timeline, Escape still closes the page, as ⌘W and selecting a tab do.
+/// An internal page's frame: its title with Close, then its content, in a column at most 720 points wide that scrolls on the window background.
 struct InternalPageLayout<Content: View>: View {
     let page: InternalPage
-    var showsHeader = true
     @ViewBuilder let content: Content
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
@@ -79,14 +78,12 @@ struct InternalPageLayout<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if showsHeader {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(page.title)
-                            .font(.system(size: 26, weight: .bold))
-                        Spacer()
-                        Button(localized("Close"), action: windowModel.closeInternalPage)
-                            .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
-                    }
+                HStack(alignment: .firstTextBaseline) {
+                    Text(page.title)
+                        .font(.system(size: 26, weight: .bold))
+                    Spacer()
+                    Button(localized("Close"), action: windowModel.closeInternalPage)
+                        .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
                 }
                 content
             }
@@ -95,16 +92,6 @@ struct InternalPageLayout<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .background(ArchColor.surface)
-        .background {
-            // Escape's shortcut without a Close button to show it, out of sight and out of VoiceOver's reach; ⌘W reads Close Tab's menu item instead.
-            if !showsHeader {
-                Button(localized("Close"), action: windowModel.closeInternalPage)
-                    .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
-                    .opacity(0)
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
-        }
     }
 }
 

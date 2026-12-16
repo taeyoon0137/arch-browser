@@ -128,7 +128,7 @@ struct WhatsNewPageView: View {
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
-        InternalPageLayout(page: .whatsNew, showsHeader: false) {
+        InternalPageLayout(page: .whatsNew) {
             let days = notes.days
             if days.isEmpty {
                 Text(localized("This build has no release notes."))
