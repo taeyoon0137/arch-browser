@@ -573,7 +573,7 @@ extension WebKitWebContents {
         guard let page = pendingReplacement else { return }
         pendingReplacement = nil
         guard let uiDelegate else { return }
-        let replacement = WebKitWebContents(context: context, configuration: EngineWebContentsConfiguration(initialURL: page.url, restorableState: page.state, pageScripts: userContent.pageScripts))
+        let replacement = WebKitWebContents(context: context, configuration: EngineWebContentsConfiguration(initialURL: page.url, restorableState: page.state, pageScripts: userContent.pageScripts, userStyleSheets: userContent.userStyleSheets))
         replacement.extensionTab.replacedTab = extensionTab
         uiDelegate.webContents(self, didCreateReplacement: replacement)
     }

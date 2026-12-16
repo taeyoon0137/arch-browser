@@ -303,6 +303,7 @@ final class EngineRuntime {
         automaticPictureInPicture.observe(self)
         pageAssistant.attach(to: self)
         pluginPages.attach(to: self)
+        followEngineDefaultsFlags().store(in: &cancellables)
         agentNetwork.attach(to: self)
         // A Persona's Google accounts are read in its own profile; private sessions and the Agents Persona have none to keep.
         googleAccounts.runtime = { [weak self] personaID, engine in
@@ -1565,16 +1566,19 @@ final class EngineRuntime {
         return adopt(makeWebContents(url: url, engine: preferred, state: state, in: personaID), spaceID: spaceID, personaID: personaID, pinned: pinned, select: select, preferredEngine: preferred)
     }
 
-    /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:)`), which Chromium receives only with the browser it creates.
+    /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`), which Chromium receives only with the browser it creates. Arch's engine defaults go in as a user style sheet on an engine that applies them, and as a page script otherwise (`EngineDefaultStyles`).
     func makeWebContents(url: URL?, engine: EngineKind?, state: Data?, in personaID: Persona.ID, agentTab: Bool = false) -> any EngineWebContents {
-        let pluginScripts = plugins(in: personaID).contributions.pageScripts
-        let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab)
         let requested = engine ?? defaultEngine
         // A new page that Arch opens at a Google service address opens under the Persona's current account; a restored page keeps its own.
         let url = state == nil && !agentTab ? url.map { googleAccountAddress($0, in: personaID) } : url
         // Without a profile the tab keeps its address in a stand-in, which opens the page once a profile can.
         guard let runtime = runtime(for: requested, in: personaID) else { return UnloadedWebContents(url: url, title: "", engine: requested, state: state) }
-        return runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: url ?? Self.newTabURL, restorableState: runtime.kind == requested ? state : nil, pageScripts: pageScripts))
+        let defaults = EngineDefaultStyles.parts(for: runtime.browser)
+        let pluginScripts = plugins(in: personaID).contributions.pageScripts
+        let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab, engineDefaults: defaults.pageScript)
+        let sheets = defaults.userStyleSheets
+        return runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: url ?? Self.newTabURL, restorableState: runtime.kind == requested ? state : nil, pageScripts: pageScripts,
+                                                                               userStyleSheets: sheets))
     }
 
     /// The Persona of the space `id`, or of the sidebar target's current space when no space has that ID.

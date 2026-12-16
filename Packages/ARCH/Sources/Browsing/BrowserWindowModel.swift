@@ -720,7 +720,10 @@ public enum BrowserWindowKind {
         let sourcePoint = previewPresentationPoint()
         let source = previewPresentationSource(in: personaID, opener: nil, point: sourcePoint)
         guard let runtime = session.runtime(for: engine, in: personaID) else { return NSSound.beep() }
-        let webContents = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: session.googleAccountAddress(url, in: personaID, from: sourcePage)))
+        // The preview shows the page as a tab would, with Arch's engine defaults.
+        let defaults = EngineDefaultStyles.parts(for: runtime.browser)
+        let webContents = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: session.googleAccountAddress(url, in: personaID, from: sourcePage),
+                                                                                           pageScripts: defaults.pageScript.map { [$0] } ?? [], userStyleSheets: defaults.userStyleSheets))
         showPreview(webContents, openedURL: url, in: personaID, requestedEngine: engine,
                     presentationSourcePoint: sourcePoint, presentationSource: source)
         if preview?.webContents === webContents { preview?.sourcePage = sourcePage }

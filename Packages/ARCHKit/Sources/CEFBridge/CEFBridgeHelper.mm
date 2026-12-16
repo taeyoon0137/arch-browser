@@ -1,9 +1,10 @@
-// Runs in the helper's renderer processes. It adds the media script and the page script channels to each document, runs each browser's page scripts, and answers the browser's requests for values only a page's script can read.
+// Runs in the helper's renderer processes. It adds the media script and the page script channels to each document, runs each browser's page scripts, inserts its user style sheets where the engine has them, and answers the browser's requests for values only a page's script can read.
 #import "CEFBridgeInternal.h"
 
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "include/cef_app.h"
@@ -209,6 +210,17 @@ std::vector<PageScript> ReadPageScripts(CefRefPtr<CefListValue> list) {
     return scripts;
 }
 
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+// The sources of the user style sheets, in order.
+std::vector<std::string> ReadUserStyleSheets(CefRefPtr<CefListValue> list) {
+    std::vector<std::string> sheets;
+    for (size_t index = 0; list && index < list->GetSize(); index++) {
+        sheets.push_back(list->GetString(index).ToString());
+    }
+    return sheets;
+}
+#endif
+
 // The number of the last value a page script sent from this renderer process. Numbers are never reused, so a reply that comes after its document went away cannot settle a promise of the frame's next document.
 int gLastPageScriptRequest = 0;
 
@@ -309,13 +321,24 @@ public:
         } else if (extra_info && extra_info->HasKey(kPageScriptsKey)) {
             pageScripts_.push_back({browser, ReadPageScripts(extra_info->GetList(kPageScriptsKey)), true});
         }
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+        auto sheets = std::find_if(userStyleSheets_.begin(), userStyleSheets_.end(), [&](const BrowserSheets &entry) { return entry.browser->GetIdentifier() == browser->GetIdentifier(); });
+        if (sheets != userStyleSheets_.end()) {
+            userStyleSheets_.push_back({browser, sheets->sheets});
+        } else if (extra_info && extra_info->HasKey(kUserStyleSheetsKey)) {
+            userStyleSheets_.push_back({browser, ReadUserStyleSheets(extra_info->GetList(kUserStyleSheetsKey))});
+        }
+#endif
     }
 
     void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override {
         std::erase_if(pageScripts_, [&](const BrowserScripts &entry) { return entry.browser->IsSame(browser); });
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+        std::erase_if(userStyleSheets_, [&](const BrowserSheets &entry) { return entry.browser->IsSame(browser); });
+#endif
     }
 
-    // Every frame's document reports its audible state and its media, through functions pages can call but not replace. Then the page scripts run, before the page's own scripts: each in its world's isolated world where the engine makes them, otherwise in the main world, which then gets its opener of page script endpoints first.
+    // Every frame's document reports its audible state and its media, through functions pages can call but not replace. Then the browser's user style sheets go in where the engine has them, and the page scripts run, before the page's own scripts: each in its world's isolated world where the engine makes them, otherwise in the main world, which then gets its opener of page script endpoints first.
     // CEF calls this for the context of every world, also the extensions' content script worlds, the worlds DevTools makes, and the page script worlds that the scripts below create, so only the page's main world starts this.
     void OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override {
         if (!IsMainWorld(frame, context) || !context->Enter()) {
@@ -335,6 +358,10 @@ public:
             AddOpener(context);
         }
         context->Exit();
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+        // The user style sheets go in before any script of the document runs, so the first paint has them.
+        InsertUserStyleSheets(browser, frame, context);
+#endif
         RunPageScripts(browser, frame);
     }
 
@@ -342,6 +369,9 @@ public:
         std::erase_if(creationDocuments_, [&](const CreationDocument &document) { return document.context->IsSame(context); });
         std::erase_if(openers_, [&](const EndpointOpener &opener) { return opener.context->IsSame(context); });
         std::erase_if(endpoints_, [&](const WorldEndpoint &endpoint) { return endpoint.context->IsSame(context); });
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+        std::erase_if(documentSheets_, [&](const DocumentSheets &document) { return document.context->IsSame(context); });
+#endif
     }
 
     bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId sourceProcess,
@@ -374,6 +404,29 @@ public:
             SetPageScripts(browser, std::move(scripts));
             return true;
         }
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+        if (message->GetName() == kUserStyleSheetsUpdate) {
+            std::vector<std::string> sheets = ReadUserStyleSheets(arguments->GetList(0));
+            bool found = false;
+            for (BrowserSheets &entry : userStyleSheets_) {
+                if (entry.browser->GetIdentifier() == browser->GetIdentifier()) {
+                    entry.sheets = sheets;
+                    found = found || entry.browser->IsSame(browser);
+                }
+            }
+            if (!found) {
+                userStyleSheets_.push_back({browser, sheets});
+            }
+            // The frame's current document replaces its sheets now; a document that has not started yet takes them when its context is created.
+            if (CefRefPtr<CefV8Context> main = frame ? frame->GetV8Context() : nullptr) {
+                auto document = std::find_if(documentSheets_.begin(), documentSheets_.end(), [&](const DocumentSheets &entry) { return entry.context->IsSame(main); });
+                if (document != documentSheets_.end()) {
+                    InsertUserStyleSheets(browser, frame, main);
+                }
+            }
+            return true;
+        }
+#endif
         if (message->GetName() == kPageScriptReply) {
             Deliver(frame, arguments->GetString(0).ToString(), "reply", [&] {
                 CefRefPtr<CefV8Value> json = arguments->GetType(2) == VTYPE_STRING ? CefV8Value::CreateString(arguments->GetString(2)) : CefV8Value::CreateNull();
@@ -414,6 +467,49 @@ private:
         CefRefPtr<CefV8Context> context;
         CefRefPtr<CefV8Value> endpoint;
     };
+
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+    // The user style sheets of one browser in this process, kept per object as its page scripts are.
+    struct BrowserSheets {
+        CefRefPtr<CefBrowser> browser;
+        std::vector<std::string> sheets;
+    };
+
+    // The user style sheets inserted into one document, whose main world context names it: each sheet's source with the key the engine gave it.
+    struct DocumentSheets {
+        CefRefPtr<CefV8Context> context;
+        std::vector<std::pair<std::string, CefString>> inserted;
+    };
+
+    // Brings the user style sheets of the frame's document, whose main world context is `main`, to the browser's sheets, in their order. Each insertion and removal restyles the whole document, shadow trees included, so the sheets that already lead in the requested order stay, and only those after the first difference go out and in, which keeps the order.
+    void InsertUserStyleSheets(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> main) {
+        auto document = std::find_if(documentSheets_.begin(), documentSheets_.end(), [&](const DocumentSheets &entry) { return entry.context->IsSame(main); });
+        if (document == documentSheets_.end()) {
+            documentSheets_.push_back({main, {}});
+            document = documentSheets_.end() - 1;
+        }
+        auto found = std::find_if(userStyleSheets_.begin(), userStyleSheets_.end(), [&](const BrowserSheets &entry) { return entry.browser->IsSame(browser); });
+        if (found == userStyleSheets_.end()) {
+            found = std::find_if(userStyleSheets_.begin(), userStyleSheets_.end(), [&](const BrowserSheets &entry) { return entry.browser->GetIdentifier() == browser->GetIdentifier(); });
+        }
+        const std::vector<std::string> wanted = found != userStyleSheets_.end() ? found->sheets : std::vector<std::string>();
+        std::vector<std::pair<std::string, CefString>> &inserted = document->inserted;
+        size_t common = 0;
+        while (common < inserted.size() && common < wanted.size() && inserted[common].first == wanted[common]) {
+            common++;
+        }
+        for (size_t index = common; index < inserted.size(); index++) {
+            frame->RemoveUserStyleSheet(inserted[index].second);
+        }
+        inserted.resize(common);
+        for (size_t index = common; index < wanted.size(); index++) {
+            CefString key = frame->InsertUserStyleSheet(wanted[index]);
+            if (!key.empty()) {
+                inserted.push_back({wanted[index], key});
+            }
+        }
+    }
+#endif
 
     // Sets the scripts of every object of the browser in this process, since an update can reach the object that a new one is replacing.
     void SetPageScripts(CefRefPtr<CefBrowser> browser, std::vector<PageScript> scripts) {
@@ -553,6 +649,10 @@ private:
     // The endpoint openers and endpoints of the documents in this process, removed as their contexts go.
     std::vector<EndpointOpener> openers_;
     std::vector<WorldEndpoint> endpoints_;
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+    std::vector<BrowserSheets> userStyleSheets_;
+    std::vector<DocumentSheets> documentSheets_;
+#endif
     IMPLEMENT_REFCOUNTING(HelperApp);
 };
 

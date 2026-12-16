@@ -55,6 +55,10 @@ const char kPageScriptReply[] = "ARCHPageScriptReply";
 // A value for the listeners of a world's channel in the main frame carries the world and the JSON text.
 const char kPageScriptDelivery[] = "ARCHPageScriptDelivery";
 
+// The browser passes a browser's user style sheets to its renderers in the browser's extra info under this key, and in this message whenever they change, as a list of their sources in order.
+const char kUserStyleSheetsKey[] = "userStyleSheets";
+const char kUserStyleSheetsUpdate[] = "ARCHUserStyleSheetsUpdate";
+
 // The app of the helper's renderer processes, which `+[ARCHCEFRuntime runHelperWithArgc:argv:]` runs.
 CefRefPtr<CefApp> MakeHelperApp();
 

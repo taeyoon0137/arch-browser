@@ -8,10 +8,13 @@ public struct EngineWebContentsConfiguration: Sendable {
     public var restorableState: Data?
     /// The scripts that run in each new document, from the first one on. A web contents a page opens starts with its opener's scripts.
     public var pageScripts: [EnginePageScript]
-    public init(initialURL: URL? = nil, restorableState: Data? = nil, pageScripts: [EnginePageScript] = []) {
+    /// The user style sheets of its documents, from the first one on, on an engine that applies them (`EngineWebContents.appliesUserStyleSheets`). A web contents a page opens starts with its opener's sheets.
+    public var userStyleSheets: [EngineUserStyleSheet]
+    public init(initialURL: URL? = nil, restorableState: Data? = nil, pageScripts: [EnginePageScript] = [], userStyleSheets: [EngineUserStyleSheet] = []) {
         self.initialURL = initialURL
         self.restorableState = restorableState
         self.pageScripts = pageScripts
+        self.userStyleSheets = userStyleSheets
     }
 }
 
@@ -111,6 +114,10 @@ public protocol EngineWebContents: AnyObject {
     var appliesRequestRules: Bool { get }
     /// Replaces the request rules, from the next request on; an empty list removes them. Nothing happens on an engine that does not apply them.
     func setRequestRules(_ rules: [EngineRequestRule])
+    /// Whether the web contents has user style sheets in effect now: it holds sheets (`setUserStyleSheets(_:)`, `EngineWebContentsConfiguration.userStyleSheets`) and its engine applies them. WebKit does while the private API flags allow its private user style sheets, and removes them when the flags turn off; Chromium does when Arch's engine has them. False without sheets and by default, so a feature falls back to its public path where this is false.
+    var appliesUserStyleSheets: Bool { get }
+    /// Replaces the user style sheets of the web contents' documents: those already open take the change at once, and every later document starts with them. On WebKit, a web contents and those its pages open share one set. Nothing happens on an engine that does not apply them.
+    func setUserStyleSheets(_ sheets: [EngineUserStyleSheet])
     /// The requests that the request rules matched since the main frame's current document committed, oldest first, each once it finished; `clearing` empties the list after reading. None on an engine that does not apply them.
     func requestRecords(clearing: Bool) -> [EngineRequestRecord]
     /// Reads the main frame's visible text, up to `limit` characters, with its address, title, language, and selection. Fields and editable areas are never read. Fails with `EngineReadableContentError.unreadable` when the page has no document a script can read.
@@ -568,6 +575,8 @@ extension EngineWebContents {
 
     public var appliesRequestRules: Bool { false }
     public func setRequestRules(_ rules: [EngineRequestRule]) {}
+    public var appliesUserStyleSheets: Bool { false }
+    public func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {}
     public func requestRecords(clearing: Bool) -> [EngineRequestRecord] { [] }
 }
 

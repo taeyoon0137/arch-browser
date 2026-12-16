@@ -27,7 +27,7 @@ final class PluginPages {
             }
     }
 
-    /// Gives the Persona's tabs the plugins' page scripts whenever they change, from each page's next document on, after the app's own (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:)`): every tab the Persona's, when those change, and a tab whose plugins' access changes those of the plugins whose access in it holds (`PluginManager.accessPageScripts(forTab:)`). A web contents the session creates starts with the Persona's scripts of that moment.
+    /// Gives the Persona's tabs the plugins' page scripts whenever they change, from each page's next document on, after the app's own (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`): every tab the Persona's, when those change, and a tab whose plugins' access changes those of the plugins whose access in it holds (`PluginManager.accessPageScripts(forTab:)`). A web contents the session creates starts with the Persona's scripts of that moment.
     func follow(_ plugins: PluginManager, of personaID: Persona.ID) {
         var applied = (shared: plugins.contributions.pageScripts, byTab: plugins.tabPageScripts)
         pageScriptSubscriptions[personaID] = plugins.$contributions.map(\.pageScripts).combineLatest(plugins.$tabPageScripts)
@@ -50,11 +50,12 @@ final class PluginPages {
         }
     }
 
-    /// The page scripts that `tab` takes, after the app's own (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:)`): `shared`, its Persona's plugins' scripts, then those of the plugins whose access in the tab holds (`PluginManager.accessPageScripts(forTab:)`), unless its web contents shares its list with that of another of `tabs`, as on WebKit a tab and the pages it opens do. Such a tab takes `shared` only, since the scripts of its access would run in the other tab's documents on the host too, where a plugin's script could read the page and hand what it read to the tab with the access, as through the site's storage; there they run only at the plugin's commands.
+    /// The page scripts that `tab` takes, after the app's own (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`): `shared`, its Persona's plugins' scripts, then those of the plugins whose access in the tab holds (`PluginManager.accessPageScripts(forTab:)`), unless its web contents shares its list with that of another of `tabs`, as on WebKit a tab and the pages it opens do. Such a tab takes `shared` only, since the scripts of its access would run in the other tab's documents on the host too, where a plugin's script could read the page and hand what it read to the tab with the access, as through the site's storage; there they run only at the plugin's commands.
     private func pageScripts(of tab: Tab, among tabs: [Tab], shared: [EnginePageScript], plugins: PluginManager) -> [EnginePageScript] {
         let list = tab.webContents.pageScriptListID
         let sharesList = tabs.contains { $0 !== tab && $0.webContents.pageScriptListID == list }
-        return TabUnloading.pageScripts(withPluginScripts: sharesList ? shared : shared + plugins.accessPageScripts(forTab: tab.id), inAgentTab: tab.agentOwnerID != nil)
+        return TabUnloading.pageScripts(withPluginScripts: sharesList ? shared : shared + plugins.accessPageScripts(forTab: tab.id), inAgentTab: tab.agentOwnerID != nil,
+                                        engineDefaults: EngineDefaultStyles.pageScript(for: tab.webContents))
             + (session?.agentNetwork.pageScripts(for: tab) ?? [])
     }
 

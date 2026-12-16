@@ -401,6 +401,15 @@ private:
 
 namespace {
 
+// The sheets' sources in order, as the renderer reads them with `ReadUserStyleSheets`.
+CefRefPtr<CefListValue> UserStyleSheetList(NSArray<NSString *> *sheets) {
+    CefRefPtr<CefListValue> list = CefListValue::Create();
+    for (NSString *source in sheets) {
+        list->SetString(list->GetSize(), source.UTF8String);
+    }
+    return list;
+}
+
 // The scripts as the renderer reads them with `ReadPageScripts`.
 CefRefPtr<CefListValue> PageScriptList(NSArray<ARCHCEFPageScript *> *scripts) {
     CefRefPtr<CefListValue> list = CefListValue::Create();
@@ -1554,6 +1563,8 @@ private:
     NSMutableDictionary<NSNumber *, void (^)(BOOL, NSString *_Nullable)> *_scriptReplies;
     int _lastScriptRequest;
     NSArray<ARCHCEFPageScript *> *_pageScripts;
+    NSArray<NSString *> *_userStyleSheets;
+    BOOL _userStyleSheetsChanged;
     /// Whether the page scripts changed after they went to the renderer in the browser's extra info.
     BOOL _pageScriptsChanged;
     /// The requests the client's request rules matched in the main frame's current document.
@@ -1595,10 +1606,29 @@ private:
                     requestContext:(ARCHCEFRequestContext *)requestContext
                        pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
                           delegate:(id<ARCHCEFBrowserDelegate>)delegate {
+    return [self initWithParentView:parentView url:url referrer:referrer requestContext:requestContext pageScripts:pageScripts userStyleSheets:@[] delegate:delegate];
+}
+
++ (BOOL)supportsUserStyleSheets {
+#if defined(ARCH_CEF_USER_STYLE_SHEET_API)
+    return YES;
+#else
+    return NO;
+#endif
+}
+
+- (instancetype)initWithParentView:(NSView *)parentView
+                               url:(NSString *)url
+                          referrer:(ARCHCEFReferrer *)referrer
+                    requestContext:(ARCHCEFRequestContext *)requestContext
+                       pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
+                   userStyleSheets:(NSArray<NSString *> *)userStyleSheets
+                          delegate:(id<ARCHCEFBrowserDelegate>)delegate {
     self = [self initForBrowserInParentView:parentView url:url pageScripts:pageScripts delegate:delegate];
     if (!self) {
         return nil;
     }
+    _userStyleSheets = [userStyleSheets copy];
     // The address given at creation loads without a referrer, so a browser for a link starts empty and loads the link once CEF has created it.
     NSString *initialURL = url;
     if (referrer) {
@@ -1646,10 +1676,13 @@ private:
     windowInfo.SetAsChild(CAST_NSVIEW_TO_CEF_WINDOW_HANDLE(_parentView), CefRect(0, 0, (int)NSWidth(bounds), (int)NSHeight(bounds)));
 }
 
-/// What CEF passes to every renderer process that hosts one of the browser's frames, before the frame's first document: the page scripts.
+/// What CEF passes to every renderer process that hosts one of the browser's frames, before the frame's first document: the page scripts and the user style sheets.
 - (CefRefPtr<CefDictionaryValue>)creationExtraInfo {
     CefRefPtr<CefDictionaryValue> extraInfo = CefDictionaryValue::Create();
     extraInfo->SetList(kPageScriptsKey, PageScriptList(_pageScripts));
+    if (ARCHCEFBrowser.supportsUserStyleSheets && _userStyleSheets.count > 0) {
+        extraInfo->SetList(kUserStyleSheetsKey, UserStyleSheetList(_userStyleSheets));
+    }
     return extraInfo;
 }
 
@@ -1934,7 +1967,7 @@ private:
     return delegate == nil || [delegate cefBrowserShouldOpenURL:url disposition:PopupDisposition(disposition) userGesture:userGesture referrer:referrer];
 }
 
-/// Fills CEF's parameters for a popup the page opens: CEF creates it in this browser's browsing context, as the bridge's own browser object, with its own client and a container view of this browser's size, and its renderers start with this browser's page scripts, and its requests with this browser's request rules. CEF uses this browser's request context and settings. The object waits in `gPendingPopups` until CEF creates the popup or aborts it.
+/// Fills CEF's parameters for a popup the page opens: CEF creates it in this browser's browsing context, as the bridge's own browser object, with its own client and a container view of this browser's size, and its renderers start with this browser's page scripts and user style sheets, and its requests with this browser's request rules. CEF uses this browser's request context and settings. The object waits in `gPendingPopups` until CEF creates the popup or aborts it.
 - (void)handleBeforePopup:(int)popupID
                 ofBrowser:(int)browserIdentifier
                       url:(NSString *)url
@@ -1946,6 +1979,7 @@ private:
                 extraInfo:(CefRefPtr<CefDictionaryValue> &)extraInfo {
     NSView *container = [[NSView alloc] initWithFrame:_parentView.bounds];
     ARCHCEFBrowser *popup = [[ARCHCEFBrowser alloc] initForBrowserInParentView:container url:url pageScripts:_pageScripts delegate:nil];
+    popup->_userStyleSheets = _userStyleSheets;
     // The popup's requests meet this browser's request rules until the app sets its own.
     popup->_client->RequestRules()->SetRules(_client->RequestRules()->Rules());
     // The popup uses this browser's context, so its rules take this browser's storage key for storage in memory.
@@ -2930,6 +2964,36 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     if (_pageScriptsChanged) {
         [self sendPageScriptsToFrame:frame];
     }
+    if (_userStyleSheetsChanged) {
+        [self sendUserStyleSheetsToFrame:frame];
+    }
+}
+
+- (void)setUserStyleSheets:(NSArray<NSString *> *)userStyleSheets {
+    _userStyleSheets = [userStyleSheets copy];
+    // Without Arch's engine change no renderer inserts sheets, so none gets a message.
+    if (!ARCHCEFBrowser.supportsUserStyleSheets) {
+        return;
+    }
+    _userStyleSheetsChanged = YES;
+    if (!_browser) {
+        return;
+    }
+    // Every frame replaces the sheets in its own document, so each frame gets the message, also frames that share a renderer process.
+    std::vector<CefString> identifiers;
+    _browser->GetFrameIdentifiers(identifiers);
+    for (const CefString &identifier : identifiers) {
+        [self sendUserStyleSheetsToFrame:_browser->GetFrameByIdentifier(identifier)];
+    }
+}
+
+- (void)sendUserStyleSheetsToFrame:(CefRefPtr<CefFrame>)frame {
+    if (!frame) {
+        return;
+    }
+    CefRefPtr<CefProcessMessage> message = CefProcessMessage::Create(kUserStyleSheetsUpdate);
+    message->GetArgumentList()->SetList(0, UserStyleSheetList(_userStyleSheets ?: @[]));
+    frame->SendProcessMessage(PID_RENDERER, message);
 }
 
 - (void)setRequestRules:(NSArray<ARCHCEFRequestRule *> *)rules {
