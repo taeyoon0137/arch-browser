@@ -61,7 +61,7 @@ struct SiteSettingsGroup<Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(box.fill(controlColors.fieldFill(in: colorScheme)))
+            .background(box.fill(controlColors.boxFill(in: colorScheme)))
             .overlay {
                 if contrast == .increased {
                     box.strokeBorder(ArchControlColors.edge(contrast: contrast) ?? .clear, lineWidth: 1)

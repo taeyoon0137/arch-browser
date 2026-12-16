@@ -397,7 +397,7 @@ struct AgentWaitingDot: ViewModifier {
                 .overlay {
                     if isWaiting {
                         Circle()
-                            .fill(Color.accentColor)
+                            .fill(ArchColor.attention)
                             .frame(width: 5, height: 5)
                             // Beside the symbol's top trailing corner; scaling after the offset shrinks the distance with the symbol.
                             .offset(x: 6, y: -6)

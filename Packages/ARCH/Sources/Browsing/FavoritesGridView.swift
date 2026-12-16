@@ -313,6 +313,8 @@ struct FavoritesGridView: View {
     @AppStorage(FavoriteTileLayout.columnsKey) private var columns = FavoriteTileLayout.defaultColumns
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @EnvironmentObject private var sidebarDrag: SidebarDragState
+    @Environment(\.spaceTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     private var slots: FavoriteGridSlots {
         FavoriteGridSlots(rowSizes: session.favoriteRows(in: personaID), defaultColumns: columns)
     }
@@ -357,7 +359,7 @@ struct FavoritesGridView: View {
                         }
                     case .gap:
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(ArchColor.slotFill)
+                            .fill(ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate))
                             .accessibilityHidden(true)
                             .transition(.opacity)
                     }

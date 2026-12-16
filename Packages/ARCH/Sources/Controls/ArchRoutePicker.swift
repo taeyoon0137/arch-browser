@@ -125,7 +125,7 @@ public enum ArchRoutePickerStyle {
         picker.isRoutePickerButtonBordered = false
         picker.setRoutePickerButtonColor(color, for: .normal)
         picker.setRoutePickerButtonColor(color, for: .normalHighlighted)
-        picker.setRoutePickerButtonColor(.controlAccentColor, for: .active)
-        picker.setRoutePickerButtonColor(.controlAccentColor, for: .activeHighlighted)
+        picker.setRoutePickerButtonColor(ArchColor.nsAccent, for: .active)
+        picker.setRoutePickerButtonColor(ArchColor.nsAccent, for: .activeHighlighted)
     }
 }

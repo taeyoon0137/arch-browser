@@ -13,6 +13,8 @@ struct PromptIdentityRow: View {
 
     /// The space between the row's parts.
     private static let spacing: CGFloat = 6
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.archControlColors) private var controlColors
 
     var body: some View {
         HStack(spacing: Self.spacing) {
@@ -41,7 +43,7 @@ struct PromptIdentityRow: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(Capsule().fill(ArchColor.badgeFill))
+                    .background(Capsule().fill(controlColors.fieldFill(in: colorScheme)))
                     .lineLimit(1)
             }
             if let context = identity.context {

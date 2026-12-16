@@ -287,7 +287,7 @@ private struct AIProviderEditor: View {
             if isRefreshing {
                 AIProgressRow(text: localized("Asking the provider for its models\u{2026}"))
             } else if let refreshResult {
-                Text(refreshResult).font(.callout).foregroundStyle(refreshFailed ? ArchColor.error : Color.secondary).textSelection(.enabled)
+                Text(refreshResult).font(.callout).foregroundStyle(refreshFailed ? ArchColor.error : ArchColor.secondaryLabel).textSelection(.enabled)
             }
         } header: {
             Text("Models", bundle: .module)

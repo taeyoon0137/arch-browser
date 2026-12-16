@@ -1,6 +1,6 @@
 // Arch's color tokens: one definition of the colors that screens drawn with web content take, by role, resolved for the
 // current Space's tint and each appearance. Surfaces and the divider come from `SpaceTheme`, control fills from
-// `ArchControlColors`, text and the accent from the system's label and accent colors, and the syntax palette is defined
+// `ArchControlColors`, text from Arch's label colors and the accent from the system's, and the syntax palette is defined
 // here once. Web screens read them as CSS custom properties named `--arch-<role>` (`EngineColorTokens.css`); Chromium's
 // developer tools take them through `EngineDevTools.open(colorTokens:)`.
 import AppKit
@@ -57,14 +57,14 @@ struct ArchColorTokens: Equatable {
             // Surfaces: the window as the sidebar and its panels show it, the page card, and the window raised by the row hover fill and sunk by the
             // field fill, the steps Arch's controls take over it.
             "surface-window": cssColor(surface),
-            "surface-card": system(.windowBackgroundColor),
+            "surface-card": css(ArchColor.surface),
             "surface-raised": cssColor(srgb(controls.rowHoverFill(in: scheme)).over(surface, opacity: 1)),
             "surface-sunken": cssColor(srgb(controls.fieldFill(in: scheme)).over(surface, opacity: 1)),
             "divider": cssColor(theme.divider),
             "divider-translucent": cssColor(theme.translucentDivider),
-            "text": system(.labelColor),
-            "text-secondary": system(.secondaryLabelColor),
-            "text-tertiary": system(.tertiaryLabelColor),
+            "text": css(ArchColor.label),
+            "text-secondary": css(ArchColor.secondaryLabel),
+            "text-tertiary": css(ArchColor.tertiaryLabel),
             "accent": system(.controlAccentColor),
             "on-accent": system(.alternateSelectedControlTextColor),
             "selection-text": system(.selectedTextBackgroundColor),
@@ -75,7 +75,7 @@ struct ArchColorTokens: Equatable {
             "fill-row-hover": css(controls.rowHoverFill(in: scheme)),
             "fill-row-selected": css(controls.rowSelectedFill(in: scheme)),
             "fill-box": css(controls.boxFill(in: scheme)),
-            "scroll-thumb": system(.tertiaryLabelColor),
+            "scroll-thumb": css(ArchColor.tertiaryLabel),
             "status-error": css(ArchColor.error),
             "status-warning": css(ArchColor.warning),
             // Arch has no fill for status yet; the system color at 14% over the window reads as a tint behind a message.

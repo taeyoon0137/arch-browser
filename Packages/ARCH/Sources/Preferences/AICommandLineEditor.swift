@@ -462,7 +462,7 @@ struct AICommandLineEditor: View {
             }
         }
         if let checkResult {
-            Text(checkResult).foregroundStyle(checkFailed ? ArchColor.error : Color.secondary).textSelection(.enabled)
+            Text(checkResult).foregroundStyle(checkFailed ? ArchColor.error : ArchColor.secondaryLabel).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

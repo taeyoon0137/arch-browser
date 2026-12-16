@@ -649,7 +649,7 @@ struct AgentTabChip: View {
         }
         .padding(.leading, 8)
         .frame(height: ArchButtonSize.small.height)
-        .archCapsuleBox()
+        .archChip()
     }
 }
 
