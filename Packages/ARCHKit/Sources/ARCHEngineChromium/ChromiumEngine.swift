@@ -415,7 +415,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
             applyPlacementZoom()
         }
     }
-    private var placementFrameObserver: NSObjectProtocol?
+    private var placementFrameObserver: NSObjectProtocol? {
+        didSet { placementObserverToken.observer = placementFrameObserver }
+    }
+    /// Removes the frame observer when the web contents goes with a placement's zoom still set: the notification center keeps a block's observer until it is removed.
+    private let placementObserverToken = NotificationObserverToken()
     /// Set by `endPlacementZoom()` until the emulated viewport has ended, which waits for the captures that run (`runningCaptures`).
     private var endsPlacement = false
     /// The captures on their way, each of which puts back, as it finishes, the emulated viewport it found as it started.
@@ -1780,5 +1784,14 @@ final class ChromiumPageContainerView: NSView, NSServicesMenuRequestor {
         guard let servicesText, !servicesText.isEmpty, types.contains(where: Self.textTypes.contains) else { return false }
         pboard.declareTypes([.string], owner: nil)
         return pboard.setString(servicesText, forType: .string)
+    }
+}
+
+/// Holds a block-based notification observer and removes it when the holder goes.
+private final class NotificationObserverToken {
+    var observer: NSObjectProtocol?
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 }
