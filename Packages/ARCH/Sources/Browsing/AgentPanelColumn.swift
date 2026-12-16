@@ -29,6 +29,7 @@ struct AgentPanelColumn: View {
                 .modifier(TrailingColumnWidth())
                 .background(PageFrameShape().fill(AgentPanelColumn.fill))
                 .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
+                .modifier(DisplacedDim())
                 // While its page is expanded, the panel recedes and dims with the page area, as under Peek.
                 .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
@@ -38,6 +39,7 @@ struct AgentPanelColumn: View {
                 .environment(\.agentFieldFocusRequest, windowModel.agentFieldFocusRequests)
                 .background(AgentPanelFocusAnchor(windowModel: windowModel))
                 .modifier(TrailingColumnWidth())
+                .modifier(DisplacedDim())
                 .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
                 // The page's own margin separates it from the panel.
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))

@@ -22,6 +22,7 @@ struct PageReaderColumn: View {
         if windowModel.isPageReaderVisible, service.isAvailable(.pageReader), windowModel.internalPage == nil {
             PageReaderPanel(assistant: session.pageAssistant, tab: windowModel.selectedTab)
                 .modifier(TrailingColumnWidth())
+                .modifier(DisplacedDim())
                 // The page's own margin separates it from the panel.
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
                 .transition(.move(edge: .trailing))

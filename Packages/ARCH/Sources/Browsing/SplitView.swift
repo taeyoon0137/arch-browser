@@ -151,6 +151,7 @@ struct PageAreaView: View {
                 PageBackgroundView(isEmpty: true)
                     .overlay { InternalPageOverlay() }
                     .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
+                    .modifier(DisplacedDim())
             } else {
                 GeometryReader { geometry in
                     let paneIDs = panes.map(\.id)
@@ -189,6 +190,7 @@ struct PageAreaView: View {
                                 PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen,
                                              hasAgentIndicator: showsAgentIndicator && index == panes.count - 1)
                             }
+                            .modifier(DisplacedDim())
                             .frame(width: widths[index])
                             // A pane appears and leaves at once, as a page does when another tab is selected.
                             .transition(.identity)
