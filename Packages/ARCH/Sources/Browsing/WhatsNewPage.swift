@@ -126,7 +126,7 @@ public struct WhatsNewRecord {
     }
 }
 
-/// The release notes as a timeline: each date with its dot in the leading column, the dots joined by a line, and beside it the day's versions, each with its features (title, screenshot, paragraphs, and how to use it) and its fixes. A link opens in a new tab of the window.
+/// The release notes as a timeline: a dot for each date on a line down the leading edge, and beside it the date, then each version released that day under its number, with its features (title, screenshot and its credit, paragraphs, and how to use it) and its fixes. A link opens in a new tab of the window.
 struct WhatsNewPageView: View {
     let notes: WhatsNewNotes
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -136,6 +136,7 @@ struct WhatsNewPageView: View {
             let days = notes.days
             if days.isEmpty {
                 Text(localized("This build has no release notes."))
+                    .font(.system(size: 15))
                     .foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -153,78 +154,101 @@ struct WhatsNewPageView: View {
     }
 }
 
-/// One date of the timeline: the dot and date in the leading column, with the line down to the next date, and the day's versions beside them.
+/// The dot's frame in a day's coordinates, which the day's line starts under.
+private struct WhatsNewDotKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// One date of the timeline: its dot on the leading line beside the date, which heads the day's versions, and the line from the dot down to the next date's.
 private struct WhatsNewDayView: View {
     let day: WhatsNewNotes.Day
     let isLast: Bool
 
-    /// The leading column's width, which the dates take, and the room between it and the notes.
-    static let dateColumn: CGFloat = 132
-    static let columnGap: CGFloat = 24
+    /// The timeline's gutter, which holds the dots and the line, and the dot's size.
+    static let gutter: CGFloat = 24
     static let dotSize: CGFloat = 7
-    /// The dot's center below the row's top, on the first line of the date.
-    static let dotCenter: CGFloat = 9
+    /// The room between the line and a dot, above and below it.
+    static let dotGap: CGFloat = 5
 
     var body: some View {
-        HStack(alignment: .top, spacing: Self.columnGap) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Circle()
                     .fill(.secondary)
                     .frame(width: Self.dotSize, height: Self.dotSize)
-                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                    // The dot's center on the date's lowercase letters and digits.
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
+                    .anchorPreference(key: WhatsNewDotKey.self, value: .bounds) { $0 }
+                    .frame(width: Self.gutter, alignment: .leading)
+                    .accessibilityHidden(true)
                 Text(day.date)
-                    .font(.system(size: 13))
+                    .font(.system(size: 13, weight: .medium))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            .frame(width: Self.dateColumn, alignment: .leading)
-            VStack(alignment: .leading, spacing: 40) {
+            VStack(alignment: .leading, spacing: 56) {
                 ForEach(Array(day.versions.enumerated()), id: \.offset) { _, version in
                     WhatsNewVersionView(version: version)
                 }
             }
+            .padding(.leading, Self.gutter)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // The line joins this date's dot to the next one's, through the room between the days, and ends with the last day's notes.
-        .padding(.bottom, isLast ? 0 : 56)
-        .background(alignment: .topLeading) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(width: 1)
-                .padding(.top, Self.dotCenter + Self.dotSize / 2 + 4)
-                .padding(.bottom, isLast ? 0 : -(Self.dotCenter - Self.dotSize / 2 - 4))
-                .offset(x: Self.dotSize / 2 - 0.5)
-                .accessibilityHidden(true)
+        .padding(.bottom, isLast ? 0 : 72)
+        // The line runs from under this date's dot, through the room between the days, to above the next date's dot, which sits where this one does; the last day's line ends with its notes.
+        .backgroundPreferenceValue(WhatsNewDotKey.self) { anchor in
+            GeometryReader { proxy in
+                if let anchor {
+                    let dot = proxy[anchor]
+                    let top = dot.maxY + Self.dotGap
+                    let bottom = isLast ? proxy.size.height : proxy.size.height + dot.minY - Self.dotGap
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor))
+                        .frame(width: 1, height: max(0, bottom - top))
+                        .offset(x: dot.midX - 0.5, y: top)
+                }
+            }
+            .accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
     }
 }
 
-/// One version: its number, then its features, then its fixes.
+/// One version: its number as the heading of what it brought, then its features, then its fixes.
 private struct WhatsNewVersionView: View {
     let version: WhatsNewNotes.Version
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: 40) {
             Text(localized("Version \(version.number)"))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.bottom, -20)
+                .font(.system(size: 24, weight: .bold))
+                .tracking(-0.4)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, -12)
             ForEach(Array(version.items.enumerated()), id: \.offset) { _, item in
                 WhatsNewItemView(item: item)
             }
             if !version.fixes.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(localized("Fixes"))
-                        .font(.system(size: 13, weight: .semibold))
-                    ForEach(Array(version.fixes.enumerated()), id: \.offset) { _, fix in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(verbatim: "\u{2022}").foregroundStyle(.tertiary)
-                            Text(WhatsNewText.inline(fix))
-                                .lineSpacing(3)
-                                .fixedSize(horizontal: false, vertical: true)
+                        .internalPageHeading()
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(version.fixes.enumerated()), id: \.offset) { _, fix in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(verbatim: "\u{2022}").foregroundStyle(.tertiary)
+                                Text(WhatsNewText.inline(fix))
+                                    .lineSpacing(5)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .font(.system(size: 15))
+                            .frame(maxWidth: InternalPageMetrics.measure, alignment: .leading)
                         }
-                        .font(.system(size: 13))
                     }
+                    .padding(.top, 12)
+                    // The rule spans the column, as the pictures and How to Use do; the fixes keep the paragraphs' measure.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .top) { Divider() }
                 }
             }
         }
@@ -238,49 +262,53 @@ private struct WhatsNewItemView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(item.title)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
+                .tracking(-0.2)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             if let name = item.image, let image = WhatsNewText.image(named: name, dark: colorScheme == .dark) {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(image.size, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    // The page frame's corner and edge, as the screenshot shows a window of Arch's.
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-                    .accessibilityLabel(item.title)
-                if let credit = item.credit {
-                    Text(WhatsNewText.inline(credit))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, -8)
-                }
-            }
-            ForEach(Array(item.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                Text(WhatsNewText.inline(paragraph))
-                    .font(.system(size: 14))
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !item.guide.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(localized("How to Use"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    ForEach(Array(item.guide.enumerated()), id: \.offset) { _, line in
-                        Text(WhatsNewText.inline(line))
-                            .font(.system(size: 13))
-                            .lineSpacing(3)
+                VStack(alignment: .leading, spacing: 8) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(image.size, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        // The How to Use box's corner, as the picture is a surface of the notes.
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel(item.title)
+                    if let credit = item.credit {
+                        Text(WhatsNewText.inline(credit))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(14)
+                .padding(.vertical, 4)
+            }
+            ForEach(Array(item.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                Text(WhatsNewText.inline(paragraph))
+                    .font(.system(size: 15))
+                    .lineSpacing(6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: InternalPageMetrics.measure, alignment: .leading)
+            }
+            if !item.guide.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(localized("How to Use"))
+                        .internalPageHeading()
+                    ForEach(Array(item.guide.enumerated()), id: \.offset) { _, line in
+                        Text(WhatsNewText.inline(line))
+                            .font(.system(size: 14))
+                            .lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .archBox(cornerRadius: 12)
+                .padding(.top, 4)
             }
         }
         // Every feature takes the column's width, so its screenshot does as well, whatever its text.
