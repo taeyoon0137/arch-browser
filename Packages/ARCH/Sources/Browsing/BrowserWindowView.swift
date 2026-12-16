@@ -103,6 +103,8 @@ public struct BrowserWindowView: View {
                 .overlay {
                     SpaceBackgroundView()
                         .opacity(SidebarColumn.displacedDimming * libraryPush / SidebarColumn.libraryWidening)
+                        // The page's leading margin stays clear, so the sidebar's displaced part shows there and goes under the page frame's visible edge, not under the dim at an edge of its own.
+                        .padding(.leading, pageMargins.leading)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
