@@ -3,6 +3,7 @@
 // `executeJavaScript` uses private evaluation without a user gesture when the private API flags allow it; otherwise public evaluation carries WebKit's gesture. `executeJavaScriptWithUserGesture` always uses public evaluation.
 // `executeJavaScriptWithoutUserGesture` and `postPageScriptMessage` require their own flags and that private member. Otherwise they run nothing.
 import ARCHEngine
+import Combine
 import ARCHPrivateAPI
 import WebKit
 
@@ -12,6 +13,39 @@ final class WebKitUserContentController: WKUserContentController {
     private var openWorlds: Set<String> = []
     /// The page scripts the controller runs.
     private(set) var pageScripts: [EnginePageScript] = []
+    /// The user style sheets the controller holds, in order, which it applies while the private API flags allow them (`WebKitUserStyleSheetAPI`).
+    private(set) var userStyleSheets: [EngineUserStyleSheet] = []
+    /// The sheets WebKit has from the controller, in order, with its object for each.
+    private(set) var installedStyleSheets: [(sheet: EngineUserStyleSheet, object: AnyObject)] = []
+    /// Follows the private API flags while the controller holds sheets, so that it removes them when the flags turn off and puts them back when they turn on.
+    private var flagsSubscription: AnyCancellable?
+
+    @MainActor func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {
+        guard sheets != userStyleSheets else { return }
+        userStyleSheets = sheets
+        if sheets.isEmpty {
+            flagsSubscription = nil
+        } else if flagsSubscription == nil {
+            // The flags announce a change before they make it, so the controller looks once the change is in.
+            flagsSubscription = PrivateAPIFlags.shared.objectWillChange.sink { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.syncUserStyleSheets() } }
+            }
+        }
+        syncUserStyleSheets()
+    }
+
+    /// Installs the held sheets while the flags allow them, and removes every sheet it installed once they do not.
+    @MainActor func syncUserStyleSheets() {
+        let wanted = WebKitUserStyleSheetAPI.isAllowed ? userStyleSheets : []
+        guard installedStyleSheets.map(\.sheet) != wanted else { return }
+        WebKitUserStyleSheetAPI.apply(wanted, to: self, installed: &installedStyleSheets)
+    }
+
+    /// Whether WebKit has the held sheets now, after the flags' latest change.
+    @MainActor var appliesUserStyleSheets: Bool {
+        syncUserStyleSheets()
+        return !installedStyleSheets.isEmpty
+    }
     /// The rule list `setBlockingRules` put on the controller, and the count of its calls, so that rules that finish compiling after a later call stay off.
     var blockingRules: WKContentRuleList?
     var blockingRulesGeneration = 0
@@ -158,6 +192,12 @@ extension WebKitWebContents {
 
     public func setPageScripts(_ scripts: [EnginePageScript]) {
         userContent.setPageScripts(scripts)
+    }
+
+    /// WebKit has user style sheets only as private API (`WebKitUserStyleSheetAPI`): true while the controller has its sheets installed, which it removes when the flags turn off.
+    public var appliesUserStyleSheets: Bool { MainActor.assumeIsolated { userContent.appliesUserStyleSheets } }
+    public func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {
+        MainActor.assumeIsolated { userContent.setUserStyleSheets(sheets) }
     }
 
     /// The content controller, which a popup shares with its opener.

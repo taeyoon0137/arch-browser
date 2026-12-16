@@ -738,6 +738,16 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
                     requestContext:(ARCHCEFRequestContext *)requestContext
                        pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
                           delegate:(id<ARCHCEFBrowserDelegate>)delegate;
+/// Creates the browser as above, and every one of its documents takes `userStyleSheets`, the sources of style sheets of the user origin in order, from the first one on, where the engine has user style sheets (`supportsUserStyleSheets`).
+- (instancetype)initWithParentView:(NSView *)parentView
+                               url:(NSString *)url
+                          referrer:(nullable ARCHCEFReferrer *)referrer
+                    requestContext:(ARCHCEFRequestContext *)requestContext
+                       pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
+                   userStyleSheets:(NSArray<NSString *> *)userStyleSheets
+                          delegate:(id<ARCHCEFBrowserDelegate>)delegate;
+/// Whether the engine the bridge was built with inserts user style sheets (`CefFrame::InsertUserStyleSheet`, Arch's engine change behind `ARCH_CEF_USER_STYLE_SHEET_API`). Without it, `setUserStyleSheets:` keeps the sheets and sends the renderers nothing.
+@property (class, nonatomic, readonly) BOOL supportsUserStyleSheets;
 /// The delegate given at creation. A popup has none until its opener's delegate adopts it.
 @property (nonatomic, weak, nullable) id<ARCHCEFBrowserDelegate> delegate;
 /// The view that the browser's view fills: the one given at creation or, for a popup, a container of its opener's size.
@@ -776,6 +786,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)evaluateScript:(NSString *)script completion:(void (^)(NSString *_Nullable result))completion;
 /// Replaces the page scripts, from each frame's next document on. The renderer processes of the browser's frames get them at once, and each frame created after the change gets them as well. In a renderer process that had none of the browser's frames, such as after a cross-site navigation, the first document starts with the scripts the browser was created with, because CEF does not order the message before it; the helper then runs the scripts that document missed when the message comes.
 - (void)setPageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts;
+/// Replaces the user style sheets, the sources in order, of every document: the renderer of each frame replaces them in its current document at once, and each later document starts with them. A frame's first document in a renderer process that had none of the browser's frames starts with the sheets the browser was created with and takes the current ones when the message comes, as page scripts do.
+- (void)setUserStyleSheets:(NSArray<NSString *> *)userStyleSheets;
 /// Replaces the rules that the browser process applies to the browser's requests, from the next request on; an empty list removes them. With no rules, requests pass without a handler. Requests that a worker without a tab sends, such as a service worker's, follow the rules of the browsers in the same storage whose main frame's document has the worker's origin.
 - (void)setRequestRules:(NSArray<ARCHCEFRequestRule *> *)rules;
 /// The requests that the request rules matched since the main frame's current document committed, oldest first, at most the last 500, each once it has finished; `clear` empties the list after reading.

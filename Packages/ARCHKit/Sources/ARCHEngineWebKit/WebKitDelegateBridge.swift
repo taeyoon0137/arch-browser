@@ -99,7 +99,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
             if decision == .openLinkInNewTab, let ui = owner.uiDelegate {
                 decisionHandler(.cancel)
                 // Use WebKit's own request, including its effective referrer. A new browsing context with a nil target frame is created by WebKit's popup delegate instead.
-                let child = WebKitWebContents(context: owner.context, configuration: EngineWebContentsConfiguration(pageScripts: owner.userContent.pageScripts))
+                let child = WebKitWebContents(context: owner.context, configuration: EngineWebContentsConfiguration(pageScripts: owner.userContent.pageScripts, userStyleSheets: owner.userContent.userStyleSheets))
                 ui.webContents(owner, didCreateNewWebContents: child, targetURL: url, disposition: linkTab ?? .newForegroundTab, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: true)
                 child.webView.load(navigationAction.request)
                 return
@@ -264,7 +264,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         // WebKit loads no web page in a web view made for an extension, so a web page that an extension's page opens loads in a web contents of its own, without an opener. A window that a web page opens for an extension's page gets its opener's configuration, and its navigation policy loads the page in a replacement only when the opener may start that navigation (`mayStartReplacement`), as for a page the extension makes web-accessible to the opener's site; otherwise the window stays blank.
         if let url = navigationAction.request.url, owner.extensionBaseURL != nil, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
             let child = WebKitWebContents(context: owner.context,
-                                          configuration: EngineWebContentsConfiguration(initialURL: url, pageScripts: owner.userContent.pageScripts))
+                                          configuration: EngineWebContentsConfiguration(initialURL: url, pageScripts: owner.userContent.pageScripts, userStyleSheets: owner.userContent.userStyleSheets))
             delegate.webContents(owner, didCreateNewWebContents: child, targetURL: url, disposition: disposition,
                                  isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: isUserInitiated)
             return nil

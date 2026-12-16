@@ -57,6 +57,8 @@ public struct EngineCookie: Hashable, Sendable {
 /// The web contents of one browser context in one engine. Creates web contents, which restore a page's state from their configuration. Manages cookies.
 public protocol EngineBrowser: AnyObject {
     func createWebContents(_ configuration: EngineWebContentsConfiguration) -> any EngineWebContents
+    /// Whether the web contents this browser creates apply user style sheets (`EngineWebContents.appliesUserStyleSheets`).
+    var appliesUserStyleSheets: Bool { get }
     func takeOwnership(of webContents: any EngineWebContents)
     /// Releases a tab after the user interface closes it so the engine can tear it down.
     func closeWebContents(_ webContents: any EngineWebContents)
@@ -76,4 +78,8 @@ public protocol EngineBrowser: AnyObject {
     func removeHTTPSignIns(completion: @escaping () -> Void)
     /// Called after the cookie store changes, when the engine can tell. The Chromium engine cannot.
     var cookiesDidChange: (() -> Void)? { get set }
+}
+
+extension EngineBrowser {
+    public var appliesUserStyleSheets: Bool { false }
 }

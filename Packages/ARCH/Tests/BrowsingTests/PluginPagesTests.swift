@@ -76,7 +76,7 @@ private final class TabAccessPlugin: BuiltInPlugin {
         #expect(accessWorlds(of: page).isEmpty)
         await plugins.run(PluginCommandRef(plugin: TabAccessPlugin.id, command: "go"), PluginInvocation(tab: session.pluginTab(tab)))
         #expect(accessWorlds(of: page) == [world])
-        #expect(page.pageScripts == TabUnloading.pageScripts(withPluginScripts: plugins.pageScripts(forTab: tab.id)))
+        #expect(page.pageScripts == TabUnloading.pageScripts(withPluginScripts: plugins.pageScripts(forTab: tab.id), engineDefaults: EngineDefaultStyles.pageScript(for: page)))
 
         // A page that the tab opens shares its list.
         // The list leaves out the access's scripts, which the opened page's documents would also run.

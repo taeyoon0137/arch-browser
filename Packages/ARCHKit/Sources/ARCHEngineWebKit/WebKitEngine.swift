@@ -29,6 +29,7 @@ public final class WebKitEngine: Engine {
             WebKitAudioMutingAPI.register()
             WebKitAudibleStateAPI.register()
             WebKitPopupGestureAPI.register()
+            WebKitUserStyleSheetAPI.register()
         }
     }
 
@@ -188,6 +189,8 @@ public final class WebKitBrowser: EngineBrowser {
     deinit {
         webKitContext.dataStore.httpCookieStore.remove(cookieObserver)
     }
+
+    public var appliesUserStyleSheets: Bool { MainActor.assumeIsolated { WebKitUserStyleSheetAPI.isAllowed } }
 
     public func createWebContents(_ configuration: EngineWebContentsConfiguration) -> any EngineWebContents {
         let webContents = WebKitWebContents(context: webKitContext, configuration: configuration)
@@ -379,6 +382,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         installPasskeyScript()
         allowInspection()
         userContent.setPageScripts(configuration.pageScripts)
+        MainActor.assumeIsolated { userContent.setUserStyleSheets(configuration.userStyleSheets) }
         if let url = configuration.initialURL, waitsForExtension(ofPageAt: url) {
             waitingPage = (url, configuration.restorableState)
             return

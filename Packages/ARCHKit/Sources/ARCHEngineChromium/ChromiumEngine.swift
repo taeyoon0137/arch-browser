@@ -295,6 +295,7 @@ public final class ChromiumBrowserContext: NSObject, EngineBrowserContext, ARCHC
 
 /// The tabs of one context. Cookies and site data go through the context's request context.
 public final class ChromiumBrowser: EngineBrowser {
+    public var appliesUserStyleSheets: Bool { ARCHCEFBrowser.supportsUserStyleSheets }
     let chromiumContext: ChromiumBrowserContext
     private var ownedWebContents: [ChromiumWebContents] = []
     /// CEF does not report cookie changes, so this is never called.
@@ -500,6 +501,8 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     private let contextMenuPresenter = EngineContextMenuPresenter()
     /// The page scripts, which a page this one opens starts with.
     private var pageScripts: [EnginePageScript]
+    /// The user style sheets, in order, which a page this one opens starts with.
+    private var userStyleSheets: [EngineUserStyleSheet]
     /// The page's video in picture in picture, from the engine's start until AVKit has finished stopping.
     private var pictureInPicture: ChromiumPictureInPicture?
     private var pictureInPictureGeometry = ChromiumPictureInPictureGeometry()
@@ -519,9 +522,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         self.view.wantsLayer = true
         self.url = configuration.initialURL
         self.pageScripts = configuration.pageScripts
+        self.userStyleSheets = configuration.userStyleSheets
         super.init()
         browser = ARCHCEFBrowser(parentView: view, url: configuration.initialURL?.absoluteString ?? "about:blank", referrer: referrer,
-                                 requestContext: requestContext, pageScripts: Self.bridgeScripts(pageScripts), delegate: self)
+                                 requestContext: requestContext, pageScripts: Self.bridgeScripts(pageScripts),
+                                 userStyleSheets: Self.bridgeSheets(userStyleSheets), delegate: self)
     }
 
     /// Adopts a popup that a page of `opener` opened, which CEF created in the opener's browsing context and profile with the opener's page scripts. The popup may download, as a WebKit popup may.
@@ -532,6 +537,7 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         self.view.wantsLayer = true
         self.url = URL(engineString: popup.currentURL)
         self.pageScripts = opener.pageScripts
+        self.userStyleSheets = opener.userStyleSheets
         self.browser = popup
         super.init()
         popup.delegate = self
@@ -638,6 +644,21 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         pageScripts = scripts
         browser?.setPageScripts(Self.bridgeScripts(scripts))
     }
+    /// Arch's engine inserts user style sheets into each document from its renderer, when the bridge was built with that engine change (`ARCHCEFBrowser.supportsUserStyleSheets`).
+    public var appliesUserStyleSheets: Bool { ARCHCEFBrowser.supportsUserStyleSheets && !userStyleSheets.isEmpty }
+    /// Without Arch's engine change the sheets stay here, for the pages this one opens, and no message goes to the renderers.
+    public func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {
+        guard sheets != userStyleSheets else { return }
+        userStyleSheets = sheets
+        guard ARCHCEFBrowser.supportsUserStyleSheets else { return }
+        browser?.setUserStyleSheets(Self.bridgeSheets(sheets))
+    }
+
+    /// The sheets' sources, in order, as the bridge takes them.
+    static func bridgeSheets(_ sheets: [EngineUserStyleSheet]) -> [String] {
+        sheets.map(\.source)
+    }
+
     /// The browser process applies the rules before each request leaves, so they reach every document from its start, also the first one in a new renderer process, every kind of request, and the requests of the page's service workers.
     public var appliesRequestRules: Bool { true }
     public func setRequestRules(_ rules: [EngineRequestRule]) {
@@ -1063,7 +1084,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, let uiDelegate = self.uiDelegate else { return }
             let opened = ChromiumWebContents(context: context, requestContext: requestContext,
-                                             configuration: EngineWebContentsConfiguration(initialURL: target, pageScripts: pageScripts), referrer: referrer)
+                                             configuration: EngineWebContentsConfiguration(initialURL: target, pageScripts: pageScripts, userStyleSheets: userStyleSheets), referrer: referrer)
             uiDelegate.webContents(self, didCreateNewWebContents: opened, targetURL: target, disposition: disposition, isUserInitiatedLink: isUserInitiatedLink, isUserInitiated: true)
         }
     }
@@ -1428,7 +1449,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     /// The identity provider's page of a federated sign-in request opens as a popup of this page, in its profile and with its page scripts, which the UI delegate adopts as it does a page's own popup. The bridge hands its browser to Chromium, which loads the page there and closes it when the request does. Without a UI delegate, none opens.
     public func cefBrowserOpenSignInPopup(atURL url: String, completion: @escaping (ARCHCEFBrowser?) -> Void) -> Bool {
         guard let uiDelegate else { return false }
-        let popup = ChromiumWebContents(context: context, requestContext: requestContext, configuration: EngineWebContentsConfiguration(initialURL: nil, pageScripts: pageScripts))
+        let popup = ChromiumWebContents(context: context, requestContext: requestContext, configuration: EngineWebContentsConfiguration(initialURL: nil, pageScripts: pageScripts, userStyleSheets: userStyleSheets))
         signInPopups.add(popup)
         uiDelegate.webContents(self, didCreateNewWebContents: popup, targetURL: URL(engineString: url), disposition: .newPopup, isUserInitiatedLink: false, isUserInitiated: true)
         completion(popup.browser)

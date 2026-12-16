@@ -117,7 +117,7 @@ let package = Package(
         // `Fixtures/Agent` holds the Claude Code and Codex streams that the agent session decoders are written against.
         .testTarget(name: "AITests", dependencies: ["AI", "Plugins"], path: "Packages/ARCH/Tests/AITests", resources: [.copy("Fixtures")]),
         .testTarget(name: "ARCHEngineTests", dependencies: ["ARCHEngine"], path: "Packages/ARCHKit/Tests/ARCHEngineTests"),
-        .testTarget(name: "ARCHEngineWebKitTests", dependencies: ["ARCHEngineWebKit"], path: "Packages/ARCHKit/Tests/ARCHEngineWebKitTests"),
+        .testTarget(name: "ARCHEngineWebKitTests", dependencies: ["ARCHEngineWebKit", "ARCHPrivateAPI"], path: "Packages/ARCHKit/Tests/ARCHEngineWebKitTests"),
         .testTarget(name: "ARCHPrivateAPITests", dependencies: ["ARCHPrivateAPI", "ARCHTestSupport"], path: "Packages/ARCHKit/Tests/ARCHPrivateAPITests"),
         // Test helpers that every test target may use: `TestDefaults` makes defaults suites that leave no file in the user's Preferences folder.
         .target(name: "ARCHTestSupport", path: "Packages/ARCHKit/Tests/ARCHTestSupport"),

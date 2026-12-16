@@ -73,7 +73,7 @@ Built in IV.19.
 
 ### Store page script
 
-Every tab runs `WebStore.pageScript` in its main frame, in the world `arch.webStore`, from `DOMContentLoaded` on (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:)`). It acts only on the store's page hosts and leaves every other page alone.
+Every tab runs `WebStore.pageScript` in its main frame, in the world `arch.webStore`, from `DOMContentLoaded` on (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`). It acts only on the store's page hosts and leaves every other page alone.
 
 - The store's install button names Google's browser in the page's language, as "Add to Chrome" or "Chrome에 추가". The script replaces that name with Arch's in the text, `aria-label`, and `title` of each button in the section that holds the page's title (`main h1`), and again whenever the store rewrites the button. The store's other buttons that name the product, such as the callout's download offer, keep their text, since they are not in that section.
 - The script hides the store's offers to switch browsers on both engines: the notice above the item's section (a sibling before that section whose text names the product) and the Google bar's callout (the element in `#gb` that holds the frame named `callout`, hidden by a style rule).
