@@ -80,6 +80,10 @@ public enum BrowserWindowKind {
     }
     /// The last look of each tab this window shows a placeholder for, dimmed under the placeholder's notice. Only those tabs keep one: it goes once the tab comes back, leaves the window's panes and panel, or closes.
     @Published private(set) var shownElsewhereImages: [UUID: NSImage] = [:]
+    /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); it keeps showing the panes it showed meanwhile (`panesUntilArrival`).
+    @Published var arrivingTabID: UUID?
+    /// Whether a request to focus the page came while the selected tab was on its way, so the page takes the focus once it arrives.
+    private var focusesArrivingPage = false
     /// The internal page covering the page area, opened by its address from the command palette.
     @Published public private(set) var internalPage: InternalPage?
     /// The tab whose page fills the window in fullscreen. Only engines that leave the transition to the app report it; WebKit shows fullscreen in its own window. The other panes of a split view leave the screen meanwhile, and their prompts wait until the panes return.
@@ -257,7 +261,8 @@ public enum BrowserWindowKind {
         let previousID = selectedTabID
         selectedTabID = id
         // 1. Another window that shows the tab lets go of its page fullscreen and docked tools, then the window shows its selected tab (`release` updates every window's panes, this one's too).
-        session.release(selectedTab, except: self)
+        focusesArrivingPage = false
+        let waitsForPage = session.release(selectedTab, except: self) { [weak self] in self?.showArrivedTab() }
         // 2. Selecting a tab, even the one under the page, leaves an internal page.
         internalPage = nil
         // Another tab ends the fullscreen of the page that filled the window.
@@ -288,12 +293,23 @@ public enum BrowserWindowKind {
         }
         // 3.
         session.windowDidSelect(self)
-        // 4.
-        devToolsDock.track(selectedTab)
-        // 5.
+        // 4. and 5. A tab whose page another window keeps until its last look is taken gets its tools, popups, and focus once it arrives (`showArrivedTab()`).
+        if !waitsForPage { devToolsDock.track(selectedTab) }
         followSelectedTab()
+        if !waitsForPage {
+            followPopupHost()
+            focusSelectedPane()
+        }
+    }
+
+    /// Steps 4 and 5 of `selectTab(_:)` for a tab whose page arrived after its last look was taken.
+    private func showArrivedTab() {
+        let focuses = focusesArrivingPage
+        focusesArrivingPage = false
+        devToolsDock.track(selectedTab)
         followPopupHost()
         focusSelectedPane()
+        if focuses { focusPage() }
     }
 
     /// Republishes changes from the selected tab through `selectedTabChanges`, not through the window model, so that a page's title or progress does not update every view of the window.
@@ -1353,6 +1369,11 @@ public enum BrowserWindowKind {
 
     /// Returns keyboard focus to the page after the palette or the question popover closes. Runs after the next layout pass so a new tab's view is in the window, and leaves a page that another window has taken in the meantime alone. A newly opened agent panel keeps its focus, as when the second Find shortcut closes Find and opens a task. Given the view that focus is `leaving`, focus moves only while it is still there or nowhere, so a field the user clicked in the meantime keeps it.
     func focusPage(leaving previous: NSView? = nil) {
+        // The page is still in the window that keeps it until its last look is taken.
+        if arrivingTabID != nil, arrivingTabID == selectedTabID, preview == nil {
+            focusesArrivingPage = true
+            return
+        }
         let agentPanelAtRequest = agentPanel
         DispatchQueue.main.async { [weak self] in
             guard let self, self.agentPanel == agentPanelAtRequest, !self.isPreviewDismissing, self.preview?.isPresentationReady != false,
@@ -2499,6 +2520,13 @@ public enum BrowserWindowKind {
         return ids.compactMap { id in session.tabs.first { $0.id == id } }
     }
 
+    /// While the selected tab's page is on its way from another window (`arrivingTabID`), the panes the page area showed until then, which it keeps showing so it never shows empty meanwhile; nil otherwise.
+    var panesUntilArrival: [Tab]? {
+        guard arrivingTabID != nil else { return nil }
+        let tabs = shownTabIDs.compactMap { id in session.allTabs.first { $0.id == id } }
+        return tabs.isEmpty ? nil : tabs
+    }
+
     /// Whether `tab` is a pane of the split view the page area shows.
     func isInSplitViewOnScreen(_ tab: Tab) -> Bool {
         splitOnScreen?.contains(tab.id) == true
@@ -2575,7 +2603,7 @@ public enum BrowserWindowKind {
         endAgentPageExpansion(of: tab.id)
         agentPanelShowsTab = false
         updatePlacementZoom(of: tab)
-        keepLastLook(of: tab)
+        keepLastLook(of: tab, inAgentPanel: true)
     }
 
     // MARK: Expanded agent page
@@ -2593,7 +2621,7 @@ public enum BrowserWindowKind {
         if tab.webContents.placementZoom != zoom { tab.webContents.placementZoom = zoom }
     }
 
-    /// Expands the page the panel shows over the page area, growing from `sourceRectInWindow`, the panel block's frame in the window's coordinates, with `blockImage`, the block's look taken before the page left it (`agentPageBlockImage`). Nothing happens while Peek shows.
+    /// Expands the page the panel shows over the page area, growing from `sourceRectInWindow`, the panel block's frame in the window's coordinates, with `blockImage`, the block's look taken before the page left it (`agentPageBlockImage`); with it the page keeps the panel's zoom until the card holds it, so the block never shows it at its site's zoom. Nothing happens while Peek shows.
     func expandAgentPage(_ tab: Tab, from sourceRectInWindow: CGRect?, blockImage: NSImage? = nil) {
         guard preview == nil else { return }
         let next = AgentPageExpansion.expanding(agentPageExpansion, tabID: tab.id, from: sourceRectInWindow, panelShowsTab: showsInAgentPanel(tab), waitsForCard: blockImage != nil)
@@ -2601,13 +2629,16 @@ public enum BrowserWindowKind {
         agentPageCollapse?.cancel()
         agentPageCollapse = nil
         agentPageReturnImage = nil
-        // A page turned around on its way back keeps the look of the block it left.
-        if agentPageExpansion?.tabID != tab.id { agentPageBlockImage = blockImage }
+        // A page turned around on its way back keeps the look of the block it left, and its card, which is in place already.
+        if agentPageExpansion?.tabID != tab.id {
+            agentPageBlockImage = blockImage
+            isAgentPageCardPlaced = false
+        }
         agentPageExpansion = next
         updatePlacementZoom(of: tab)
     }
 
-    /// The expanded card holds the page: a page that kept the panel's zoom until then takes its site's zoom, under the block's look that covers the card as it grows.
+    /// The expanded card holds the page: a page that kept the panel's zoom until then takes its site's zoom.
     func agentPageReachedCard(_ tab: Tab) {
         guard var current = agentPageExpansion, current.tabID == tab.id, current.waitsForCard else { return }
         current.waitsForCard = false
@@ -2615,7 +2646,7 @@ public enum BrowserWindowKind {
         updatePlacementZoom(of: tab)
     }
 
-    /// Takes the expanded page back into the panel's block with the reverse motion; it shows there once the card has settled, at once with Reduce Motion. The page's last look, taken first (0.15 seconds at most), covers it on the way back, so that it takes the panel's zoom unseen, and fades from the block once the page shows there; without a look in time, the page changes its zoom once it is back.
+    /// Takes the expanded page back into the panel's block with the reverse motion; it shows there once the card has settled, at once with Reduce Motion. The page's last look, taken first (0.15 seconds at most), covers it on the way back, so that it takes the panel's zoom unseen, and gives way to it in the block at once once the page shows there; without a look in time, the page changes its zoom once it is back.
     func collapseAgentPage() {
         guard let current = agentPageExpansion, current.isExpanded, !isCapturingAgentPageReturn else { return }
         let id = current.tabID
@@ -2639,10 +2670,19 @@ public enum BrowserWindowKind {
     /// Whether Close's capture of the page's last look is on its way.
     private var isCapturingAgentPageReturn = false
 
-    /// The expanded page's last look while it goes back into the panel's block and until it fades there.
+    /// The expanded page's last look while it goes back into the panel's block, and in the block until the page has drawn there at the panel's zoom.
     @Published private(set) var agentPageReturnImage: NSImage?
 
-    /// The panel block's look, taken before the page left the block for the expanded card: the block shows it, dimmed with the panel, while the card shows the page, the card fades it in as it lands, and the block shows it until the page has drawn there at the panel's zoom.
+    /// Whether the expanded card has drawn at the block's frame, over the block; until then the block keeps showing its look, so the page never leaves both places for a frame.
+    @Published private(set) var isAgentPageCardPlaced = false
+
+    /// The expanded card stands over the block now.
+    func agentPageCardDidPlace(_ tab: Tab) {
+        guard agentPageExpansion?.tabID == tab.id, !isAgentPageCardPlaced else { return }
+        isAgentPageCardPlaced = true
+    }
+
+    /// The panel block's look, taken before the page left the block, at the panel's zoom: the card leaves the block showing it and crosses over to the page at its site's zoom as it grows, crosses back to it as it lands, and the block shows it until the page has drawn there at the panel's zoom.
     @Published private(set) var agentPageBlockImage: NSImage?
 
     private func beginAgentPageCollapse(_ current: AgentPageExpansion, of tab: Tab, hidesPage: Bool) {
@@ -2663,14 +2703,12 @@ public enum BrowserWindowKind {
         agentPageExpansion = AgentPageExpansion.finishing(agentPageExpansion, tabID: id)
         guard agentPageExpansion == nil, let tab = session.allTabs.first(where: { $0.id == id }) else { return }
         updatePlacementZoom(of: tab)
-        // The looks fade once the page in the block has drawn at the panel's zoom behind them.
+        // The looks give way to the page in the block at once once it has drawn at the panel's zoom behind them, as the stills of it they are.
         if agentPageReturnImage != nil || agentPageBlockImage != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 guard let self, self.agentPageExpansion == nil else { return }
-                withAnimation(.easeOut(duration: 0.2)) {
-                    self.agentPageReturnImage = nil
-                    self.agentPageBlockImage = nil
-                }
+                self.agentPageReturnImage = nil
+                self.agentPageBlockImage = nil
             }
         }
         // The page in the panel's block takes the keys again.
@@ -2700,13 +2738,24 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Captures the page's last look for the placeholder, which shows first and fades the image in once the capture arrives; the selection never waits for it.
-    private func keepLastLook(of tab: Tab) {
+    /// Captures the page's last look for the placeholder after the page has left, which shows first; the selection never waits for it. A pane's placeholder takes the image at once, as the still of its page; the agent panel's uncovers it from its top (`PageLookMotion`).
+    private func keepLastLook(of tab: Tab, inAgentPanel: Bool = false) {
         guard kind == .main, tab.isLoaded else { return }
         tab.webContents.captureViewport { [weak self, weak tab] image in
-            guard let self, let tab, let image, self.showsPlaceholder(for: tab) else { return }
-            withAnimation(.easeOut(duration: 0.2)) { self.shownElsewhereImages[tab.id] = image }
+            guard let self, let tab, let image else { return }
+            if inAgentPanel {
+                guard self.showsPlaceholder(for: tab) else { return }
+                withAnimation(PageLookMotion.animation(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { self.shownElsewhereImages[tab.id] = image }
+            } else {
+                self.showLastLook(image, of: tab)
+            }
         }
+    }
+
+    /// Gives a pane's placeholder that has none yet the page's last look, at once.
+    func showLastLook(_ image: NSImage, of tab: Tab) {
+        guard kind == .main, showsPlaceholder(for: tab), shownElsewhereImages[tab.id] == nil else { return }
+        shownElsewhereImages[tab.id] = image
     }
 
     /// Keeps only the images of tabs this window still shows a placeholder for.
@@ -2747,17 +2796,25 @@ public enum BrowserWindowKind {
         panes.filter { shownTabIDs.contains($0.id) || !isShownInAnotherWindow($0) }
     }
 
+    /// The page's last look for a placeholder: captured here once the page has left (`capture`), or taken by the session before it left, nil while that capture is still on its way (`showLastLook(_:of:)`).
+    enum LastLook {
+        case capture
+        case taken(NSImage?)
+    }
+
     /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, its tab joining its space's list where it stands in the session's tabs, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt and its popups in Peek go with it.
-    func giveUp(_ tab: Tab) {
+    func giveUp(_ tab: Tab, lastLook: LastLook = .capture) {
         if showsInAgentPanel(tab) { giveUpFromAgentPanel(tab) }
         let showed = shows(tab)
+        // The still takes the page's place in the same frame as the page leaves.
+        if showed, kind == .main, case .taken(let image?) = lastLook { shownElsewhereImages[tab.id] = image }
         shownTabIDs.removeAll { $0 == tab.id }
         if tab.id == selectedTabID, kind == .small {
             // The tab joins the list that the taking window shows it in, at the place it kept there, and does not go out of every list with the window.
             tab.isInSmallWindow = false
             return close()
         }
-        if showed { keepLastLook(of: tab) }
+        if showed, case .capture = lastLook { keepLastLook(of: tab) }
         if fullscreenTabID == tab.id { exitPageFullscreen() }
         guard tab.id == selectedTabID else { return }
         devToolsDock.track(nil)

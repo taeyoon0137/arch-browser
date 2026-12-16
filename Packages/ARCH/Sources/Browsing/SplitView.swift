@@ -134,7 +134,7 @@ struct PageAreaView: View {
     }
 
     private static func paneTabs(in windowModel: BrowserWindowModel, isPageFullscreen: Bool) -> [Tab] {
-        isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.paneTabs
+        isPageFullscreen ? windowModel.selectedTab.map { [$0] } ?? [] : windowModel.panesUntilArrival ?? windowModel.paneTabs
     }
 
     /// The tabs whose pages the page area holds now: its panes' tabs, and the tab waiting behind the selected page for a swipe.
@@ -151,6 +151,7 @@ struct PageAreaView: View {
                 PageBackgroundView(isEmpty: true)
                     .overlay { InternalPageOverlay() }
                     .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
+                    .modifier(DisplacedDim())
             } else {
                 GeometryReader { geometry in
                     let paneIDs = panes.map(\.id)
@@ -185,14 +186,11 @@ struct PageAreaView: View {
 
                     HStack(spacing: 0) {
                         ForEach(Array(panes.enumerated()), id: \.element.id) { index, tab in
-                            Group {
-                                if windowModel.shows(tab) {
-                                    PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen,
-                                                 hasAgentIndicator: showsAgentIndicator && index == panes.count - 1)
-                                } else {
-                                    ShownElsewhereView(tab: tab, closePane: panes.count > 1 ? { windowModel.closePane(tab) } : nil)
-                                }
+                            PaneSlot(tab: tab, closePane: panes.count > 1 ? { windowModel.closePane(tab) } : nil) {
+                                PagePaneView(session: session, prompts: session.prompts, tab: tab, standby: windowModel.standby, isSplit: panes.count > 1, isPageFullscreen: isPageFullscreen,
+                                             hasAgentIndicator: showsAgentIndicator && index == panes.count - 1)
                             }
+                            .modifier(DisplacedDim())
                             .frame(width: widths[index])
                             // A pane appears and leaves at once, as a page does when another tab is selected.
                             .transition(.identity)
@@ -362,45 +360,159 @@ private struct PagePaneView: View {
     }
 }
 
-/// Stands in for a page that another place shows: a pane whose tab another window or an agent panel shows, the selected tab's among them once another window took it (open decision 5), and the agent panel's page once an explicit selection took it elsewhere. Only the place in use shows the live page (window rule 1); here the page's last look, dimmed under a light blur, or the page background before any look was kept, carries a short notice and Bring Back in its middle. Bring Back, a click anywhere on the placeholder, and the tab's sidebar row take the page back here at once with keyboard focus (window rule 2). Reduce Transparency dims without the blur. In a split view, the pane keeps its close control.
+/// A pane's page, or its placeholder while another place shows its tab (`ShownElsewhereView`). As the page leaves, its last look takes its place at once as a still, taken before it left (`BrowserSession.release(_:except:then:)`); then the dim and blur come over the still as their opacity and radius grow, and the notice rises into place as it comes in. As the page comes back, it is under the placeholder at once, and the placeholder goes the other way: the notice sinks as it goes, the dim and blur leave the still, and the page takes the still's place. While the window waits for a page another window keeps until its last look is taken, it keeps showing the panes it showed (`BrowserWindowModel.panesUntilArrival`).
+private struct PaneSlot<Page: View>: View {
+    @EnvironmentObject private var windowModel: BrowserWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var tab: Tab
+    var closePane: (() -> Void)?
+    @ViewBuilder var page: () -> Page
+    /// The placeholder's state, or nil while the pane has none.
+    @State private var placeholder: ShownElsewhereView.Phase?
+    /// The still the placeholder keeps while it leaves, after the window let go of the image.
+    @State private var heldImage: NSImage?
+
+    var body: some View {
+        let shows = windowModel.shows(tab)
+        let image = windowModel.shownElsewhereImages[tab.id]
+        ZStack {
+            if shows {
+                page()
+            } else if placeholder == nil {
+                PageBackgroundView(isEmpty: false)
+                    .clipShape(PageFrameShape())
+            }
+            if let placeholder {
+                // Leaving, the placeholder lies over the page that is back, which takes the clicks and keys.
+                ShownElsewhereView(tab: tab, closePane: shows ? nil : closePane, image: image ?? heldImage, phase: placeholder)
+                    .allowsHitTesting(!shows)
+                    .accessibilityHidden(shows)
+                    .transition(.identity)
+            }
+        }
+        .onAppear {
+            if let image { heldImage = image }
+            if !shows, windowModel.arrivingTabID != tab.id { placeholder = .shown }
+        }
+        .onChange(of: image) { _, image in
+            if let image { heldImage = image }
+        }
+        .onChange(of: shows) { _, shows in
+            if shows { leave() } else { arrive() }
+        }
+        // A wait for the page that another selection ended leaves the placeholder.
+        .onChange(of: windowModel.arrivingTabID == tab.id) { _, arriving in
+            if !arriving, !windowModel.shows(tab), placeholder == nil { placeholder = .shown }
+        }
+    }
+
+    private func arrive() {
+        placeholder = .hidden(noticeDrop: reduceMotion ? 0 : ShownElsewhereMotion.noticeRise)
+        // The still draws first, as the page did, and the dim and the notice come in from there.
+        DispatchQueue.main.async {
+            guard placeholder != nil, !windowModel.shows(tab) else { return }
+            withAnimation(ShownElsewhereMotion.dimArrival(reduceMotion: reduceMotion)) { placeholder?.isDimmed = true }
+            withAnimation(ShownElsewhereMotion.noticeArrival(reduceMotion: reduceMotion)) { placeholder?.showsNotice = true }
+        }
+    }
+
+    private func leave() {
+        guard placeholder != nil else { return }
+        withAnimation(ShownElsewhereMotion.departure(reduceMotion: reduceMotion)) {
+            placeholder?.noticeDrop = reduceMotion ? 0 : ShownElsewhereMotion.noticeSink
+            placeholder?.showsNotice = false
+            placeholder?.isDimmed = false
+        } completion: {
+            guard windowModel.shows(tab) else { return }
+            placeholder = nil
+            heldImage = nil
+        }
+    }
+}
+
+/// The placeholder's motion, from the app's own arrivals: the notice rises and sinks as an agent's waiting card does (`AgentCardMotion`, 12 points in, 8 out) on the agent panel's arrival spring (response 0.35, damping 0.82); the dim and blur come in as a prompt's scrim does (`PromptMotion.scrim`), and everything leaves as a prompt does (`PromptMotion.departure`). Reduce Motion keeps the blur's radius and only dissolves, on the prompt's reduced timings.
+enum ShownElsewhereMotion {
+    static let noticeRise: CGFloat = 12
+    static let noticeSink: CGFloat = 8
+    static let blurRadius: CGFloat = 6
+
+    static func dimArrival(reduceMotion: Bool) -> Animation {
+        PromptMotion.scrim(reduceMotion: reduceMotion)
+    }
+
+    static func noticeArrival(reduceMotion: Bool) -> Animation {
+        reduceMotion ? PromptMotion.arrival(reduceMotion: true) : .spring(response: 0.35, dampingFraction: 0.82)
+    }
+
+    static func departure(reduceMotion: Bool) -> Animation {
+        PromptMotion.departure(reduceMotion: reduceMotion)
+    }
+}
+
+/// Stands in for a page that another place shows: a pane whose tab another window or an agent panel shows, the selected tab's among them once another window took it (open decision 5), and the agent panel's page once an explicit selection took it elsewhere. Only the place in use shows the live page (window rule 1); here the page's last look, dimmed under a light blur, or the page background before any look was kept, carries a short notice and Bring Back in its middle. Bring Back, a click anywhere on the placeholder, and the tab's sidebar row take the page back here at once with keyboard focus (window rule 2). Reduce Transparency dims without the blur. In a split view, the pane keeps its close control. In a pane, `PaneSlot` moves it through `phase`; in the agent panel it shows at once, and its look comes from the frame's top edge (`PageLookMotion`).
 struct ShownElsewhereView: View {
+    /// How far the placeholder has come in: the still always shows; the dim with the blur over it, and the notice, which sits `noticeDrop` points below its place while hidden.
+    struct Phase: Equatable {
+        var isDimmed: Bool
+        var showsNotice: Bool
+        var noticeDrop: CGFloat
+
+        static let shown = Phase(isDimmed: true, showsNotice: true, noticeDrop: 0)
+        static func hidden(noticeDrop: CGFloat) -> Phase { Phase(isDimmed: false, showsNotice: false, noticeDrop: noticeDrop) }
+    }
+
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var tab: Tab
     /// The pane's close control in a split view, or nil.
     var closePane: (() -> Void)?
     /// Whether the agent panel shows the placeholder, whose Bring Back takes the page back into the panel.
     var inAgentPanel = false
+    /// The page's last look in a pane; the agent panel's comes from the window model.
+    var image: NSImage? = nil
+    var phase = Phase.shown
 
     var body: some View {
         ZStack {
             PageBackgroundView(isEmpty: false)
-            if let image = windowModel.shownElsewhereImages[tab.id] {
-                // The image fills the pane from its top without growing it: an image that fills by its own size would widen the stack past the page frame.
-                Color.clear
-                    .overlay(alignment: .top) {
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    }
-                    .clipped()
-                    .blur(radius: reduceTransparency ? 0 : 6, opaque: true)
-                    .transition(.opacity)
+            if inAgentPanel {
+                if let image = windowModel.shownElsewhereImages[tab.id] {
+                    look(image)
+                        .blur(radius: reduceTransparency ? 0 : ShownElsewhereMotion.blurRadius, opaque: true)
+                        // The look comes down over the page background from the frame's top edge once its capture arrives.
+                        .transition(PageLookMotion.transition(reduceMotion: reduceMotion))
+                        .accessibilityHidden(true)
+                }
+            } else if let image {
+                // The still of the page, and over it the same look blurred, whose radius grows with its opacity.
+                look(image)
                     .accessibilityHidden(true)
+                if !reduceTransparency {
+                    look(image)
+                        .blur(radius: phase.isDimmed || reduceMotion ? ShownElsewhereMotion.blurRadius : 0, opaque: true)
+                        .opacity(phase.isDimmed ? 1 : 0)
+                        .accessibilityHidden(true)
+                }
             }
             ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)
+                .opacity(phase.isDimmed ? 1 : 0)
                 .accessibilityHidden(true)
             VStack(spacing: 10) {
                 Text(windowModel.shownElsewhereNotice(for: tab))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ArchColor.onScrim)
                     .multilineTextAlignment(.center)
+                    // A wide glow sets the white letters off a light page's dim, and is lost in a dark one's.
+                    .archShadow(.scrimTextWide)
                 Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
                     .controlSize(.large)
             }
             .padding(20)
             // The notice sits on the dark dim in either appearance, so its button takes the dark appearance's colors to stay legible.
             .environment(\.colorScheme, .dark)
+            .opacity(phase.showsNotice ? 1 : 0)
+            .offset(y: phase.showsNotice ? 0 : phase.noticeDrop)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(PageFrameShape())
@@ -415,6 +527,17 @@ struct ShownElsewhereView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tab.shownTitle)
+    }
+
+    /// The look fills the frame from its top without growing it, as the page filled it: an image that fills by its own size would widen the stack past the page frame.
+    private func look(_ image: NSImage) -> some View {
+        Color.clear
+            .overlay(alignment: .top) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            }
+            .clipped()
     }
 }
 

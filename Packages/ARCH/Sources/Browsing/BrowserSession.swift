@@ -721,10 +721,47 @@ final class EngineRuntime {
         return windows.first { $0.nsWindow === nsWindow }
     }
 
-    /// Window rule 2: before `window` shows the tab it selected, every other window that shows the tab gives it up (`BrowserWindowModel.giveUp(_:)`). Then every window updates its panes: `window` shows the tab, and the panes that no window shows any longer, the ones `window` left among them, show again in the windows whose split views or selections have them (window rule 1).
-    func release(_ tab: Tab?, except window: BrowserWindowModel) {
+    /// Window rule 2: before `window` shows the tab it selected, every other window that shows the tab gives it up (`BrowserWindowModel.giveUp(_:lastLook:)`). Then every window updates its panes: `window` shows the tab, and the panes that no window shows any longer, the ones `window` left among them, show again in the windows whose split views or selections have them (window rule 1).
+    ///
+    /// A main window that shows the loaded page on screen keeps it until its viewport is captured, so that the placeholder puts that still in the page's place and at its size in the same frame as the page leaves, and nothing about the pane changes as it stops moving. `window` keeps showing the panes it showed meanwhile (`BrowserWindowModel.panesUntilArrival`). A capture that takes longer than `lastLookWait` does not hold the move back; the placeholder then takes the still when it arrives. Returns whether the move waits; `then` runs once it has happened, and not when another selection replaced it meanwhile.
+    @discardableResult
+    func release(_ tab: Tab?, except window: BrowserWindowModel, then: (() -> Void)? = nil) -> Bool {
+        window.arrivingTabID = nil
+        guard let tab, tab.isLoaded, tab.webContents.view.window != nil,
+              let holder = windows.first(where: { $0 !== window && $0.kind == .main && $0.shows(tab) && !$0.showsInAgentPanel(tab) }) else {
+            releaseNow(tab, except: window)
+            return false
+        }
+        window.arrivingTabID = tab.id
+        var hasMoved = false
+        let move = { [weak self, weak window, weak holder, weak tab] (image: NSImage?) in
+            guard !hasMoved else {
+                // A capture after the move goes to the placeholder that waits for it.
+                if let image, let holder, let tab { holder.showLastLook(image, of: tab) }
+                return
+            }
+            hasMoved = true
+            guard let self, let window, window.arrivingTabID == tab?.id else { return }
+            window.arrivingTabID = nil
+            guard let tab, self.allTabs.contains(where: { $0 === tab }) else { return window.updateShownTabs() }
+            self.releaseNow(tab, except: window, holder: holder, lastLook: image)
+            then?()
+        }
+        tab.webContents.captureViewport { image in
+            if Thread.isMainThread { move(image) } else { DispatchQueue.main.async { move(image) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.lastLookWait) { move(nil) }
+        return true
+    }
+
+    /// How long a move waits for the page's last look at most: one capture usually arrives within a few frames.
+    static let lastLookWait: TimeInterval = 0.15
+
+    private func releaseNow(_ tab: Tab?, except window: BrowserWindowModel, holder: BrowserWindowModel? = nil, lastLook: NSImage? = nil) {
         if let tab {
-            for other in windows where other !== window && (other.shows(tab) || other.showsInAgentPanel(tab)) { other.giveUp(tab) }
+            for other in windows where other !== window && (other.shows(tab) || other.showsInAgentPanel(tab)) {
+                other.giveUp(tab, lastLook: other === holder ? .taken(lastLook) : .capture)
+            }
         }
         // `window` first, so that a window that gave the tab up and keeps it selected does not take it straight back.
         window.updateShownTabs()
