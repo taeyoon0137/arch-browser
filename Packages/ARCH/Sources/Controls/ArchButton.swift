@@ -293,8 +293,15 @@ private struct ArchMenuChrome: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
+    #if DEBUG
+    /// The isolated review app's stand-in for the pointer over every Arch menu, so that its checks show the hover fill and edge without moving the user's pointer.
+    private static let showsReviewHover = ProcessInfo.processInfo.environment["ARCH_REVIEW_MENU_HOVER"] == "1"
+    #else
+    private static let showsReviewHover = false
+    #endif
+
     func body(content: Content) -> some View {
-        let isFilled = isOpen || isHovering && isEnabled
+        let isFilled = isOpen || (isHovering || Self.showsReviewHover) && isEnabled
         let fill = isOpen ? colors.onFill(in: colorScheme) : isFilled ? colors.hoverFill(in: colorScheme) : Color.clear
         let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
         content
