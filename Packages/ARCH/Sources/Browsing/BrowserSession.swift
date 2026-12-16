@@ -117,7 +117,7 @@ final class EngineRuntime {
     /// The app sets this to open the built-in terminal with a Claude Code or Codex provider's sign-in typed, for the agent panel's Sign In.
     public var signInToAgentTool: ((AIProviderID) -> Void)?
     public var showAgentModelSettings: ((AgentModelSettingsPage) -> Void)?
-    /// The app sets this to open Settings ▸ Websites at a site's remembered answers in a Persona, by its origin, for Website Settings… in the site settings popover's More menu.
+    /// The app sets this to open Settings ▸ Websites at a site's remembered answers in a Persona, by its origin, for the Site Settings tile in the site settings popover.
     public var showWebsiteSettings: ((Persona.ID, String) -> Void)?
     /// The app sets this to open Settings ▸ Extensions at a plugin in a Persona with the open panel for the plugin's version for an engine, for Install Package for <Engine>… in the site settings popover, with the tab's space, which the review names with the Persona.
     public var installEngineVersion: ((Persona.ID, Space.ID?, PluginID, EngineKind) -> Void)?

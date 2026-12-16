@@ -1481,16 +1481,6 @@
         }
       }
     },
-    "Anywhere" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "어디서나"
-          }
-        }
-      }
-    },
     "Arch could not read this page." : {
       "localizations" : {
         "ko" : {

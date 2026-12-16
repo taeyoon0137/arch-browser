@@ -24,9 +24,6 @@ enum SiteSettingsMetrics {
     static let extensionIconSide: CGFloat = 26
     /// The extensions' grid grows to this height, then scrolls.
     static let extensionsMaxHeight: CGFloat = 260
-    /// Where an extension's badge sits: over the icon's top trailing corner, or inside the tile's top trailing corner.
-    enum BadgePlacement { case icon, tileCorner }
-    static let badgePlacement = BadgePlacement.icon
     /// The rows: a two-line list row's insets and corners, with 6 points above and below the two lines, so that the rows stand about 43 points apart and the 28-point circles of neighboring rows about 15.
     static let row = ArchRowSize.twoLine
     static let rowIconColumn: CGFloat = 18
@@ -151,35 +148,22 @@ struct ExtensionActionIcon: View {
     /// The icon, with the badge where it shows. The badge's outline, grown by its ring, is cut out of what lies under it in the label, so the tile's fill shows around the badge as a ring wherever it meets the icon.
     @ViewBuilder private var tileContent: some View {
         if let badge {
-            switch SiteSettingsMetrics.badgePlacement {
-            case .icon:
-                iconView
-                    .overlay(alignment: .topTrailing) { ExtensionBadge.cutout(badge).modifier(ExtensionBadge.OnIconCorner()) }
-                    .compositingGroup()
-                    .overlay(alignment: .topTrailing) { ExtensionBadge(text: badge).modifier(ExtensionBadge.OnIconCorner()) }
-            case .tileCorner:
-                Color.clear.overlay(iconView)
-                    .overlay(alignment: .topTrailing) { ExtensionBadge.cutout(badge) }
-                    .compositingGroup()
-                    .overlay(alignment: .topTrailing) { ExtensionBadge(text: badge) }
-            }
+            iconView
+                .overlay(alignment: .topTrailing) { ExtensionBadge.cutout(badge).modifier(ExtensionBadge.OnIconCorner()) }
+                .compositingGroup()
+                .overlay(alignment: .topTrailing) { ExtensionBadge(text: badge).modifier(ExtensionBadge.OnIconCorner()) }
         } else {
             iconView
         }
     }
 }
 
-/// The hover fill of a row: the row role's fill and 12-point corners under the whole row.
+/// The hover fill of a row: Arch's row fill (`archRowFill`), the row role's fill at 12-point corners under the whole row, with the edge under Increase Contrast, as Arch's other rows have.
 private struct SiteSettingsRowHover: ViewModifier {
     let isOn: Bool
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.archControlColors) private var controlColors
 
     func body(content: Content) -> some View {
-        content.background {
-            RoundedRectangle(cornerRadius: ArchRowSize.cornerRadius, style: .continuous)
-                .fill(isOn ? controlColors.rowHoverFill(in: colorScheme) : .clear)
-        }
+        content.archRowFill(isHovering: isOn)
     }
 }
 

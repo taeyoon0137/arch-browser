@@ -154,7 +154,7 @@ public final class PreferencesWindowController: NSWindowController {
         show()
     }
 
-    /// Brings the Settings window to the front on Websites ▸ Website Permissions in the Persona, with the site's screen open over the list when the Persona remembers answers for `origin`, for Website Settings… in the site settings popover. Back returns to the list, which shows the Persona.
+    /// Brings the Settings window to the front on Websites ▸ Website Permissions in the Persona, with the site's screen open over the list when the Persona remembers answers for `origin`, for the Site Settings tile in the site settings popover. Back returns to the list, which shows the Persona.
     public func showWebsiteSettings(origin: String, in persona: Persona.ID) {
         model.select(.websites)
         model.push(.websitePermissions)

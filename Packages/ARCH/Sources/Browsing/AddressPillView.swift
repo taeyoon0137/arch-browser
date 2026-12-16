@@ -268,7 +268,7 @@ struct AddressPillFrameKey: PreferenceKey {
     }
 }
 
-/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Capture, Capture Full Page, Save Page As…, and Site Settings, which opens the site's page in Settings; the actions of the Persona's web extensions as tiles five to a row, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
+/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Capture, Capture Full Page, Save Page As…, and Site Settings, which opens the site's page in Settings; the actions of the Persona's web extensions as tiles five to a row, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), a Keep Using row under the engine while the tab runs a temporary engine and a Move This Tab row under where the site opens, with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
 struct SiteSettingsView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -432,7 +432,7 @@ struct SitePopupsRow: View {
     }
 }
 
-/// The engine row for this tab. It observes the tab so the row follows the switch. While the tab uses a temporary engine, its menu offers to keep it.
+/// The engine row for this tab. It observes the tab so the row follows the switch. While the tab uses a temporary engine, a Keep Using row under it keeps it.
 struct TabEngineRow: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
@@ -451,10 +451,11 @@ struct TabEngineRow: View {
             .pickerStyle(.inline)
             // The row names the choice, so the menu starts with the choices.
             .labelsHidden()
-            if tab.preferredEngine != tab.engineKind {
-                Divider()
-                Button(localized("Keep Using \(tab.engineKind.displayName)")) { session.switchEngine(of: tab, to: tab.engineKind) }
-            }
+        }
+        if tab.preferredEngine != tab.engineKind {
+            SiteSettingsActionRow(symbol: "checkmark.circle", title: localized("Keep Using \(tab.engineKind.displayName)"), action: {
+                session.switchEngine(of: tab, to: tab.engineKind)
+            })
         }
     }
 }

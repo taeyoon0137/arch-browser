@@ -154,6 +154,11 @@ extension BrowserSession {
         displayedPlace(ofPersona: space.resolvedPersonaID, space: space) ?? space.name
     }
 
+    /// How every control for Always Open names a destination, for a tab in `spaceID`: In This Space for the tab's own space, otherwise In and its place. The choice without a rule is Not Set.
+    func siteRuleChoiceTitle(_ space: Space, from spaceID: UUID?) -> String {
+        space.id == spaceID ? localized("In This Space") : localized("In \(siteRulePlace(space))")
+    }
+
     /// All controls use the same Persona grouping and exclude the Agents Persona.
     var siteRuleSections: [SpaceMoveSection] {
         let destinations = Set(siteRuleDestinations.map(\.id))
@@ -165,7 +170,7 @@ extension BrowserSession {
     }
 
     /// Quick controls edit the host rule. A more specific path can keep its destination, and removing one match can reveal another. `noneTitle` names the menu's choice without a rule, which the note on removing a match names. Both notes are short, so that the menus they sit in stay narrow; Settings ▸ Tabs & Appearance ▸ Where Sites Open edits the rules.
-    func quickRuleNote(for url: URL, removing: Bool = false, noneTitle: String = localized("Anywhere")) -> String? {
+    func quickRuleNote(for url: URL, removing: Bool = false, noneTitle: String = localized("Not Set")) -> String? {
         guard let matching = siteRule(for: url) else { return nil }
         let site = matching.displayedSite
         if removing {
@@ -202,27 +207,22 @@ struct SiteRuleMenu: View {
         if !tab.isPrivate, let url = tab.url, (try? SiteRuleSite(parsing: url.absoluteString)) != nil {
             Menu(localized("Always Open This Site In")) {
                 let selected = session.siteRule(for: url).flatMap(session.siteRuleDestination)?.id
-                Toggle(localized("Anywhere"), isOn: Binding(get: { selected == nil }, set: { _ in session.setSiteRuleFromMenu(for: url, destination: nil) }))
+                Toggle(localized("Not Set"), isOn: Binding(get: { selected == nil }, set: { _ in session.setSiteRuleFromMenu(for: url, destination: nil) }))
                 if let note = session.quickRuleNote(for: url, removing: true) { Button(note) {}.disabled(true) }
                 if let note = session.quickRuleNote(for: url) { Button(note) {}.disabled(true) }
+                // Each choice names its Persona / Space, as the site settings popover's row does, so the Personas' groups need no titles.
                 ForEach(session.siteRuleSections) { section in
                     Divider()
-                    if let title = section.title {
-                        Section(title) { destinations(section.spaces, selected: selected, url: url) }
-                    } else { destinations(section.spaces, selected: selected, url: url) }
+                    ForEach(section.spaces) { space in
+                        Toggle(session.siteRuleChoiceTitle(space, from: tab.spaceID), isOn: Binding(get: { selected == space.id }, set: { _ in session.setSiteRuleFromMenu(for: url, destination: space) }))
+                    }
                 }
             }.disabled(store.isReadOnly)
         }
     }
-
-    private func destinations(_ spaces: [Space], selected: UUID?, url: URL) -> some View {
-        ForEach(spaces) { space in
-            Toggle(space.name, isOn: Binding(get: { selected == space.id }, set: { _ in session.setSiteRuleFromMenu(for: url, destination: space) }))
-        }
-    }
 }
 
-/// The site settings popover's Always Open in This Space row, which says where the site always opens: Not Set without a rule, In This Space for the tab's own space, or In \<Persona> / \<Space> for another. Its menu offers the same choices, with the notes on path rules right after Not Set, as the tab menu has them, and moves the tab to the destination where it can go. The note that a move to another Persona loads the page signed out is the row's tooltip.
+/// The site settings popover's Always Open in This Space row, which says where the site always opens: Not Set without a rule, In This Space for the tab's own space, or In \<Persona> / \<Space> for another. Its menu offers the same choices, with the notes on path rules right after Not Set, as the tab menu has them. Under it, a Move This Tab row moves the tab to the destination where it can go. The note that a move to another Persona loads the page signed out is the row's tooltip.
 struct SiteRulePopoverRow: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
@@ -237,9 +237,9 @@ struct SiteRulePopoverRow: View {
         store = session.siteRules
     }
 
-    /// How the row and its menu name a destination: In This Space for the tab's space, otherwise In and its place.
+    /// How the row and its menu name a destination, as the tab menus do.
     private func opens(in space: Space) -> String {
-        space.id == tab.spaceID ? localized("In This Space") : localized("In \(session.siteRulePlace(space))")
+        session.siteRuleChoiceTitle(space, from: tab.spaceID)
     }
 
     var body: some View {
@@ -260,13 +260,12 @@ struct SiteRulePopoverRow: View {
                     }
                 }
                 .disabled(store.isReadOnly)
-                if let destination, session.canCarryTab(tab.id, toSpace: destination.id) {
-                    Divider()
-                    Button(localized("Move This Tab")) {
-                        close()
-                        session.moveTab(tab.id, toSpace: destination.id, windowsFollow: false, activating: windowModel)
-                    }
-                }
+            }
+            if let destination, session.canCarryTab(tab.id, toSpace: destination.id) {
+                SiteSettingsActionRow(symbol: "arrow.right", title: localized("Move This Tab"), action: {
+                    close()
+                    session.moveTab(tab.id, toSpace: destination.id, windowsFollow: false, activating: windowModel)
+                })
             }
         }
     }
@@ -288,20 +287,22 @@ struct SiteRulePopoverRow: View {
 
     public func menuWillOpen(_ menu: NSMenu) {
         removeAllItems()
-        guard let session, let url = session.lastMainWindow?.selectedTab?.url,
+        guard let session, let tab = session.lastMainWindow?.selectedTab, let url = tab.url,
               (try? SiteRuleSite(parsing: url.absoluteString)) != nil else {
             addItem(withTitle: localized("No Site to Set"), action: nil, keyEquivalent: "").isEnabled = false
             return
         }
         let selected = session.siteRule(for: url).flatMap(session.siteRuleDestination)?.id
-        addChoice(title: localized("Anywhere"), url: url, space: nil, selected: selected, enabled: !session.siteRules.isReadOnly)
+        addChoice(title: localized("Not Set"), url: url, space: nil, selected: selected, enabled: !session.siteRules.isReadOnly)
         for note in [session.quickRuleNote(for: url, removing: true), session.quickRuleNote(for: url)].compactMap({ $0 }) {
             addItem(withTitle: note, action: nil, keyEquivalent: "").isEnabled = false
         }
         for section in session.siteRuleSections {
             addItem(.separator())
-            if let title = section.title { addItem(.sectionHeader(title: title)) }
-            for space in section.spaces { addChoice(title: space.name, url: url, space: space, selected: selected, enabled: !session.siteRules.isReadOnly) }
+            // Each choice names its Persona / Space, as the site settings popover's row does, so the Personas' groups need no titles.
+            for space in section.spaces {
+                addChoice(title: session.siteRuleChoiceTitle(space, from: tab.spaceID), url: url, space: space, selected: selected, enabled: !session.siteRules.isReadOnly)
+            }
         }
     }
 
