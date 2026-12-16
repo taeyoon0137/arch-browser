@@ -5,6 +5,11 @@ on:
   push:
     branches-ignore: [main]
 
+# A newer push or edit supersedes a run still waiting for the same branch.
+concurrency:
+  group: check-${{ github.head_ref || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read
@@ -13,7 +18,7 @@ jobs:
   verify:
     name: Verify
     if: ${{ !github.event.deleted }}
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
