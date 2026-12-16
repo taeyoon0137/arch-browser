@@ -207,3 +207,20 @@ public final class AISettingsStore: ObservableObject {
         try? data.write(to: fileURL, options: .atomic)
     }
 }
+
+extension AISettingsStore {
+    /// The currency a new price or spending limit starts in: the one most of the entered model prices use, else the spending limit's, else the locale's. The limit counts only costs in its own currency (`AIUsageStore.estimatedCost(in:)`), so a new entry follows the ones already made instead of the locale.
+    public var pricingCurrency: String {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for price in providers.flatMap(\.models).compactMap(\.price) {
+            let code = AIMoney.normalizedCurrency(price.currency)
+            guard !code.isEmpty else { continue }
+            if counts[code] == nil { order.append(code) }
+            counts[code, default: 0] += 1
+        }
+        if let most = order.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) { return most }
+        if let limit = limits.monthlySpendingLimit, !AIMoney.normalizedCurrency(limit.currency).isEmpty { return AIMoney.normalizedCurrency(limit.currency) }
+        return Locale.current.currency?.identifier ?? "USD"
+    }
+}

@@ -234,6 +234,18 @@ private final class WaitLog: @unchecked Sendable {
 
 @MainActor
 @Suite struct SettingsFileTests {
+    /// The spending limit counts only costs in its own currency, so a new limit or price starts in the currency the entered prices use.
+    @Test func aNewLimitOrPriceStartsInTheCurrencyOfTheEnteredPrices() {
+        let store = AISettingsStore(fileURL: temporaryDirectory().appendingPathComponent("ai.json"), keys: InMemoryKeys())
+        #expect(store.pricingCurrency == (Locale.current.currency?.identifier ?? "USD"))
+        store.limits.monthlySpendingLimit = AIMoney(currency: "eur", amount: 20)
+        #expect(store.pricingCurrency == "EUR")
+        let price = { (code: String) in AIPrice(currency: code, inputPerMillion: 1, outputPerMillion: 2) }
+        store.providers = [provider("First", models: [AIModelConfiguration(name: "a", price: price("usd")), AIModelConfiguration(name: "b", price: price("KRW")),
+                                                      AIModelConfiguration(name: "c", price: price(" USD ")), AIModelConfiguration(name: "d")])]
+        #expect(store.pricingCurrency == "USD")
+    }
+
     @Test func rateLimitMessagesUseAnAbsoluteLocalResetDateForTheNamedProvider() {
         let store = AISettingsStore(fileURL: temporaryDirectory().appendingPathComponent("ai.json"), keys: InMemoryKeys())
         let configured = provider("Work subscription", models: [])
