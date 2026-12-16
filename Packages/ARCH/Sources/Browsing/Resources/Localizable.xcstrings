@@ -4706,7 +4706,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "비공개 API는 앱용으로 문서화되지 않은 macOS와 엔진의 일부입니다. Arch는 해당 플래그가 켜져 있고 실행 중인 시스템에 그 API가 있을 때만 사용합니다. 그렇지 않으면 기능이 대체 동작을 사용하거나 숨겨집니다."
+            "value" : "비공개 API는 앱용으로 문서화되지 않은 macOS와 엔진의 일부입니다. Arch는 Flags에서 해당 항목이 켜져 있고 실행 중인 시스템에 그 API가 있을 때만 사용합니다. 그렇지 않으면 기능이 대체 동작을 사용하거나 숨겨집니다."
           }
         }
       }
@@ -8926,7 +8926,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "플래그 검색"
+            "value" : "Flags 검색"
           }
         }
       }
@@ -8936,7 +8936,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”와 일치하는 플래그가 없습니다."
+            "value" : "“%@”와 일치하는 Flags 항목이 없습니다."
           }
         }
       }
