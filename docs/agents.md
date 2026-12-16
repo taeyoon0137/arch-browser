@@ -1,4 +1,6 @@
-# Agents design
+# In-app agents and outside clients
+
+For instructions on modifying the repository, see [AGENTS.md](../AGENTS.md). Tool calls, permissions and prompts below apply within the product only.
 
 This document describes agent sessions, outside clients, and the shared tool host (feature rows 58 to 63). In-app sessions use the user's connected API-key model or installed Claude Code or Codex CLI. All routes use Arch's tools and the user's selected mode or grant. The implementation includes model changes across providers, private-window sessions, user skills, browser and file actions, plugins, hooks, and outside-client control. Facts records direct checks; Not verified keeps the remaining bundle and provider checks.
 
@@ -104,7 +106,9 @@ Bundle: `scripts/bundle_app.sh` copies the built `arch-cli` to `Arch.app/Content
 
 ### What "runs no servers" allows
 
-Allowed: this socket, while the app runs; child processes that Arch starts with pipes and ends at quit, as command-line providers already do; `arch-mcp` as a standard-input child of whichever client starts it; Apple Events through `Arch.sdef` as today. Not allowed: any listening TCP or UDP socket, loopback included; an HTTP, WebSocket, or MCP streamable HTTP endpoint; an OAuth callback listener; a debugging port (the bridge sets no remote debugging port for Chromium, and check 74's `lsof` would list one); a launchd job or login item; a relay; a process that outlives Arch; any request from Arch to a vendor's service. The CLIs reach their vendors as they do in a terminal, under the user's sign-in.
+The control channel uses local IPC. It can use the app-lifetime Unix socket, pipes to child processes, `arch-mcp` on standard input and Apple Events through `Arch.sdef`. It must not expose a TCP or UDP listener, even on loopback, or add an HTTP, WebSocket, OAuth callback or debugging endpoint. It must not require a relay, login item or background service that outlives Arch.
+
+Provider traffic has a separate purpose. A signed-in CLI contacts its vendor using its own credentials. API-key sessions use the [shared AI interface](ai.md) to contact the configured provider. Neither route requires an incoming network listener.
 
 ### Framing and methods
 
@@ -122,7 +126,7 @@ Arch accepts a connection only when all of these hold, checked on accept before 
 
 1. Same user: `getsockopt(SOL_LOCAL, LOCAL_PEERCRED)` gives the peer's effective user ID, which must equal Arch's.
 2. Audit token: `LOCAL_PEERTOKEN` gives the peer's audit token, from which Arch takes the process ID and its version (`audit_token_to_pid`, `audit_token_to_pidversion`), so a reused process ID cannot pass.
-3. Code identity: `SecCodeCopyGuestWithAttributes` with `kSecGuestAttributeAudit`, then `SecCodeCheckValidity`, and the code directory hash (`kSecCodeInfoUnique`) must equal the one Arch reads at launch from its own bundle's `Contents/Helpers/arch-cli` through `SecStaticCodeCreateWithPath`. The same rule applies to Apple Development and ad hoc signatures. A running Arch keeps the hashes it read at launch, so the CLIs of a bundle rebuilt or updated while Arch is open exit 77 until Arch is reopened; no signing identity or team is written anywhere (plan Working Rule 8). A copy of the binary elsewhere has the same hash and behavior, so the check does not require the bundle's path.
+3. Code identity: `SecCodeCopyGuestWithAttributes` with `kSecGuestAttributeAudit`, then `SecCodeCheckValidity`, and the code directory hash (`kSecCodeInfoUnique`) must equal the one Arch reads at launch from its own bundle's `Contents/Helpers/arch-cli` through `SecStaticCodeCreateWithPath`. The same rule applies to Apple Development and ad hoc signatures. A running Arch keeps the hashes it read at launch, so the CLIs of a bundle rebuilt or updated while Arch is open exit 77 until Arch is reopened. Keep signing identities and team identifiers out of the repository and reports under the [project data rules](../AGENTS.md#protect-data-and-project-boundaries). A copy of the binary elsewhere has the same hash and behavior, so the check does not require the bundle's path.
 
 The audit token names the process that last used the peer's end, as it is now, not a fixed owner of the connection; a process can pass check 3 and then hand the connection to another process, or `exec` a child that writes, so the pair that passed need not be the one that sends the next frame. Arch therefore records the process ID and version it checked and reads the token again before it trusts each frame: the frame counts only while that same process, with the same version, holds the peer's end. A frame from another process, or from the same process after an `exec` (the version changes), fails and closes the connection. A connection that fails any check is closed at once and logged as refused with the reason and executable's name. This keeps other processes from speaking the protocol, though not code that a program of the user loads into `arch-cli` itself: neither binary is signed with the hardened runtime, so such code passes the check. It cannot keep the user's own processes from running `arch-cli` either, so grants, and for tickets the ancestry check, bound what any client gets.
 

@@ -76,6 +76,7 @@ perl -0pe '
   s|\.\./docs|./docs|g;
   s|\.\./AGENTS\.md|./AGENTS.md|g;
   s|\.\./CLAUDE\.md|./CLAUDE.md|g;
+  s|\.\./DESIGN\.md|./DESIGN.md|g;
 ' "$REPOSITORY_URL" "$PRESET_README_FILE" > "$README_FILE"
 
 echo "README.md and readme-hero.svg updated successfully"

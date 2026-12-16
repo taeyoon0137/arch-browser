@@ -273,7 +273,7 @@ Only `BrowserSource.swift` names browser products in code, as `AGENTS.md` allows
   - `SpaceTheme.swift`: `SpaceTint.nearest(red:green:blue:)`.
 - `Packages/ARCHApp/Sources/Arch/AppDelegate.swift`: the menu item and its validation.
 - `Package.swift`: an `ImportTests` test target that depends on `Import`, and on `Browsing` and `History` for the types its tests name, and links `sqlite3`.
-- `docs/plan.md` and `docs/features.md` as the Working Rules require.
+- The [plan](plan.md) and [feature index](features.md) track the scope and status of browser import.
 
 ## Tests
 
@@ -305,11 +305,11 @@ Every fixture is synthetic and built by the tests: JSON and property lists from 
 
 ## Implementation order
 
-Each step builds, keeps the app working, passes `swift test`, and forms one commit with the subject `Task(V.13): …`.
+These were the implementation stages of V.13. They explain dependencies between the reader, session and interface. Follow [AGENTS.md](../AGENTS.md) for current work.
 
 1. Readers. The `Import` files above except the sheet and the controller, and the `ImportTests` target. Nothing calls the new readers yet; the file import keeps its behavior on the shared bookmark trees and copy step.
 2. Session entry point. `SidebarImport.swift` with the record, `addImport(_:to:record:)`, `addFavorites(_:in:)` (the file import passes the current Persona), `SiteSearchStore.add(_:)` and its handling of an unreadable file, `SpaceTint.nearest`, and their tests. Nothing in the interface calls `addImport` yet.
-3. Interface. `BrowserImportSheet.swift`, `importFromBrowser(in:)`, the menu item, and the shared summary; then the checks below from the bundle; then `docs/plan.md` (remove V.13, update Current State, and add `imports.json` and `imports.unreadable.json` to the state files under Build Procedure) and row 57.
+3. Interface. `BrowserImportSheet.swift`, `importFromBrowser(in:)`, the menu item and the shared summary. The bundle checks below cover the flow described in feature row 57.
 
 ## Checks with the app
 

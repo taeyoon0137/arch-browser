@@ -46,7 +46,7 @@ Arch is a sidebar-first macOS browser with its own implementation: Personas with
 
 The core goals are:
 
-- Write every feature from scratch. `docs/features.md` lists the planned features and the status of each.
+- Build on Arch's own implementation and shared components. `docs/features.md` lists the planned features and the status of each.
 - Use Chromium packaged through the Chromium Embedded Framework (CEF) as the primary engine. Use WebKit as the secondary engine. Support both through one engine protocol. Allow engine switching per profile and per tab.
 - Keep features lightweight. Delegate autofill to Apple Passwords or 1Password. On both engines, use macOS system frameworks for every part of the platform user experience.
 - Run no servers. Use iCloud or other replacements for sync and other features that need a server.
@@ -95,7 +95,9 @@ git config core.hooksPath .githooks
 
 ## 📚 Docs
 
-- [`docs/plan.md`](../docs/plan.md): read this first for goals, approach, current state, working rules, build steps, engine plan, and next steps.
+- [`AGENTS.md`](../AGENTS.md) guides coding agents through scope, implementation, checks and delivery. `CLAUDE.md` links to the same file.
+- [`DESIGN.md`](../DESIGN.md) defines the visual language, interaction patterns and measured control sizes for UI work.
+- [`docs/plan.md`](../docs/plan.md) maps product goals, implementation notes, regression cases and open work.
 - [`docs/engine-protocol.md`](../docs/engine-protocol.md): the protocols in `ARCHEngine`, adapter modules, capability tiers, and engine switching.
 - [`docs/features.md`](../docs/features.md): planned features with the implementation approach and status of each.
 - [`docs/sync.md`](../docs/sync.md): the sync design: CloudKit record types, conflict handling, offline behavior, and what never syncs.
@@ -170,6 +172,7 @@ arch-browser
 ├── .gitignore                      # Git exclusions
 ├── AGENTS.md                       # Agent working instructions (source of truth)
 ├── CLAUDE.md                       # Symbolic link to AGENTS.md
+├── DESIGN.md                       # Native design system and interaction patterns
 ├── LICENSE                         # MIT License
 ├── Package.swift                   # Package manifest (maintained by hand)
 └── README.md                       # Generated artifact
