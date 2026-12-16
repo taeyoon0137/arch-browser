@@ -26,6 +26,8 @@ final class WebKitPasskeyScript: NSObject, WKScriptMessageHandler {
       const prototype = window.CredentialsContainer && CredentialsContainer.prototype;
       if (!prototype) return;
       const apply = Reflect.apply, pending = new Map();
+      // Each frame's document counts its own requests, so an id starts with the document's own random part, which keeps one frame's request, abort, and answer from meeting another's.
+      const documentID = Math.random().toString(36).slice(2) + Date.now().toString(36);
       let next = 0;
       const notAllowed = () => new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError');
       const wrap = (name) => {
@@ -36,7 +38,7 @@ final class WebKitPasskeyScript: NSObject, WKScriptMessageHandler {
           const self = this, args = arguments, signal = options.signal;
           if (signal && signal.aborted) return Promise.reject(signal.reason);
           return new Promise((resolve, reject) => {
-            const id = String(++next);
+            const id = `${documentID}-${++next}`;
             const end = () => { pending.delete(id); if (signal) signal.removeEventListener('abort', abort); };
             const abort = () => { end(); reject(signal.reason); document.dispatchEvent(new CustomEvent('__archpasskeyabort', { detail: id })); };
             pending.set(id, {
