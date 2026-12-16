@@ -5,6 +5,7 @@ import AgentControl
 import AI
 import AppKit
 import Browsing
+import Controls
 import SwiftUI
 
 /// The Other Programs detail screen.
@@ -53,11 +54,11 @@ struct OtherProgramsPage: View {
             .disabled(!service.canChangeSettings || isChangingAccess)
             .settingsAnchor("otherPrograms.allow")
             if let accessError {
-                Text(accessError).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(accessError).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if let problem = service.channelProblem {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button(localized("Try Again")) { service.retryChannel() }
                 }
@@ -95,7 +96,7 @@ struct OtherProgramsPage: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(grant.client.displayName).fontWeight(.medium)
                         if service.connectedGrantIDs.contains(grant.id) {
-                            Text("Connected", bundle: .module).font(.callout).foregroundStyle(.green)
+                            Text("Connected", bundle: .module).font(.callout).foregroundStyle(ArchColor.success)
                         } else {
                             Text(grant.level.localizedTitle).font(.callout).foregroundStyle(.secondary)
                         }

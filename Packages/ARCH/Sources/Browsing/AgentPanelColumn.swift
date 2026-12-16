@@ -28,7 +28,7 @@ struct AgentPanelColumn: View {
                        tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } })
                 .modifier(TrailingColumnWidth())
                 .background(PageFrameShape().fill(AgentPanelColumn.fill))
-                .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+                .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
                 // While its page is expanded, the panel recedes and dims with the page area, as under Peek.
                 .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
                 .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
@@ -46,7 +46,7 @@ struct AgentPanelColumn: View {
     }
 
     /// A translucent shade over the window's own background, slightly darker than it, in place of an opaque fill.
-    static let fill = Color.black.opacity(0.08)
+    static let fill = ArchColor.shade
 
     private var actions: AgentPanelActions {
         AgentPanelActions(formatReply: PageReply.text,
@@ -108,7 +108,7 @@ private struct AgentPanelPage: View {
                         } else if let image = windowModel.agentPageReturnImage {
                             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                                .background(Color(nsColor: .windowBackgroundColor))
+                                .background(ArchColor.surface)
                                 .clipShape(RoundedRectangle(cornerRadius: AgentOutputBlock.cornerRadius, style: .continuous))
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
@@ -139,7 +139,7 @@ private struct AgentPanelPage: View {
 
     /// The block's look, filling the block from its top as the placeholder's image does, or the window's background without one.
     private var lastLookView: some View {
-        Color(nsColor: .windowBackgroundColor)
+        ArchColor.surface
             .overlay(alignment: .top) {
                 if let image = windowModel.agentPageBlockImage {
                     Image(nsImage: image)
@@ -231,7 +231,7 @@ private struct AgentPanelFrame: View {
                                        }))
         }
         .background(PageFrameShape().fill(AgentPanelColumn.fill))
-        .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+        .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
         .onChange(of: windowModel.showsAgentConversations) { swipeReveal = nil }
     }
 

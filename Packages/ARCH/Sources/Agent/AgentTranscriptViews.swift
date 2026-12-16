@@ -115,7 +115,7 @@ struct AgentActivityLine: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .foregroundStyle(step.status == .ok ? Color.secondary : Color.orange)
+            .foregroundStyle(step.status == .ok ? Color.secondary : ArchColor.warning)
         } accessories: {
             if let showTab, step.tabHandle != nil, let tabID = step.tabID {
                 Button(localized("Show Tab")) { showTab(tabID) }
@@ -167,7 +167,7 @@ struct AgentQuestionLine: View {
                 } else {
                     // Cancel denies the question; time running out, the turn's end, or a mode that refuses it leaves it unanswered.
                     Text(step.status == .denied ? localized("Canceled") : localized("Not answered"))
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(ArchColor.warning)
                 }
             }
         }
@@ -249,7 +249,7 @@ struct AgentStageGroup: View {
                             AgentSpinner()
                         } else {
                             Image(systemName: failed > 0 ? "exclamationmark.circle" : "checkmark.circle")
-                                .foregroundStyle(failed > 0 ? Color.orange : Color.secondary)
+                                .foregroundStyle(failed > 0 ? ArchColor.warning : Color.secondary)
                         }
                     }
                     .frame(width: 16)
@@ -364,7 +364,7 @@ struct AgentWorkSummary: View {
                     }
                     if failed > 0 {
                         Text(verbatim: "\u{00B7}").foregroundStyle(.tertiary)
-                        Text(failed == 1 ? localized("1 did not go through") : localized("\(failed) did not go through")).foregroundStyle(.orange)
+                        Text(failed == 1 ? localized("1 did not go through") : localized("\(failed) did not go through")).foregroundStyle(ArchColor.warning)
                     }
                 }
                 .font(.callout)
@@ -517,7 +517,7 @@ struct AgentMarkdownText: View {
             guard let intent = run.inlinePresentationIntent else { continue }
             if intent.contains(.code) {
                 // A code span keeps the body font, so Korean in it spaces as the text around it does, and stands out by its fill.
-                styled[run.range].backgroundColor = Color(nsColor: .quaternarySystemFill)
+                styled[run.range].backgroundColor = ArchColor.codeSpanFill
                 styled[run.range].inlinePresentationIntent = nil
             } else if intent.contains(.stronglyEmphasized) {
                 styled[run.range].font = .body.weight(.semibold)
@@ -580,7 +580,7 @@ struct AgentMarkdownText: View {
             .padding(.leading, CGFloat(depth) * 16)
         case .quote(let text):
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(Color(nsColor: .tertiaryLabelColor)).frame(width: 3)
+                RoundedRectangle(cornerRadius: 1.5).fill(ArchColor.tertiaryLabel).frame(width: 3)
                 textView(text, secondary: true)
                     .foregroundStyle(.secondary)
             }

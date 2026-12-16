@@ -41,7 +41,7 @@ struct LowPowerModeIndicator: View {
                 Image(systemName: "battery.50percent")
                     .font(.system(size: 15, weight: .medium))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(theme.isPrivate ? SpaceTheme.PrivatePalette.secondary.color : Color.secondary, Color.yellow)
+                    .foregroundStyle(theme.isPrivate ? SpaceTheme.PrivatePalette.secondary.color : Color.secondary, ArchColor.caution)
             }
             // The address row's toolbar icon button.
             .buttonStyle(.arch(.icon()))

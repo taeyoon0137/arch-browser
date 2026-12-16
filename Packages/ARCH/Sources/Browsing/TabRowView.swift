@@ -115,7 +115,7 @@ struct TabRowView: View {
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill)
                 // Keep the outer shadow on the backing alone, so the bars do not cast shadows.
-                .shadow(color: .black.opacity(isSelected && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 0.5)
+                .archShadow(ArchShadow.selectedRow.shown(isSelected && colorScheme == .light))
                 // Only a Favorite Tab's row shows its playback, selected or not; other rows and the pinned tiles show none.
                 .overlay {
                     TabPlaybackWaveform(tab: tab, isEnabled: tab.isPinned)
@@ -297,7 +297,7 @@ struct TabShortcutBadge: View {
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(.secondary)
             .frame(width: 16, height: 16)
-            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Color.primary.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(ArchColor.badgeFill))
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
     }

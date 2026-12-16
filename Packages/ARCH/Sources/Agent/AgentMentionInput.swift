@@ -74,8 +74,8 @@ public struct AgentMentionInput: View {
         }
         .frame(height: listHeight)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(ArchColor.popoverEdge, lineWidth: 1))
+        .archShadow(.popoverList)
         .accessibilityLabel(state.isSkillList ? localized("Skills") : localized("Tabs to Attach"))
     }
 

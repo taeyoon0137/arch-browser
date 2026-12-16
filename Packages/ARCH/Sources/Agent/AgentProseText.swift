@@ -1,5 +1,6 @@
 // A run of a reply's prose blocks (paragraphs, headings, list items, and tasks) drawn as one TextKit 2 text, and the selection that spans a whole reply: a drag from any of its texts selects across every block, and copying gives the plain text in reading order (docs/agents.md, Agent panel).
 import AppKit
+import Controls
 import SwiftUI
 
 extension NSAttributedString.Key {
@@ -427,7 +428,7 @@ final class AgentSelectionMarkView: NSView, AgentReplySegment {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let active = shown else { return }
-        (active ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor).withAlphaComponent(0.5).setFill()
+        ArchColor.nsTextSelection(isActive: active).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
     }
 }

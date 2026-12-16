@@ -5,6 +5,7 @@
 // A review of a new plugin offers Also Install In: after Install, the checked Personas get the same files with the same grant, and the sheet shows the result.
 import ARCHEngine
 import Browsing
+import Controls
 import Extensions
 import LocalAuthentication
 import Plugins
@@ -301,7 +302,7 @@ private struct PluginReviewView: View {
                 if let failure {
                     Section {
                         Text(failure)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(ArchColor.error)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -396,7 +397,7 @@ private struct PluginReviewView: View {
                     Label {
                         Text(refusal).fixedSize(horizontal: false, vertical: true)
                     } icon: {
-                        Image(systemName: "xmark.octagon").foregroundStyle(.red)
+                        Image(systemName: "xmark.octagon").foregroundStyle(ArchColor.error)
                     }
                 }
             }
@@ -619,7 +620,7 @@ private struct VersionLastStep: View {
             }
             if let failure {
                 Text(failure)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
             }
             HStack {
                 Button(localized("Don\u{2019}t Ask Again")) {
@@ -725,7 +726,7 @@ private struct WarningLabel: View {
             Text(text)
         } icon: {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(ArchColor.warning)
         }
     }
 }

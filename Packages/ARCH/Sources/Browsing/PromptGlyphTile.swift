@@ -1,5 +1,6 @@
 // The picture beside a prompt's title: an SF Symbol on a tile of its tint, or another app's icon. A compact card shows the symbol small before the title instead. Shapes and words carry the meaning, never the color alone.
 import AppKit
+import Controls
 import SwiftUI
 
 /// Draws a prompt's glyph beside its title in `PromptCard`: a symbol on a tile of its tint, or an app's icon.
@@ -61,7 +62,7 @@ private struct PromptSymbol: View {
     let size: CGFloat
 
     var body: some View {
-        if tint == .yellow {
+        if tint == .caution {
             Image(systemName: name)
                 .font(.system(size: size, weight: .semibold))
                 .symbolRenderingMode(.multicolor)
@@ -74,15 +75,17 @@ private struct PromptSymbol: View {
 }
 
 extension PromptTint {
-    /// The system color of the tint. Neutral is the primary label color, which tiles use faintly.
+    /// The tint's color role. Neutral is the primary label color, which tiles use faintly.
     var color: Color {
         switch self {
         case .accent: .accentColor
-        case .green: .green
-        case .orange: .orange
-        case .purple: .purple
-        case .red: .red
-        case .yellow: .yellow
+        case .camera: ArchColor.cameraInUse
+        case .microphone: ArchColor.microphoneInUse
+        case .screenCapture: ArchColor.screenCaptureInUse
+        case .nearbyDevice: ArchColor.nearbyDevice
+        case .destructive: ArchColor.error
+        case .warning: ArchColor.warning
+        case .caution: ArchColor.caution
         case .neutral: .primary
         }
     }

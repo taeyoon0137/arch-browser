@@ -8,6 +8,7 @@ import AppKit
 import Agent
 import AI
 import ARCHEngine
+import Controls
 import Events
 import Hooks
 import SwiftUI
@@ -459,7 +460,7 @@ struct ScriptHookSheet: View {
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 if let problem {
-                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Spacer()
@@ -656,7 +657,7 @@ struct ScriptHookSheet: View {
         }
         if let shell = draft.shell {
             if let problem = shell.problem {
-                Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } else if let resolution = shell.resolution {
                 LabeledContent(localized("Interpreter")) {
                     Text(resolution.interpreter.path).font(.caption.monospaced()).textSelection(.enabled)
@@ -683,7 +684,7 @@ struct ScriptHookSheet: View {
                         Text(line.isEmpty ? " " : line)
                             .font(.caption.monospaced())
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(shell.changedLines.contains(index) ? Color.accentColor.opacity(0.18) : Color.clear)
+                            .background(shell.changedLines.contains(index) ? ArchColor.changedLineFill : Color.clear)
                     }
                 }
                 .textSelection(.enabled)

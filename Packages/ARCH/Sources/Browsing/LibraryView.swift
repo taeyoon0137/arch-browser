@@ -287,7 +287,7 @@ struct LibraryButton: View {
                     Text("\(session.unseenDownloadIDs.count)")
                         .font(.system(size: 9, weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ArchColor.onAccent)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 14, minHeight: 14)
                         .background(Capsule().fill(Color.accentColor))
@@ -321,7 +321,7 @@ struct DownloadProgressBar: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.18))
+                Capsule().fill(ArchColor.trackFill)
                 if let progress {
                     Capsule().fill(Color.accentColor).frame(width: max(geometry.size.height, geometry.size.width * progress))
                 } else {

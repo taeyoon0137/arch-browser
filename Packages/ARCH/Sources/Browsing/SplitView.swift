@@ -150,7 +150,7 @@ struct PageAreaView: View {
             if panes.isEmpty {
                 PageBackgroundView(isEmpty: true)
                     .overlay { InternalPageOverlay() }
-                    .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+                    .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
             } else {
                 GeometryReader { geometry in
                     let paneIDs = panes.map(\.id)
@@ -351,7 +351,7 @@ private struct PagePaneView: View {
         } else if corners != .all {
             EmptyView()
         } else {
-            PageFrameShape().strokeBorder(Color.primary.opacity(isPageFullscreen ? 0 : 0.08))
+            PageFrameShape().strokeBorder(ArchColor.frameEdge.opacity(isPageFullscreen ? 0 : 1))
         }
     }
 
@@ -387,12 +387,12 @@ struct ShownElsewhereView: View {
                     .transition(.opacity)
                     .accessibilityHidden(true)
             }
-            Color.black.opacity(reduceTransparency ? 0.55 : 0.35)
+            ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)
                 .accessibilityHidden(true)
             VStack(spacing: 10) {
                 Text(windowModel.shownElsewhereNotice(for: tab))
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ArchColor.onScrim)
                     .multilineTextAlignment(.center)
                 Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
                     .controlSize(.large)
@@ -405,7 +405,7 @@ struct ShownElsewhereView: View {
         .clipShape(PageFrameShape())
         .contentShape(PageFrameShape())
         .onTapGesture { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
-        .overlay(PageFrameShape().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+        .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
         .overlay(alignment: .topLeading) {
             if let closePane {
                 PaneCloseButton(action: closePane)

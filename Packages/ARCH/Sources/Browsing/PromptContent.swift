@@ -63,9 +63,10 @@ struct PromptIdentity: Equatable {
     var context: String? = nil
 }
 
-/// The color of a prompt's symbol and its tile.
+/// The color of a prompt's symbol and its tile, by what the prompt is about.
 enum PromptTint: Equatable {
-    case accent, green, orange, purple, red, yellow, neutral
+    /// An ordinary request; `camera`, `microphone`, and `screenCapture` take the colors macOS marks those devices in use with; `nearbyDevice` a phone or tablet the user signs in with; `destructive` an action that removes data; `warning` a notice that something went wrong; `caution` the warning triangle, which keeps its system colors.
+    case accent, camera, microphone, screenCapture, nearbyDevice, destructive, warning, caution, neutral
 }
 
 /// The picture beside the title: a symbol on a tinted tile, or another app's icon.

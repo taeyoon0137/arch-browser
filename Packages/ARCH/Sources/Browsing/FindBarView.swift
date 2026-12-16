@@ -41,9 +41,9 @@ struct FindBarView: View {
         .frame(width: isCollapsed ? 40 : nil, alignment: .leading)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         // A solid background: a material over the engine's view cannot sample it, which leaves the label and buttons nearly invisible.
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+        .background(ArchColor.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ArchColor.edge))
+        .archShadow(.floating)
         // The square only shows that Find is coming; its hidden controls take no clicks and no keyboard.
         .allowsHitTesting(!isCollapsed)
         .accessibilityElement(children: isCollapsed ? .ignore : .contain)

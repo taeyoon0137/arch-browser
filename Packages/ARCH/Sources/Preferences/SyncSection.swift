@@ -1,6 +1,7 @@
 // Settings ▸ Sync uses only the account state and controls of this Mac's sync controller. Showing the page checks no account.
 import AI
 import Browsing
+import Controls
 import SwiftUI
 import Sync
 
@@ -84,7 +85,7 @@ struct SyncSection: View {
                     Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let message = controller.lastError {
-                    Text(message).font(.callout).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(message).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .settingsAnchor("sync.error")
                 }
                 if state.canPause {

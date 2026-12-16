@@ -7,6 +7,7 @@ import Agent
 import AgentControl
 import AI
 import AppKit
+import Controls
 import Events
 import SwiftUI
 import UserNotifications
@@ -137,8 +138,8 @@ struct HookProposalSheetView: View {
                         .padding(8)
                 }
                 .frame(height: 80)
-                .background(Color(nsColor: .textBackgroundColor))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
+                .background(ArchColor.textSurface)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(ArchColor.textSurfaceEdge))
             }
             Text("Script", bundle: .module)
                 .font(.subheadline.weight(.semibold))
@@ -150,8 +151,8 @@ struct HookProposalSheetView: View {
                     .padding(8)
             }
             .frame(height: 220)
-            .background(Color(nsColor: .textBackgroundColor))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
+            .background(ArchColor.textSurface)
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(ArchColor.textSurfaceEdge))
             Text(review.asksForTouchID ? localized("Allowing asks for Touch ID or your login password. The hook pauses when this program's access ends.")
                                        : localized("The hook pauses when this program's access ends."))
                 .font(.caption)

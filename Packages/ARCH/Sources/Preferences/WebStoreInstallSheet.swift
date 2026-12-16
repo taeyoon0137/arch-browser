@@ -76,7 +76,7 @@ struct WebStoreInstallSheet: View {
             }
             if let failure {
                 Text(failure)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }

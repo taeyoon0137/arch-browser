@@ -34,7 +34,7 @@ struct SidebarUpdateButton: View {
         .background {
             RoundedRectangle(cornerRadius: ArchRowSize.cornerRadius, style: .continuous)
                 .fill(colors.rowSelectedFill(in: colorScheme))
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.14), radius: 4, y: 1)
+                .shadow(color: ArchColor.shadow(colorScheme == .dark ? 0.35 : 0.14), radius: 4, y: 1)
         }
         .help(localized("Version \(update.version) is ready. Arch installs it when it relaunches or quits."))
         .accessibilityLabel(localized("Relaunch to Update"))

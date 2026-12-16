@@ -321,7 +321,7 @@ public struct AgentComposer: View {
     private var inputBox: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let problem = context.problem {
-                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.caption).foregroundStyle(ArchColor.error).fixedSize(horizontal: false, vertical: true)
             }
             if selectedModel == nil {
                 Text(localized("The selected model is no longer available. Choose another model to continue."))

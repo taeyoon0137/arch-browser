@@ -1,6 +1,7 @@
 // The tab switcher floats over the window while Control remains down after ⌃Tab.
 // It lists the current space's tabs and open favorites of the window's Persona (`BrowserWindowModel.recentTabs`), newest selection first.
 // Releasing Control selects the highlighted tab.
+import Controls
 import SwiftUI
 
 /// The ⌃Tab switcher over the window.
@@ -96,7 +97,7 @@ private struct TabSwitcherRow: View {
         .padding(.horizontal, 10)
         .frame(height: TabSwitcherView.rowHeight)
         .background(RoundedRectangle(cornerRadius: PaletteRowHighlight.panelRadius - PaletteRowHighlight.panelInset, style: .continuous)
-            .fill(isHighlighted ? Color.accentColor.opacity(PaletteRowHighlight.selectedOpacity) : .clear))
+            .fill(isHighlighted ? ArchColor.keyboardRowFill(isHovering: false) : .clear))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }

@@ -745,7 +745,7 @@ struct TabDragLayer: View {
                                       size: sidebarDrag.frame.size, tileFraction: sidebarDrag.tileFraction,
                                       isLifted: sidebarDrag.isLifted, anchor: sidebarDrag.previewAnchor,
                                       scale: sidebarDrag.isEntering ? 0.2 : 1)
-                    .shadow(color: .black.opacity(sidebarDrag.isLifted ? 0.18 : 0), radius: 5, y: 2)
+                    .archShadow(ArchShadow.lifted.shown(sidebarDrag.isLifted))
                     .opacity(sidebarDrag.isEntering || sidebarDrag.isFadingOut ? 0 : 1)
                     .offset(x: sidebarDrag.previewPosition.x, y: sidebarDrag.previewPosition.y)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -766,7 +766,7 @@ struct TabDragLayer: View {
         row
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(sidebarDrag.isLifted ? 1 : 0))
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.regularMaterial).opacity(sidebarDrag.isLifted ? 1 : 0))
-            .shadow(color: .black.opacity(sidebarDrag.isLifted ? 0.18 : 0), radius: 5, y: 2)
+            .archShadow(ArchShadow.lifted.shown(sidebarDrag.isLifted))
             // A row released over a space's symbol or the favorites shrinks into it.
             .scaleEffect(sidebarDrag.isEntering ? 0.2 : 1)
             // A row whose slot is out of sight fades out at the list's edge.

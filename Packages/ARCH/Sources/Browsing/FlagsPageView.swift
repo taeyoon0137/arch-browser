@@ -1,5 +1,6 @@
 // Internal pages open by address from the command palette and cover the page area until the user closes them, selects a tab, or goes to another address. `flags://` shows the private API flags.
 import ARCHPrivateAPI
+import Controls
 import SwiftUI
 
 /// An internal browser page that opens from an address.
@@ -90,7 +91,7 @@ struct FlagsPageView: View {
             .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(ArchColor.surface)
     }
 
     /// Names a private API's current availability check result.

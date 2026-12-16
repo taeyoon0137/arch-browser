@@ -319,7 +319,7 @@ struct SpaceTabsView: View {
                     Label(localized("Add to Pinned Tabs"), systemImage: "star")
                         .font(.callout)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 9).strokeBorder(.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                        .background(RoundedRectangle(cornerRadius: 9).strokeBorder(ArchColor.slotEdge(isTarget: true), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                         .modifier(FavoriteDropArea(spaceID: space.id, viewport: pageFrame))
                         .allowsHitTesting(false)
                 }
@@ -477,7 +477,7 @@ struct SpaceTabsView: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .frame(height: Self.emptyPinnedEndHeight)
-            .background(RoundedRectangle(cornerRadius: 9).strokeBorder(.secondary.opacity(isSlot ? 0.45 : 0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .background(RoundedRectangle(cornerRadius: 9).strokeBorder(ArchColor.slotEdge(isTarget: isSlot), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -892,7 +892,7 @@ private struct DraggedSlot: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color.primary.opacity(isLifted ? 0.06 : 0))
+            .fill(ArchColor.slotFill.opacity(isLifted ? 1 : 0))
             .frame(height: height)
             .accessibilityHidden(true)
     }
@@ -916,7 +916,7 @@ private struct CollapsedWhileDragged: ViewModifier {
             }
             .background {
                 if isHidden && !isCollapsed {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(isLifted ? 0.06 : 0))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ArchColor.slotFill.opacity(isLifted ? 1 : 0))
                 }
             }
             .accessibilityHidden(isCollapsed)

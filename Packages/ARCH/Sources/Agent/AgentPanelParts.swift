@@ -63,7 +63,7 @@ extension AgentResultStatus {
         }
     }
 
-    var tint: Color { self == .ok ? .secondary : .orange }
+    var tint: Color { self == .ok ? .secondary : ArchColor.warning }
 
     /// How the step ended, in a word or two, which an open step line shows.
     var word: String {

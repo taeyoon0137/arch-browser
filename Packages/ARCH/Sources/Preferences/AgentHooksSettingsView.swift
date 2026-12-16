@@ -175,7 +175,7 @@ struct AgentHooksPage: View {
                     } else if registry.lastRuns[hook.id]?.last?.code == "unknownProvider" {
                         // The hook stays on; its runs wait for the review of the provider they would reach.
                         HStack {
-                            Text(HookSummary.sentence(for: .unknownProvider)).font(.callout).foregroundStyle(.orange)
+                            Text(HookSummary.sentence(for: .unknownProvider)).font(.callout).foregroundStyle(ArchColor.warning)
                             reviewProvidersButton(for: hook)
                         }
                     }
@@ -194,7 +194,7 @@ struct AgentHooksPage: View {
 
     private func pauseRow(for hook: Hook, reason: HookPauseReason) -> some View {
         HStack {
-            Text(reason == .scriptChanged && hook.script.isShell ? localized("Its script or its interpreter changed.") : HookSummary.sentence(for: reason)).font(.callout).foregroundStyle(.orange)
+            Text(reason == .scriptChanged && hook.script.isShell ? localized("Its script or its interpreter changed.") : HookSummary.sentence(for: reason)).font(.callout).foregroundStyle(ArchColor.warning)
             switch reason {
             case .scriptChanged:
                 Button(localized("Review")) { edit(hook, reviewing: true) }

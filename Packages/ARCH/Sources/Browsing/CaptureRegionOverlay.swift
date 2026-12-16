@@ -1,5 +1,6 @@
 // The region capture overlay: it dims the page, and the rectangle the user drags out is the part of the viewport to capture. Escape cancels.
 import AppKit
+import Controls
 import SwiftUI
 
 /// Covers the selected page while the user chooses the region to capture. It takes the clicks, scrolling, and keys meant for the page, and leaving the window, as when another tab is selected, cancels the capture.
@@ -50,7 +51,7 @@ struct CaptureRegionOverlay: NSViewRepresentable {
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center
             return NSAttributedString(string: localized("Drag across the page to capture a region. Press Escape to cancel."),
-                                      attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white, .paragraphStyle: paragraph])
+                                      attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: ArchColor.nsOnScrim, .paragraphStyle: paragraph])
         }()
 
         override var acceptsFirstResponder: Bool { true }
@@ -113,12 +114,12 @@ struct CaptureRegionOverlay: NSViewRepresentable {
                 dimming.append(NSBezierPath(rect: selection))
                 dimming.windingRule = .evenOdd
             }
-            NSColor.black.withAlphaComponent(0.3).setFill()
+            ArchColor.nsScrim(0.3).setFill()
             dimming.fill()
             guard let selection else { return drawHint() }
             let border = NSBezierPath(rect: selection.insetBy(dx: 0.5, dy: 0.5))
             border.lineWidth = 1
-            NSColor.white.setStroke()
+            ArchColor.nsOnScrim.setStroke()
             border.stroke()
         }
 
@@ -129,7 +130,7 @@ struct CaptureRegionOverlay: NSViewRepresentable {
             let size = NSSize(width: ceil(text.width), height: ceil(text.height))
             let height = size.height + 12
             let box = NSRect(x: bounds.midX - size.width / 2 - 12, y: isFlipped ? bounds.minY + 16 : bounds.maxY - 16 - height, width: size.width + 24, height: height)
-            NSColor.black.withAlphaComponent(0.6).setFill()
+            ArchColor.nsScrim(0.6).setFill()
             NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
             Self.hint.draw(in: box.insetBy(dx: 12, dy: 6))
         }

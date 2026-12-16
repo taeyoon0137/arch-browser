@@ -101,7 +101,7 @@ import Testing
         #expect(several.identity == Self.site)
         #expect(several.message == "Its cookies and other website data are removed from both engines in the Persona of \u{201C}Work / Research\u{201D}, which signs you out of the website. Its open tabs load again.")
         #expect(several.buttons.map(\.title) == ["Clear", "Cancel"])
-        #expect(several.glyph == .symbol("trash.fill", tint: .red, label: "Clear Site Data"))
+        #expect(several.glyph == .symbol("trash.fill", tint: .destructive, label: "Clear Site Data"))
     }
 
     @Test func aNoticeShowsAPathWholeOnlyInItsTooltip() {

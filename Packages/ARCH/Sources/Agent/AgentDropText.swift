@@ -1,6 +1,7 @@
 // Drops into the agent's fields (docs/agents.md, The agent panel): the composer's task field and a session's message field take files, links, text, and images.
 // A file becomes its path, which list_files, read_file, and run_command can use; an image with no address or file is saved as PNG to a temporary folder and becomes that file's path.
 import AppKit
+import Controls
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -122,7 +123,7 @@ struct AgentDropTarget: ViewModifier {
             .overlay {
                 if isTargeted, isEnabled {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1.5)
+                        .strokeBorder(ArchColor.dropTargetEdge, lineWidth: 1.5)
                         .allowsHitTesting(false)
                 }
             }

@@ -80,7 +80,7 @@ import Testing
         prompts.respond(.dismissed)
         answers.answer(EnginePermissionRequest(origin: Self.site, types: [.screenCapture]), forTab: UUID(), personaID: Persona.defaultID, in: nil, identity: Self.identity, ask: prompts.ask) { granted.append($0) }
         #expect(prompts.contents.last?.notes.isEmpty == true)
-        #expect(prompts.contents.last?.glyph == .symbol("rectangle.dashed.badge.record", tint: .purple, label: "Screen Recording"))
+        #expect(prompts.contents.last?.glyph == .symbol("rectangle.dashed.badge.record", tint: .screenCapture, label: "Screen Recording"))
         prompts.respond(Self.allow)
 
         #expect(granted == [false, true])
@@ -407,7 +407,7 @@ import Testing
         #expect(content.kind == .sitePermission && content.identity == Self.identity)
         // A call's camera and microphone read as one phrase, and the camera's symbol comes before the microphone's.
         #expect(content.title == "Allow this website to use the camera and microphone?")
-        #expect(content.glyph == .symbol("video.fill", tint: .green, label: "Camera"))
+        #expect(content.glyph == .symbol("video.fill", tint: .camera, label: "Camera"))
         #expect(content.buttons.first { $0.id == "allow" }?.needsArming == true)
         #expect(PromptKeys.returnButton(in: content) == "allow" && PromptKeys.escapeButton(in: content) == "deny")
 

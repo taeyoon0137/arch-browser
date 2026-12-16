@@ -186,8 +186,8 @@ private struct ArchButtonBody<Label: View>: View {
         case .on: colors.onFill(in: colorScheme)
         case .pressed: colors.pressedFill(in: colorScheme)
         case .accent: .accentColor
-        case .accentPressed: .accentColor.opacity(0.8)
-        case .disabled: Color(nsColor: .tertiaryLabelColor)
+        case .accentPressed: ArchColor.accentPressed
+        case .disabled: ArchColor.tertiaryLabel
         }
     }
 
@@ -195,8 +195,8 @@ private struct ArchButtonBody<Label: View>: View {
         switch text {
         case .primary: AnyShapeStyle(.primary)
         case .secondary: AnyShapeStyle(.secondary)
-        case .onAccent: AnyShapeStyle(Color.white)
-        case .destructive: AnyShapeStyle(Color(nsColor: .systemRed))
+        case .onAccent: AnyShapeStyle(ArchColor.onAccent)
+        case .destructive: AnyShapeStyle(ArchColor.error)
         case .accent: AnyShapeStyle(Color.accentColor)
         }
     }
@@ -351,7 +351,7 @@ public struct ArchShadow: Equatable, Sendable {
 extension View {
     /// Casts one of Arch's shadows.
     public func archShadow(_ shadow: ArchShadow) -> some View {
-        self.shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)
+        self.shadow(color: ArchColor.shadow(shadow.opacity), radius: shadow.radius, y: shadow.y)
     }
 }
 
@@ -378,8 +378,8 @@ public struct ArchPageCornerButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: Self.diameter, height: Self.diameter)
-                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
-                .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor)))
+                .background(Circle().fill(ArchColor.surface))
+                .overlay(Circle().strokeBorder(ArchColor.edge))
                 .archShadow(.soft)
                 .contentShape(Circle())
         }

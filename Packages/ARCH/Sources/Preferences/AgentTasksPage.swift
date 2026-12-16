@@ -110,7 +110,7 @@ struct AgentSettingsNotices: View {
                 }
                 if let problem = service.saveProblem {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Arch couldn\u{2019}t save agent settings.", bundle: .module).foregroundStyle(.red)
+                        Text("Arch couldn\u{2019}t save agent settings.", bundle: .module).foregroundStyle(ArchColor.error)
                         Text(problem).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                 }

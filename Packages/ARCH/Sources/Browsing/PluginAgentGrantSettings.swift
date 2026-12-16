@@ -161,7 +161,7 @@ private struct PluginAgentGrantEditor: View {
             .formStyle(.grouped)
             .disabled(isSaving)
             if let problem = failure ?? selectionProblem {
-                Text(problem).font(.callout).foregroundStyle(.red)
+                Text(problem).font(.callout).foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {

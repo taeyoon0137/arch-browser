@@ -298,7 +298,7 @@ public struct AgentPanel: View {
                                                   showTab: { model.showTab($0) })
                                 if step.addressesAgents {
                                     Text("This page contains text addressed to AI agents.", bundle: .module)
-                                        .foregroundStyle(.orange)
+                                        .foregroundStyle(ArchColor.warning)
                                         .padding(.leading, 24)
                                 }
                             }

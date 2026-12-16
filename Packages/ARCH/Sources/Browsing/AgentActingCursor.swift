@@ -39,7 +39,7 @@ struct AgentActingCursor: View {
                     let tip = glide.map { $0.point(at: context.date) } ?? position
                     AgentCursorArrow()
                         .fill(theme.tint)
-                        .overlay(AgentCursorArrow().stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
+                        .overlay(AgentCursorArrow().stroke(ArchColor.pointerEdge, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
                         .frame(width: AgentCursorArrow.size.width, height: AgentCursorArrow.size.height)
                         .archShadow(.soft)
                         .scaleEffect(size * press, anchor: .topLeading)

@@ -1,5 +1,6 @@
 // A two-finger swipe toward Back over the selected page closes a tab that a page opened when it has no earlier page, as Back does (`BrowserWindowModel.closesSelectedTabOnBack`). Engines swipe back through a page's own history and do nothing without an earlier page, so the app takes the swipe in that state alone, while the system's Swipe between pages uses two-finger scrolls. A back arrow follows the fingers in from the page's leading edge; past its mark it takes the space's tint, and lifting the fingers there closes the tab.
 import AppKit
+import Controls
 import SwiftUI
 
 /// When the swipe starts and when it closes the tab.
@@ -40,11 +41,11 @@ struct PageBackSwipeLayer: View {
         let isArmed = progress >= 1
         Image(systemName: "chevron.left")
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(isArmed ? Color.white : Color.primary)
+            .foregroundStyle(isArmed ? ArchColor.onAccent : Color.primary)
             .frame(width: Self.size, height: Self.size)
-            .background(isArmed ? theme.tint : Color(nsColor: .windowBackgroundColor), in: Circle())
-            .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor)))
-            .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+            .background(isArmed ? theme.tint : ArchColor.surface, in: Circle())
+            .overlay(Circle().strokeBorder(ArchColor.edge))
+            .archShadow(.floating)
             // It waits beyond the leading edge and moves in with the fingers.
             .offset(x: -(Self.size + 8) + progress * (Self.size + 8 + Self.inset))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

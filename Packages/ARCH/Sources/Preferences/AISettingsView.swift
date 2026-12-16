@@ -272,7 +272,7 @@ struct AIFeatureStateRows: View {
 
     var body: some View {
         if let error = AIFeatureText.lastError(of: feature, service: service, settings: settings, hooks: hooks) {
-            Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            Text(error).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if hooks.pausedFeatures.contains(feature.id) {

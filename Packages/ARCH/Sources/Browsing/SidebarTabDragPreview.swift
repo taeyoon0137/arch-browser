@@ -57,7 +57,7 @@ struct SidebarTabDragPreview: View, Animatable {
             .overlay(shape.fill(rowFill).opacity(1 - fraction))
             .overlay(shape.fill(controlColors.fieldFill(in: colorScheme)).opacity(fraction))
             .overlay(shape.fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(isSelected ? fraction : 0))
-            .shadow(color: .black.opacity(isSelected && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 0.5)
+            .archShadow(ArchShadow.selectedRow.shown(isSelected && colorScheme == .light))
             .overlay {
                 if let tab {
                     TabPlaybackWaveform(tab: tab, isEnabled: favorite != nil || isSelected)

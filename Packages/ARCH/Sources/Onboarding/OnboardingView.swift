@@ -343,7 +343,7 @@ struct OnboardingView: View {
             if let failed = model.failedCopies[manager.storeID] {
                 Text(localized("Couldn\u{2019}t install in \(AppLocale.list(failed)). Install it from Settings \u{25B8} Extensions."))
                     .font(.system(size: OnboardingMetrics.supportingSize))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -425,7 +425,7 @@ struct OnboardingView: View {
         HStack(spacing: 6) {
             ForEach(OnboardingStep.allCases, id: \.self) { step in
                 Circle()
-                    .fill(.primary.opacity(step == model.flow.step ? 0.7 : 0.2))
+                    .fill(ArchColor.stepDot(isCurrent: step == model.flow.step))
                     .frame(width: 6, height: 6)
             }
         }

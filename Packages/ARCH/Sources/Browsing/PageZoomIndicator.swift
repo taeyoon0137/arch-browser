@@ -1,6 +1,7 @@
 // The page's zoom after each change: a small bar over the selected page's top trailing corner, where the find bar floats, shows the new factor as a percentage with a button that returns the page to 100%. It leaves after a short idle delay, stays while the pointer rests on it, and leaves at once when the window selects another tab.
 import AppKit
 import Combine
+import Controls
 import SwiftUI
 
 /// What the window's zoom indicator shows: the tab whose zoom last changed and its new factor, until the idle delay passes or the window selects another tab.
@@ -109,9 +110,9 @@ struct PageZoomIndicatorView: View {
         .padding(.horizontal, 6)
         .frame(height: 40)
         // The find bar's surface: a material over the engine's view cannot sample it.
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+        .background(ArchColor.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ArchColor.edge))
+        .archShadow(.floating)
         .onHover { indicator.setHovering($0) }
         .accessibilityElement(children: .contain)
     }

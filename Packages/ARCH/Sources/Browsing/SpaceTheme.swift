@@ -97,6 +97,8 @@ struct SpaceTheme: Equatable {
         static let separator = SRGBColor(red: 1, green: 1, blue: 1, alpha: 0.15)
         static let buttonHover = Color.white.opacity(0.077)
         static let buttonOn = buttonHover
+        /// The Private Browsing badge's fill at the sidebar's top: a near-black at 30%.
+        static let badgeFill = Color(white: 0.11).opacity(0.3)
     }
 
     /// A private window's palette for the shared controls: its field, row, button, and box fills.

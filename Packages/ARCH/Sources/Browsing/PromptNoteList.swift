@@ -1,4 +1,5 @@
 // The notes below a prompt card's fields, each a symbol and a sentence that VoiceOver reads as one. An error's sentence is red, or the primary color with Increase Contrast; its symbol says it is an error either way.
+import Controls
 import SwiftUI
 
 /// The notes below a `PromptCard`'s fields.
@@ -27,12 +28,12 @@ struct PromptNoteList: View {
         switch note.tone {
         case .info: image.foregroundStyle(.secondary)
         case .warning: image.symbolRenderingMode(.multicolor)
-        case .error: image.foregroundStyle(.red)
+        case .error: image.foregroundStyle(ArchColor.error)
         }
     }
 
     private func textStyle(of tone: PromptNote.Tone) -> AnyShapeStyle {
         guard tone == .error else { return AnyShapeStyle(.secondary) }
-        return contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.red)
+        return contrast == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(ArchColor.error)
     }
 }

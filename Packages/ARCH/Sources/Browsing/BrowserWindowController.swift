@@ -1,6 +1,7 @@
 // The AppKit window of one browser window. The session creates each one as it opens a window and releases it once the window closes.
 import AppKit
 import Combine
+import Controls
 import QuartzCore
 import SwiftUI
 
@@ -181,7 +182,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         let layer = CALayer()
         layer.bounds = CGRect(origin: .zero, size: destination.size)
         layer.position = CGPoint(x: destination.midX - canvas.minX, y: destination.midY - canvas.minY)
-        layer.shadowColor = NSColor.black.cgColor
+        layer.shadowColor = ArchColor.nsShadow.cgColor
         layer.shadowOpacity = 0.475
         layer.shadowRadius = shadowRadius
         layer.shadowOffset = CGSize(width: 0, height: -shadowOffset)

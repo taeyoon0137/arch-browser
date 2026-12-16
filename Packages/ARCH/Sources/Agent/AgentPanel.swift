@@ -561,7 +561,7 @@ public struct AgentSessionPanel: View {
             if let problem {
                 Text(problem)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -672,6 +672,8 @@ private struct AgentTranscriptRow: View {
     /// Whether the item is the newest while the turn runs, so thinking without text yet may still arrive.
     var isNewest = false
     @State private var copied = false
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         switch item.kind {
@@ -686,7 +688,7 @@ private struct AgentTranscriptRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .lineSpacing(4)
                         .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.accentColor.opacity(0.16)))
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(colors.bubbleFill(in: colorScheme)))
                         .contextMenu { messageActions(text) }
                 }
                 // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
@@ -757,7 +759,7 @@ private struct AgentTranscriptRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(text)
                     .font(.system(size: AgentPanelMetrics.supportingSize))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ArchColor.error)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .agentCopyMenu(text)
@@ -964,8 +966,8 @@ private struct AgentBottomAnchor: ViewModifier {
                                     .foregroundStyle(.secondary)
                                     .frame(width: 28, height: 28)
                                     .background(.regularMaterial, in: Circle())
-                                    .overlay(Circle().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-                                    .shadow(color: .black.opacity(0.08), radius: 4, y: 1)
+                                    .overlay(Circle().strokeBorder(ArchColor.edge, lineWidth: 0.5))
+                                    .shadow(color: ArchColor.shadow(0.08), radius: 4, y: 1)
                                     .contentShape(Circle())
                             }
                             // An exception to Arch's roles: a round material button floating over the transcript, which no role draws.

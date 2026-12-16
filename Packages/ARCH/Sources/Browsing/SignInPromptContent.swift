@@ -40,7 +40,7 @@ extension TabPromptContent {
             }
         case .error:
             let name = provider?.name ?? localized("the account\u{2019}s provider")
-            content.glyph = .symbol("exclamationmark.triangle.fill", tint: .yellow, label: localized("Sign In"))
+            content.glyph = .symbol("exclamationmark.triangle.fill", tint: .caution, label: localized("Sign In"))
             content.title = localized("Couldn\u{2019}t sign in to \(site) with \(name)")
             content.message = errorMessage(step.errorCode)
             let close = PromptButton(id: "cancel", title: localized("Close"))
