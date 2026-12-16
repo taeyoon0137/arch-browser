@@ -93,6 +93,9 @@ import Testing
         let migration = try migration()
         migration.moveFiles()
         #expect(try FileManager.default.contentsOfDirectory(atPath: personaFolder.path).sorted() == [previous, "plugins.json"])
+        // Its entry keeps the previous identifier with the folder, so the list never names a folder that is not there.
+        let kept = try JSONDecoder().decode(PluginListFile.self, from: Data(contentsOf: personaFolder.appendingPathComponent("plugins.json")))
+        #expect(kept.installed?.map(\.id) == [previous])
         // A later launch whose write succeeds moves the folder, and the manager finds the plugin.
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: packages[0])
         migration.moveFiles()
