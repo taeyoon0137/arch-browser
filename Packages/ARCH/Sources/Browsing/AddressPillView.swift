@@ -268,7 +268,7 @@ struct AddressPillFrameKey: PreferenceKey {
     }
 }
 
-/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Capture, Capture Full Page, Save Page As…, and Site Settings, which opens the site's page in Settings; the actions of the Persona's web extensions as tiles five to a row, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), a Keep Using row under the engine while the tab runs a temporary engine and a Move This Tab row under where the site opens, with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
+/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Save Page As…, Capture, Capture Full Page, and Site Settings, which opens the site's page in Settings; under an Extensions label, the actions of the Persona's web extensions as tiles that share their rows as pinned tabs do, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), a Keep Using row under the engine while the tab runs a temporary engine, with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
 struct SiteSettingsView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -282,20 +282,23 @@ struct SiteSettingsView: View {
         VStack(alignment: .leading, spacing: SiteSettingsMetrics.sectionSpacing) {
             if let tab, !windowModel.isSelectedPageCovered {
                 SiteQuickActions(session: session, tab: tab, close: close)
+                // Each label has the same room above it, the room a hairline took before the labels came.
+                Color.clear.frame(height: 1)
+                SiteSettingsHeader(title: localized("Extensions"))
                 if let webExtensions = session.webExtensions(in: tab.personaID) {
                     WebExtensionActionsSection(session: session, webExtensions: webExtensions, tab: tab, close: close)
                 } else {
-                    ExtensionTileGrid(add: {
+                    ExtensionTileGrid(count: 0, add: {
                         close()
                         windowModel.openTab(url: WebStore.homeURL)
                     }) { EmptyView() }
                 }
-                Divider()
-                SiteSettingsHeader()
+                Color.clear.frame(height: 1)
+                SiteSettingsHeader(title: localized("Site Settings"))
                 VStack(alignment: .leading, spacing: 0) {
                     TabEngineRow(session: session, tab: tab)
                     if !tab.isPrivate {
-                        SiteRulePopoverRow(session: session, tab: tab, close: close)
+                        SiteRulePopoverRow(session: session, tab: tab)
                         SitePopupsRow(session: session, store: session.sitePermissions, tab: tab)
                         PageAISiteRow(tab: tab)
                     }
@@ -320,7 +323,7 @@ struct SiteSettingsView: View {
     }
 }
 
-/// The popover's first row: the page's main actions as four tiles of equal width, each of which closes the popover. Capture saves the visible part of the page and Capture Full Page the whole page, as View ▸ Capture Viewport and Capture Full Page do on both engines; Save Page As… saves the page as File ▸ Save Page As… does; Site Settings opens Settings ▸ Websites at the site in the tab's Persona, and is dimmed where the Persona keeps no answers for the address.
+/// The popover's first row: the page's main actions as four tiles of equal width, each of which closes the popover, in this order: Save Page As…, Capture, Capture Full Page, and Site Settings. Save Page As… saves the page as File ▸ Save Page As… does; Capture saves the visible part of the page and Capture Full Page the whole page, as View ▸ Capture Viewport and Capture Full Page do on both engines; Site Settings opens Settings ▸ Websites at the site in the tab's Persona, and is dimmed where the Persona keeps no answers for the address.
 struct SiteQuickActions: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
@@ -330,6 +333,11 @@ struct SiteQuickActions: View {
     var body: some View {
         let origin = SitePopupsRow.origin(of: tab, in: session)
         HStack(spacing: SiteSettingsMetrics.tileSpacing) {
+            SiteActionTile(symbol: "arrow.down.document", title: localized("Save Page As\u{2026}"), help: localized("Saves the page to a file.")) {
+                close()
+                windowModel.savePageAs()
+            }
+            .disabled(!windowModel.canSavePageAs)
             SiteActionTile(symbol: "camera.viewfinder", title: localized("Capture Viewport"), help: localized("Saves the visible part of the page as a picture.")) {
                 close()
                 windowModel.captureViewport()
@@ -340,11 +348,6 @@ struct SiteQuickActions: View {
                 windowModel.captureFullPage()
             }
             .disabled(!windowModel.canCapture)
-            SiteActionTile(symbol: "arrow.down.document", title: localized("Save Page As\u{2026}"), help: localized("Saves the page to a file.")) {
-                close()
-                windowModel.savePageAs()
-            }
-            .disabled(!windowModel.canSavePageAs)
             SiteActionTile(symbol: "gearshape", title: localized("Site Settings"), help: localized("Opens this site\u{2019}s settings in Settings \u{25B8} Websites.")) {
                 close()
                 if let origin { session.showWebsiteSettings?(tab.personaID, origin) }
@@ -444,7 +447,8 @@ struct TabEngineRow: View {
     }
 
     var body: some View {
-        SiteSettingsMenuRow(symbol: "square.stack.3d.up", title: localized("Engine"), value: tab.engineKind.displayName, help: Self.note(for: tab)) {
+        // On while the tab's engine differs from the engine for new tabs, as other settings are on away from their defaults.
+        SiteSettingsMenuRow(symbol: "square.stack.3d.up", title: localized("Engine"), value: tab.engineKind.displayName, isOn: tab.engineKind != session.defaultEngine, help: Self.note(for: tab)) {
             Picker(localized("Engine for This Tab"), selection: Binding(get: { tab.engineKind }, set: { session.switchEngine(of: tab, to: $0) })) {
                 ForEach(session.availableEngines, id: \.self) { Text($0.displayName).tag($0) }
             }

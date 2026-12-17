@@ -40,8 +40,8 @@ struct WebExtensionActionsSection: View {
                 VStack(alignment: .leading, spacing: SiteSettingsMetrics.tileSpacing) {
                     if let storeRow { row(for: storeRow) }
                     if !items.isEmpty {
-                        // The actions as tiles, five to a row, with the add tile last.
-                        ExtensionTileGrid(add: openStore) {
+                        // The actions as tiles that share their rows as pinned tabs do, with the add tile last.
+                        ExtensionTileGrid(count: items.count, add: openStore) {
                             ForEach(items) { item in
                                 ExtensionActionIcon(title: Self.title(of: item), name: item.name, icon: item.action?.icon,
                                                     badge: item.action.flatMap { $0.badgeText.isEmpty ? nil : $0.badgeText }) { run(item) }
@@ -49,7 +49,7 @@ struct WebExtensionActionsSection: View {
                             }
                         }
                     } else {
-                        ExtensionTileGrid(add: openStore) { EmptyView() }
+                        ExtensionTileGrid(count: 0, add: openStore) { EmptyView() }
                     }
                     ForEach(items.filter { $0.wantsSiteAccess || runsNote(for: $0, engineRunsExtensions: engineRunsExtensions) != nil }) { item in
                         notes(for: item, runsNote: runsNote(for: item, engineRunsExtensions: engineRunsExtensions))

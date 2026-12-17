@@ -18,9 +18,9 @@ enum SiteSettingsMetrics {
     /// The page's action tiles: as tall as a regular list row plus the space a symbol of 18 points needs to read as the popover's main actions.
     static let actionHeight: CGFloat = 44
     static let actionSymbolSize: CGFloat = 18
-    /// The extensions' tiles, five to a row, and their icons. A tile is about 49 points wide; it is drawn 2% less tall than wide, because a geometric square reads as slightly taller than it is wide, and so that the badge over its top corner does not make it look taller still.
-    static let extensionColumns = 5
-    static let extensionAspectRatio: CGFloat = 1.02
+    /// The extensions' tiles with the add tile, which share a row as the sidebar's pinned tabs do (`FavoriteTileLayout`): one tile takes the whole width, and two to four take equal shares; from five on, every tile keeps a quarter and the rest wrap to more rows. They are as tall as a pinned tab.
+    static let extensionColumns = 4
+    static let extensionHeight: CGFloat = FavoriteTileLayout.height
     static let extensionIconSide: CGFloat = 26
     /// The extensions' grid grows to this height, then scrolls.
     static let extensionsMaxHeight: CGFloat = 260
@@ -35,7 +35,7 @@ enum SiteSettingsMetrics {
     static let sectionSpacing: CGFloat = 10
 }
 
-/// The tiles' fills, from Arch's color roles (`ArchControlColors`). The extension tiles take a secondary button's: the hover fill at rest, the on fill under the pointer, and the pressed fill while pressed, with the controls' edge under Increase Contrast. The page's action tiles are raised (`SiteTileStyle.isRaised`).
+/// The tiles' fills, from Arch's color roles (`ArchControlColors`). The extension tiles rest on the field fill, as the boxes of the popover's earlier design did, take the on fill under the pointer and the pressed fill while pressed, with the controls' edge under Increase Contrast. The page's action tiles are raised (`SiteTileStyle.isRaised`), with the shadow of a selected pinned tab in the light appearance.
 struct SiteTileFill: ViewModifier {
     let isHovering: Bool
     let isPressed: Bool
@@ -58,9 +58,11 @@ struct SiteTileFill: ViewModifier {
                     shape.strokeBorder(ArchControlColors.edge(contrast: contrast) ?? ArchColor.edge, lineWidth: contrast == .increased ? 1 : 0.5)
                         .allowsHitTesting(false)
                 }
+                // As a selected pinned tab, only the light appearance lifts the tile.
+                .archShadow(ArchShadow.selectedRow.shown(colorScheme == .light))
         } else {
             content
-                .background(shape.fill(isPressed ? colors.pressedFill(in: colorScheme) : isHovering ? colors.onFill(in: colorScheme) : colors.hoverFill(in: colorScheme)))
+                .background(shape.fill(isPressed ? colors.pressedFill(in: colorScheme) : isHovering ? colors.onFill(in: colorScheme) : colors.fieldFill(in: colorScheme)))
                 .overlay {
                     if let edge = ArchControlColors.edge(contrast: contrast) { shape.stroke(edge, lineWidth: 1).allowsHitTesting(false) }
                 }
@@ -105,7 +107,7 @@ struct SiteTileStyle: ButtonStyle {
     }
 }
 
-/// An extension's action as a tile, five to a row, that reads as square (`SiteSettingsMetrics.extensionAspectRatio`): its icon at 26 points, centered, or the extension symbol without one, with its badge's trailing cap centered on the icon's top trailing corner, so that the badge covers that corner of the icon, with a ring of the tile's fill cut around it, and a longer badge grows over the icon rather than past the tile's edge. Its tooltip and VoiceOver name are the action's label, with the extension's name where they differ.
+/// An extension's action as a tile as tall as a pinned tab, sharing its row as `ExtensionTileGrid` lays it out: its icon at 26 points, centered, or the extension symbol without one, with its badge's trailing cap centered on the icon's top trailing corner, so that the badge covers that corner of the icon, with a ring of the tile's fill cut around it, and a longer badge grows over the icon rather than past the tile's edge. Its tooltip and VoiceOver name are the action's label, with the extension's name where they differ.
 struct ExtensionActionIcon: View {
     let title: String
     let name: String
@@ -119,8 +121,7 @@ struct ExtensionActionIcon: View {
     var body: some View {
         Button(action: action) {
             tileContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .aspectRatio(SiteSettingsMetrics.extensionAspectRatio, contentMode: .fit)
+                .frame(maxWidth: .infinity, minHeight: SiteSettingsMetrics.extensionHeight, maxHeight: SiteSettingsMetrics.extensionHeight)
         }
         .buttonStyle(SiteTileStyle(isHovering: isHovering && isEnabled))
         .opacity(isEnabled ? 1 : 0.4)
@@ -357,8 +358,7 @@ struct ExtensionAddTile: View {
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .aspectRatio(SiteSettingsMetrics.extensionAspectRatio, contentMode: .fit)
+                .frame(maxWidth: .infinity, minHeight: SiteSettingsMetrics.extensionHeight, maxHeight: SiteSettingsMetrics.extensionHeight)
         }
         .buttonStyle(SiteTileStyle(isHovering: isHovering))
         .onHover { isHovering = $0 }
@@ -367,8 +367,9 @@ struct ExtensionAddTile: View {
     }
 }
 
-/// The extensions' grid: five tiles to a row, wrapping to more rows, with the add tile last, which scrolls once it passes 260 points.
+/// The extensions' grid, with the add tile last, which scrolls once it passes 260 points. The add tile counts as one of the tiles: as in the sidebar's pinned tabs (`FavoriteGridSlots`), up to four share the row's width equally, so that one alone takes it all, and from five on each keeps a quarter of it and the rest wrap to more rows. `count` is the number of extension tiles `tiles` makes.
 struct ExtensionTileGrid<Tiles: View>: View {
+    let count: Int
     let add: () -> Void
     @ViewBuilder let tiles: () -> Tiles
 
@@ -381,18 +382,21 @@ struct ExtensionTileGrid<Tiles: View>: View {
     }
 
     private var grid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SiteSettingsMetrics.tileSpacing), count: SiteSettingsMetrics.extensionColumns),
-                  alignment: .leading, spacing: SiteSettingsMetrics.tileSpacing) {
+        let columns = min(count + 1, SiteSettingsMetrics.extensionColumns)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SiteSettingsMetrics.tileSpacing), count: columns),
+                         alignment: .leading, spacing: SiteSettingsMetrics.tileSpacing) {
             tiles()
             ExtensionAddTile(action: add)
         }
     }
 }
 
-/// The label over This Site's settings: Site Settings in the task title's type.
+/// A label over a part of the popover in the task title's type: Extensions over the extensions' tiles and Site Settings over This Site's settings, both starting where the settings' circles do.
 struct SiteSettingsHeader: View {
+    let title: String
+
     var body: some View {
-        Text("Site Settings", bundle: .module)
+        Text(title)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.primary)
             .lineLimit(1)

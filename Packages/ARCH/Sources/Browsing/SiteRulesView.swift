@@ -222,18 +222,15 @@ struct SiteRuleMenu: View {
     }
 }
 
-/// The site settings popover's Always Open in This Space row, which says where the site always opens: Not Set without a rule, In This Space for the tab's own space, or In \<Persona> / \<Space> for another. Its menu offers the same choices, with the notes on path rules right after Not Set, as the tab menu has them. Under it, a Move This Tab row moves the tab to the destination where it can go. The note that a move to another Persona loads the page signed out is the row's tooltip.
+/// The site settings popover's Always Open in This Space row, which says where the site always opens: Not Set without a rule, In This Space for the tab's own space, or In \<Persona> / \<Space> for another. Its menu offers the same choices, with the notes on path rules right after Not Set, as the tab menu has them. The note that a move to another Persona loads the page signed out is the row's tooltip.
 struct SiteRulePopoverRow: View {
     @ObservedObject var session: BrowserSession
     @ObservedObject var tab: Tab
     @ObservedObject private var store: SiteRuleStore
-    @EnvironmentObject private var windowModel: BrowserWindowModel
-    let close: () -> Void
 
-    init(session: BrowserSession, tab: Tab, close: @escaping () -> Void) {
+    init(session: BrowserSession, tab: Tab) {
         self.session = session
         self.tab = tab
-        self.close = close
         store = session.siteRules
     }
 
@@ -260,12 +257,6 @@ struct SiteRulePopoverRow: View {
                     }
                 }
                 .disabled(store.isReadOnly)
-            }
-            if let destination, session.canCarryTab(tab.id, toSpace: destination.id) {
-                SiteSettingsActionRow(symbol: "arrow.right", title: localized("Move This Tab"), action: {
-                    close()
-                    session.moveTab(tab.id, toSpace: destination.id, windowsFollow: false, activating: windowModel)
-                })
             }
         }
     }
