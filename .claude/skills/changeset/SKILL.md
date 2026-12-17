@@ -1,11 +1,11 @@
 ---
 name: changeset
-description: Write Arch's release notes in English and Korean, including the changesets, screenshots, how-to guides, and summary that Arch Changes (the What's New page) shows after an update. During a release, Codex follows this skill using the list of changes since the last release (the release skill, .claude/skills/release/SKILL.md). Also use this skill when reviewing or rewriting files in .changeset/.
+description: Write Arch's release notes in English and Korean, including the changesets, screenshots, how-to guides, and summary that Arch Changes (the What's New page) shows after an update. Before a release, the changesets are only ranked and summarized (the release skill, .claude/skills/release/SKILL.md). Also use this skill when reviewing or rewriting files in .changeset/.
 ---
 
 # Writing an Arch changeset
 
-Arch's release notes begin with changesets in `.changeset/`. For each user-facing change, the agent making it writes one complete changeset using a template from `.changeset/templates/`. Before a release, Codex turns the changesets into release notes following the release skill (`.claude/skills/release/SKILL.md`). At release time, `scripts/changeset.py release` uses the pending files to add a new section to both the English notes (`Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md`) and the Korean notes (`ko.lproj/WhatsNew.md`). After the update, Arch displays the notes in Arch Changes (`docs/updates.md`, Changesets). The notes are public. Use every word and screenshot to introduce the change to users. Avoid the style of a commit message.
+Arch's release notes begin with changesets in `.changeset/`. For each user-facing change, the agent making it writes one complete changeset using a template from `.changeset/templates/`. Before a release, they are only ranked and given a summary, following the release skill (`.claude/skills/release/SKILL.md`). At release time, `scripts/changeset.py release` uses the pending files to add a new section to both the English notes (`Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md`) and the Korean notes (`ko.lproj/WhatsNew.md`). After the update, Arch displays the notes in Arch Changes (`docs/updates.md`, Changesets). The notes are public. Use every word and screenshot to introduce the change to users. Avoid the style of a commit message.
 
 ## With each change: the changeset
 
@@ -19,7 +19,7 @@ For each user-facing change you make, add one changeset on the same branch so bo
 
 ## The file
 
-Use one file per entry. When preparing release notes, begin each filename with the entry's two-digit rank followed by a description in lowercase words separated by hyphens, as in `.changeset/30-keep-mac-awake.md`. The script `scripts/changeset.py` processes files in filename order, with features before fixes. Name the summary `00-summary.md`.
+Use one file per change. Before a release, `scripts/release_notes.py apply` begins each filename with the entry's two-digit rank, as in `.changeset/03-keep-mac-awake.md`, and writes the summary as `00-summary.md`. The script `scripts/changeset.py` processes files in filename order, with features before fixes.
 
 A feature uses `minor`, or `major` when the maintainer requests a major release.
 
@@ -133,12 +133,11 @@ For each feature with something to show, name the screenshot pair in the front m
 - Read every sentence as a user who has never seen the code. Would they know what to try or what no longer happens?
 - Run `scripts/changeset.py status` to see all pending changes and the resulting version. Run `scripts/changeset.py release --dry-run` to read the notes in both languages as they will appear on the page. Check that no two entries say the same thing.
 
-## Before a release: the release notes
+## Before a release: order and summary
 
-Codex follows these steps to replace all pending changesets with the release notes.
+Before a release, the pending changesets are ranked and summarized, and nothing else. Entries are not merged, dropped, or rewritten at this step: each one is already complete.
 
+1. Rank the changesets by how much they benefit users or how strongly users will feel their effects, features before fixes and plain bug fixes last.
+2. Write a summary of the release that users can understand at a glance: one to three single-line items in each language, following the Voice section, and saying only what the changesets say.
 
-1. Merge related entries into one, such as several changes to the same feature or several fixes of the same kind. Drop changes too small to be worth a user's attention.
-2. Rank the remaining changes by how much they benefit users or how strongly users will feel their effects. Put plain bug fixes last.
-3. Write one changeset per entry in ranked order, following the instructions below. Write the text and how-to guide in both languages. For each feature with something to show, include screenshots in both languages.
-4. Start with a bulleted summary of the release that users can understand at a glance. Keep the list to three lines or fewer and follow the guidance in the Voice section.
+`scripts/release_notes.py` holds the prompt for both steps and checks the model's JSON answer as data before applying it: the order names each pending changeset once, and the summary has one to three single-line items in both languages. The default path is the Release notes workflow, which the maintainer starts in GitHub Actions and which opens a pull request to `develop`. The local path runs the same prompt through `codex exec` (`scripts/release_notes.py codex`), also when the maintainer asks for a correction in their own words (`--request`), and `scripts/release_notes.py apply` applies its answer. See `docs/updates.md`, Changesets.
