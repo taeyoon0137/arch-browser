@@ -383,12 +383,21 @@ public struct ArchShadow: Equatable, Sendable {
 
     /// A soft shadow that lifts a small thing off what lies under it, as a page corner button, the bar that names the agents acting in a pane, or a flying download icon: black at 15%, 3 points wide, 1 point down.
     public static let soft = ArchShadow(opacity: 0.15, radius: 3, y: 1)
+    /// The fainter shadow of a small button floating over content (`archFloatingSurface(_:)`): black at 8%, 4 points wide, 1 point down.
+    public static let floatingButton = ArchShadow(opacity: 0.08, radius: 4, y: 1)
 }
 
 extension View {
     /// Casts one of Arch's shadows.
     public func archShadow(_ shadow: ArchShadow) -> some View {
         self.shadow(color: ArchColor.shadow(shadow.opacity), radius: shadow.radius, y: shadow.y)
+    }
+
+    /// The surface of a small button floating over content that a material can sample, such as the agent panel's Scroll to Bottom over its transcript: the regular material in `shape`, a half-point separator edge (`ArchColor.edge`), and its shadow (`ArchShadow.floatingButton`).
+    public func archFloatingSurface<S: InsettableShape>(_ shape: S) -> some View {
+        background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(ArchColor.edge, lineWidth: 0.5))
+            .archShadow(.floatingButton)
     }
 }
 
