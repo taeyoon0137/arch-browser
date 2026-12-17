@@ -15,6 +15,8 @@ struct SidebarMediaStackView: View {
     @State private var isHovered = false
     @FocusState private var focusedControl: SidebarMediaControl?
     @State private var shownCards: [Card] = []
+    /// Cards that come into or leave the spread-out stack, drawn behind the others while they move.
+    @State private var movingBehind: Set<UUID> = []
 
     /// A card's media and the tab it plays in.
     private struct Card: Identifiable {
@@ -78,8 +80,23 @@ struct SidebarMediaStackView: View {
             let next = cards(for: visible)
             if ids == shownCards.map(\.id) {
                 shownCards = next
+            } else if isExpanded, let animation {
+                // A card's drawing order does not animate: a coming card would be drawn in front of the card that moves out of its place for the whole rise, and a leaving one in front of the card that moves into its place. In the spread-out stack, where cards at rest never overlap, both go behind the others while they move, so the moving cards cover them. A leaving card keeps the order it was last drawn with, so it goes behind before it starts to leave.
+                let shownIDs = Set(shownCards.map(\.id))
+                let arriving = Set(ids).subtracting(shownIDs)
+                let leaving = shownIDs.subtracting(ids)
+                movingBehind.formUnion(arriving.union(leaving))
+                let move = {
+                    // One transaction moves the cards and the sidebar's rows above them together. A deferred move shows the cards visible by then.
+                    withAnimation(animation, completionCriteria: .logicallyComplete) {
+                        shownCards = cards(for: items)
+                    } completion: {
+                        movingBehind.subtract(arriving.union(leaving))
+                    }
+                }
+                if leaving.isEmpty { move() } else { DispatchQueue.main.async(execute: move) }
             } else {
-                // One transaction moves the cards and the sidebar's rows above them together.
+                // The stacked cards keep their order, so that the front card never jumps behind the cards it covers. One transaction moves the cards and the sidebar's rows above them together.
                 withAnimation(animation) { shownCards = next }
             }
             if let focusedControl, !ids.contains(focusedControl.tabID) { self.focusedControl = nil }
@@ -107,8 +124,8 @@ struct SidebarMediaStackView: View {
         .disabled(!isLive || !isReachable)
         .allowsHitTesting(isLive && isReachable)
         .accessibilityHidden(!isLive || !isReachable)
-        // The card's drawing order goes with its transition, which sends a leaving card behind the others.
-        .transition(reduceMotion ? .modifier(active: SidebarMediaLayer(zIndex: Double(index)), identity: SidebarMediaLayer(zIndex: Double(index))) : .sidebarMediaCardRise(zIndex: Double(index)))
+        .transition(reduceMotion ? .identity : .sidebarMediaCardRise)
+        .zIndex(movingBehind.contains(card.id) ? -1 : Double(index))
     }
 
     private func cards(for items: [NowPlaying.Item]) -> [Card] {
@@ -156,20 +173,9 @@ private extension AnyTransition {
         .offset(y: SidebarView.rowSpacing).combined(with: .opacity)
     }
 
-    /// The same rise for a card inside the flipped stack, where down is up. A card that leaves also goes behind the others, so that the card coming down into its place covers it instead of showing through it.
-    static func sidebarMediaCardRise(zIndex: Double) -> AnyTransition {
-        AnyTransition.offset(y: -SidebarView.rowSpacing).combined(with: .opacity).combined(with: .asymmetric(
-            insertion: .modifier(active: SidebarMediaLayer(zIndex: zIndex), identity: SidebarMediaLayer(zIndex: zIndex)),
-            removal: .modifier(active: SidebarMediaLayer(zIndex: -1), identity: SidebarMediaLayer(zIndex: zIndex))))
-    }
-}
-
-/// A card's place in the stack's drawing order.
-private struct SidebarMediaLayer: ViewModifier {
-    let zIndex: Double
-
-    func body(content: Content) -> some View {
-        content.zIndex(zIndex)
+    /// The same rise for a card inside the flipped stack, where down is up.
+    static var sidebarMediaCardRise: AnyTransition {
+        .offset(y: -SidebarView.rowSpacing).combined(with: .opacity)
     }
 }
 
