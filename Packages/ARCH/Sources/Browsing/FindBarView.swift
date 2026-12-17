@@ -35,14 +35,14 @@ struct FindBarView: View {
         .background(GeometryReader { geometry in
             Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(offered: isCollapsed ? 0 : geometry.size.width))
         })
-        .frame(height: Self.height)
+        .frame(height: Self.side)
         // Collapsed, the bar keeps its own width behind the square rather than squeezing into it.
         .fixedSize(horizontal: isCollapsed, vertical: false)
-        .frame(width: isCollapsed ? 40 : nil, alignment: .leading)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(width: isCollapsed ? Self.side : nil, alignment: .leading)
+        .clipShape(Self.shape)
         // A solid background: a material over the engine's view cannot sample it, which leaves the label and buttons nearly invisible.
-        .background(ArchColor.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ArchColor.edge))
+        .background(ArchColor.surface, in: Self.shape)
+        .overlay(Self.shape.strokeBorder(ArchColor.edge))
         .archShadow(.floating)
         // The square only shows that Find is coming; its hidden controls take no clicks and no keyboard.
         .allowsHitTesting(!isCollapsed)
@@ -64,9 +64,13 @@ struct FindBarView: View {
     /// The magnifier symbol's width at the bar's size.
     private static let magnifierWidth: CGFloat = 13
     /// The space on each side of the square's magnifier.
-    private static let squareInset = (40 - magnifierWidth) / 2
-    /// The bar's height, which its magnifier's square shares.
-    static let height: CGFloat = 40
+    private static let squareInset = (side - magnifierWidth) / 2
+
+    /// The bar's height, and the side of the square its magnifier shows in while Find waits, which the library button over a page shares (`LibraryButton`).
+    static let side: CGFloat = 40
+    /// The bar's shape and the square's, with its edge in the separator role (`ArchColor.edge`) and the floating shadow (`ArchShadow.floating`).
+    static let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    static let cornerRadius: CGFloat = 14
 
     /// What the bar holds after its magnifier.
     @ViewBuilder private var controls: some View {

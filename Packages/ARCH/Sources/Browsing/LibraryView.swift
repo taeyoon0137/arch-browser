@@ -231,14 +231,17 @@ struct LibraryButton: View {
     /// The downloads' progress, which redraws this button without the views that follow the session.
     @ObservedObject private var downloads: DownloadSummary
     let activityOnly: Bool
+    /// Whether the button floats over the page while the sidebar is hidden: in the find bar's square (`FindBarView.side`, `FindBarView.shape`) with its edge and shadow, on the sidebar's glass and Space tint (`SpaceBackgroundView`) in the sidebar's appearance (`SidebarAppearance`).
+    let floatsOverPage: Bool
     /// Whether a download's icon flies to this button: the sidebar's, while the library's own does not cover it, the library's, and a small window's.
     let isFlightTarget: Bool
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.sidebarIsFloating) private var isFloating
 
-    init(session: BrowserSession, activityOnly: Bool = false, isFlightTarget: Bool = false) {
+    init(session: BrowserSession, activityOnly: Bool = false, floatsOverPage: Bool = false, isFlightTarget: Bool = false) {
         self.session = session
         self.activityOnly = activityOnly
+        self.floatsOverPage = floatsOverPage
         self.isFlightTarget = isFlightTarget
         _downloads = ObservedObject(wrappedValue: session.downloadSummary)
     }
@@ -266,7 +269,16 @@ struct LibraryButton: View {
     var body: some View {
         FlightPresence(center: windowModel.downloadFlights) { isFlying in
             if !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying) {
-                button
+                if floatsOverPage {
+                    button
+                        .frame(width: FindBarView.side, height: FindBarView.side)
+                        .background(SpaceBackgroundView(cornerRadius: FindBarView.cornerRadius))
+                        .overlay(FindBarView.shape.strokeBorder(ArchColor.edge))
+                        .archShadow(.floating)
+                        .modifier(SidebarAppearance())
+                } else {
+                    button
+                }
             }
         }
     }
