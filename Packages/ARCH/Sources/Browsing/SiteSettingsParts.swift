@@ -31,8 +31,10 @@ enum SiteSettingsMetrics {
     static let rowIconColumn: CGFloat = rowCircle
     static let rowSymbolSize: CGFloat = 13
     static let rowVerticalPadding: CGFloat = 6
-    /// The space between the popover's sections, which hairlines divide.
+    /// The space between the popover's sections.
     static let sectionSpacing: CGFloat = 10
+    /// Where the popover's labels and the extensions' notes start: the setting rows' circles' leading edge.
+    static let labelInset: CGFloat = row.leadingPadding - rowBleed
 }
 
 /// The tiles' fills, from Arch's color roles (`ArchControlColors`). The extension tiles rest on the field fill, as the boxes of the popover's earlier design did, take the on fill under the pointer and the pressed fill while pressed, with the controls' edge under Increase Contrast. The page's action tiles are raised (`SiteTileStyle.isRaised`), with the shadow of a selected pinned tab in the light appearance.
@@ -400,7 +402,7 @@ struct SiteSettingsHeader: View {
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.primary)
             .lineLimit(1)
-            .padding(.leading, SiteSettingsMetrics.row.leadingPadding - SiteSettingsMetrics.rowBleed)
+            .padding(.leading, SiteSettingsMetrics.labelInset)
             .accessibilityAddTraits(.isHeader)
     }
 }

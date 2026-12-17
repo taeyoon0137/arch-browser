@@ -60,6 +60,7 @@ struct WebExtensionActionsSection: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, SiteSettingsMetrics.labelInset)
                     }
                 }
                 .help(note ?? "")
@@ -114,7 +115,7 @@ struct WebExtensionActionsSection: View {
         }
     }
 
-    /// Below the strip, for an extension that needs it: its name, then Allow on This Site, and the note on the engines the plugin runs on.
+    /// Below the strip, for an extension that needs it: its name, then Allow on This Site, and the note on the engines the plugin runs on, starting where the popover's labels do.
     private func notes(for item: WebExtensionActionItem, runsNote: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.name)
@@ -158,6 +159,7 @@ struct WebExtensionActionsSection: View {
             }
             .padding(.bottom, 4)
         }
+        .padding(.leading, SiteSettingsMetrics.labelInset)
     }
 
     /// The engines' names in the order of `EngineKind`, such as "WebKit" or "WebKit and Chromium".
