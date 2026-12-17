@@ -96,6 +96,12 @@ public final class DevToolsDock: ObservableObject {
     /// The side the page makes room on, or nil while the selected tab's tools are closed or float.
     var dockedSide: DevToolsSide? { view != nil && settings.side != .floating ? settings.side : nil }
 
+    /// Capture placement before asking the engine for its image. The live tools can move or close in another window.
+    var stillPlacement: DevToolsStill.Placement? {
+        guard let side = dockedSide else { return nil }
+        return .init(side: side, size: side == .bottom ? settings.height : settings.width, showsWindowBehind: showsWindowBehind)
+    }
+
     /// Follows the tools of `tab`, the window's selected tab, or none.
     @MainActor func track(_ tab: Tab?) {
         track(tab?.webContents.devTools, titles: tab.map(Self.titles(of:)) ?? Empty().eraseToAnyPublisher())
@@ -324,14 +330,21 @@ final class DevToolsWindow: NSWindow {
     }
 }
 
-/// Makes room for docked developer tools beside the page: the page narrows by the tools' size, and the tools' view fills the free space. With one pane, the page's frame keeps its place, rounded edge, and shadow, and the page draws back from the tools' side only, as a card rounded at every corner that stays flush with the frame on its other three sides; the tools fill the rest of the frame as if behind the page, `innerInset` from the page's edge; in a split view, whose panes all lie on one side of the tools, the tools keep a frame of their own a margin away. The band between the page and the tools, or the margin, is a handle that resizes them. A strip over the tools picks their side, undocks them, and closes them. The tools show at their shared size, made to fit the page area (`DevToolsDock.shownSize(_:in:)`), so the page area never grows past the window.
-/// The tools' last look that stands in for their view where another window holds it, under the placeholder (`BrowserWindowModel.placeholderCoversTools`); and over their view as the placeholder leaves once the page is back. The tools' place keeps only its surface: the placeholder draws the strip and the look in it with the page's still, as one picture that blurs and fades as one (`ShownElsewhereStills`).
+/// The tools as they were when the tab left, drawn together with the page under one blur.
 struct DevToolsStill: Equatable {
-    var image: NSImage?
+    struct Placement: Equatable {
+        let side: DevToolsSide
+        let size: CGFloat
+        let showsWindowBehind: Bool
+    }
+
+    let image: NSImage
+    let placement: Placement
     /// Whether this window holds the tools' view again, which shows under the look until the look goes.
     var isOverView = false
 }
 
+/// Makes room for docked developer tools beside the page. A split view leaves a margin beside the tools. A single pane shares their frame and leaves a narrow inset for the resize handle.
 struct DevToolsDockSpace: ViewModifier {
     @ObservedObject var dock: DevToolsDock
     let isHidden: Bool
@@ -345,7 +358,7 @@ struct DevToolsDockSpace: ViewModifier {
     @ObservedObject var settings = DevToolsDockSettings.shared
     @Environment(\.displayScale) private var displayScale
 
-    private var side: DevToolsSide? { isHidden ? nil : dock.dockedSide }
+    private var side: DevToolsSide? { isHidden ? nil : (still?.placement.side ?? dock.dockedSide) }
     /// Whether the page and the tools share one frame.
     private var isJoined: Bool { side != nil && !isSplit }
 
@@ -355,17 +368,18 @@ struct DevToolsDockSpace: ViewModifier {
     func body(content: Content) -> some View {
         GeometryReader { proxy in
             let room = side.map { self.room(for: $0, in: proxy.size) } ?? 0
-            let size = DevToolsDock.shownSize(side == .bottom ? settings.height : settings.width, in: room)
+            let preferred = still?.placement.size ?? (side == .bottom ? settings.height : settings.width)
+            let size = DevToolsDock.shownSize(preferred, in: room)
             content
                 // The page keeps a card of its own, rounded at every corner, with its own fill, shadow, and edge.
                 .environment(\.pageFrameCorners, .all)
                 .padding(side == .right ? .trailing : side == .left ? .leading : .bottom, side == nil ? 0 : size + gap(for: side!))
                 // The frame's fill, shadow, and edge show only on the tools' side, from under the page card's rounded corners on, since the
                 // page card draws its own along the frame's other three sides.
-                .background { if isJoined, let side { DevToolsSharedFrame(seesThrough: dock.showsWindowBehind).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) } } }
+                .background { if isJoined, still == nil, let side { DevToolsSharedFrame(seesThrough: dock.showsWindowBehind).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) } } }
                 .overlay(alignment: alignment) { if let side { space(for: side, size: size, room: room) } }
                 .overlay {
-                    if isJoined, let side {
+                    if isJoined, still == nil, let side {
                         PageFrameShape().strokeBorder(ArchColor.frameEdge).padding(margins).mask(alignment: alignment) { toolsSide(side, size: size) }.allowsHitTesting(false)
                     }
                 }
@@ -424,13 +438,14 @@ struct DevToolsDockSpace: ViewModifier {
             .padding(EdgeInsets(top: margins.top, leading: 0, bottom: margins.bottom, trailing: margins.trailing))
         }
         }
-        // Under the placeholder, the tools' place takes no click or drag; the placeholder above takes them.
+        // Retain layout and the host, but leave the surface and edge to the shared picture.
+        .opacity(still == nil ? 1 : 0)
         .allowsHitTesting(still == nil)
     }
 }
 
 /// The frame that the page's card and docked tools share: the page frame's shadow and, while the tools paint their own surface, the window's surface in it, which shows around the page's card as the tools' background. Tools that show the window through them leave the frame clear, and its shadow falls only outside it.
-private struct DevToolsSharedFrame: View {
+struct DevToolsSharedFrame: View {
     let seesThrough: Bool
     @Environment(\.spaceTheme) private var theme
 
@@ -511,9 +526,9 @@ private struct DevToolsPanel: View {
         ZStack {
             // The place keeps its size under the placeholder, where it shows none of its own views, so that the bounds it hands up are the tools'.
             Color.clear
-            if still == nil || still?.isOverView == true { panel(still: nil) }
-            // Over the tools' view that is back, the window's surface hides it until the placeholder, which draws the strip and the look here, has gone.
-            if let still, still.isOverView { PageFrameShape(corners: corners).fill(theme.windowBackground.color) }
+            if still == nil || (still?.isOverView == true && dock.dockedSide != nil) {
+                panel(still: nil)
+            }
         }
         // The strip and the look go to the placeholder, which draws them in this place with the page's still as one picture, so that the blur runs across the edge between them.
         .anchorPreference(key: ShownElsewhereStills.self, value: .bounds) { bounds in
@@ -524,7 +539,7 @@ private struct DevToolsPanel: View {
         // frame around the engine's view take the window's surface (`surface-window` of `ArchColorTokens`), which the tools' front-end takes too, so
         // neither the title row nor an edge of the frame stands apart from the tools. The fill keeps the frame's corners.
         .background {
-            if !dock.showsWindowBehind {
+            if !(still?.placement.showsWindowBehind ?? dock.showsWindowBehind) {
                 ZStack {
                     PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all)
                     PageFrameShape(corners: corners).fill(theme.windowBackground.color)
@@ -538,12 +553,12 @@ private struct DevToolsPanel: View {
     private func panel(still: DevToolsStill?) -> some View {
         VStack(spacing: 0) {
             DevToolsControlStrip(side: side, title: localized("Developer Tools"), showsWindowControls: true, dock: { dock.choose($0) }, close: { dock.closeTools() })
-            Rectangle().fill((dock.showsWindowBehind ? theme.translucentDivider : theme.divider).color).frame(height: 1 / max(1, displayScale))
+            Rectangle().fill(((still?.placement.showsWindowBehind ?? dock.showsWindowBehind) ? theme.translucentDivider : theme.divider).color).frame(height: 1 / max(1, displayScale))
             if let still {
                 // The tools' last look keeps its size from their place's top leading corner, as their view showed it.
                 Color.clear
                     .overlay(alignment: .topLeading) {
-                        if let image = still.image { Image(nsImage: image).resizable().frame(width: image.size.width, height: image.size.height) }
+                        Image(nsImage: still.image).resizable().frame(width: still.image.size.width, height: still.image.size.height)
                     }
                     .clipped()
                     .accessibilityHidden(true)

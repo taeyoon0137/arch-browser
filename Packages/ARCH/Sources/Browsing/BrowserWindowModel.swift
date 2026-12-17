@@ -81,11 +81,36 @@ public enum BrowserWindowKind {
     /// The last look of each tab this window shows a placeholder for, dimmed under the placeholder's notice. Only those tabs keep one: it goes once the tab comes back, leaves the window's panes and panel, or closes.
     @Published private(set) var shownElsewhereImages: [UUID: NSImage] = [:]
     /// The last look of the docked developer tools of each tab whose placeholder this window shows beside them, taken as the page's is (`placeholderCoversTools`).
-    @Published private(set) var shownElsewhereToolsImages: [UUID: NSImage] = [:]
+    @Published private(set) var shownElsewhereToolsImages: [UUID: DevToolsStill] = [:]
     /// The placeholder over the page and the docked tools' place as one (`placeholderCoversTools`), and as it leaves from there once the page is back: the tab's pane drives it, and the page area draws its dim and notice over both.
-    @Published var toolsCover: ToolsCover?
+    @Published var toolsCover: ToolsCover? {
+        didSet {
+            // Keep the outgoing cover's own still through its departure, then release it.
+            if let oldValue, oldValue.tabID != toolsCover?.tabID { dropUnusedShownElsewhereImages() }
+        }
+    }
     /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); it keeps showing the panes it showed meanwhile (`panesUntilArrival`).
-    @Published var arrivingTabID: UUID?
+    @Published var arrival: (id: UUID, tabID: UUID)?
+    var arrivingTabID: UUID? { arrival?.tabID }
+    /// When Chromium moves between windows it drops the old surface before submitting its first frame in the new window. Keep this window's current pane in place until that frame is available.
+    private(set) var pageLayer = UUID()
+    struct FrozenCover {
+        let page: NSImage
+        let tools: DevToolsStill
+        let phase: ShownElsewhereView.Phase
+    }
+    @Published private(set) var previousPane: (layer: UUID, tab: Tab, cover: FrozenCover?, frames: FrameWaiter?)? {
+        didSet {
+            oldValue?.frames?.stop()
+            if previousPane == nil { pendingReveal = nil }
+        }
+    }
+    private var pendingReveal: FrameWaiter? {
+        didSet { oldValue?.stop() }
+    }
+    /// The most recent transfer out of this window, used to discard a late capture from an earlier one.
+    var lastTransferID: UUID?
+
     /// The tab whose page this window is about to give up to another window: its pane, and the docked tools' place with it, show the page's still over the page already, sharp, before the page leaves (`coverBeforeGivingUp(_:lastLook:toolsLook:then:)`). The page's views leave the window at once, while a still that comes in with them draws only a few frames later.
     @Published private(set) var leavingTabID: UUID?
     /// What lets the page go once its still is on screen, with the wait for that.
@@ -151,8 +176,6 @@ public enum BrowserWindowKind {
     /// Unsubmitted tasks belong to this window and their original spaces.
     private var agentDrafts: [Space.ID: AgentComposerContext] = [:]
     private var draftSpaceObserver: AnyCancellable?
-    /// Follows the docked tools' opening and closing while the placeholder covers their place.
-    private var toolsCoverObserver: AnyCancellable?
     /// The question popover over the selected tab's page while it is open. It closes when another tab is selected or the tab loads another page.
     @Published private(set) var pageQuestion: PageQuestion?
     /// Where the selected tab's developer tools show.
@@ -247,24 +270,7 @@ public enum BrowserWindowKind {
             }
             if case .composer(let draft) = agentPanel, agentDrafts[draft.spaceID] == nil { hideAgentPanel() }
         }
-        // Tools that open while the placeholder covers their place, as from the Developer menu here, show beside the page in the window that shows it, and their look comes here once their front-end has drawn; tools that close take their look with them.
-        toolsCoverObserver = devToolsDock.$view.dropFirst().removeDuplicates { $0 === $1 }.receive(on: DispatchQueue.main).sink { [weak self] view in
-            guard let self, let tab = selectedTab, showsPlaceholder(for: tab) else { return }
-            guard view != nil else {
-                shownElsewhereToolsImages[tab.id] = nil
-                return
-            }
-            for delay in Self.toolsLookDelays {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak tab] in
-                    guard let self, let tab, tab.id == selectedTabID, showsPlaceholder(for: tab), paneTabs.count <= 1, devToolsDock.dockedSide != nil else { return }
-                    keepToolsLastLook(of: tab)
-                }
-            }
-        }
     }
-
-    /// When the look of tools that opened under the placeholder is taken: once their front-end has likely drawn, and again once it has likely loaded its panels.
-    static let toolsLookDelays: [TimeInterval] = [0.8, 2.5]
 
     // MARK: Selection
 
@@ -290,10 +296,16 @@ public enum BrowserWindowKind {
             rememberSpaceSelection()
         }
         let previousID = selectedTabID
+        let outgoing = previousID != id ? frozenCover : nil
         selectedTabID = id
         // 1. Another window that shows the tab lets go of its page fullscreen and docked tools, then the window shows its selected tab (`release` updates every window's panes, this one's too).
         focusesArrivingPage = false
         let waitsForPage = session.release(selectedTab, except: self) { [weak self] in self?.showArrivedTab() }
+        if !waitsForPage, let outgoing, let next = shownSelectedTab, next.id == id,
+           next.engineKind == .chromium, next.personaID == outgoing.tab.personaID,
+           next.spaceID == outgoing.tab.spaceID, paneTabs.count == 1, next.webContents.view.window == nil {
+            retainPane(outgoing.tab, cover: outgoing.cover, id: UUID())
+        }
         // 2. Selecting a tab, even the one under the page, leaves an internal page.
         internalPage = nil
         // Another tab ends the fullscreen of the page that filled the window.
@@ -334,6 +346,70 @@ public enum BrowserWindowKind {
         }
     }
 
+    /// A return to the same pane already has its placeholder. Only a first arrival replaces a different page.
+    func prepareForArrival(of tab: Tab, id: UUID) {
+        guard tab.engineKind == .chromium, !isPageFullscreen, paneTabs.count == 1, devToolsDock.dockedSide == nil,
+              let panes = panesUntilArrival, panes.count == 1, let previous = panes.first, previous !== tab,
+              let nsWindow, previous.webContents.view.window === nsWindow else { return }
+        retainPane(previous, cover: nil, id: id)
+    }
+
+    /// The old tab belongs to another window. Hold only the two stills already on screen.
+    private var frozenCover: (tab: Tab, cover: FrozenCover)? {
+        guard let tab = selectedTab, !shows(tab), placeholderCoversTools,
+              let cover = toolsCover, cover.tabID == tab.id,
+              let page = shownElsewhereImages[tab.id], let tools = shownElsewhereToolsImages[tab.id] else { return nil }
+        return (tab, FrozenCover(page: page, tools: tools, phase: cover.phase))
+    }
+
+    private func retainPane(_ previous: Tab, cover: FrozenCover?, id: UUID) {
+        previousPane = (pageLayer, previous, cover, nil)
+        pageLayer = id
+        // A renderer that has stopped responding must not keep its old pane indefinitely.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveWait) { [weak self] in
+            if self?.pageLayer == id, self?.previousPane != nil { self?.previousPane = nil }
+        }
+    }
+
+    func arrivalDidMount(_ tab: Tab) {
+        guard previousPane != nil, selectedTab === tab else { return }
+        let id = pageLayer
+        DispatchQueue.main.async { [weak self, weak tab] in
+            guard let self, self.pageLayer == id, let pane = self.previousPane, let tab, self.selectedTab === tab,
+                  let window = self.nsWindow, tab.webContents.view.window === window else { return }
+            // Focus the arriving page only if the old pane or window still has the keys.
+            if self.preview == nil { self.focusPage(leaving: pane.tab.webContents.view) }
+            // A viewport capture waits for a frame from the compositor at the new size.
+            tab.webContents.captureViewport { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.pageLayer == id, self.previousPane != nil, let view = self.nsWindow?.contentView else { return }
+                    // A captured frame can precede its presentation. Keep a live outgoing
+                    // pane visible until the compositor has presented the replacement.
+                    if self.previousPane?.cover == nil {
+                        self.pendingReveal = FrameWaiter(view: view, frames: 2) { [weak self, weak view] in
+                            if let view { self?.revealArrival(id, in: view) }
+                        }
+                    } else {
+                        self.revealArrival(id, in: view)
+                    }
+                }
+            }
+        }
+    }
+
+    private func revealArrival(_ id: UUID, in view: NSView) {
+        guard pageLayer == id, previousPane != nil else { return }
+        // Hide the outgoing pane as one layer before detaching its native view.
+        previousPane?.frames = FrameWaiter(view: view, frames: 2) { [weak self] in
+            if self?.pageLayer == id { self?.previousPane = nil }
+        }
+    }
+
+    func cancelArrival() {
+        if arrival != nil { arrival = nil }
+        if previousPane != nil { previousPane = nil }
+    }
+
     /// Steps 4 and 5 of `selectTab(_:)` for a tab whose page arrived after its last look was taken.
     private func showArrivedTab() {
         let focuses = focusesArrivingPage
@@ -341,7 +417,7 @@ public enum BrowserWindowKind {
         devToolsDock.track(shownSelectedTab)
         followPopupHost()
         focusSelectedPane()
-        if focuses { focusPage() }
+        if focuses { focusPage(leaving: previousPane?.tab.webContents.view) }
     }
 
     /// Republishes changes from the selected tab through `selectedTabChanges`, not through the window model, so that a page's title or progress does not update every view of the window.
@@ -1931,6 +2007,8 @@ public enum BrowserWindowKind {
 
     /// Lets go of what the window shows as it closes, so that other windows can show its tabs, which stay open (window rule 5): the page reader's replies about them, the palette, find, region capture, page fullscreen, the preview panel, the question popover, and the docked developer tools. The tabs' prompts stay with them and show in the next window that shows them.
     func prepareToClose() {
+        cancelArrival()
+        lastTransferID = nil
         if isPageReaderVisible { session.pageReaderDidHide(in: self) }
         commandPaletteMode = nil
         hideFindBar()
@@ -2800,7 +2878,12 @@ public enum BrowserWindowKind {
     /// Captures the page's last look for the placeholder after the page has left, which shows first; the selection never waits for it. A pane's placeholder takes the image at once, as the still of its page; the agent panel's uncovers it from its top (`PageLookMotion`).
     private func keepLastLook(of tab: Tab, inAgentPanel: Bool = false) {
         guard kind == .main, tab.isLoaded else { return }
-        if !inAgentPanel, tab.id == selectedTabID, devToolsDock.dockedSide != nil { keepToolsLastLook(of: tab) }
+        if !inAgentPanel, tab.id == selectedTabID, paneTabs.count <= 1, let placement = devToolsDock.stillPlacement {
+            tab.webContents.devTools?.captureView { [weak self, weak tab] image in
+                guard let self, let tab, let image else { return }
+                self.showToolsLastLook(DevToolsStill(image: image, placement: placement), of: tab)
+            }
+        }
         tab.webContents.captureLastLook { [weak self, weak tab] image in
             guard let self, let tab, let image else { return }
             if inAgentPanel {
@@ -2812,18 +2895,11 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Captures the docked tools' last look for the placeholder that covers their place, as the page's is captured once the page has left.
-    func keepToolsLastLook(of tab: Tab) {
-        tab.webContents.devTools?.captureView { [weak self, weak tab] image in
-            guard let self, let tab, let image else { return }
-            self.showToolsLastLook(image, of: tab)
-        }
-    }
-
-    /// Gives the tools' place under the placeholder their last look, while the placeholder covers it.
-    func showToolsLastLook(_ image: NSImage, of tab: Tab) {
-        guard kind == .main, tab.id == selectedTabID, showsPlaceholder(for: tab) else { return }
-        shownElsewhereToolsImages[tab.id] = image
+    /// Accept a delayed capture only once, while the page is leaving or its placeholder is still here.
+    func showToolsLastLook(_ still: DevToolsStill, of tab: Tab) {
+        guard kind == .main, tab.id == selectedTabID, leavingTabID == tab.id || showsPlaceholder(for: tab),
+              shownElsewhereToolsImages[tab.id] == nil else { return }
+        shownElsewhereToolsImages[tab.id] = still
     }
 
     /// The placeholder's state over the page and the docked tools' place, for the tab whose pane drives it (`toolsCover`).
@@ -2832,11 +2908,10 @@ public enum BrowserWindowKind {
         var phase: ShownElsewhereView.Phase
     }
 
-    /// Whether the placeholder of the selected tab covers the page and the place of its docked tools as one: in a main window that shows no split view, while another window shows the tab and its tools are open and docked. The tools' view shows in the window that shows the page; this window shows their last look under the placeholder, in their place, as it shows the page's.
+    /// The cover preserves the tools that were docked when the page left. Changes in the new window affect only the live tools.
     var placeholderCoversTools: Bool {
         guard kind == .main, let tab = selectedTab, !shows(tab) || leavingTabID == tab.id, paneTabs.count <= 1, fullscreenTabID == nil else { return false }
-        // Until their look arrives, the tools' place stays out, as before they opened, rather than showing empty.
-        return devToolsDock.dockedSide != nil && shownElsewhereToolsImages[tab.id] != nil
+        return shownElsewhereToolsImages[tab.id] != nil
     }
 
     /// Gives a pane's placeholder that has none yet the page's last look, at once.
@@ -2849,12 +2924,15 @@ public enum BrowserWindowKind {
     func dropUnusedShownElsewhereImages() {
         let kept = shownElsewhereImages.filter { id, _ in id == leavingTabID || session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false }
         if kept.count != shownElsewhereImages.count { shownElsewhereImages = kept }
-        let keptTools = shownElsewhereToolsImages.filter { id, _ in id == selectedTabID && (id == leavingTabID || session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false) }
+        let keptTools = shownElsewhereToolsImages.filter { id, _ in
+            id == selectedTabID && (id == toolsCover?.tabID || id == leavingTabID || session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false)
+        }
         if keptTools.count != shownElsewhereToolsImages.count { shownElsewhereToolsImages = keptTools }
     }
 
     /// A closed tab leaves the agent panel and the placeholder images.
     func tabDidClose(_ id: UUID) {
+        if arrivingTabID == id || previousPane?.tab.id == id { cancelArrival() }
         endAgentPageExpansion(of: id)
         if agentPanelTabID == id {
             agentPanelTabID = nil
@@ -2889,17 +2967,17 @@ public enum BrowserWindowKind {
     /// The page's last look for a placeholder, with the docked tools' beside it: captured here once the page has left (`capture`), or taken by the session before it left, each nil while its capture is still on its way (`showLastLook(_:of:)`, `showToolsLastLook(_:of:)`).
     enum LastLook {
         case capture
-        case taken(NSImage?, tools: NSImage?)
+        case taken(NSImage?, tools: DevToolsStill?)
     }
 
     /// Puts the page's last look, and the docked tools' beside it, over the page that another window is about to take, as the placeholder's still before it dims (`leavingTabID`), and runs `proceed` once the still is on screen: once the view that draws it has come in (`stillDidAppear(_:)`) and two of the display's frames have passed since, or after `leaveWait` at most, as for a window whose display shows no frames. Returns false, and changes nothing, while the window does not show the page or has no look for it.
-    func coverBeforeGivingUp(_ tab: Tab, lastLook: NSImage?, toolsLook: NSImage?, then proceed: @escaping () -> Void) -> Bool {
+    func coverBeforeGivingUp(_ tab: Tab, lastLook: NSImage?, toolsLook: DevToolsStill?, then proceed: @escaping () -> Void) -> Bool {
         guard kind == .main, shows(tab), !showsInAgentPanel(tab), let lastLook else { return false }
         finishLeaving()
         let id = UUID()
         leaving = (id, proceed, nil)
         shownElsewhereImages[tab.id] = lastLook
-        if let toolsLook, tab.id == selectedTabID { shownElsewhereToolsImages[tab.id] = toolsLook }
+        if tab.id == selectedTabID { shownElsewhereToolsImages[tab.id] = toolsLook }
         leavingTabID = tab.id
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveWait) { [weak self] in
             if self?.leaving?.id == id { self?.finishLeaving() }
@@ -2935,7 +3013,7 @@ public enum BrowserWindowKind {
     }
 
     /// Calls `done` once `frames` frames of the display that shows `view` have passed.
-    final class FrameWaiter: NSObject {
+    @MainActor final class FrameWaiter: NSObject {
         private var link: CADisplayLink?
         private var remaining: Int
         private let done: () -> Void

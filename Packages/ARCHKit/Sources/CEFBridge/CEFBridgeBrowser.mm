@@ -3213,8 +3213,23 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
     const int identifier = _browser->GetIdentifier();
+    // A reply can cause a synchronous reply to the next command, especially when
+    // detaching. Let CEF finish notifying its observers before issuing that command.
+    using Reply = void (^)(NSDictionary *_Nullable);
+    auto afterMessage = [](Reply step) -> Reply {
+        return ^(NSDictionary *result) {
+            dispatch_async(dispatch_get_main_queue(), ^{ step(result); });
+        };
+    };
+    __weak ARCHCEFBrowser *owner = self;
+    __weak NSView *toolsView = _client->DevToolsView();
+    BOOL (^isCurrent)(void) = ^BOOL {
+        ARCHCEFBrowser *browser = owner;
+        NSView *view = toolsView;
+        return browser && browser->_browser && view && browser->_client->DevToolsView() == view;
+    };
     // The tools in a view have no browser of their own, so the page's session finds their front-end among its targets, attaches to each until one carries this browser's mark, captures it, and detaches.
-    observer->Call(host, "Target.getTargets", CefDictionaryValue::Create(), ^(NSDictionary *targets) {
+    observer->Call(host, "Target.getTargets", CefDictionaryValue::Create(), afterMessage(^(NSDictionary *targets) {
         NSMutableArray<NSString *> *candidates = [NSMutableArray array];
         for (NSDictionary *info in targets[@"targetInfos"]) {
             if ([info isKindOfClass:NSDictionary.class] && [info[@"type"] isEqual:@"other"] && [info[@"url"] isKindOfClass:NSString.class]
@@ -3228,11 +3243,11 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
             completion(png);
         };
         next = ^(NSUInteger index) {
-            if (index >= candidates.count) { return finish(nil); }
+            if (!isCurrent() || index >= candidates.count) { return finish(nil); }
             CefRefPtr<CefDictionaryValue> attach = CefDictionaryValue::Create();
             attach->SetString("targetId", candidates[index].UTF8String);
             attach->SetBool("flatten", true);
-            observer->Call(host, "Target.attachToTarget", attach, ^(NSDictionary *attached) {
+            observer->Call(host, "Target.attachToTarget", attach, afterMessage(^(NSDictionary *attached) {
                 NSString *session = attached[@"sessionId"];
                 if (![session isKindOfClass:NSString.class]) { return next(index + 1); }
                 void (^detach)(void) = ^{
@@ -3240,22 +3255,23 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
                     params->SetString("sessionId", session.UTF8String);
                     observer->Call(host, "Target.detachFromTarget", params, ^(NSDictionary *) {});
                 };
-                observer->SessionCall(host, session, @"Runtime.evaluate", @{@"expression": [@"globalThis." stringByAppendingString:ARCHDevToolsBrowserMark], @"returnByValue": @YES}, ^(NSDictionary *evaluated) {
+                if (!isCurrent()) { detach(); return finish(nil); }
+                observer->SessionCall(host, session, @"Runtime.evaluate", @{@"expression": [@"globalThis." stringByAppendingString:ARCHDevToolsBrowserMark], @"returnByValue": @YES}, afterMessage(^(NSDictionary *evaluated) {
                     id value = evaluated[@"result"][@"value"];
-                    if (![value isKindOfClass:NSNumber.class] || [value intValue] != identifier) {
+                    if (!isCurrent() || ![value isKindOfClass:NSNumber.class] || [value intValue] != identifier) {
                         detach();
                         return next(index + 1);
                     }
-                    observer->SessionCall(host, session, @"Page.captureScreenshot", @{@"format": @"png"}, ^(NSDictionary *captured) {
+                    observer->SessionCall(host, session, @"Page.captureScreenshot", @{@"format": @"png"}, afterMessage(^(NSDictionary *captured) {
                         detach();
                         id base64 = captured[@"data"];
-                        finish([base64 isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:base64 options:0] : nil);
-                    });
-                });
-            });
+                        finish(isCurrent() && [base64 isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:base64 options:0] : nil);
+                    }));
+                }));
+            }));
         };
         next(0);
-    });
+    }));
 }
 
 - (void)setPageScale:(double)scale width:(double)width height:(double)height {

@@ -26,12 +26,16 @@ struct PageAreaView: View {
     @State private var showsOutsideCard = false
     /// Each pane's measured width, which the agent overlays over the panes take, so that a pane's glow and the agent's cursor lie over its own page after a resize.
     @State private var paneWidths: [UUID: CGFloat] = [:]
-    /// The docked tools' last look that the cover keeps while it leaves, after the window let go of the image.
-    @State private var heldToolsLook: NSImage?
+    /// The cover holds on to its own tab's still until the page is visible again.
+    private var toolsStill: DevToolsStill? {
+        guard let id = toolsCover?.tabID, var still = windowModel.shownElsewhereToolsImages[id] else { return nil }
+        still.isOverView = windowModel.showsDevToolsDock
+        return still
+    }
 
     /// The placeholder over the page and the docked tools' place as one, for the selected tab (`BrowserWindowModel.toolsCover`). In the frame the page leaves in, before the pane has handed its state over, the cover is there already with the stills sharp, as the pane's placeholder is (`PaneSlot`), so the tools' place never drops out for a frame.
     private var toolsCover: BrowserWindowModel.ToolsCover? {
-        if let cover = windowModel.toolsCover { return cover.tabID == windowModel.selectedTabID ? cover : nil }
+        if let cover = windowModel.toolsCover, cover.tabID == windowModel.selectedTabID { return cover }
         guard windowModel.placeholderCoversTools, let id = windowModel.selectedTabID else { return nil }
         return .init(tabID: id, phase: .hidden(noticeDrop: reduceMotion ? 0 : ShownElsewhereMotion.noticeRise))
     }
@@ -46,10 +50,31 @@ struct PageAreaView: View {
 
     var body: some View {
         let isPageFullscreen = windowModel.isPageFullscreen
+        // The old pane stays mounted at its original size while the newly attached engine draws behind it.
+        let previous = windowModel.previousPane
+        ZStack {
+            ForEach([windowModel.pageLayer, previous?.layer].compactMap { $0 }, id: \.self) { layer in
+                let retained = previous?.layer == layer
+                // A frozen cover is translucent. Keep its replacement out of sight until it has drawn.
+                let hidden = retained ? previous?.frames != nil : previous?.cover != nil && previous?.frames == nil
+                pageLayer(isPageFullscreen: isPageFullscreen, previous: retained ? previous?.tab : nil)
+                    .opacity(hidden ? 0 : 1)
+                    .allowsHitTesting(!retained && (previous == nil || previous?.frames != nil))
+                    .accessibilityHidden(retained)
+            }
+        }
+    }
+
+    private func pageLayer(isPageFullscreen: Bool, previous: Tab?) -> some View {
         // Peek and the agent panel's expanded page cover the page area alike.
         let isCoveredByPreview = (windowModel.preview?.isPresentationReady == true && !windowModel.isPreviewDismissing) || windowModel.isAgentPageExpanded
         let model = windowModel
-        panes(isPageFullscreen: isPageFullscreen)
+        let frozen = previous == nil ? nil : windowModel.previousPane?.cover
+        let still = previous == nil && !isPageFullscreen ? toolsStill : frozen?.tools
+        return panes(isPageFullscreen: isPageFullscreen, previous: previous)
+            // Keep the host mounted for handoff. Only the still supplies the page
+            // background and edge under the blur. Peek and agent overlays stay live.
+            .opacity(still == nil ? 1 : 0)
             // Recede the existing page without changing its native viewport or ownership. A page that changed its view while it receded can keep the receded size, which the engine corrects once the page is back at its own size. The pages are those the page area shows when the animation ends, including a tab selected or opened meanwhile and the page waiting behind it for a swipe.
             .modifier(PeekRecede(isCovered: isCoveredByPreview, pagesToRescale: { [weak model] in
                 model.map { Self.pagesShown(in: $0).map(\.webContents) } ?? []
@@ -109,22 +134,16 @@ struct PageAreaView: View {
             .padding(isPageFullscreen ? EdgeInsets() : margins)
             // While another window shows the selected tab, only that window holds the tools' view. Here the tools keep their place with their last look, which the placeholder covers with the page as one (`placeholderCoversTools`).
             // As the page comes back, the cover leaves over it as it came, and the tools' look stays in their place, over their view that is back, until it has gone.
-            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen || !(windowModel.showsDevToolsDock || toolsCover != nil), isSplit: windowModel.paneTabs.count > 1, margins: margins,
-                                        still: toolsCover.map { _ in DevToolsStill(image: windowModel.selectedTabID.flatMap { windowModel.shownElsewhereToolsImages[$0] } ?? heldToolsLook, isOverView: windowModel.showsDevToolsDock) }))
-            // The placeholder over the page and the tools as one: their stills as one picture under one blur, and the dim and notice over it. Leaving, it lies over the page that is back, which takes the clicks and keys.
+            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: still == nil && (previous != nil || isPageFullscreen || !windowModel.showsDevToolsDock), isSplit: windowModel.paneTabs.count > 1, margins: margins,
+                                        still: still))
             .overlayPreferenceValue(ShownElsewhereStills.self) { stills in
-                if let cover = toolsCover, let tab = windowModel.selectedTab {
-                    ShownElsewhereView(tab: tab, phase: cover.phase, coversArea: true, stills: stills)
+                if let still, let phase = frozen?.phase ?? toolsCover?.phase, let tab = previous ?? windowModel.selectedTab {
+                    ShownElsewhereView(tab: tab, phase: phase, tools: still.placement, stills: stills)
+                        .background(DevToolsSharedFrame(seesThrough: true))
                         .padding(margins)
                         .allowsHitTesting(!windowModel.shows(tab))
                         .accessibilityHidden(windowModel.shows(tab))
                 }
-            }
-            .onChange(of: windowModel.selectedTabID.flatMap { windowModel.shownElsewhereToolsImages[$0] }) { _, image in
-                if let image { heldToolsLook = image }
-            }
-            .onChange(of: windowModel.toolsCover == nil) { _, isGone in
-                if isGone { heldToolsLook = nil }
             }
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
             .onChange(of: isPageFullscreen) { _, isFullscreen in
@@ -171,10 +190,13 @@ struct PageAreaView: View {
         return panes + [standby]
     }
 
-    private func panes(isPageFullscreen: Bool) -> some View {
-        let panes = paneTabs(isPageFullscreen: isPageFullscreen)
+    private func panes(isPageFullscreen: Bool, previous: Tab?) -> some View {
+        let panes = previous.map { [$0] } ?? paneTabs(isPageFullscreen: isPageFullscreen)
         return Group {
-            if panes.isEmpty {
+            if let previous, let frozen = windowModel.previousPane?.cover {
+                // A retained placeholder must never reattach a live page owned by the other window.
+                ShownElsewhereView(tab: previous, image: frozen.page, phase: frozen.phase, isCovered: true)
+            } else if panes.isEmpty {
                 PageBackgroundView(isEmpty: true)
                     .overlay { InternalPageOverlay() }
                     .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
@@ -421,7 +443,10 @@ private struct PaneSlot<Page: View>: View {
     @State private var heldImage: NSImage?
 
     var body: some View {
-        let shows = windowModel.shows(tab)
+        // SwiftUI can update this slot before the retained cover replaces it.
+        // Its live page must stay in the window that just took it.
+        let previous = windowModel.previousPane
+        let shows = windowModel.shows(tab) || (previous?.cover == nil && previous?.tab === tab)
         let image = windowModel.shownElsewhereImages[tab.id]
         // Before the page leaves, and in the frame it leaves in, the placeholder is there already with its still sharp over the page, before `arrive()` takes it in, so the pane never shows empty between the page and its still (`BrowserWindowModel.leavingTabID`).
         let leaves = windowModel.leavingTabID == tab.id || !shows
@@ -442,6 +467,7 @@ private struct PaneSlot<Page: View>: View {
             }
         }
         .onAppear {
+            if shows { windowModel.arrivalDidMount(tab) }
             if let image { heldImage = image }
             if !shows, windowModel.arrivingTabID != tab.id { setPlaceholder(.shown) }
         }
@@ -464,7 +490,7 @@ private struct PaneSlot<Page: View>: View {
         }
     }
 
-    /// Whether the window draws this pane's dim and notice over the page and the docked tools' place as one (`BrowserWindowModel.placeholderCoversTools`); the pane then keeps only the page's still and its blur.
+    /// Whether the pane hands its still to the window's shared cover.
     private var coversTools: Bool {
         windowModel.placeholderCoversTools && windowModel.selectedTabID == tab.id
     }
@@ -557,21 +583,22 @@ struct ShownElsewhereView: View {
     /// The page's last look in a pane; the agent panel's comes from the window model.
     var image: NSImage? = nil
     var phase = Phase.shown
-    /// Whether the window's cover draws the dim and the notice over this pane and the docked tools' place as one, so the pane shows only the still and its blur.
+    /// A covered pane supplies its bounds and picture to the shared cover.
     var isCovered = false
-    /// Whether this is that cover: the dim, the notice, and the frame's edge over the page area, over the stills of the page and the tools.
-    var coversArea = false
+    /// Only the shared cover has the tools' captured surface.
+    var tools: DevToolsStill.Placement?
     /// The cover's stills, which the pane and the tools' place hand up in their places (`ShownElsewhereStills`).
     var stills: [ShownElsewhereStill] = []
 
     var body: some View {
         ZStack {
-            // The cover draws the stills of the pane and the tools' place over the surfaces they keep.
-            if !coversArea { PageBackgroundView(isEmpty: false) }
-            if coversArea {
-                // The page's still and the tools' as one picture, which blurs and fades as one, so that the blur runs across the edge between them. Each place keeps its own surface under it.
+            if tools == nil && !isCovered { PageBackgroundView(isEmpty: false) }
+            if let tools {
+                // Include the inset, surfaces and page edge in the same blur.
+                // Only the outer frame and notice are drawn over that picture.
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
+                        if !tools.showsWindowBehind { DevToolsSharedFrame(seesThrough: false) }
                         ForEach(stills.indices, id: \.self) { index in
                             let frame = proxy[stills[index].bounds]
                             stills[index].look
@@ -581,6 +608,7 @@ struct ShownElsewhereView: View {
                     }
                     .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                 }
+                .compositingGroup()
                 .modifier(ShownElsewhereStillBlur(isDimmed: phase.isDimmed, opaque: false))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -588,10 +616,12 @@ struct ShownElsewhereView: View {
                 .onAppear { if !stills.isEmpty { windowModel.stillDidAppear(tab.id) } }
                 .onChange(of: stills.isEmpty) { _, isEmpty in if !isEmpty { windowModel.stillDidAppear(tab.id) } }
             } else if isCovered {
-                // The cover draws the still with the tools'; the pane keeps the page background under it, which hides the page that is back as the cover leaves.
                 Color.clear
                     .anchorPreference(key: ShownElsewhereStills.self, value: .bounds) { bounds in
-                        image.map { [ShownElsewhereStill(bounds: bounds, look: AnyView(look($0).clipShape(PageFrameShape())))] } ?? []
+                        let page = PageBackgroundView(isEmpty: false)
+                            .overlay { if let image { look(image).clipShape(PageFrameShape()) } }
+                            .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge))
+                        return [ShownElsewhereStill(bounds: bounds, look: AnyView(page))]
                     }
             } else if inAgentPanel {
                 if let image = windowModel.shownElsewhereImages[tab.id] {
@@ -668,7 +698,7 @@ struct ShownElsewhereView: View {
     }
 }
 
-/// A still the placeholder shows: the page's last look in its pane, or the docked tools' strip and last look in their place, at the bounds that place has. The cover over the page area draws them together (`ShownElsewhereView.coversArea`).
+/// The page card or tools panel at its original bounds in the shared cover.
 struct ShownElsewhereStill {
     let bounds: Anchor<CGRect>
     let look: AnyView
