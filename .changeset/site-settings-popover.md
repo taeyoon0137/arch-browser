@@ -7,22 +7,24 @@ image: site-settings-popover
 
 ### Redesigned Site Settings Popover
 
-^ The GitHub interface in the picture belongs to GitHub, Inc.
+^ GitHub interface from GitHub, Inc. Extension icons from Google, Anthropic, OpenAI, 1Password and Apple. Sidebar icons from Apple, Swift.org and WebKit.org.
 
-The site settings popover at the end of the address bar is redesigned. It starts with tiles for Save Page As…, Capture Viewport, Capture Full Page, and Site Settings. Under Extensions, your extensions follow as tiles with their badges, sharing each row as pinned tabs do, and a plus tile at the end opens the Web Store. Below, each of the site's settings is a row that shows its current choice: Engine, Always Open in This Space, Pop-ups, Allow AI on This Site, Compatibility Mode, and Developer Tools.
+The redesigned Site Settings popover puts four actions at the top. You can save the page, capture the visible area or the full page, and open the site’s permissions in Settings. Your extensions appear below in a grid of tiles with badges. The plus button opens the Web Store.
 
-Compatibility Mode is new. It shows a site as the engine draws it, without Arch's system font, in every Persona.
+The rows below show the site’s engine, pop-up and developer tool settings. Allow AI on This Site appears when you can use the page reader or ask questions about the page. With Always Open in This Space, you can now see and change where the site opens. The new Compatibility Mode lets the engine choose the default font for this site across all Personas. Fonts the site specifies stay the same.
 
-> Click the site settings button at the end of the address bar.
+> Click the Site Settings button at the end of the address bar.
+> Turn on Compatibility Mode to use the engine’s default font for this site.
 
 ## ko
 
 ### 새로워진 사이트 설정 팝오버
 
-^ 그림 속 GitHub 화면은 GitHub, Inc.의 자산입니다.
+^ GitHub 화면의 출처는 GitHub, Inc.이며 확장 프로그램 아이콘은 Google, Anthropic, OpenAI, 1Password, Apple에서 제공했습니다. 사이드바 아이콘의 출처는 Apple, Swift.org, WebKit.org입니다.
 
-주소 막대 끝의 사이트 설정 팝오버가 새로 디자인되었습니다. 맨 위에 ‘다른 이름으로 페이지 저장…’, ‘보이는 영역 캡처’, ‘전체 페이지 캡처’, ‘사이트 설정’ 타일이 있습니다. 그 아래 ‘확장 프로그램’에는 확장 프로그램이 배지와 함께 핀처럼 한 줄을 나눠 쓰는 타일로 나오고, 마지막의 더하기 타일을 누르면 Web Store가 열립니다. 아래쪽에는 ‘엔진’, ‘항상 이 Space에서 열기’, ‘팝업’, ‘이 사이트에서 AI 허용’, ‘호환성 모드’, ‘개발자 도구’가 지금 선택된 값과 함께 한 줄씩 나옵니다.
+새로워진 사이트 설정 팝오버 맨 위에 네 가지 기능을 모았습니다. 페이지를 파일로 저장하거나, 보이는 영역 또는 전체 페이지를 캡처하거나, 설정에서 이 사이트의 권한을 열어 볼 수 있습니다. 그 아래에는 배지가 달린 확장 프로그램 타일이 격자로 배치됩니다. 더하기 버튼을 누르면 웹 스토어가 열립니다.
 
-‘호환성 모드’가 새로 추가되었습니다. 켜면 모든 Persona에서 그 사이트를 Arch의 시스템 글꼴 없이 엔진이 그리는 그대로 보여 줍니다.
+아래쪽에는 이 사이트의 엔진, 팝업, 개발자 도구 설정이 한 줄씩 표시됩니다. 페이지 읽기나 질문 기능을 사용할 수 있을 때는 ‘이 사이트에서 AI 허용’도 표시됩니다. ‘항상 이 Space에서 열기’ 메뉴에서는 사이트가 열릴 위치를 확인하고 바꿀 수 있습니다. 새로 추가된 ‘호환성 모드’를 켜면 모든 Persona에서 이 사이트에 엔진의 기본 글꼴이 적용됩니다. 사이트가 직접 지정한 글꼴은 그대로 유지됩니다.
 
 > 주소 막대 끝의 사이트 설정 버튼을 클릭하세요.
+> 이 사이트에서 엔진의 기본 글꼴을 사용하려면 ‘호환성 모드’를 켜세요.

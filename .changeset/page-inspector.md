@@ -7,7 +7,7 @@ image: page-inspector
 
 ### Redesigned Developer Tools for Chromium
 
-^ Website © Swift.org contributors. Apple and Swift logos © Apple Inc. GitHub logo © GitHub, Inc.
+^ Website from Swift.org contributors. Sidebar icons from Apple, Swift.org and WebKit.org.
 
 Chromium’s redesigned developer tools now use Arch’s colors and controls. The tabs and navigation take up less room.
 
@@ -20,7 +20,7 @@ You can now inspect a page in 3D View, wrap long lines, and expand all items at 
 
 ### 새로워진 Chromium 개발자 도구
 
-^ 웹사이트 © Swift.org 기여자. Apple 및 Swift 로고 © Apple Inc. GitHub 로고 © GitHub, Inc.
+^ Swift.org 기여자들이 만든 웹사이트입니다. 사이드바 아이콘의 출처는 Apple, Swift.org, WebKit.org입니다.
 
 Chromium 개발자 도구가 리뉴얼되었습니다. Arch의 색상과 컨트롤을 적용하고 탭과 탐색 영역이 차지하는 공간을 줄였습니다.
 
