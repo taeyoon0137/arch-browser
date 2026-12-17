@@ -142,6 +142,17 @@ public final class AISettingsStore: ObservableObject {
         removeRouteModels { ref in ref.provider == provider.id && !provider.models.contains(where: { $0.name == ref.model }) }
     }
 
+    /// Saves a provider from an edit that started from `original`, its models when the edit opened, keeping each model the saved provider gained meanwhile, as from model discovery while the sheet was open, unless the edit has one by that name. A model the edit removed stays removed, since `original` had it.
+    public func save(_ provider: AIProviderConfiguration, editedFrom original: [AIModelConfiguration]) {
+        var provider = provider
+        if let saved = providers.first(where: { $0.id == provider.id }) {
+            provider.models += saved.models.filter { model in
+                !original.contains { $0.name == model.name } && !provider.models.contains { $0.name == model.name }
+            }
+        }
+        save(provider)
+    }
+
     /// Removes the provider's key, then the provider and its models from every route; a route left empty falls back as before. A key the Keychain keeps leaves the provider in place, so that removing it can be tried again.
     public func removeProvider(_ id: AIProviderID) async throws {
         try await keys.removeKey(for: id)
@@ -205,5 +216,22 @@ public final class AISettingsStore: ObservableObject {
         guard let data = try? JSONEncoder.aiFiles.encode(file) else { return }
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
+    }
+}
+
+extension AISettingsStore {
+    /// The currency a new price or spending limit starts in: the one most of the entered model prices use, else the spending limit's, else the locale's. The limit counts only costs in its own currency (`AIUsageStore.estimatedCost(in:)`), so a new entry follows the ones already made instead of the locale.
+    public var pricingCurrency: String {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for price in providers.flatMap(\.models).compactMap(\.price) {
+            let code = AIMoney.normalizedCurrency(price.currency)
+            guard !code.isEmpty else { continue }
+            if counts[code] == nil { order.append(code) }
+            counts[code, default: 0] += 1
+        }
+        if let most = order.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) { return most }
+        if let limit = limits.monthlySpendingLimit, !AIMoney.normalizedCurrency(limit.currency).isEmpty { return AIMoney.normalizedCurrency(limit.currency) }
+        return Locale.current.currency?.identifier ?? "USD"
     }
 }

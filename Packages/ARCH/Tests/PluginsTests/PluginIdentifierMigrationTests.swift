@@ -93,6 +93,9 @@ import Testing
         let migration = try migration()
         migration.moveFiles()
         #expect(try FileManager.default.contentsOfDirectory(atPath: personaFolder.path).sorted() == [previous, "plugins.json"])
+        // Its entry keeps the previous identifier with the folder, so the list never names a folder that is not there.
+        let kept = try JSONDecoder().decode(PluginListFile.self, from: Data(contentsOf: personaFolder.appendingPathComponent("plugins.json")))
+        #expect(kept.installed?.map(\.id) == [previous])
         // A later launch whose write succeeds moves the folder, and the manager finds the plugin.
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: packages[0])
         migration.moveFiles()
@@ -124,7 +127,8 @@ import Testing
 
     @Test func secretsNotMovedYetGoWithTheirPluginAndPersona() throws {
         let previousPrefix = "test.arch.plugin-migration.\(UUID().uuidString.lowercased()).previous.plugin."
-        let keychain = PluginKeychain(previousServicePrefix: previousPrefix, backing: MemoryKeychainItems())
+        let items = MemoryKeychainItems()
+        let keychain = PluginKeychain(previousServicePrefix: previousPrefix, backing: items)
         // Items the migration left under the previous services, as when the user refused the keychain prompt.
         let other = UUID()
         for (id, owner) in [("local.arch.generated.abc", persona), ("org.example.sample", persona), ("org.example.sample", other)] {
@@ -135,6 +139,9 @@ import Testing
         }
         // Removing a plugin takes its items in the Persona under the service they move to, and deleting the Persona takes the rest of its items.
         try ScopedPluginSecrets(store: keychain, pluginID: try #require(PluginID(rawValue: "xyz.taeyoon.arch.generated.abc")), personaID: persona).removeAll()
+        // It lists only the plugin's service and the previous ones that move to it, never every item of the keychain.
+        #expect(items.listedServices == ["xyz.taeyoon.arch.plugin.xyz.taeyoon.arch.generated.abc", previousPrefix + "xyz.taeyoon.arch.generated.abc",
+                                     previousPrefix + "local.arch.browser.generated.abc", previousPrefix + "local.arch.generated.abc"])
         #expect(try left() == ["org.example.sample \(persona.uuidString)/key", "org.example.sample \(other.uuidString)/key"])
         #expect(PluginManager.removeData(ofPersona: persona, in: folder.url, secretStore: keychain))
         #expect(try left() == ["org.example.sample \(other.uuidString)/key"])
@@ -170,6 +177,8 @@ import Testing
 final class MemoryKeychainItems: PluginKeychainItems, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [String: [String: Data]] = [:]
+    /// The service of each `list` call, nil for one that lists every item.
+    private(set) var listedServices: [String?] = []
 
     func data(service: String, account: String) throws -> Data? {
         lock.withLock { stored[service]?[account] }
@@ -185,7 +194,8 @@ final class MemoryKeychainItems: PluginKeychainItems, @unchecked Sendable {
 
     func list(service: String?) throws -> [(service: String, account: String)] {
         lock.withLock {
-            stored.filter { service == nil || $0.key == service }.flatMap { entry in entry.value.keys.map { (entry.key, $0) } }
+            listedServices.append(service)
+            return stored.filter { service == nil || $0.key == service }.flatMap { entry in entry.value.keys.map { (entry.key, $0) } }
         }
     }
 }

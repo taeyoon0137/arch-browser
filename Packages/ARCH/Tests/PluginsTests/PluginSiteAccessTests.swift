@@ -293,6 +293,28 @@ private final class ListedPlugin: BuiltInPlugin {
         #expect(await eventually { context.storage.value(forKey: "loadedAt") == .string("https://a.example.org/x") })
     }
 
+    /// A tab that leaves a granted site for another keeps the previous document's title until the next document commits.
+    /// A plugin without `tabs` sees the title and addresses only while both the shown address and the committed document are on its sites.
+    @Test func aPluginWithoutTabsSeesNoTitleWhileTheCommittedDocumentIsOutsideItsSites() throws {
+        let grant = PluginGrant(permissions: [], sites: [try MatchPattern("https://*.example.org/*")])
+        let onSite: (URL) -> Bool = { url in grant.sites.contains { $0.matches(url) } }
+        func tab(url: String?, document: String?) -> PluginTab {
+            PluginTab(id: UUID(), spaceID: nil, title: "Mail - Inbox", url: url.flatMap(URL.init(string:)), engine: .webKit, isPinned: false, isSelected: true,
+                      documentURL: document.flatMap(URL.init(string:)))
+        }
+        let leaving = tab(url: "https://a.example.org/x", document: "https://mail.other.example/").redacted(for: grant, reaches: onSite)
+        #expect(leaving.title == nil && leaving.url == nil && leaving.documentURL == nil)
+        let arriving = tab(url: "https://mail.other.example/", document: "https://a.example.org/x").redacted(for: grant, reaches: onSite)
+        #expect(arriving.title == nil && arriving.url == nil && arriving.documentURL == nil)
+        let inside = tab(url: "https://a.example.org/x", document: "https://b.example.org/y").redacted(for: grant, reaches: onSite)
+        #expect(inside.title == "Mail - Inbox" && inside.documentURL != nil)
+        let scriptValue = tab(url: "https://a.example.org/x", document: nil).redacted(for: grant, reaches: onSite)
+        #expect(scriptValue.title == "Mail - Inbox")
+        let withTabs = tab(url: "https://a.example.org/x", document: "https://mail.other.example/")
+            .redacted(for: PluginGrant(permissions: [.tabs], sites: grant.sites), reaches: onSite)
+        #expect(withTabs.title == "Mail - Inbox")
+    }
+
     /// An update ends access even if it keeps `plugin.json` and the page scripts.
     /// It can change the rest of the plugin's code.
     @Test func anUpdateEndsTheAccessAlsoWhenItKeepsTheManifest() async throws {

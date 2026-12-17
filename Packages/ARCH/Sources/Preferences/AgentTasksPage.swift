@@ -53,7 +53,7 @@ struct AgentTasksGroups: View {
             }
             .disabled(!service.canChangeSettings)
         }
-        // Design draft: the group's place and wording wait for the user's approval.
+        // The user approved the group's place and wording on December 15 (docs/agents.md, Settings).
         SettingsGroup(localized("While Agents Work")) {
             Toggle(isOn: Binding(get: { service.settings.keepsMacAwake }, set: service.setKeepsMacAwake)) {
                 Text(localized("Keep Mac Awake While Agents Work"))

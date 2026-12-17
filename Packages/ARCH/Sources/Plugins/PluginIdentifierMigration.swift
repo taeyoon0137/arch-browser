@@ -37,20 +37,29 @@ public struct PluginIdentifierMigration {
         renamedPrefixes.first { id.hasPrefix($0.previous) }.map { $0.current + id.dropFirst($0.previous.count) }
     }
 
-    /// In each Persona's folder, renames each plugin folder named by a previous identifier while no folder has the new one, after giving the identifier in its package's `plugin.json` the new name, then renames the identifiers in `plugins.json`. A folder whose `plugin.json` could not take the new name keeps its own until a later launch, since the manager reads a plugin only from a package whose manifest names the folder's identifier.
+    /// In each Persona's folder, renames each plugin folder named by a previous identifier while no folder has the new one, after giving the identifier in its package's `plugin.json` the new name, then renames the identifiers in `plugins.json`. A folder whose `plugin.json` could not take the new name, or that did not move, keeps its own until a later launch, since the manager reads a plugin only from a package whose manifest names the folder's identifier, and so do its entries in `plugins.json`, so that an entry never names a folder that is not there.
     func moveFiles() {
         let manager = FileManager.default
         let plugins = directory.appendingPathComponent("Plugins", isDirectory: true)
         for persona in (try? manager.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)) ?? [] {
+            var unmoved: Set<String> = []
             for folder in (try? manager.contentsOfDirectory(at: persona, includingPropertiesForKeys: nil)) ?? [] {
                 let previous = folder.lastPathComponent
                 guard let id = Self.renamed(previous) else { continue }
                 let destination = persona.appendingPathComponent(id, isDirectory: true)
-                guard !manager.fileExists(atPath: destination.path),
-                      Self.renameManifest(at: folder.appendingPathComponent("package/\(ScriptManifest.fileName)"), from: previous, to: id) else { continue }
-                try? manager.moveItem(at: folder, to: destination)
+                // A folder under the new identifier already holds the plugin's data, so the entries take that identifier and the previous folder stays as it is.
+                guard !manager.fileExists(atPath: destination.path) else { continue }
+                do {
+                    guard Self.renameManifest(at: folder.appendingPathComponent("package/\(ScriptManifest.fileName)"), from: previous, to: id) else {
+                        unmoved.insert(previous)
+                        continue
+                    }
+                    try manager.moveItem(at: folder, to: destination)
+                } catch {
+                    unmoved.insert(previous)
+                }
             }
-            Self.renameEntries(at: persona.appendingPathComponent(PluginListFile.name))
+            Self.renameEntries(at: persona.appendingPathComponent(PluginListFile.name), except: unmoved)
         }
     }
 
@@ -66,15 +75,15 @@ public struct PluginIdentifierMigration {
         return (try? renamed.write(to: url, options: .atomic)) != nil
     }
 
-    /// Renames the identifiers of the choices and installs in `plugins.json`, entries this build cannot read among them. An entry whose new identifier another entry of its list has goes, as the newer entry wins. A file that does not decode stays for the manager, which keeps it aside.
-    private static func renameEntries(at url: URL) {
+    /// Renames the identifiers of the choices and installs in `plugins.json`, entries this build cannot read among them, except those in `unmoved`, whose folders kept the previous identifier. An entry whose new identifier another entry of its list has goes, as the newer entry wins. A file that does not decode stays for the manager, which keeps it aside.
+    private static func renameEntries(at url: URL, except unmoved: Set<String>) {
         guard let data = try? Data(contentsOf: url), var list = try? JSONDecoder().decode(PluginListFile.self, from: data) else { return }
-        let choices = renaming(list.choices, id: { $0.id }) { choice, id in
+        let choices = renaming(list.choices, id: { $0.id }, except: unmoved) { choice, id in
             var choice = choice
             choice.id = id
             return choice
         }
-        let installs = list.installed.flatMap { renaming($0, id: \.id) { $0.renamed(to: $1) } }
+        let installs = list.installed.flatMap { renaming($0, id: \.id, except: unmoved) { $0.renamed(to: $1) } }
         guard choices != nil || installs != nil else { return }
         list.choices = choices ?? list.choices
         list.installed = installs ?? list.installed
@@ -82,12 +91,12 @@ public struct PluginIdentifierMigration {
         try? PluginFile.write(renamed, to: url)
     }
 
-    /// The entries with their previous identifiers renamed, less those whose new identifier another entry has, or nil when no entry has a previous identifier.
-    private static func renaming<Entry>(_ entries: [Entry], id: (Entry) -> String?, rename: (Entry, String) -> Entry) -> [Entry]? {
+    /// The entries with their previous identifiers renamed, other than those in `unmoved`, less those whose new identifier another entry has, or nil when no entry was renamed.
+    private static func renaming<Entry>(_ entries: [Entry], id: (Entry) -> String?, except unmoved: Set<String>, rename: (Entry, String) -> Entry) -> [Entry]? {
         let ids = Set(entries.compactMap(id))
         var changed = false
         let renamed = entries.compactMap { entry -> Entry? in
-            guard let previous = id(entry), let current = Self.renamed(previous) else { return entry }
+            guard let previous = id(entry), !unmoved.contains(previous), let current = Self.renamed(previous) else { return entry }
             changed = true
             return ids.contains(current) ? nil : rename(entry, current)
         }

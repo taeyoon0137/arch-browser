@@ -50,6 +50,22 @@ import Testing
         ] + rows)
     }
 
+    /// Known answers made outside the code under test, so that the key derivation and the cipher do not check themselves. With OpenSSL 4.1.0:
+    /// - key: `openssl kdf -keylen 16 -kdfopt digest:SHA1 -kdfopt pass:made-up-password -kdfopt salt:saltysalt -kdfopt iter:1003 -binary PBKDF2 | xxd -p`,
+    ///   which Python's `hashlib.pbkdf2_hmac('sha1', b'made-up-password', b'saltysalt', 1003, 16)` matches.
+    /// - version 23: `printf 'value-a' | openssl enc -aes-128-cbc -K <key> -iv 20202020202020202020202020202020 | xxd -p`.
+    /// - version 24: the same over the SHA-256 digest of `.a.example` (`printf '.a.example' | openssl dgst -sha256 -binary`) followed by `value-a`.
+    @Test func chromiumDecryptMatchesKnownAnswers() throws {
+        let key = try #require(ChromiumCookies.key(password: Self.password))
+        #expect(key == Data(hex: "f8759e7f145388ca4cd8d869a219741d"))
+        let version23 = Data("v10".utf8) + Data(hex: "bc825782111f4568d4f22cb2971592f7")
+        #expect(ChromiumCookies.decrypt(version23, domain: ".a.example", key: key, version: 23) == "value-a")
+        let version24 = Data("v10".utf8)
+            + Data(hex: "b25de28cee55664adaaec4e2d62881979bec3008590299ec0a8a08dbe33fd4280f4a1bb0617e7ca5cd1426fb3a51b7da")
+        #expect(ChromiumCookies.decrypt(version24, domain: ".a.example", key: key, version: 24) == "value-a")
+        #expect(ChromiumCookies.decrypt(version24, domain: ".b.example", key: key, version: 24) == nil)
+    }
+
     @Test(arguments: [23, 24])
     func chromiumValuesDecryptForEachVersion(version: Int) throws {
         let folder = try TemporaryFolder()
@@ -223,4 +239,18 @@ private func little64(_ value: UInt64) -> [UInt8] {
 
 private func big(_ value: UInt32) -> [UInt8] {
     withUnsafeBytes(of: value.bigEndian, Array.init)
+}
+
+private extension Data {
+    /// The bytes that `hex` spells, two digits each.
+    init(hex: String) {
+        var bytes: [UInt8] = []
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            bytes.append(UInt8(hex[index..<next], radix: 16)!)
+            index = next
+        }
+        self.init(bytes)
+    }
 }

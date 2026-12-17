@@ -36,6 +36,8 @@ public struct SyncMirror: Sendable {
 
     /// Reads the file at `url` for `database`. A missing file reads as empty. A file from a newer format reads as empty and first leaves a copy, `sync-v<version>.json`. One that does not decode or whose records do not unarchive reads as empty, since a partial mirror would disagree with the engine's change token, and moves to `sync.unreadable.json`. One written for another database, such as a build for the other CloudKit environment or another container, reads as empty and moves to `sync.other-database.json`, since its change token and change tags belong to that database and its mirror would keep this Mac's items from uploading. Each copy, like those `SessionStore` makes of `session.json`, keeps the file from the next write and replaces an older copy. A pending save this build cannot read, of a record type or with a kind of value that only a newer build writes, is skipped and the rest reads: its record keeps its mirror copy, so the next comparison that covers its type finds the change again. Records of other zones are skipped (`SyncCloudKitRecords.isInZone(_:)`).
     public static func read(from url: URL, database: SyncDatabase) -> SyncMirror {
+        // A write `SyncController` queued finishes first, so the file read is the last one written.
+        writeQueue.sync {}
         guard let data = try? Data(contentsOf: url) else { return SyncMirror() }
         let folder = url.deletingLastPathComponent()
         if let version = try? JSONDecoder().decode(SavedVersion.self, from: data).version, version > File.currentVersion {
@@ -68,6 +70,29 @@ public struct SyncMirror: Sendable {
 
     /// Writes the file at `url` for `database` atomically, so a crash leaves the previous file, and creates its folder when it is missing. The file names the database only by its digest.
     public func write(to url: URL, database: SyncDatabase) throws {
+        try prepared(database: database).write(to: url)
+    }
+
+    /// Runs the writes of prepared files in order, off the main thread.
+    static let writeQueue = DispatchQueue(label: "xyz.taeyoon.arch.sync.mirror", qos: .utility)
+
+    /// The file's contents with the records archived now, since the mirror's `CKRecord`s can change after this call; encoding and writing them, the rest of the work, can run on another thread.
+    struct Prepared: @unchecked Sendable {
+        fileprivate let file: File
+
+        /// Encodes the file and writes it as `write(to:database:)` does.
+        func write(to url: URL) throws {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            encoder.nonConformingFloatEncodingStrategy = SyncMirror.nonConformingFloats
+            let data = try encoder.encode(file)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Archives the records into the file's contents for `database`, for `Prepared.write(to:)`.
+    func prepared(database: SyncDatabase) throws -> Prepared {
         let sortedRecords = records.keys.sorted().compactMap { records[$0] }
         let file = File(
             version: File.currentVersion,
@@ -79,16 +104,11 @@ public struct SyncMirror: Sendable {
             pluginDeletions: pluginDeletions.isEmpty ? nil : pluginDeletions.map(File.PendingSave.init),
             deferredDeletions: deferredDeletions.isEmpty ? nil : deferredDeletions.mapValues(\.rawValue)
         )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        encoder.nonConformingFloatEncodingStrategy = Self.nonConformingFloats
-        let data = try encoder.encode(file)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
+        return Prepared(file: file)
     }
 
     /// A number that is infinite or not a number, such as an unusable order key from a fetched record (`SyncOrderKeys.key(of:)`), is written as text, since JSON has no such numbers.
-    private static let nonConformingFloats = JSONEncoder.NonConformingFloatEncodingStrategy.convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+    fileprivate static let nonConformingFloats = JSONEncoder.NonConformingFloatEncodingStrategy.convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
 
     private static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
@@ -102,7 +122,7 @@ public struct SyncMirror: Sendable {
     }
 
     /// The file's format. Dates are seconds since 2001-01-01, and data is Base64 text.
-    private struct File: Codable {
+    fileprivate struct File: Codable {
         static let currentVersion = 1
 
         var version: Int

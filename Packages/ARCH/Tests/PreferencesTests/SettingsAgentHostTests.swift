@@ -17,9 +17,10 @@ import Testing
     }
 
     /// Runs the body with the defaults key as it was put back afterwards.
-    private func keeping(_ defaultsKey: String, _ body: () async throws -> Void) async rethrows {
-        let saved = UserDefaults.standard.object(forKey: defaultsKey)
-        defer { UserDefaults.standard.set(saved, forKey: defaultsKey) }
+    /// Runs `body` and puts back what the standard defaults held under each key, since the registry's entries write the standard defaults, as the controls do.
+    private func keeping(_ defaultsKeys: String..., body: () async throws -> Void) async rethrows {
+        let saved = defaultsKeys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { for (key, value) in zip(defaultsKeys, saved) { UserDefaults.standard.set(value, forKey: key) } }
         try await body()
     }
 
@@ -113,7 +114,8 @@ import Testing
 
     @Test func regularWindowSitesSaveTheSectionsList() async throws {
         let probe = try entry("general.regularWindowSites")
-        try await keeping("ARCHRegularWindowSites") {
+        // Reading the list also records that it uses `*.` for subdomains (`RegularWindowSites.exactHostsKey`), which goes back too.
+        try await keeping("ARCHRegularWindowSites", "ARCHRegularWindowSitesExactHosts") {
             try await probe.setting.write(.list(["example.com", "*.example.org"]), Persona.defaultID)
             #expect(RegularWindowSites().hosts == ["example.com", "*.example.org"])
             #expect(probe.setting.read(Persona.defaultID) == .list(["example.com", "*.example.org"]))

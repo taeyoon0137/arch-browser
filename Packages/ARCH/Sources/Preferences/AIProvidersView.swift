@@ -138,6 +138,8 @@ struct AIProviderDraft: Identifiable {
     var newKey = ""
     var removesKey = false
     var models: [AIModelConfiguration]
+    /// The saved models when the edit opened, so that saving keeps the models added meanwhile (`AISettingsStore.save(_:editedFrom:)`).
+    var originalModels: [AIModelConfiguration] = []
     var limits: AIProviderLimits
 
     init() {
@@ -161,6 +163,7 @@ struct AIProviderDraft: Identifiable {
         headers = AINameValue.rows(http.headers)
         hasKey = http.hasKey
         models = provider.models
+        originalModels = provider.models
         limits = provider.limits
     }
 
@@ -339,7 +342,7 @@ private struct AIProviderEditor: View {
                 return
             }
         }
-        settings.save(configuration)
+        settings.save(configuration, editedFrom: draft.originalModels)
         do {
             if !key.isEmpty {
                 try await settings.setKey(key, for: configuration.id)
@@ -647,7 +650,7 @@ private struct AIModelRow: View {
             TextField(localized("Input Limit (Characters)"), value: $model.inputCharacterLimit, format: .number)
             Toggle(localized("Specify Token Prices"), isOn: Binding(
                 get: { model.price != nil },
-                set: { model.price = $0 ? AIPrice(currency: Locale.current.currency?.identifier ?? "USD", inputPerMillion: 0, outputPerMillion: 0) : nil }))
+                set: { model.price = $0 ? AIPrice(currency: AIService.shared.settings.pricingCurrency, inputPerMillion: 0, outputPerMillion: 0) : nil }))
             if model.price != nil {
                 TextField(localized("Currency"), text: Binding(get: { model.price?.currency ?? "" }, set: { model.price?.currency = $0.uppercased() }))
                 TextField(localized("Input per Million Tokens"), value: priceBinding(\.inputPerMillion, fallback: 0), format: .number)

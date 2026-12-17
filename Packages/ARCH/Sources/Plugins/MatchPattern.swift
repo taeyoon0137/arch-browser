@@ -1,4 +1,5 @@
 // Match patterns: the web addresses a plugin's sites cover. A pattern names http and https addresses only, so no pattern reaches local files or internal pages.
+import ARCHEngine
 import Foundation
 
 /// A set of web addresses, written `scheme://host/path` or `<all_urls>`.
@@ -55,7 +56,7 @@ public struct MatchPattern: Hashable, Sendable, CustomStringConvertible {
     /// The sites the pattern covers in words, such as `example.com`, `example.com and its subdomains`, `every .com website`, or `every website`, without its scheme and path.
     public var siteName: String {
         guard let host else { return localized("every website") }
-        if coversTopLevelDomain { return localized("every .\(host) website") }
+        if coversPublicSuffix { return localized("every .\(host) website") }
         return includesSubdomains ? localized("\(host) and its subdomains") : host
     }
 
@@ -75,7 +76,7 @@ public struct MatchPattern: Hashable, Sendable, CustomStringConvertible {
             names.append(pattern.siteName)
         }
         guard names.count > 1 else { return names.first.map(Self.accessSummary(ofSites:)) }
-        return Self.accessSummary(ofSites: patterns.first(where: \.coversTopLevelDomain).map { localized("\($0.siteName) and \(names.count - 1) more") } ?? localized("\(names.count) websites"))
+        return Self.accessSummary(ofSites: patterns.first(where: \.coversPublicSuffix).map { localized("\($0.siteName) and \(names.count - 1) more") } ?? localized("\(names.count) websites"))
     }
 
     /// Whether the pattern's sites take in those of `other` under another name: every host takes in each name, and a host with its subdomains takes in the host alone and each name under it, as `*.example.com` takes in `example.com`, `www.example.com`, and `*.www.example.com`. Schemes and paths do not count, as `siteName` leaves them out.
@@ -86,14 +87,15 @@ public struct MatchPattern: Hashable, Sendable, CustomStringConvertible {
         return otherHost == host ? !other.includesSubdomains : otherHost.hasSuffix("." + host)
     }
 
-    /// Whether the pattern covers every host, or every host under a top-level domain, as `*://*.com/*` does, which granting asks the user to confirm with Touch ID or the login password. A few such patterns would otherwise reach most of the web without the confirmation.
+    /// Whether the pattern covers every host, or every host under a top-level domain or a shared suffix, as `*://*.com/*`, `*://*.co.uk/*`, and `*://*.github.io/*` do, which granting asks the user to confirm with Touch ID or the login password. A few such patterns would otherwise reach most of the web, or every site of a country or platform, without the confirmation.
     public var coversEverySite: Bool {
-        host == nil || coversTopLevelDomain
+        host == nil || coversPublicSuffix
     }
 
-    /// Whether the pattern names a top-level domain, a name of one label, and its subdomains.
-    private var coversTopLevelDomain: Bool {
-        includesSubdomains && host?.contains(".") == false
+    /// Whether the pattern names a top-level domain, a name of one label, or a suffix under which different owners register names (`SharedDomainSuffixes`), and its subdomains.
+    private var coversPublicSuffix: Bool {
+        guard includesSubdomains, let host else { return false }
+        return !host.contains(".") || SharedDomainSuffixes.all.contains(host)
     }
 
     /// Whether `pattern`, in which each `*` matches any run of bytes, matches all of `text`. After a mismatch it lets the last `*` take one more byte and tries again. Keep it in step with `glob` in `javaScriptMatcher`.
