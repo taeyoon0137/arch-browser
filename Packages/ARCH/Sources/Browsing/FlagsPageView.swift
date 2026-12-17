@@ -342,8 +342,8 @@ private struct FlagsContent: View {
             }
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .top) { Divider() }
-            .overlay(alignment: .bottom) { Divider() }
+            .overlay(alignment: .top) { FlagsRule() }
+            .overlay(alignment: .bottom) { FlagsRule() }
             .padding(.top, 20)
             if groups.isEmpty {
                 Text(emptyText)
@@ -466,11 +466,21 @@ private struct FlagsSection: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     row.padding(.vertical, 12)
-                        .overlay(alignment: .top) { Divider() }
+                        .overlay(alignment: .top) { FlagsRule() }
                 }
             }
-            .overlay(alignment: .bottom) { Divider() }
+            .overlay(alignment: .bottom) { FlagsRule() }
         }
+    }
+}
+
+/// The line above each row and below the last, and above and below Use private APIs, 1 point high: the separator role (`ArchColor.edge`), the system's separator color, as Arch Changes' timeline draws it, which reads lighter than the system's divider did here.
+private struct FlagsRule: View {
+    var body: some View {
+        Rectangle()
+            .fill(ArchColor.edge)
+            .frame(height: 1)
+            .accessibilityHidden(true)
     }
 }
 
