@@ -81,6 +81,8 @@ final class WebKitWebView: WKWebView {
 /// A tab's view: its web view, and the Web Inspector once WebKit attaches it beside the web view, so the inspector moves with the tab.
 final class WebKitPageView: NSView {
     let webView: WKWebView
+    /// Records the inspector width before the next window resizes the page.
+    var willLeaveWindow: (() -> Void)?
     /// Runs each time the view comes into a window, as when its tab moves to another window (`WebKitDevTools`).
     var didMoveToWindow: (() -> Void)?
 
@@ -101,6 +103,34 @@ final class WebKitPageView: NSView {
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         super.resizeSubviews(withOldSize: oldSize)
         fillWithWebView()
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        guard subview !== webView, subview is WKWebView else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(fitSideInspector), name: NSView.frameDidChangeNotification, object: subview)
+        fitSideInspector()
+    }
+
+    override func willRemoveSubview(_ subview: NSView) {
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: subview)
+        super.willRemoveSubview(subview)
+    }
+
+    /// WebKit clips a side inspector to the window's content layout rect. The page fills its own bounds under the title bar.
+    @objc private func fitSideInspector() {
+        guard let inspector = subviews.first(where: { $0 !== webView && $0 is WKWebView && !$0.isHidden }),
+              inspector.frame.width < bounds.width, inspector.frame.minY == bounds.minY,
+              inspector.frame.maxY < bounds.maxY, abs(bounds.maxY - inspector.frame.maxY - safeAreaInsets.top) < 1 else { return }
+        inspector.setFrameSize(NSSize(width: inspector.frame.width, height: bounds.height))
+        if #available(macOS 26, *), let inspector = inspector as? WKWebView {
+            inspector.obscuredContentInsets = NSEdgeInsets()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window != nil, window !== newWindow { willLeaveWindow?() }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
