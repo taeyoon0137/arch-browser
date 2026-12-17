@@ -1311,16 +1311,6 @@
         }
       }
     },
-    "App icons" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "앱 아이콘"
-          }
-        }
-      }
-    },
     "Appearance" : {
       "localizations" : {
         "ko" : {

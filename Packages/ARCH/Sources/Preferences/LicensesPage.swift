@@ -25,7 +25,6 @@ struct LicenseNotice: Decodable, Identifiable, Hashable {
         case "trademark.google": localized("Google symbol")
         case "trademark.claude": localized("Claude symbol")
         case "trademark.openai": localized("OpenAI symbol")
-        case "trademark.app-icons": localized("App icons")
         default: name
         }
     }

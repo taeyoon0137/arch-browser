@@ -42,16 +42,5 @@
         "text": "Arch shows the OpenAI Blossom mark for agent connections to OpenAI: in the agent panel's model menu, in the agents indicator over the page, and as the picture of an agent's notifications while none of OpenAI's own Mac apps is installed. The mark comes from OpenAI's symbol files at https://cdn.openai.com/brand/OpenAI-Symbols-2025.zip. The OpenAI symbol belongs to OpenAI."
       }
     ]
-  },
-  {
-    "id": "trademark.app-icons",
-    "name": "App icons",
-    "homepage": null,
-    "texts": [
-      {
-        "title": "App icons",
-        "text": "Arch shows the icons of apps installed on the Mac as macOS gives them: in Import from Browser, beside the browsers it can import from; in the prompt that offers to open a link in another app; in the sheet that asks whether an outside program may use Arch's agents; and as the picture of an agent's notifications where the provider's own app is installed. Arch keeps no copy of these icons, and each icon belongs to its owner."
-      }
-    ]
   }
 ]
