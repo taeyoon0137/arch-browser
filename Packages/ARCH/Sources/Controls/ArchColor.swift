@@ -20,15 +20,13 @@ public enum ArchColor {
     public static let columnDivider = ArchPrimitiveColor.primary10
     /// The light line inside a prompt's edge in the dark appearance: white at 6%.
     public static let innerHighlight = ArchPrimitiveColor.white6
-    /// An empty page area, before a page loads into it: black at 5% in the light appearance and 12% in the dark one.
-    public static func emptyPageFill(in scheme: ColorScheme) -> Color {
-        scheme == .dark ? ArchPrimitiveColor.black12 : ArchPrimitiveColor.black5
-    }
+    /// An empty page area, before a page loads into it: black at 5% in both appearances, as the agent panel's column (`shade`).
+    public static let emptyPageFill = ArchPrimitiveColor.black5
 
-    /// A translucent shade over the window's own background, slightly darker than it, such as the agent panel's column: black at 8%.
-    public static let shade = ArchPrimitiveColor.black8
+    /// A translucent shade over the window's own background, slightly darker than it, such as the agent panel's column: black at 5% in both appearances, as an empty page area (`emptyPageFill`).
+    public static let shade = ArchPrimitiveColor.black5
 
-    /// The place that a moved element left, held empty while it is away, such as the address bar's place while the bar has moved toward the palette it opened and a dragged tab's, folder's, or favorite's place in the sidebar, or the gap the favorites' grid opens where it would land: black at 4% in the light appearance, as a row's hover fill, 8% in the dark one, as `shade`, and 45% in a private window, whose near-black sidebar only that much darkens visibly.
+    /// The place that a moved element left, held empty while it is away, such as the address bar's place while the bar has moved toward the palette it opened and a dragged tab's, folder's, or favorite's place in the sidebar, or the gap the favorites' grid opens where it would land: black at 4% in the light appearance, as a row's hover fill, 8% in the dark one, and 45% in a private window, whose near-black sidebar only that much darkens visibly.
     public static func placeholderFill(in scheme: ColorScheme, isPrivate: Bool) -> Color {
         isPrivate ? ArchPrimitiveColor.black45 : scheme == .dark ? ArchPrimitiveColor.black8 : ArchPrimitiveColor.black4
     }

@@ -476,11 +476,10 @@ struct PageBackgroundView: View {
     var corners: PageFrameCorners = .all
     /// Whether the frame casts the page's shadow. A page and docked developer tools that share one frame cast one shadow under both, so neither part shades the other.
     var castsShadow = true
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if isEmpty {
-            PageFrameShape(corners: corners).fill(ArchColor.emptyPageFill(in: colorScheme))
+            PageFrameShape(corners: corners).fill(ArchColor.emptyPageFill)
         } else {
             PageFrameShape(corners: corners).fill(ArchColor.surface).shadow(color: ArchColor.shadow(castsShadow ? 0.12 : 0), radius: 2, y: 1)
         }
