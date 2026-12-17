@@ -18,6 +18,18 @@ struct LicenseNotice: Decodable, Identifiable, Hashable {
     let homepage: String?
     let texts: [Text]
 
+    /// The name the page shows: a trademark or logo in the interface's language, with the owner's name kept as written, and a project by its own name. A trademark the switch does not list shows its name from `trademarks.json`.
+    var displayName: String {
+        switch id {
+        case "trademark.chromium": localized("Chromium logo")
+        case "trademark.google": localized("Google logo")
+        case "trademark.claude": localized("Claude logo")
+        case "trademark.openai": localized("OpenAI logo")
+        case "trademark.app-icons": localized("App icons")
+        default: name
+        }
+    }
+
     /// The page's groups in order, each with its title and the collector's groups it lists: Arch with its engine and Swift packages, the projects that Chromium credits, and the trademarks and logos.
     static let groups: [(id: String, title: () -> String, members: [String])] = [
         ("software", { localized("Software in Arch") }, ["arch", "engine", "package"]),
@@ -86,7 +98,7 @@ struct LicensesPage: View {
                     if !members.isEmpty {
                         SettingsGroup(group.title()) {
                             ForEach(members) { notice in
-                                SettingsNavigationRow(title: notice.name, value: notice.version, route: .license(notice.id))
+                                SettingsNavigationRow(title: notice.displayName, value: notice.version, route: .license(notice.id))
                             }
                         }
                     }
@@ -111,7 +123,7 @@ struct LicenseDetailPage: View {
 
     var body: some View {
         let notice = notices.notice(id)
-        SettingsPage(title: notice?.name ?? localized("License")) {
+        SettingsPage(title: notice?.displayName ?? localized("License")) {
             if let notice {
                 if notice.version != nil || notice.homepage.flatMap(URL.init(string:)) != nil {
                     SettingsGroup {

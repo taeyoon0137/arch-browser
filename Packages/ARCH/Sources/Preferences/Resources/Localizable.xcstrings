@@ -1311,6 +1311,16 @@
         }
       }
     },
+    "App icons" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 아이콘"
+          }
+        }
+      }
+    },
     "Appearance" : {
       "localizations" : {
         "ko" : {
@@ -2231,12 +2241,32 @@
         }
       }
     },
+    "Chromium logo" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 로고"
+          }
+        }
+      }
+    },
     "Claude Code (Claude Subscription)…" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code(Claude 구독)…"
+          }
+        }
+      }
+    },
+    "Claude logo" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude 로고"
           }
         }
       }
@@ -2661,6 +2691,16 @@
         }
       }
     },
+    "Google logo" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 로고"
+          }
+        }
+      }
+    },
     "License" : {
       "localizations" : {
         "ko" : {
@@ -2707,6 +2747,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "불러오는 중…"
+          }
+        }
+      }
+    },
+    "OpenAI logo" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 로고"
           }
         }
       }
