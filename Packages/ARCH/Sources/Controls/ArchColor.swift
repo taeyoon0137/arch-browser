@@ -198,8 +198,13 @@ public enum ArchColor {
     /// `accentPressed` for AppKit views.
     public static var nsAccentPressed: NSColor { ArchPrimitiveColor.nsAccent80 }
 
-    /// The selection of text that shows its own highlight, such as a message's selected text, at half the system's selection color, inactive while its window is not key.
+    /// The selection of text that shows its own highlight, such as a reply's selected text and the blocks a reply's selection covers whole: the system's text selection color, its inactive form while the text does not have the focus in the key window.
     public static func nsTextSelection(isActive: Bool) -> NSColor {
+        ArchPrimitiveColor.nsSelectedTextBackground(isActive: isActive)
+    }
+
+    /// `nsTextSelection` over content it would hide, such as a selected image or HTML output in a reply: the system's selection color at half strength.
+    public static func nsTextSelectionOverContent(isActive: Bool) -> NSColor {
         ArchPrimitiveColor.nsSelectedTextBackground50(isActive: isActive)
     }
 

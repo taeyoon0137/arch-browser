@@ -599,7 +599,7 @@ struct AgentMarkdownText: View {
                 Text(verbatim: alt.isEmpty ? url.absoluteString : alt).foregroundStyle(.tertiary)
             }
             // A selection across the reply covers the image whole and copies its description, or its address without one.
-            .overlay(AgentSelectionMark(text: { alt.isEmpty ? url.absoluteString : alt }, cornerRadius: 10).allowsHitTesting(false))
+            .overlay(AgentSelectionMark(text: { alt.isEmpty ? url.absoluteString : alt }, overContent: true).allowsHitTesting(false))
             .accessibilityLabel(Text(verbatim: alt))
         case .math(let latex):
             AgentMathBlock(latex: latex, textStyle: textStyle, isSecondary: isSecondary)

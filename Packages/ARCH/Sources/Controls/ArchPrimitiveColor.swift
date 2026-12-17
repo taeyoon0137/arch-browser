@@ -123,9 +123,13 @@ public enum ArchPrimitiveColor {
     /// The system accent at 80%.
     public static var nsAccent80: NSColor { NSColor.controlAccentColor.withAlphaComponent(0.8) }
     public static var nsKeyboardFocusIndicator: NSColor { .keyboardFocusIndicatorColor }
-    /// The system's text selection color at 50%, or its inactive form.
+    /// The system's text selection color, or its inactive form.
+    public static func nsSelectedTextBackground(isActive: Bool) -> NSColor {
+        isActive ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor
+    }
+    /// `nsSelectedTextBackground` at 50%.
     public static func nsSelectedTextBackground50(isActive: Bool) -> NSColor {
-        (isActive ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor).withAlphaComponent(0.5)
+        nsSelectedTextBackground(isActive: isActive).withAlphaComponent(0.5)
     }
 
     /// The label color in `appearance` at `opacity` of its own opacity, as `primary` at that opacity draws it.
