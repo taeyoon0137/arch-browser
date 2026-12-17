@@ -49,12 +49,14 @@ struct SidebarMediaStackView: View {
             if !shown.isEmpty {
                 GeometryReader { geometry in
                     ScrollView(.vertical) {
-                        ZStack(alignment: .bottom) {
+                        // The stack is laid out upside down and drawn flipped, so that each card's place counts from the stack's bottom edge: a card that comes or goes, which keeps the place it had in the stack's frame, then stays at its height above the bottom controls while the stack grows or shrinks, instead of following the stack's top edge past them.
+                        ZStack(alignment: .top) {
                             ForEach(Array(shown.enumerated()), id: \.element.id) { index, card in
                                 cardView(card, rank: shown.count - index - 1, index: index, expanded: expanded, width: geometry.size.width)
                             }
                         }
-                        .frame(width: geometry.size.width, height: height, alignment: .bottom)
+                        .frame(width: geometry.size.width, height: height, alignment: .top)
+                        .scaleEffect(x: 1, y: -1)
                     }
                     .defaultScrollAnchor(.bottom)
                     .scrollIndicators(.hidden)
@@ -97,14 +99,16 @@ struct SidebarMediaStackView: View {
             perform(control)
         }
         .frame(width: max(0, width - (expanded ? 0 : CGFloat(min(rank * 10, 90)))), height: expanded ? 66 : 33)
-        // The card takes its place in the stack's layout rather than by an offset, so the rise's clip (`SidebarMediaRise`), which follows the card's frame, stays around the card instead of at the stack's bottom, where it cut off every card above the first.
-        .alignmentGuide(VerticalAlignment.bottom) { $0[VerticalAlignment.bottom] + CGFloat(rank * (expanded ? 71 : 7)) }
+        // Upright again inside the flipped stack.
+        .scaleEffect(x: 1, y: -1)
+        // The card takes its place in the stack's layout rather than by an offset, so that its frame, and any effect that follows it, stays around the card instead of at the stack's bottom, where it cut off every card above the first. In the flipped stack, a place further down is higher up.
+        .alignmentGuide(VerticalAlignment.top) { $0[VerticalAlignment.top] - CGFloat(rank * (expanded ? 71 : 7)) }
         .opacity(expanded ? 1 : max(1 - Double(rank) * 0.2, 0.4))
-        .zIndex(Double(index))
         .disabled(!isLive || !isReachable)
         .allowsHitTesting(isLive && isReachable)
         .accessibilityHidden(!isLive || !isReachable)
-        .transition(reduceMotion ? .identity : .sidebarMediaRise)
+        // The card's drawing order goes with its transition, which sends a leaving card behind the others.
+        .transition(reduceMotion ? .modifier(active: SidebarMediaLayer(zIndex: Double(index)), identity: SidebarMediaLayer(zIndex: Double(index))) : .sidebarMediaCardRise(zIndex: Double(index)))
     }
 
     private func cards(for items: [NowPlaying.Item]) -> [Card] {
@@ -146,33 +150,26 @@ extension BrowserWindowModel {
     }
 }
 
-/// A card rises into its place from its bottom edge, the stack's bottom edge for the first card, clipped there, and sinks back below it when it leaves, so it never fades in place or passes over the controls or the card below.
-private struct SidebarMediaRise: ViewModifier, Animatable {
-    /// 0 below the edge, 1 in place.
-    var progress: CGFloat
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+private extension AnyTransition {
+    /// A card that comes or goes rises into its place from just below it while it fades in, and sinks back while it fades out, moving with the cards above it as they make or close its room. Like the sidebar's folder rows, which hang from the top and so move down instead, it travels the sidebar's row spacing and is never clipped: the bottom card reaches no further than the controls below the stack, and any other one passes only behind the card in front of it.
+    static var sidebarMediaRise: AnyTransition {
+        .offset(y: SidebarView.rowSpacing).combined(with: .opacity)
     }
 
-    func body(content: Content) -> some View {
-        content
-            .visualEffect { [progress] effect, proxy in effect.offset(y: (1 - progress) * proxy.size.height) }
-            // The clip reaches past the card's sides and top for its shadow, and past its bottom only once it is in place.
-            .mask {
-                Rectangle()
-                    .padding(.horizontal, -Self.shadowRoom)
-                    .padding(.top, -Self.shadowRoom)
-                    .padding(.bottom, -Self.shadowRoom * max(0, progress * 2 - 1))
-            }
+    /// The same rise for a card inside the flipped stack, where down is up. A card that leaves also goes behind the others, so that the card coming down into its place covers it instead of showing through it.
+    static func sidebarMediaCardRise(zIndex: Double) -> AnyTransition {
+        AnyTransition.offset(y: -SidebarView.rowSpacing).combined(with: .opacity).combined(with: .asymmetric(
+            insertion: .modifier(active: SidebarMediaLayer(zIndex: zIndex), identity: SidebarMediaLayer(zIndex: zIndex)),
+            removal: .modifier(active: SidebarMediaLayer(zIndex: -1), identity: SidebarMediaLayer(zIndex: zIndex))))
     }
-
-    private static let shadowRoom: CGFloat = 12
 }
 
-private extension AnyTransition {
-    static var sidebarMediaRise: AnyTransition {
-        .modifier(active: SidebarMediaRise(progress: 0), identity: SidebarMediaRise(progress: 1))
+/// A card's place in the stack's drawing order.
+private struct SidebarMediaLayer: ViewModifier {
+    let zIndex: Double
+
+    func body(content: Content) -> some View {
+        content.zIndex(zIndex)
     }
 }
 
