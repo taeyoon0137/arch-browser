@@ -364,7 +364,7 @@ struct OnboardingView: View {
                         .buttonStyle(.arch(.secondary))
                 }
             }
-            // Design draft: the row's wording and the Recommended mark wait for the user's approval.
+            // The user approved the row's wording and the Recommended mark on December 15 (docs/onboarding.md, step 4).
             OnboardingCard {
                 Toggle(isOn: Binding(get: { model.keepAwake.isOn }, set: { model.keepAwake.set($0) })) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -434,7 +434,7 @@ struct OnboardingView: View {
     }
 }
 
-/// Design draft: "Recommended" beside a choice onboarding suggests, small and in the accent color, so it reads as a hint rather than a control.
+/// "Recommended" beside a choice onboarding suggests, small and in the accent color, so it reads as a hint rather than a control.
 struct OnboardingRecommendedMark: View {
     var body: some View {
         Text(localized("Recommended"))

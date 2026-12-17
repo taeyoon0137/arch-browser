@@ -103,7 +103,7 @@ struct ScriptManifest {
                     guard !hosts.isEmpty, network.isEmpty else { throw invalidManifest("permissions.network needs a nonempty host list once") }
                     network = try hosts.map { host in
                         guard case let .string(name) = host, let parsed = PluginNetworkHost(name) else {
-                            throw invalidManifest("permissions.network needs DNS host names or wildcard subdomains, without IP addresses, localhost, ports, or paths")
+                            throw invalidManifest("permissions.network needs exact DNS host names or IP addresses, such as localhost or 127.0.0.1, or wildcard subdomains, without ports or paths")
                         }
                         return parsed
                     }

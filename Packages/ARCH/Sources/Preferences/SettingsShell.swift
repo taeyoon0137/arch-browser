@@ -234,6 +234,8 @@ private struct SettingsSidebar: View {
     @ObservedObject var model: SettingsModel
     let services: SettingsServices
     @FocusState private var isSearchFocused: Bool
+    /// Whether the list of sections has the keyboard, where the arrow keys move the selection: the selected row then shows the focus ring.
+    @FocusState private var isListFocused: Bool
     /// The top of Search Settings from the window's top edge, measured from the traffic lights as the browser sidebar's address pill is.
     @State private var searchTop = SidebarAddressRow.defaultTop
 
@@ -256,6 +258,7 @@ private struct SettingsSidebar: View {
             .scrollIndicators(.never)
             .focusable()
             .focusEffectDisabled()
+            .focused($isListFocused)
             .onMoveCommand(perform: move)
             row(.about)
         }
@@ -282,7 +285,8 @@ private struct SettingsSidebar: View {
                 Spacer(minLength: 0)
             }
         }
-        .buttonStyle(.archRow(isSelected: isSelected))
+        // Inside the list every row reads the list's focus as its own, so the list names the row that has it: the selected one, which the arrow keys move. About Arch, outside the list, rings for its own focus too.
+        .buttonStyle(.archRow(isSelected: isSelected, isFocused: section == .about ? (isListFocused && isSelected ? true : nil) : isListFocused && isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

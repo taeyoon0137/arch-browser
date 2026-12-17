@@ -31,9 +31,9 @@ import SwiftUI
         siteSearch = session.siteSearch
     }
 
-    /// Whether an import can start on `window`: none is running and the window shows no sheet.
+    /// Whether an import can start on `window`: none is running and the window shows no sheet, other than the import's own sheet that just ended and may still be leaving, as when Choose Exported File… ends the browser import sheet and opens the file panel. AppKit queues a sheet begun meanwhile until that one has left.
     public func canImport(in window: NSWindow) -> Bool {
-        !isImporting && window.attachedSheet == nil
+        !isImporting && (window.attachedSheet == nil || window.attachedSheet === endedSheet)
     }
 
     /// Asks for files in an open panel on `window`, which comes to the front first, since the menu item also works while another window is key. A History database has no extension, so the panel takes any file and its contents decide the format.

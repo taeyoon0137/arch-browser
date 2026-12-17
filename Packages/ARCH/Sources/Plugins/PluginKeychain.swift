@@ -60,13 +60,27 @@ final class PluginKeychain: PluginSecretStore, @unchecked Sendable {
     }
 
     /// Items under `previousServicePrefix` that the migration has not moved yet, as when the user refused the keychain prompt, count by the service they move to, so that they go with their plugin or Persona rather than come back under the new service at a later launch.
+    /// For one plugin's service it lists only that service and the previous services that move to it, a few quick attribute queries, rather than every item of the login keychain; only a Persona's removal, for every plugin, lists them all.
     func removeSecrets(service: String?, accountPrefix: String) throws {
-        for item in try items(withServicePrefix: "") where item.account.hasPrefix(accountPrefix) {
+        let listed = try service.map { service in try ([service] + previousServices(movingTo: service)).flatMap { try backing.list(service: $0) } } ?? items(withServicePrefix: "")
+        for item in listed where item.account.hasPrefix(accountPrefix) {
             let current = item.service.hasPrefix(previousServicePrefix)
                 ? PluginIdentifierMigration.movedService(item.service, from: previousServicePrefix, to: Self.servicePrefix) : item.service
             guard current.hasPrefix(Self.servicePrefix), service.map({ current == $0 }) ?? true else { continue }
             try setSecret(nil, service: item.service, account: item.account)
         }
+    }
+
+    /// The services under `previousServicePrefix` whose items `PluginIdentifierMigration` moves to `service`: the plugin's identifier as it is, and as it was before a renamed prefix.
+    private func previousServices(movingTo service: String) -> [String] {
+        guard service.hasPrefix(Self.servicePrefix) else { return [] }
+        let id = String(service.dropFirst(Self.servicePrefix.count))
+        let renamed = PluginIdentifierMigration.renamedPrefixes.filter { id.hasPrefix($0.current) }.map { $0.previous + id.dropFirst($0.current.count) }
+        var services: [String] = []
+        for candidate in [id] + renamed where !services.contains(previousServicePrefix + candidate) {
+            services.append(previousServicePrefix + candidate)
+        }
+        return services
     }
 
     /// The service and account of each item whose service starts with `prefix`. It reads only the items' attributes.

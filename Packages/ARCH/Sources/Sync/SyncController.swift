@@ -1202,18 +1202,28 @@ import Foundation
         }
     }
 
+    /// Saves the mirror at a state update. The records are archived here, and the file is encoded and written on `SyncMirror.writeQueue`, in order with the other writes, so the main thread does not wait on the disk; a write that fails says so in `lastError`.
     private func persist() {
         guard canSendRecords else { return }
-        do { try writeMirror() }
+        do { try writeMirror(waits: false) }
         catch { lastError = localized("The sync state could not be saved.") }
     }
 
-    /// Writes the mirror with the latest pending engine state.
-    private func writeMirror() throws {
+    /// Writes the mirror with the latest pending engine state. With `waits`, as before the session's recovery marker ends, the file is on disk when it returns, after every write queued before it.
+    private func writeMirror(waits: Bool = true) throws {
         guard let database else { return }
         var checkpoint = mirror
         if let pendingState { checkpoint.engineState = pendingState }
-        try checkpoint.write(to: url, database: database)
+        let prepared = try checkpoint.prepared(database: database)
+        let url = url
+        if waits {
+            try SyncMirror.writeQueue.sync { try prepared.write(to: url) }
+        } else {
+            SyncMirror.writeQueue.async { [weak self] in
+                guard (try? prepared.write(to: url)) == nil else { return }
+                DispatchQueue.main.async { self?.lastError = localized("The sync state could not be saved.") }
+            }
+        }
         mirror = checkpoint
         pendingState = nil
     }

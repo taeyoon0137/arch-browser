@@ -381,9 +381,10 @@ public struct PluginTab: Identifiable, Hashable, Sendable {
         return name.isEmpty ? nil : name
     }
 
-    /// The tab without its title and addresses unless the grant has `tabs` or the plugin `reaches` the address it shows: its granted sites cover it, and for `whenInvoked` its access in the tab does too.
+    /// The tab without its title and addresses unless the grant has `tabs` or the plugin `reaches` both the address it shows and its committed document's: its granted sites cover them, and for `whenInvoked` its access in the tab does too. The title can still be the previous document's while `url` is already a navigation's, so `url` alone does not decide.
     func redacted(for grant: PluginGrant, reaches: (URL) -> Bool) -> PluginTab {
-        guard !grant.permissions.contains(.tabs), !(url.map(reaches) ?? false) else { return self }
+        if grant.permissions.contains(.tabs) { return self }
+        if let url, reaches(url), documentURL.map(reaches) ?? true { return self }
         var tab = self
         tab.title = nil
         tab.url = nil

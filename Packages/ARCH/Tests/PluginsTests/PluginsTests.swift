@@ -152,6 +152,11 @@ import WebKit
         #expect(sites[0].accessSummary == "Read and change pages on every .com website")
         #expect(PluginGrant(permissions: [], sites: sites).confirmationReason(for: "A") == "let \u{201C}A\u{201D} run scripts on every website")
         #expect(try !MatchPattern("https://example.com/*").coversEverySite && !MatchPattern("https://*.example.com/*").coversEverySite)
+        // A suffix under which different owners register names counts as a top-level domain does; a site under it does not.
+        let shared = try ["*://*.co.uk/*", "*://*.github.io/*"].map(MatchPattern.init)
+        #expect(shared.allSatisfy { $0.coversEverySite })
+        #expect(shared[1].accessSummary == "Read and change pages on every .github.io website")
+        #expect(try !MatchPattern("https://*.example.co.uk/*").coversEverySite && !MatchPattern("https://co.uk/*").coversEverySite)
     }
 
     /// Settings summarizes more than three sites in one sentence by the broadest sites.

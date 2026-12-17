@@ -14,7 +14,9 @@ command -v gh >/dev/null || fail "the GitHub CLI (gh) is not installed"
 gh auth status >/dev/null 2>&1 || fail "gh is not signed in; run gh auth login"
 TEMP="$(mktemp -d)"
 chmod 700 "$TEMP"
-trap 'rm -rf "$TEMP"' EXIT INT TERM
+trap 'rm -rf "$TEMP"' EXIT
+# Ctrl-C or a TERM ends the script, and the EXIT trap deletes the temporary files.
+trap 'exit 130' INT TERM
 set_secret() { gh secret set "$1" --repo "$REPO" >/dev/null && echo "set $1"; }
 
 # The Developer ID Application identity. `security export` writes every identity in the Keychain, so the certificate and its key are picked out by their shared local key ID and packed again on their own. The system's LibreSSL writes the older encryption that `security import` reads.
@@ -97,7 +99,11 @@ fi
 ask() {
   # Arguments: `$1` the prompt, `$2` 1 to hide the answer. Reads from the terminal.
   printf '%s: ' "$1" > /dev/tty
-  if [ "$2" = 1 ]; then stty -echo < /dev/tty; fi
+  # `ask` runs in a command substitution's subshell, which does not keep the script's traps, so it restores the terminal's echo itself when Ctrl-C ends it.
+  if [ "$2" = 1 ]; then
+    trap 'stty echo < /dev/tty; printf "\n" > /dev/tty; exit 130' INT TERM
+    stty -echo < /dev/tty
+  fi
   IFS= read -r answer < /dev/tty || answer=""
   if [ "$2" = 1 ]; then stty echo < /dev/tty; printf '\n' > /dev/tty; fi
   printf '%s' "$answer"

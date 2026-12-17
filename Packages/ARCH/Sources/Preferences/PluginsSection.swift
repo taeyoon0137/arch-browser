@@ -873,16 +873,20 @@ private struct PluginSecretRow<Title: View>: View {
         }
     }
 
+    /// Writes the draft and clears it only once the Keychain has it, so a failed write keeps what the user typed.
     private func save() {
         guard !draft.isEmpty else { return }
-        write(draft)
-        draft = ""
+        let secret = draft
+        write(secret) {
+            if draft == secret { draft = "" }
+        }
     }
 
-    private func write(_ secret: String?) {
+    private func write(_ secret: String?, then saved: @escaping @MainActor () -> Void = {}) {
         Task {
             do {
                 try await plugins.setSecret(secret, of: setting, for: plugin)
+                saved()
                 onSuccess()
             } catch {
                 onFailure(error)

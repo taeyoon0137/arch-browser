@@ -48,14 +48,15 @@ public final class HistoryStore: @unchecked Sendable {
             return
         }
         database = handle
-        migrate(legacyPersona: legacyPersona)
+        // A rebuild copies every row, so it runs on `queue`, off the caller's thread, ahead of every query.
+        queue.async { self.migrate(legacyPersona: legacyPersona) }
     }
 
     deinit {
         sqlite3_close(database)
     }
 
-    /// Creates the table, keyed by address and Persona, or rebuilds one from before visits recorded their Persona, which was keyed by address alone. SQLite cannot change a table's primary key in place, and a page visited in two Personas needs a row in each, so the old rows move to a new table in one transaction with `legacyPersona` filled in. Filling it in, rather than reading a missing Persona as the default one, keeps one row per page and Persona, which the upserts rely on, and keeps every query a plain comparison. A build from before the rebuild records no visits in the rebuilt file, since its upsert names the address alone, and logs the failure.
+    /// Runs on `queue`. Creates the table, keyed by address and Persona, or rebuilds one from before visits recorded their Persona, which was keyed by address alone. SQLite cannot change a table's primary key in place, and a page visited in two Personas needs a row in each, so the old rows move to a new table in one transaction with `legacyPersona` filled in. Filling it in, rather than reading a missing Persona as the default one, keeps one row per page and Persona, which the upserts rely on, and keeps every query a plain comparison. A build from before the rebuild records no visits in the rebuilt file, since its upsert names the address alone, and logs the failure.
     private func migrate(legacyPersona: UUID) {
         guard userVersion() < Self.schemaVersion, execute("BEGIN") != nil else { return }
         let create = "CREATE TABLE visits (url TEXT NOT NULL, persona TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', visit_count INTEGER NOT NULL DEFAULT 0, last_visit REAL NOT NULL, PRIMARY KEY (url, persona))"

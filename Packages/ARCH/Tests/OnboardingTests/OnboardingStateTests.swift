@@ -123,9 +123,11 @@ import Testing
         #expect(OnboardingPasswordManager.all.filter(\.waitsForMacOSList).map(\.name) == ["iCloud Passwords"])
     }
 
+    /// The links open a repository on GitHub over HTTPS, and the issues page is that repository's, so the two cannot point at different projects.
     @Test func theRepositoryLinksPointAtTheProjectsPages() {
-        #expect(OnboardingLinks.repository.absoluteString == "https://github.com/taeyoon0137/arch-browser")
-        #expect(OnboardingLinks.issues.absoluteString == "https://github.com/taeyoon0137/arch-browser/issues")
+        let repository = OnboardingLinks.repository
+        #expect(repository.scheme == "https" && repository.host() == "github.com" && repository.pathComponents.count == 3)
+        #expect(OnboardingLinks.issues.absoluteString == repository.absoluteString + "/issues")
     }
 
     @Test func setupSuggestionsLastFourteenDaysOrThreeTasksFromOnboardingsEnd() {

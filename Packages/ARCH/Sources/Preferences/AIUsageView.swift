@@ -90,7 +90,7 @@ struct AIUsagePage: View {
         Section {
             Toggle(localized("Monthly Spending Limit"), isOn: Binding(
                 get: { settings.limits.monthlySpendingLimit != nil },
-                set: { settings.limits.monthlySpendingLimit = $0 ? AIMoney(currency: Locale.current.currency?.identifier ?? "USD", amount: 20) : nil }))
+                set: { settings.limits.monthlySpendingLimit = $0 ? AIMoney(currency: settings.pricingCurrency, amount: 20) : nil }))
             if let limit = settings.limits.monthlySpendingLimit {
                 TextField(localized("Amount"), value: Binding(
                     get: { limit.amount },

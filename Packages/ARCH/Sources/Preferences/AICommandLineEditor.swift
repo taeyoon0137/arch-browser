@@ -34,6 +34,8 @@ struct AICommandLineDraft: Identifiable {
     /// Set for the Claude Code and Codex presets, whose arguments, output, and tools Arch decides.
     var agent: AIAgentKind?
     var models: [AIModelConfiguration]
+    /// The saved models when the edit opened, so that saving keeps the models that discovery added meanwhile (`AISettingsStore.save(_:editedFrom:)`).
+    var originalModels: [AIModelConfiguration] = []
     var limits: AIProviderLimits
 
     /// A new tool starts with the tool's own default model.
@@ -69,6 +71,7 @@ struct AICommandLineDraft: Identifiable {
         runsWithoutTools = tool.runsWithoutTools
         agent = tool.agent
         models = provider.models
+        originalModels = provider.models
         limits = provider.limits
     }
 
@@ -476,12 +479,16 @@ struct AICommandLineEditor: View {
                 checkResult = try await service.check(configuration).trimmingCharacters(in: .whitespacesAndNewlines)
             } catch AIError.cancelled {
                 checkResult = nil
+            } catch is CancellationError {
+                // Stop ends a Claude Code or Codex check with its commands' `CancellationError` (`AIAgentCommand.run`) rather than `AIError.cancelled`; it is no failure either.
+                checkResult = nil
             } catch {
                 checkResult = settings.message(for: error)
                 checkFailed = true
             }
             checkTask = nil
-            if draft.agent != nil { await loadStatus() }
+            // A stopped check reads no status: its commands would end at once with the same cancellation.
+            if draft.agent != nil, !Task.isCancelled { await loadStatus() }
         }
     }
 
@@ -489,7 +496,7 @@ struct AICommandLineEditor: View {
 
     private func save() async {
         guard let configuration = draft.configuration else { return }
-        settings.save(configuration)
+        settings.save(configuration, editedFrom: draft.originalModels)
         dismiss()
     }
 

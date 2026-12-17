@@ -17,10 +17,15 @@ final class PluginPrivateWindowsHelpTests: XCTestCase {
         let refused = PluginPrivateWindowsHelp.text(kind: .webExtension, refusedOnChromium: true)
         let allowed = PluginPrivateWindowsHelp.text(kind: .webExtension, refusedOnChromium: false)
         let script = PluginPrivateWindowsHelp.text(kind: .script, refusedOnChromium: true)
-        XCTAssertNotEqual(refused, allowed)
-        XCTAssertTrue(allowed.contains("Chromium") && !script.contains("Chromium"))
         let korean = try koreanStrings()
+        // Each kind gets its own sentence, in the test's language, and only the refused extension's says it stays off Chromium's private tabs.
         let refusedKey = "Runs on WebKit tabs in private sessions. This package does not allow use on Chromium private tabs."
-        XCTAssertTrue([refusedKey, korean[refusedKey]].contains(refused))
+        let allowedKey = "On WebKit tabs, extension storage lasts until the private session closes. On Chromium tabs, it shares this Persona\u{2019}s extension storage."
+        let scriptKey = "Runs in private sessions opened from this Persona. It sees only that session\u{2019}s tabs, and its storage is deleted when the session closes."
+        for (text, key) in [(refused, refusedKey), (allowed, allowedKey), (script, scriptKey)] {
+            XCTAssertNotNil(korean[key], key)
+            XCTAssertTrue([key, korean[key]].contains(text), text)
+        }
+        XCTAssertEqual(Set([refused, allowed, script]).count, 3)
     }
 }
