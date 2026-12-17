@@ -17,15 +17,15 @@ struct FindBarView: View {
 
     var body: some View {
         // One surface for both shapes. The whole bar is always there, laid out from the surface's leading edge: collapsed, the surface is a square that shows only the magnifier, and as it grows leftward the bar slides out with that edge and the surface uncovers it, with nothing fading in place.
-        HStack(spacing: 8) {
+        HStack(spacing: isCollapsed ? Self.squareInset : 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             controls
         }
-        // The square's magnifier sits in its middle; the bar's keeps the bar's inset.
-        .padding(.leading, isCollapsed ? (40 - Self.magnifierWidth) / 2 : 12)
+        // The square's magnifier sits in its middle, and the controls start at the square's trailing edge, so none of them shows in the square; the bar's keeps the bar's inset.
+        .padding(.leading, isCollapsed ? Self.squareInset : 12)
         .padding(.trailing, 12)
         .background(GeometryReader { geometry in
             Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(content: isCollapsed ? 0 : geometry.size.width))
@@ -63,6 +63,10 @@ struct FindBarView: View {
 
     /// The magnifier symbol's width at the bar's size.
     private static let magnifierWidth: CGFloat = 13
+    /// The space on each side of the square's magnifier.
+    private static let squareInset = (40 - magnifierWidth) / 2
+    /// The scale the magnifier grows from when Find's first press shows it, and shrinks to when the bar closes.
+    static let growthStart: CGFloat = 0.1
 
     /// What the bar holds after its magnifier.
     @ViewBuilder private var controls: some View {

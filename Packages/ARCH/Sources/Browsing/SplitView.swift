@@ -306,11 +306,12 @@ private struct PagePaneView: View {
                 if isSelected {
                     let hidesPanels = isCapturingRegion || showsCard
                     VStack(alignment: .trailing, spacing: 8) {
-                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar.
-                        if windowModel.isFindBarVisible || windowModel.isFindPending {
+                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar. Closing runs the other way: the bar folds back into the magnifier, which shrinks into the corner.
+                        if windowModel.isFindBarVisible || windowModel.isFindPending || windowModel.findBarClosing != nil {
                             FindBarView(isCollapsed: !windowModel.isFindBarVisible)
-                                // It grows out of the corner rather than fading in, and leaves at once, as before, so a magnifier that New Agent Task takes over leaves no trace over the panel.
-                                .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .topTrailing), removal: .identity))
+                                .scaleEffect(windowModel.findBarClosing == .shrinking ? FindBarView.growthStart : 1, anchor: .topTrailing)
+                                // It grows out of the corner rather than fading in. Its removal is at once: a closing bar has already shrunk to the size it grew from, and a magnifier that New Agent Task takes over leaves no trace over the panel.
+                                .transition(.asymmetric(insertion: .scale(scale: FindBarView.growthStart, anchor: .topTrailing), removal: .identity))
                         }
                         PageZoomIndicatorView(indicator: windowModel.zoomIndicator)
                         PageQuestionLayer(session: session)
@@ -324,7 +325,10 @@ private struct PagePaneView: View {
                     .disabled(isCapturingRegion)
                     .accessibilityHidden(hidesPanels)
                     .animation(PromptMotion.scrim(reduceMotion: reduceMotion), value: showsCard)
-                    .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindBarVisible)
+                    // The bar grows on the prompt's arrival spring and folds back on its departure curve.
+                    .animation(windowModel.isFindBarVisible ? PromptMotion.arrival(reduceMotion: reduceMotion) : PromptMotion.departure(reduceMotion: reduceMotion),
+                               value: windowModel.isFindBarVisible)
+                    .animation(PromptMotion.departure(reduceMotion: reduceMotion), value: windowModel.findBarClosing)
                     .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindPending)
                 }
             }
