@@ -305,19 +305,24 @@ private struct PagePaneView: View {
             .overlay(alignment: .topTrailing) {
                 if isSelected {
                     let hidesPanels = isCapturingRegion || showsCard
+                    // Below the agents indicator when it sits over this corner.
+                    let panelsTop = hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12
                     VStack(alignment: .trailing, spacing: 8) {
-                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar. Closing runs the other way: the bar folds back into the magnifier, which shrinks into the corner.
-                        if windowModel.isFindBarVisible || windowModel.isFindPending || windowModel.findBarClosing != nil {
-                            FindBarView(isCollapsed: !windowModel.isFindBarVisible)
-                                .scaleEffect(windowModel.findBarClosing == .shrinking ? FindBarView.growthStart : 1, anchor: .topTrailing)
-                                // It grows out of the corner rather than fading in. Its removal is at once: a closing bar has already shrunk to the size it grew from, and a magnifier that New Agent Task takes over leaves no trace over the panel.
-                                .transition(.asymmetric(insertion: .scale(scale: FindBarView.growthStart, anchor: .topTrailing), removal: .identity))
+                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar. Closed, the whole bar moves up past the page's top edge, which it hangs from, as it fades, on a prompt card's departure curve, and it comes back from where it is if Find opens it again on the way.
+                        let isLeaving = windowModel.isFindBarLeaving
+                        if windowModel.isFindBarVisible || windowModel.isFindPending || isLeaving {
+                            FindBarView(isCollapsed: !windowModel.isFindBarVisible && !isLeaving)
+                                .offset(y: isLeaving ? -(panelsTop + FindBarView.height) : 0)
+                                .opacity(isLeaving ? 0 : 1)
+                                .allowsHitTesting(!isLeaving)
+                                .animation(isLeaving ? PromptMotion.departure(reduceMotion: reduceMotion) : PromptMotion.arrival(reduceMotion: reduceMotion), value: isLeaving)
+                                // It grows out of the corner rather than fading in. Its removal is at once: a closed bar has already left, and a magnifier that New Agent Task takes over leaves no trace over the panel.
+                                .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .topTrailing), removal: .identity))
                         }
                         PageZoomIndicatorView(indicator: windowModel.zoomIndicator)
                         PageQuestionLayer(session: session)
                     }
-                    // Below the agents indicator when it sits over this corner.
-                    .padding(.top, hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12)
+                    .padding(.top, panelsTop)
                     .padding(.trailing, 16)
                     .padding(.leading, isSplit ? PaneCloseButton.clearance : 16)
                     .opacity(hidesPanels ? 0 : 1)
@@ -325,10 +330,7 @@ private struct PagePaneView: View {
                     .disabled(isCapturingRegion)
                     .accessibilityHidden(hidesPanels)
                     .animation(PromptMotion.scrim(reduceMotion: reduceMotion), value: showsCard)
-                    // The bar grows on the prompt's arrival spring and folds back on its departure curve.
-                    .animation(windowModel.isFindBarVisible ? PromptMotion.arrival(reduceMotion: reduceMotion) : PromptMotion.departure(reduceMotion: reduceMotion),
-                               value: windowModel.isFindBarVisible)
-                    .animation(PromptMotion.departure(reduceMotion: reduceMotion), value: windowModel.findBarClosing)
+                    .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindBarVisible)
                     .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindPending)
                 }
             }

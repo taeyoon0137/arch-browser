@@ -35,7 +35,7 @@ struct FindBarView: View {
         .background(GeometryReader { geometry in
             Color.clear.preference(key: FindBarRequiredWidthKey.self, value: FindBarWidthMeasurement(offered: isCollapsed ? 0 : geometry.size.width))
         })
-        .frame(height: 40)
+        .frame(height: Self.height)
         // Collapsed, the bar keeps its own width behind the square rather than squeezing into it.
         .fixedSize(horizontal: isCollapsed, vertical: false)
         .frame(width: isCollapsed ? 40 : nil, alignment: .leading)
@@ -65,8 +65,8 @@ struct FindBarView: View {
     private static let magnifierWidth: CGFloat = 13
     /// The space on each side of the square's magnifier.
     private static let squareInset = (40 - magnifierWidth) / 2
-    /// The scale the magnifier grows from when Find's first press shows it, and shrinks to when the bar closes.
-    static let growthStart: CGFloat = 0.1
+    /// The bar's height, which its magnifier's square shares.
+    static let height: CGFloat = 40
 
     /// What the bar holds after its magnifier.
     @ViewBuilder private var controls: some View {
