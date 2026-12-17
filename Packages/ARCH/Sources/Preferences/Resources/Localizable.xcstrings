@@ -2231,12 +2231,32 @@
         }
       }
     },
+    "Chromium symbol" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 심볼"
+          }
+        }
+      }
+    },
     "Claude Code (Claude Subscription)…" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code(Claude 구독)…"
+          }
+        }
+      }
+    },
+    "Claude symbol" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude 심볼"
           }
         }
       }
@@ -2661,6 +2681,16 @@
         }
       }
     },
+    "Google symbol" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 심볼"
+          }
+        }
+      }
+    },
     "License" : {
       "localizations" : {
         "ko" : {
@@ -2711,6 +2741,16 @@
         }
       }
     },
+    "OpenAI symbol" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI 심볼"
+          }
+        }
+      }
+    },
     "Projects in Chromium" : {
       "localizations" : {
         "ko" : {
@@ -2741,12 +2781,12 @@
         }
       }
     },
-    "Trademarks and Logos" : {
+    "Trademarks and Symbols" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "상표 및 로고"
+            "value" : "상표 및 심볼"
           }
         }
       }

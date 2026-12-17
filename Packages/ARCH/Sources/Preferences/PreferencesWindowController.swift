@@ -154,6 +154,16 @@ public final class PreferencesWindowController: NSWindowController {
         show()
     }
 
+    /// Brings the Settings window to the front on Websites ▸ Website Permissions in the Persona, with the site's screen open over the list when the Persona remembers answers for `origin`, for the Site Settings tile in the site settings popover. Back returns to the list, which shows the Persona.
+    public func showWebsiteSettings(origin: String, in persona: Persona.ID) {
+        model.select(.websites)
+        model.push(.websitePermissions)
+        if Self.session?.sitePermissions.decisions(in: persona)[origin]?.isEmpty == false {
+            model.push(.websitePermissionSite(origin: origin, personaID: persona))
+        }
+        show()
+    }
+
     /// Brings the Settings window to the front on Plugins at the plugin in the Persona, with the open panel for the plugin's version for the engine, for Install Package for <Engine>… in the site settings popover. The review names the Persona with `space`, the tab's.
     public func showPlugin(_ plugin: PluginID, in persona: Persona.ID, space: Space.ID?, installingVersionFor engine: EngineKind) {
         showPlugins(PluginsRequest(persona: persona, space: space, action: .installVersion(plugin, engine)))

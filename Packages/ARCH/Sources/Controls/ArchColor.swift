@@ -119,6 +119,8 @@ public enum ArchColor {
 
     /// A count badge's fill on a web extension's button: the primary color at 10%.
     public static let countBadgeFill = ArchPrimitiveColor.primary10
+    /// The badge over a web extension's icon on its tile in the site settings popover, whose text takes `onAccent`: the system's red.
+    public static let extensionTileBadgeFill = ArchPrimitiveColor.systemRed
     /// The dashed edge of an empty drop area: the secondary color at 45% while it takes a drop and 20% at rest.
     public static func slotEdge(isTarget: Bool) -> Color {
         isTarget ? ArchPrimitiveColor.secondary45 : ArchPrimitiveColor.secondary20

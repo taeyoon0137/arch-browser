@@ -190,6 +190,7 @@ import Terminal
         session.installFromWebStore = { PreferencesWindowController.shared.showWebStoreInstall(of: $2, in: $0, space: $1) }
         session.installAllFromWebStore = { PreferencesWindowController.shared.showWebStoreInstalls($0) }
         session.showAgentModelSettings = { PreferencesWindowController.shared.showAgentModelSettings($0) }
+        session.showWebsiteSettings = { PreferencesWindowController.shared.showWebsiteSettings(origin: $1, in: $0) }
         session.pageAssistant.showAISettings = { PreferencesWindowController.shared.showAISection() }
         PreferencesWindowController.openTerminal = { TerminalWindowController.shared.show() }
         PreferencesWindowController.openTerminalTyping = { TerminalWindowController.shared.show(typing: $0) }

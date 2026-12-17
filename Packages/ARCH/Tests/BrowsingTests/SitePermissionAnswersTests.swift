@@ -115,12 +115,12 @@ import Testing
         let context = RecordingContext()
         answers.follow(context, of: Persona.defaultID)
         #expect(SitePermissionStore.remembers(.popups))
-        #expect(SitePopupsSection.shownChoice(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .ask)
+        #expect(SitePopupsRow.shownChoice(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .ask)
 
         store.set(.allow, for: [.popups], origin: Self.origin, in: Persona.defaultID)
         #expect(context.kept["popups \(Self.origin)"] == .some(true))
         #expect(SitePermissionStore(directory: folder.url).decision(for: .popups, origin: Self.origin, in: Persona.defaultID) == .allow)
-        #expect(SitePopupsSection.shownChoice(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .allow)
+        #expect(SitePopupsRow.shownChoice(store.decision(for: .popups, origin: Self.origin, in: Persona.defaultID)) == .allow)
 
         store.set(.deny, for: [.popups], origin: Self.origin, in: Persona.defaultID)
         #expect(context.kept["popups \(Self.origin)"] == .some(false))

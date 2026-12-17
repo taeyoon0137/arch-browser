@@ -1,8 +1,8 @@
-// The site settings popover shows web extensions of the tab's Persona.
-// On a Web Store page, its first row installs the extension or names its installed copy. Then enabled extensions with actions show their tab icon, label, and badge.
+// The site settings popover's Extensions section shows the web extensions of the tab's Persona.
+// On a Web Store page, its first row installs the extension or names its installed copy. Then the enabled extensions with actions show as square tiles of their tab icons and badges, wrapping to more rows.
 // An extension without an action can appear once with its paired version while the engine keeps it from the tab's site.
-// A click closes the popover and runs the action, opening a popup or telling the extension. An extension held back from the site can offer Allow on This Site.
-// If this engine runs extensions but none of a plugin's versions, the row says where it runs and can offer Install Package for <Engine>… and Dismiss.
+// A click closes the popover and runs the action, opening a popup or telling the extension. Below the strip, an extension held back from the site offers Allow on This Site.
+// If this engine runs extensions but none of a plugin's versions, a note below the strip says where it runs and can offer Install Package for <Engine>… and Dismiss.
 // Those two commands sit beside each other or stack when they do not fit.
 import ARCHEngine
 import Controls
@@ -23,10 +23,10 @@ struct WebExtensionActionsSection: View {
     var body: some View {
         let items = webExtensions.actions(for: tab.webContents)
         let storeRow = WebStorePageRow(pageURL: tab.url, installedName: installedName)
-        if !items.isEmpty || storeRow != nil {
+        Group {
             let engines = Set(webExtensions.engines.keys)
             let engineRunsExtensions = engines.contains(tab.engineKind)
-            SiteSettingsGroup(localized("Extensions"), footnote: items.isEmpty
+            let note = items.isEmpty
                 ? storeRow.map { row in
                     guard case .installed = row else { return row.note }
                     let space = session.spaces.first { $0.id == tabSpace }
@@ -35,24 +35,57 @@ struct WebExtensionActionsSection: View {
                 }
                 : engineRunsExtensions
                 ? localized("Opens an extension\u{2019}s popup, or lets the extension act on this page.")
-                : localized("Extensions run on \(Self.names(engines)) tabs. Switch this tab to \(Self.names(engines, joinedBy: localized("or"))) to use them.")) {
-                let rows = VStack(alignment: .leading, spacing: 0) {
+                : localized("Extensions run on \(Self.names(engines)) tabs. Switch this tab to \(Self.names(engines, joinedBy: localized("or"))) to use them.")
+            VStack(alignment: .leading, spacing: SiteSettingsMetrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: SiteSettingsMetrics.tileSpacing) {
                     if let storeRow { row(for: storeRow) }
-                    ForEach(items) { item in
-                        if storeRow != nil || item.id != items.first?.id { SiteSettingsDivider() }
-                        row(for: item, engineRunsExtensions: engineRunsExtensions)
+                    if !items.isEmpty {
+                        // The actions as tiles that share their rows as pinned tabs do, with the add tile last.
+                        ExtensionTileGrid(count: items.count, add: openStore) {
+                            ForEach(items) { item in
+                                ExtensionActionIcon(title: Self.title(of: item), name: item.name, icon: item.action?.icon,
+                                                    badge: item.action.flatMap { $0.badgeText.isEmpty ? nil : $0.badgeText }) { run(item) }
+                                    .disabled(item.action?.isEnabled != true)
+                            }
+                        }
+                    } else {
+                        ExtensionTileGrid(count: 0, add: openStore) { EmptyView() }
+                    }
+                    ForEach(items.filter { $0.wantsSiteAccess || runsNote(for: $0, engineRunsExtensions: engineRunsExtensions) != nil }) { item in
+                        notes(for: item, runsNote: runsNote(for: item, engineRunsExtensions: engineRunsExtensions))
+                    }
+                    // Where the tab's engine runs no extension, the buttons are dimmed and only switching the engine uses them, so that stays in view.
+                    if !items.isEmpty, !engineRunsExtensions, let note {
+                        Text(note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                // As tall as the rows up to 260 points, about eight actions; more scroll inside the box, so that the popover stays on the screen.
-                ViewThatFits(in: .vertical) {
-                    rows
-                    // Rows scrolled past the box's edge and the scroll bar end at its corners.
-                    ScrollView { rows }
-                        .clipShape(RoundedRectangle(cornerRadius: SiteSettingsMetrics.boxCornerRadius, style: .continuous))
-                }
-                .frame(maxHeight: 260)
+                .help(note ?? "")
             }
         }
+    }
+
+    /// The action's label, or the extension's name without one.
+    private static func title(of item: WebExtensionActionItem) -> String {
+        item.action.flatMap { $0.label.isEmpty ? nil : $0.label } ?? item.name
+    }
+
+    /// Closes the popover and opens the Web Store's front page in a new tab of the window.
+    private func openStore() {
+        close()
+        windowModel.openTab(url: WebStore.homeURL)
+    }
+
+    private func run(_ item: WebExtensionActionItem) {
+        close()
+        webExtensions.performAction(of: item.id, for: tab.webContents)
+    }
+
+    /// Where the plugin runs, when this engine runs extensions but none of its versions.
+    private func runsNote(for item: WebExtensionActionItem, engineRunsExtensions: Bool) -> String? {
+        engineRunsExtensions && !item.engines.contains(tab.engineKind) ? PluginPackage.runsNote(on: item.engines) : nil
     }
 
     /// The space a review that starts from the tab names with its Persona: the tab's, or for a favorite's tab the window's current space (Persona rule 7).
@@ -67,105 +100,69 @@ struct WebExtensionActionsSection: View {
         return plugins.leadVersion(of: installed.id)?.manifest.name ?? installed.manifest.name
     }
 
-    /// Install This Extension… closes the popover and opens the store sheet in Settings ▸ Extensions for the tab's Persona and space; an installed extension's row only names it, with Installed at its end.
+    /// Install This Extension… closes the popover and opens the store sheet in Settings ▸ Extensions for the tab's Persona and space; an installed extension's row only names it, with Installed below.
     @ViewBuilder private func row(for storeRow: WebStorePageRow) -> some View {
         switch storeRow {
         case let .install(id):
-            SiteSettingsRow(symbol: "arrow.down.circle", title: storeRow.title, action: {
+            SiteSettingsActionRow(symbol: "arrow.down.circle", title: storeRow.title, action: {
                 close()
                 session.installFromWebStore?(tab.personaID, tabSpace, id)
             })
             .disabled(session.installFromWebStore == nil)
         case .installed:
-            SiteSettingsRow(symbol: "checkmark.circle", title: storeRow.title, detail: localized("Installed"))
+            SiteSettingsActionRow(symbol: "checkmark.circle", title: storeRow.title, value: localized("Installed"))
         }
     }
 
-    /// The action's row, and below it at the label's edge, where they apply, Allow on This Site and the note on the engines the plugin runs on.
-    private func row(for item: WebExtensionActionItem, engineRunsExtensions: Bool) -> some View {
-        let runsNote = engineRunsExtensions && !item.engines.contains(tab.engineKind) ? PluginPackage.runsNote(on: item.engines) : nil
-        return VStack(alignment: .leading, spacing: 0) {
-            ExtensionActionRow(item: item) {
-                close()
-                webExtensions.performAction(of: item.id, for: tab.webContents)
-            }
-            if item.wantsSiteAccess || runsNote != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    if item.wantsSiteAccess {
-                        Button(localized("Allow on This Site")) {
-                            close()
-                            webExtensions.grantSiteAccess(of: item.id, for: tab.webContents)
-                        }
-                        .buttonStyle(.arch(.secondary, size: .small))
+    /// Below the strip, for an extension that needs it: its name, then Allow on This Site, and the note on the engines the plugin runs on.
+    private func notes(for item: WebExtensionActionItem, runsNote: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(item.name)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .padding(.bottom, 6)
+            VStack(alignment: .leading, spacing: 6) {
+                if item.wantsSiteAccess {
+                    Button(localized("Allow on This Site")) {
+                        close()
+                        webExtensions.grantSiteAccess(of: item.id, for: tab.webContents)
                     }
-                    if let runsNote {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(runsNote)
+                    .buttonStyle(.arch(.secondary, size: .small))
+                }
+                if let runsNote {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(runsNote)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if item.asksForVersion {
+                            let engine = tab.engineKind
+                            Text("Its developer may offer a separate package for \(engine.displayName).", bundle: .module)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if item.asksForVersion {
-                                let engine = tab.engineKind
-                                Text("Its developer may offer a separate package for \(engine.displayName).", bundle: .module)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                let install = Button(localized("Install Package for \(engine.displayName)\u{2026}")) {
-                                    close()
-                                    session.installEngineVersion?(tab.personaID, tabSpace, item.id, engine)
-                                }
-                                let dismiss = Button(localized("Dismiss")) { session.plugins(in: tab.personaID).dismissVersionNote(of: item.id, for: engine) }
-                                // Side by side the two take about all of the row, so a scroll bar that stays visible would cut them short.
-                                ViewThatFits(in: .horizontal) {
-                                    HStack { install; dismiss }
-                                    VStack(alignment: .leading, spacing: 6) { install; dismiss }
-                                }
-                                .buttonStyle(.arch(.secondary, size: .small))
+                            let install = Button(localized("Install Package for \(engine.displayName)\u{2026}")) {
+                                close()
+                                session.installEngineVersion?(tab.personaID, tabSpace, item.id, engine)
                             }
+                            let dismiss = Button(localized("Dismiss")) { session.plugins(in: tab.personaID).dismissVersionNote(of: item.id, for: engine) }
+                            // Side by side the two take about all of the row, so a scroll bar that stays visible would cut them short.
+                            ViewThatFits(in: .horizontal) {
+                                HStack { install; dismiss }
+                                VStack(alignment: .leading, spacing: 6) { install; dismiss }
+                            }
+                            .buttonStyle(.arch(.secondary, size: .small))
                         }
                     }
                 }
-                .padding(.leading, SiteSettingsMetrics.labelInset)
-                .padding(.trailing, SiteSettingsMetrics.rowPadding)
-                .padding(.bottom, 10)
             }
+            .padding(.bottom, 4)
         }
     }
 
     /// The engines' names in the order of `EngineKind`, such as "WebKit" or "WebKit and Chromium".
     private static func names(_ engines: Set<EngineKind>, joinedBy conjunction: String = localized("and")) -> String {
         EngineKind.allCases.filter(engines.contains).map(\.displayName).joined(separator: " \(conjunction) ")
-    }
-}
-
-/// An action's icon, label, and badge for the tab as a button row of the box. An action that the tab's engine does not run, or that its extension switched off for the tab, shows dimmed and takes no fill.
-private struct ExtensionActionRow: View {
-    let item: WebExtensionActionItem
-    let action: () -> Void
-
-    var body: some View {
-        let title = item.action.flatMap { $0.label.isEmpty ? nil : $0.label } ?? item.name
-        let badge = item.action.flatMap { $0.badgeText.isEmpty ? nil : $0.badgeText }
-        SiteSettingsRow(title: title, help: item.name, action: action) {
-            if let icon = item.action?.icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 16, height: 16)
-            } else {
-                Image(systemName: "puzzlepiece.extension")
-            }
-        } accessory: {
-            if let badge {
-                Text(badge)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 18, minHeight: 18)
-                    .background(Capsule().fill(ArchColor.countBadgeFill))
-            }
-        }
-        .disabled(item.action?.isEnabled != true)
-        .accessibilityValue(badge ?? "")
     }
 }
 
