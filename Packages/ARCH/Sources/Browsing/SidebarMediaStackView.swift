@@ -97,7 +97,8 @@ struct SidebarMediaStackView: View {
             perform(control)
         }
         .frame(width: max(0, width - (expanded ? 0 : CGFloat(min(rank * 10, 90)))), height: expanded ? 66 : 33)
-        .offset(y: -CGFloat(rank * (expanded ? 71 : 7)))
+        // The card takes its place in the stack's layout rather than by an offset, so the rise's clip (`SidebarMediaRise`), which follows the card's frame, stays around the card instead of at the stack's bottom, where it cut off every card above the first.
+        .alignmentGuide(VerticalAlignment.bottom) { $0[VerticalAlignment.bottom] + CGFloat(rank * (expanded ? 71 : 7)) }
         .opacity(expanded ? 1 : max(1 - Double(rank) * 0.2, 0.4))
         .zIndex(Double(index))
         .disabled(!isLive || !isReachable)
@@ -145,7 +146,7 @@ extension BrowserWindowModel {
     }
 }
 
-/// A card rises into its place from the stack's bottom edge, clipped there, and sinks back below it when it leaves, so it never fades in place or passes over the controls below.
+/// A card rises into its place from its bottom edge, the stack's bottom edge for the first card, clipped there, and sinks back below it when it leaves, so it never fades in place or passes over the controls or the card below.
 private struct SidebarMediaRise: ViewModifier, Animatable {
     /// 0 below the edge, 1 in place.
     var progress: CGFloat
