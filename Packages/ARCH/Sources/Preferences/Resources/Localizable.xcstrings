@@ -1501,6 +1501,16 @@
         }
       }
     },
+    "Arch is open source under the MIT License and includes software from the projects below, each under its own license. These notices come from the copies built into this version of Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 MIT 사용권에 따른 오픈 소스이며, 아래 프로젝트의 소프트웨어를 각 프로젝트의 사용권에 따라 포함합니다. 이 고지는 이 버전의 Arch에 들어 있는 사본에서 가져왔습니다."
+          }
+        }
+      }
+    },
     "Arch is still looking for the script's interpreter." : {
       "localizations" : {
         "ko" : {
@@ -2647,6 +2657,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다시 묻지 않음"
+          }
+        }
+      }
+    },
+    "License" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용권"
+          }
+        }
+      }
+    },
+    "License Text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용권 원문"
+          }
+        }
+      }
+    },
+    "License Text (%@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용권 원문(%@)"
+          }
+        }
+      }
+    },
+    "Licenses and Agreements" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용권 및 계약"
+          }
+        }
+      }
+    },
+    "Loading…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "불러오는 중…"
+          }
+        }
+      }
+    },
+    "Projects in Chromium" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium에 포함된 프로젝트"
+          }
+        }
+      }
+    },
+    "Software in Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에 포함된 소프트웨어"
+          }
+        }
+      }
+    },
+    "This build of Arch has no list of licenses. App bundles that scripts/bundle_app.sh makes include it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Arch 빌드에는 사용권 목록이 없습니다. scripts/bundle_app.sh로 만든 앱 번들에 들어 있습니다."
+          }
+        }
+      }
+    },
+    "Trademarks and Logos" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상표 및 로고"
+          }
+        }
+      }
+    },
+    "Website" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹사이트"
           }
         }
       }

@@ -117,6 +117,8 @@ for bundle in "$BIN"/ArchBrowser_*.bundle "$BIN/SwiftMath_SwiftMath.bundle"; do
   case "$bundle" in *Tests.bundle) continue ;; esac
   cp -R "$bundle" "$APP/Contents/Resources/"
 done
+# The licenses of what the bundle contains and the notices for the logos it shows, which Settings ▸ About Arch ▸ Licenses and Agreements lists: collected at each build from the repository's LICENSE, the Swift packages that Package.resolved pins, the CEF distribution's LICENSE.txt and CREDITS.html, and resources/notices/trademarks.json, so a dependency change reaches the list at the next bundle.
+python3 -I "$ROOT/scripts/collect_licenses.py" --root "$ROOT" --out "$APP/Contents/Resources/Licenses.json"
 # The usage descriptions above in Korean, which the system shows when it asks for a device on a page's behalf.
 mkdir -p "$APP/Contents/Resources/ko.lproj"
 cat > "$APP/Contents/Resources/ko.lproj/InfoPlist.strings" <<'STRINGS'
