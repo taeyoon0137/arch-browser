@@ -236,7 +236,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭을 핀에 추가"
+            "value" : "탭을 핀된 탭으로 추가"
           }
         }
       }
@@ -246,7 +246,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 %lld개 추가"
+            "value" : "핀된 탭 %lld개 추가"
           }
         }
       }
@@ -256,7 +256,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 1개 추가"
+            "value" : "핀된 탭 1개 추가"
           }
         }
       }
@@ -266,7 +266,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀에 추가함"
+            "value" : "핀된 탭을 추가함"
           }
         }
       }
@@ -706,7 +706,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 이동"
+            "value" : "핀된 탭 이동"
           }
         }
       }
@@ -716,7 +716,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀을 옮김"
+            "value" : "핀된 탭을 옮김"
           }
         }
       }
@@ -816,7 +816,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 제거"
+            "value" : "핀된 탭 제거"
           }
         }
       }
@@ -836,7 +836,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 %lld개 뺌"
+            "value" : "핀된 탭 %lld개 뺌"
           }
         }
       }
@@ -846,7 +846,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 1개 뺌"
+            "value" : "핀된 탭 1개 뺌"
           }
         }
       }
@@ -856,7 +856,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀에서 뺌"
+            "value" : "핀된 탭을 뺌"
           }
         }
       }
@@ -946,7 +946,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@의 탭, 폴더, Space, 핀 보기와 정리"
+            "value" : "%@의 탭, 폴더, Space, 핀된 탭 보기와 정리"
           }
         }
       }
@@ -956,7 +956,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 사이드바의 탭, 폴더, 핀 보기"
+            "value" : "%@ 사이드바의 탭, 폴더, 핀된 탭 보기"
           }
         }
       }
@@ -3406,7 +3406,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%2$@에서 %1$@로 링크 열기"
+            "value" : "%2$@에서 %1$@(으)로 링크 열기"
           }
         }
       }
@@ -3416,7 +3416,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%3$@의 %2$@에서 %1$@로 링크 열기"
+            "value" : "%3$@의 %2$@에서 %1$@(으)로 링크 열기"
           }
         }
       }
@@ -6506,7 +6506,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사이드바 맨 위의 핀을 정리해 줘"
+            "value" : "사이드바 맨 위의 핀된 탭을 정리해 줘"
           }
         }
       }
@@ -7026,7 +7026,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 열기: “%@”"
+            "value" : "핀된 탭 열기: “%@”"
           }
         }
       }
@@ -7036,7 +7036,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 편집: “%@”"
+            "value" : "핀된 탭 편집: “%@”"
           }
         }
       }
@@ -7046,7 +7046,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 닫기: “%@”"
+            "value" : "핀된 탭 닫기: “%@”"
           }
         }
       }
@@ -7056,7 +7056,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀을 탭으로 이동: “%1$@” → “%2$@”"
+            "value" : "핀된 탭을 탭으로 이동: “%1$@” → “%2$@”"
           }
         }
       }

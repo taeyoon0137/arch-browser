@@ -43,7 +43,7 @@ extension SettingsIndex {
             SettingsSearchItem(id: "tabs.tabsKeptLoaded", title: localized("Tabs Arch Keeps Loaded"), path: keeping, section: .tabsAndAppearance,
                                keywords: ["memory", "low memory", "playback", "notifications", "downloads", "developer tools", "microphone", "camera", "메모리"]),
             SettingsSearchItem(id: "tabs.tabsPerRow", title: localized("Default Tabs per Row"), path: layout, section: .tabsAndAppearance,
-                               keywords: ["Pinned tabs per row", "All rows", "Other rows", "columns", "pinned tabs", "고정 탭", "열"],
+                               keywords: ["Pinned tabs per row", "All rows", "Other rows", "columns", "pinned tabs", "핀된 탭", "열"],
                                detail: localized("Used when Arch adds a row.")),
             SettingsSearchItem(id: rows, title: localized("Rows in a Persona"), path: layout, section: .tabsAndAppearance,
                                keywords: ["Customize Rows", "Persona", "rows", "행"], detail: localized("This layout is shared by every Space in this Persona.")),

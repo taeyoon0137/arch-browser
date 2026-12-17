@@ -662,7 +662,7 @@ struct ScriptHookSheet: View {
                 LabeledContent(localized("Interpreter")) {
                     Text(resolution.interpreter.path).font(.caption.monospaced()).textSelection(.enabled)
                 }
-                if resolution.named != resolution.interpreter.path { Text("Found as \(resolution.named).", bundle: .module).font(.caption) }
+                if resolution.named != resolution.interpreter.path { Text(verbatim: localized("Found as \(resolution.named).")).font(.caption) }
                 ForEach(resolution.writableFolders, id: \.self) { folder in
                     Text("You can change the files in \(folder), which holds this interpreter. If it changes, Arch pauses the automation until you trust it again.", bundle: .module).font(.caption)
                 }

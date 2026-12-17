@@ -41,4 +41,15 @@ struct AppLocaleTests {
         #expect(["en", "ko"].contains(AppLocale.language))
         #expect(AppLocale.current.language.languageCode?.identifier == AppLocale.language)
     }
+
+    /// A paired particle takes the form that the word before it, as Korean reads it aloud, calls for.
+    @Test func koreanParticlesFollowTheWordBeforeThem() {
+        #expect(KoreanParticles.resolve("“업무”을(를) 삭제할까요?") == "“업무”를 삭제할까요?")
+        #expect(KoreanParticles.resolve("“가족”을(를) 삭제할까요?") == "“가족”을 삭제할까요?")
+        #expect(KoreanParticles.resolve("“서울”(으)로 바꿈") == "“서울”로 바꿈")
+        #expect(KoreanParticles.resolve("WebKit과(와) Chromium(으)로 macOS을(를) 열기") == "WebKit과 Chromium으로 macOS를 열기")
+        #expect(KoreanParticles.resolve("URL(으)로, PDF이(가)") == "URL로, PDF가")
+        #expect(KoreanParticles.resolve("버전 1.10이(가), 탭 3개은(는), 100%(으)로") == "버전 1.10이, 탭 3개는, 100%로")
+        #expect(KoreanParticles.resolve("“🙂”을(를) 삭제") == "“🙂”을(를) 삭제")
+    }
 }

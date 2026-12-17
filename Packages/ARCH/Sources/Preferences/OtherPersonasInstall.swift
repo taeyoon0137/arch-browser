@@ -188,7 +188,7 @@ struct InstallInPersonasSheet: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Install \u{201C}\(plugin.manifest.name)\u{201D} in Other Personas", bundle: .module)
+                        Text(verbatim: localized("Install \u{201C}\(plugin.manifest.name)\u{201D} in Other Personas"))
                             .font(.system(size: 17, weight: .semibold))
                             .accessibilityAddTraits(.isHeader)
                         Text("Each selected Persona receives the same files and granted access. Settings and website data stay separate.", bundle: .module)
