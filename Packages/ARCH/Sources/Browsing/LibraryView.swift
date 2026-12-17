@@ -237,6 +237,7 @@ struct LibraryButton: View {
     let isFlightTarget: Bool
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.sidebarIsFloating) private var isFloating
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(session: BrowserSession, activityOnly: Bool = false, floatsOverPage: Bool = false, isFlightTarget: Bool = false) {
         self.session = session
@@ -268,17 +269,23 @@ struct LibraryButton: View {
     // A flight's target shows while a download's icon flies to it, also before the download reports its progress.
     var body: some View {
         FlightPresence(center: windowModel.downloadFlights) { isFlying in
-            if !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying) {
-                if floatsOverPage {
-                    button
-                        .frame(width: FindBarView.side, height: FindBarView.side)
-                        .background(SpaceBackgroundView(cornerRadius: FindBarView.cornerRadius))
-                        .overlay(FindBarView.shape.strokeBorder(ArchColor.edge))
-                        .archShadow(.floating)
-                        .modifier(SidebarAppearance())
-                } else {
-                    button
+            let shows = !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying)
+            if floatsOverPage {
+                // Over the page it comes and goes as the find bar's magnifier does: it grows out of its corner with the prompts' arrival and leaves at once.
+                ZStack {
+                    if shows {
+                        button
+                            .frame(width: FindBarView.side, height: FindBarView.side)
+                            .background(SpaceBackgroundView(cornerRadius: FindBarView.cornerRadius))
+                            .overlay(FindBarView.shape.strokeBorder(ArchColor.edge))
+                            .archShadow(.floating)
+                            .modifier(SidebarAppearance())
+                            .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .bottomLeading), removal: .identity))
+                    }
                 }
+                .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: shows)
+            } else if shows {
+                button
             }
         }
     }
