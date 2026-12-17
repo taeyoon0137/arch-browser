@@ -105,7 +105,7 @@ struct SiteTileStyle: ButtonStyle {
     }
 }
 
-/// An extension's action as a tile, five to a row, that reads as square (`SiteSettingsMetrics.extensionAspectRatio`): its icon at 26 points, centered, or the extension symbol without one, with its badge beyond the icon's top trailing corner, so that the badge never covers the icon. Its tooltip and VoiceOver name are the action's label, with the extension's name where they differ.
+/// An extension's action as a tile, five to a row, that reads as square (`SiteSettingsMetrics.extensionAspectRatio`): its icon at 26 points, centered, or the extension symbol without one, with its badge's trailing cap centered on the icon's top trailing corner, so that the badge covers that corner of the icon, with a ring of the tile's fill cut around it, and a longer badge grows over the icon rather than past the tile's edge. Its tooltip and VoiceOver name are the action's label, with the extension's name where they differ.
 struct ExtensionActionIcon: View {
     let title: String
     let name: String
@@ -307,7 +307,7 @@ struct SiteSettingsActionRow: View {
     }
 }
 
-/// A row's icon: a 13-point medium symbol in secondary color, centered in the sidebar rows' 18-point column.
+/// A row's icon: a 13-point medium symbol in secondary color, centered in a column as wide as a setting row's 28-point circle (`SiteSettingsMetrics.rowIconColumn`).
 struct SiteSettingsRowIcon: View {
     let symbol: String
 
