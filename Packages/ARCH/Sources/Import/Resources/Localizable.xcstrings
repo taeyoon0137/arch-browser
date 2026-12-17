@@ -176,7 +176,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 및 %2$@를 추가했습니다."
+            "value" : "%1$@ 및 %2$@을(를) 추가했습니다."
           }
         }
       }
@@ -186,7 +186,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 추가했습니다."
+            "value" : "%@을(를) 추가했습니다."
           }
         }
       }
@@ -356,7 +356,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 만들었습니다."
+            "value" : "%@을(를) 만들었습니다."
           }
         }
       }
@@ -466,7 +466,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "방문 기록에 %@를 가져왔습니다."
+            "value" : "방문 기록에 %@을(를) 가져왔습니다."
           }
         }
       }

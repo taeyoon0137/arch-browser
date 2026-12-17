@@ -3406,7 +3406,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%2$@에서 %1$@로 링크 열기"
+            "value" : "%2$@에서 %1$@(으)로 링크 열기"
           }
         }
       }
@@ -3416,7 +3416,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%3$@의 %2$@에서 %1$@로 링크 열기"
+            "value" : "%3$@의 %2$@에서 %1$@(으)로 링크 열기"
           }
         }
       }

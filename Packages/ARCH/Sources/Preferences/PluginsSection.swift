@@ -708,7 +708,7 @@ struct JoinSheet: View {
         // The form runs edge to edge, so its sections line up with the header and the buttons, as in the AI and Site Search editors.
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Join \u{201C}\(plugin.manifest.name)\u{201D} with Another Package", bundle: .module)
+                Text(verbatim: localized("Join \u{201C}\(plugin.manifest.name)\u{201D} with Another Package"))
                     .font(.system(size: 17, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text("Show two packages as one extension. Each engine runs its assigned package. Each package keeps its own access and storage.", bundle: .module)

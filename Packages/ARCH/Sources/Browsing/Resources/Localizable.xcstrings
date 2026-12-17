@@ -576,7 +576,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "확대/축소를 %@로 재설정"
+            "value" : "확대/축소를 %@(으)로 재설정"
           }
         }
       }
@@ -2386,7 +2386,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 삭제하겠습니까?"
+            "value" : "%@을(를) 삭제하겠습니까?"
           }
         }
       }
@@ -3726,7 +3726,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 다른 Persona에 합치겠습니까?"
+            "value" : "%@을(를) 다른 Persona에 합치겠습니까?"
           }
         }
       }
