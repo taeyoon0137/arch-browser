@@ -7206,7 +7206,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 탭과 핀된 탭의 링크를 자동으로 피크에서 열기"
+            "value" : "즐겨찾기 탭과 핀된 탭의 링크를 자동으로 Peek에서 열기"
           }
         }
       }
@@ -7256,7 +7256,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "피크로 열기"
+            "value" : "Peek(으)로 열기"
           }
         }
       }
@@ -7286,7 +7286,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "피크"
+            "value" : "Peek"
           }
         }
       }
@@ -7296,7 +7296,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "피크 동작"
+            "value" : "Peek 동작"
           }
         }
       }
@@ -8756,7 +8756,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀된 탭과 즐겨찾기 탭의 링크를 피크에서 열기"
+            "value" : "핀된 탭과 즐겨찾기 탭의 링크를 Peek에서 열기"
           }
         }
       }
@@ -8876,7 +8876,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 사이트로 가는 링크는 임시 페이지 미리 보기인 피크에서 열립니다."
+            "value" : "다른 사이트로 가는 링크는 임시 페이지 미리 보기인 Peek에서 열립니다."
           }
         }
       }
