@@ -107,6 +107,40 @@ class HistoryTests(unittest.TestCase):
                 with patch.dict(merged, change), self.assertRaises(ValueError):
                     policy.verify_merges(parent, head)
 
+    def test_ci_checks_the_event_even_after_a_rebase(self):
+        add_changeset("restore-session")
+        policy.git("commit", "-qm", TITLE)
+        head = policy.git("rev-parse", "HEAD")
+        merge = policy.git("commit-tree", "HEAD^{tree}", "-p", self.base, "-p", head, "-m", "Test merge")
+        policy.git("switch", "--detach", "-q", merge)
+        pr = dict(number=3, title=TITLE, body=BODY, base={"ref": "develop", "sha": self.base},
+                  head={"ref": WORK, "sha": head})
+        later = dict(pr, head={"ref": WORK, "sha": "f" * 40})
+        with patch.dict(os.environ, GITHUB_SHA=merge), patch.object(policy, "github", return_value=later):
+            policy.check_ci({"pull_request": pr})
+            with patch.dict(pr, body=""), self.assertRaises(ValueError):
+                policy.check_ci({"pull_request": pr})
+            policy.git("switch", "--detach", "-q", head)
+            with self.assertRaises(ValueError):
+                policy.check_ci({"pull_request": pr})
+
+    def test_ci_waits_for_a_stack_link_only_on_the_event_revision(self):
+        add_changeset("restore-session")
+        policy.git("commit", "-qm", TITLE)
+        head = policy.git("rev-parse", "HEAD")
+        pr = dict(number=3, title=TITLE, body=BODY, base={"ref": "feat/windows", "sha": self.base},
+                  head={"ref": WORK, "sha": head})
+        linked = dict(pr, stack={"base": {"ref": "develop"}})
+        with patch.dict(os.environ, GITHUB_SHA=head), patch.object(policy.time, "sleep"):
+            with patch.object(policy, "github", side_effect=[pr, linked]):
+                policy.check_ci({"pull_request": pr})
+            for invalid in (pr, dict(linked, base={"ref": "feat/windows", "sha": head}),
+                            dict(linked, head={"ref": WORK, "sha": self.base}),
+                            dict(linked, base={"ref": "feat/tabs", "sha": self.base}),
+                            dict(linked, stack={"base": {"ref": "main"}})):
+                with patch.object(policy, "github", return_value=invalid), self.assertRaises(ValueError):
+                    policy.check_ci({"pull_request": pr})
+
     def test_rebase_cannot_replace_peer_work_or_move_the_reviewed_revision(self):
         remote = self.remote
         policy.git("init", "--bare", "-q", remote)

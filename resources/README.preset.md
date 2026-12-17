@@ -112,12 +112,14 @@ Run `./scripts/verify.sh` to check your working changes. Use `--since <base>` to
 | Merge | Run `./scripts/check-pr.sh NUMBER` with a clean working tree at the pull request head. Once the maintainer approves the merge, squash merge the revision the script prints. Use the pull request's title and body. GitHub deletes the work branch after the merge. |
 | Release | Push the exact remote `develop` commit to `main` with `git push origin refs/remotes/origin/develop:refs/heads/main` only when a release is requested. Never create a separate release commit on `main`. |
 
-Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hooks reject a commit title or a push, the rejection message comes from [`scripts/policy.py`](../scripts/policy.py). For a pull request check, start with [`scripts/check-pr.sh`](../scripts/check-pr.sh).
+Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hooks reject a commit title or a push, the rejection message comes from [`scripts/policy.py`](../scripts/policy.py).
+
+Before opening a pull request, save its completed body in a Markdown file. Run `python3 scripts/policy.py pr-text BRANCH "TITLE" BODY_FILE` for each branch, including each branch in a stack. This local command checks the branch name, title and body without contacting GitHub. Use the checked text when opening the pull request. Before merging, [`scripts/check-pr.sh`](../scripts/check-pr.sh) verifies the published text, target and revisions.
 
 ### Stacked pull requests
 
 1. With [GitHub's CLI extension](https://github.com/github/gh-stack), run `gh stack init --base develop <branch>`. After you commit the first decision, use `gh stack add <next-branch>` to build on the preceding branch.
-2. Once the maintainer approves the push and each pull request, run `gh stack submit`. For each pull request, replace any prefilled template with the final decision, rationale, and verification in English.
+2. Once the maintainer approves the push and each pull request, run `gh stack submit` in an interactive terminal. Enter each checked title and body in the editor before submitting the stack. Both `--auto` and non-interactive runs skip the editor and generate titles.
 3. **Get separate merge approval for all open pull requests from the bottom of the stack through the selected pull request.** Check out the highest approved pull request and run `./scripts/check-pr.sh NUMBER` once. The script checks the pull request order and commit SHAs and reuses local results for unchanged inputs. Leave auto-merge off. A [stack squash](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merge-methods) leaves one commit per pull request on `develop`.
 
 ### Parallel branches
