@@ -171,7 +171,7 @@ public enum BrowserWindowKind {
     @Published public private(set) var isFindBarVisible = false
     /// Whether Find's shortcut was pressed once and waits for a second press (New Agent Task), during which the find bar shows collapsed to its magnifier at its corner; Find then grows it into the bar.
     @Published public private(set) var isFindPending = false
-    /// Whether the closed find bar is still on its way out: the whole bar moves up past the page's top edge as it fades.
+    /// Whether the closed find bar is still on its way out: the whole bar moves back out past the page's trailing edge, the side it came from, as it fades.
     @Published public private(set) var isFindBarLeaving = false
     /// Counts the find bar's closings and openings, so that the end of an earlier closing does nothing.
     private var findBarClosings = 0
@@ -1961,7 +1961,7 @@ public enum BrowserWindowKind {
         runFind(forward: true)
     }
 
-    /// Stops the current search and returns keyboard focus to the selected page. The bar's close button, Escape, and every other way to close it go through here, so the bar always leaves the same way: whole, moving up past the page's top edge as it fades, as long as a prompt card's departure. With Reduce Motion it leaves at once.
+    /// Stops the current search and returns keyboard focus to the selected page. The bar's close button, Escape, and every other way to close it go through here, so the bar always leaves the same way: whole, moving back out past the page's trailing edge as it fades, as long as a prompt card's departure. With Reduce Motion it leaves at once.
     public func hideFindBar() {
         guard isFindBarVisible else { return }
         isFindBarVisible = false
