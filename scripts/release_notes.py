@@ -8,8 +8,8 @@ The default path is the Release notes workflow (`.github/workflows/release-notes
 Usage:
   scripts/release_notes.py prompt                     prints the prompt the model receives
   scripts/release_notes.py openai --out FILE          asks the OpenAI API once and writes its answer to FILE
-  scripts/release_notes.py codex --out FILE [--request TEXT]
-                                                      asks `codex exec` with the same prompt; with --request, the maintainer's correction joins the prompt, and Codex may also edit the text of the changesets it names
+  scripts/release_notes.py codex --out FILE [--model MODEL] [--request TEXT]
+                                                      asks `codex exec` with the same prompt, with the model --model names or Codex's default; with --request, the maintainer's correction joins the prompt, and Codex may also edit the text of the changesets it names
   scripts/release_notes.py apply FILE                 checks the answer in FILE, renames the changesets in its order, and writes .changeset/00-summary.md
 """
 import argparse
@@ -211,7 +211,7 @@ def codex(args):
             text += ("\n\nYou may edit only the text of the changesets in .changeset/ that the correction names, following "
                      ".claude/skills/changeset/SKILL.md, and must not add, remove, or rename files. Your final message is the JSON answer.")
         command = ["codex", "exec", "--ephemeral", "--sandbox", "workspace-write" if args.request else "read-only",
-                   "--output-schema", str(schema), "--output-last-message", args.out, text]
+                   *(["--model", args.model] if args.model else []), "--output-schema", str(schema), "--output-last-message", args.out, text]
         with open(os.devnull) as nothing:
             result = subprocess.run(command, cwd=changeset.ROOT, stdin=nothing)
     if result.returncode != 0:
@@ -236,6 +236,7 @@ def main():
     openai_parser.set_defaults(run=openai)
     codex_parser = commands.add_parser("codex")
     codex_parser.add_argument("--out", required=True)
+    codex_parser.add_argument("--model", help="the model for codex exec, as its --model option takes it; Codex's default without it")
     codex_parser.add_argument("--request", help="the maintainer's correction in their own words")
     codex_parser.set_defaults(run=codex)
     apply_parser = commands.add_parser("apply")
