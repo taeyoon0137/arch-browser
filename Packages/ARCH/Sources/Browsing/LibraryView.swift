@@ -271,7 +271,7 @@ struct LibraryButton: View {
         FlightPresence(center: windowModel.downloadFlights) { isFlying in
             let shows = !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying)
             if floatsOverPage {
-                // Over the page it comes and goes as the find bar's magnifier does: it grows out of its corner with the prompts' arrival and leaves at once.
+                // Over the page it grows out of its corner as the find bar's magnifier does, with the prompts' arrival, and leaves whole toward that corner, fading as it goes, with the prompts' departure; with Reduce Motion it only fades as it leaves.
                 ZStack {
                     if shows {
                         button
@@ -280,7 +280,9 @@ struct LibraryButton: View {
                             .overlay(FindBarView.shape.strokeBorder(ArchColor.edge))
                             .archShadow(.floating)
                             .modifier(SidebarAppearance())
-                            .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .bottomLeading), removal: .identity))
+                            .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .bottomLeading),
+                                                    removal: (reduceMotion ? .opacity : AnyTransition.offset(x: -Self.cornerTravel, y: Self.cornerTravel).combined(with: .opacity))
+                                                        .animation(PromptMotion.departure(reduceMotion: reduceMotion))))
                     }
                 }
                 .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: shows)
@@ -289,6 +291,9 @@ struct LibraryButton: View {
             }
         }
     }
+
+    /// How far the button over the page moves toward the page's corner as it leaves: its distance from the page frame's corner, inside the page area's own margin (`BrowserWindowView.pageMargin`), so it fades out at the frame's edge rather than past it.
+    private static let cornerTravel = BrowserWindowView.pageMargin
 
     private var button: some View {
         Button(action: toggle) {
