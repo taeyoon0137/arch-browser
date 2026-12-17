@@ -20,16 +20,5 @@
         "text": "Arch shows the Google logo beside Google accounts. The Google logo belongs to Google LLC."
       }
     ]
-  },
-  {
-    "id": "trademark.webkit",
-    "name": "WebKit logo",
-    "homepage": "https://webkit.org/",
-    "texts": [
-      {
-        "title": "WebKit logo",
-        "text": "Engine rows in the site settings popover show a one-color version of the WebKit logo, made from Websites/webkit.org/wp-content/themes/webkit/images/webkit.svg in the WebKit project, to name the WebKit engine.\n\nCopyright © 2025 Apple Inc. All rights reserved."
-      }
-    ]
   }
 ]

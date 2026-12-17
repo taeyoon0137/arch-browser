@@ -179,25 +179,29 @@ private struct SiteSettingsRowHover: ViewModifier {
     }
 }
 
-/// The engines' logos as one-color templates that take the text color as SF Symbols do (`Resources/EngineLogo<Engine>.svg`, made from the WebKit and Chromium projects' logos; their notices are in `resources/notices/trademarks.json`). They are filled shapes beside outlined symbols, so each is drawn a little smaller than a 13-point symbol's box to look as large: the round Chromium logo at 14 points, and the WebKit logo, whose layers and compass draw finer, at 17.
+/// The engines' marks in the setting rows' circles: WebKit as the `safari` SF Symbol, drawn as the rows' other symbols are, and Chromium as a one-color template of its logo that takes the text color as SF Symbols do (`Resources/EngineLogoChromium.svg`, made from the Chromium project's logo; its notice is in `resources/notices/trademarks.json`). The logo is a filled shape beside outlined symbols, so it is drawn at 14 points, a little smaller than a 13-point symbol's box, to look as large.
 enum EngineLogo {
-    @MainActor private static var images: [EngineKind: NSImage] = [:]
+    /// The SF Symbol of an engine that has one, drawn as the rows' symbols are.
+    static func symbol(_ engine: EngineKind) -> String? {
+        engine == .webKit ? "safari" : nil
+    }
 
+    @MainActor private static var chromium: NSImage?
+
+    /// The template logo of an engine without an SF Symbol.
     @MainActor static func image(_ engine: EngineKind) -> NSImage? {
-        if let image = images[engine] { return image }
-        let name = engine == .webKit ? "EngineLogoWebKit" : "EngineLogoChromium"
-        guard let image = Bundle.module.url(forResource: name, withExtension: "svg").flatMap(NSImage.init(contentsOf:)) else { return nil }
+        guard engine == .chromium else { return nil }
+        if let chromium { return chromium }
+        guard let image = Bundle.module.url(forResource: "EngineLogoChromium", withExtension: "svg").flatMap(NSImage.init(contentsOf:)) else { return nil }
         image.isTemplate = true
-        images[engine] = image
+        chromium = image
         return image
     }
 
-    static func height(_ engine: EngineKind) -> CGFloat {
-        engine == .webKit ? 17 : 14
-    }
+    static let logoHeight: CGFloat = 14
 }
 
-/// A setting's row: a filled circle with its symbol on the leading side, in neutral roles only: a light circle with a dark symbol while the setting is on, as a selected tab, and the hover fill with the secondary color while it is off, then the setting's name in the task title's type over its current choice in secondary body text. The whole row is the control: it opens a menu of `menu`, usually an inline picker that checks the choice, with any note on the choices, and takes the row hover fill under the pointer. `help` shows as its tooltip and is VoiceOver's hint; VoiceOver reads the name and the choice as one element. Engine and Engine for New Tabs show the engine's logo in the circle in place of a symbol (`EngineLogo`).
+/// A setting's row: a filled circle with its symbol on the leading side, in neutral roles only: a light circle with a dark symbol while the setting is on, as a selected tab, and the hover fill with the secondary color while it is off, then the setting's name in the task title's type over its current choice in secondary body text. The whole row is the control: it opens a menu of `menu`, usually an inline picker that checks the choice, with any note on the choices, and takes the row hover fill under the pointer. `help` shows as its tooltip and is VoiceOver's hint; VoiceOver reads the name and the choice as one element. Engine and Engine for New Tabs show the engine's mark in the circle in place of a symbol (`EngineLogo`).
 struct SiteSettingsMenuRow<MenuContent: View>: View {
     var symbol: String?
     /// An engine's logo in place of a symbol, as Engine and Engine for New Tabs show.
@@ -270,12 +274,12 @@ struct SiteSettingsRowLabel: View {
                     .renderingMode(.template)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(height: EngineLogo.height(engine))
+                    .frame(height: EngineLogo.logoHeight)
                     .foregroundStyle(isOn ? onSymbol : AnyShapeStyle(.secondary))
                     .frame(width: SiteSettingsMetrics.rowCircle, height: SiteSettingsMetrics.rowCircle)
                     .background(Circle().fill(isOn ? onFill : colors.hoverFill(in: colorScheme)))
                     .accessibilityHidden(true)
-            } else if let symbol {
+            } else if let symbol = engine.flatMap(EngineLogo.symbol) ?? symbol {
                 Image(systemName: symbol)
                     .font(.system(size: SiteSettingsMetrics.rowSymbolSize, weight: .semibold))
                     .foregroundStyle(isOn ? onSymbol : AnyShapeStyle(.secondary))
