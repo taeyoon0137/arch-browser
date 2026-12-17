@@ -595,13 +595,19 @@ struct ShownElsewhereView: View {
         .offset(y: phase.showsNotice ? 0 : phase.noticeDrop)
     }
 
-    /// The look fills the frame from its top without growing it, as the page filled it: an image that fills by its own size would widen the stack past the page frame.
+    /// The look fills the frame from its top without growing it, as the page filled it: an image that fills by its own size would widen the stack past the page frame. In a pane, the look keeps its size from its top leading corner, where the page was, so a pane that grows or shrinks later, as when docked tools close or open, shows it neither stretched nor squeezed; the agent panel's look fills the panel.
     private func look(_ image: NSImage) -> some View {
         Color.clear
-            .overlay(alignment: .top) {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+            .overlay(alignment: inAgentPanel ? .top : .topLeading) {
+                if inAgentPanel {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Image(nsImage: image)
+                        .resizable()
+                        .frame(width: image.size.width, height: image.size.height)
+                }
             }
             .clipped()
     }

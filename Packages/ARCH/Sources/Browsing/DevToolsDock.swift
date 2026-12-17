@@ -513,10 +513,10 @@ private struct DevToolsPanel: View {
             DevToolsControlStrip(side: side, title: localized("Developer Tools"), showsWindowControls: true, dock: { dock.choose($0) }, close: { dock.closeTools() })
             Rectangle().fill((dock.showsWindowBehind ? theme.translucentDivider : theme.divider).color).frame(height: 1 / max(1, displayScale))
             if let still {
-                // The tools' last look fills their place from its top, as their view did.
+                // The tools' last look keeps its size from their place's top leading corner, as their view showed it.
                 Color.clear
-                    .overlay(alignment: .top) {
-                        if let image = still.image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+                    .overlay(alignment: .topLeading) {
+                        if let image = still.image { Image(nsImage: image).resizable().frame(width: image.size.width, height: image.size.height) }
                     }
                     .clipped()
                     .accessibilityHidden(true)

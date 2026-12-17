@@ -760,7 +760,7 @@ final class EngineRuntime {
             }
             if page != nil, tools != nil { move() }
         }
-        tab.webContents.captureViewport { image in
+        tab.webContents.captureLastLook { image in
             let take = { page = .some(image); arrive() }
             if Thread.isMainThread { take() } else { DispatchQueue.main.async(execute: take) }
         }
@@ -770,12 +770,16 @@ final class EngineRuntime {
                 if Thread.isMainThread { take() } else { DispatchQueue.main.async(execute: take) }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.lastLookWait) { move() }
+        // Open tools, beside the page or inside its view, take longer to capture, and the page waits for them, so that the placeholder never shows their place empty.
+        let wait = takesTools || tab.webContents.devTools?.isOpen == true ? Self.toolsLookWait : Self.lastLookWait
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { move() }
         return true
     }
 
     /// How long a move waits for the page's last look at most: one capture usually arrives within a few frames.
     static let lastLookWait: TimeInterval = 0.15
+    /// How long a move waits for the last look of a page with open developer tools at most, which their capture usually takes a little longer than the page's.
+    static let toolsLookWait: TimeInterval = 0.5
 
     private func releaseNow(_ tab: Tab?, except window: BrowserWindowModel, holder: BrowserWindowModel? = nil, lastLook: NSImage? = nil, toolsLook: NSImage? = nil) {
         if let tab {

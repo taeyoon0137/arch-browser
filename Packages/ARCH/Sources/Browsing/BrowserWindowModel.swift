@@ -252,7 +252,7 @@ public enum BrowserWindowKind {
             }
             for delay in Self.toolsLookDelays {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak tab] in
-                    guard let self, let tab, tab.id == selectedTabID, placeholderCoversTools else { return }
+                    guard let self, let tab, tab.id == selectedTabID, showsPlaceholder(for: tab), paneTabs.count <= 1, devToolsDock.dockedSide != nil else { return }
                     keepToolsLastLook(of: tab)
                 }
             }
@@ -2797,7 +2797,7 @@ public enum BrowserWindowKind {
     private func keepLastLook(of tab: Tab, inAgentPanel: Bool = false) {
         guard kind == .main, tab.isLoaded else { return }
         if !inAgentPanel, tab.id == selectedTabID, devToolsDock.dockedSide != nil { keepToolsLastLook(of: tab) }
-        tab.webContents.captureViewport { [weak self, weak tab] image in
+        tab.webContents.captureLastLook { [weak self, weak tab] image in
             guard let self, let tab, let image else { return }
             if inAgentPanel {
                 guard self.showsPlaceholder(for: tab) else { return }
@@ -2825,7 +2825,8 @@ public enum BrowserWindowKind {
     /// Whether the placeholder of the selected tab covers the page and the place of its docked tools as one: in a main window that shows no split view, while another window shows the tab and its tools are open and docked. The tools' view shows in the window that shows the page; this window shows their last look under the placeholder, in their place, as it shows the page's.
     var placeholderCoversTools: Bool {
         guard kind == .main, let tab = selectedTab, !shows(tab), paneTabs.count <= 1, fullscreenTabID == nil else { return false }
-        return devToolsDock.dockedSide != nil
+        // Until their look arrives, the tools' place stays out, as before they opened, rather than showing empty.
+        return devToolsDock.dockedSide != nil && shownElsewhereToolsImages[tab.id] != nil
     }
 
     /// Gives a pane's placeholder that has none yet the page's last look, at once.
@@ -3012,3 +3013,15 @@ final class StandbyPage: ObservableObject {
 
 /// Announces the changes of a window's selected tab, for the views that read it through the window model: the address field, its site settings, the navigation row, the page reader, the space menu, and the command palette. Every other view of the window observes the window model alone, which a change in the page, such as its loading progress, would otherwise update in full, for about 30 milliseconds each time.
 public final class SelectedTabRelay: ObservableObject {}
+
+extension EngineWebContents {
+    /// The page's last look for a placeholder: the viewport, or, while developer tools attach inside the page's view, the view as it shows with them (`EngineDevTools.captureView`), so the placeholder keeps both.
+    func captureLastLook(completion: @escaping (NSImage?) -> Void) {
+        guard let devTools, devTools.isOpen, !devTools.isPlacedByApp else { return captureViewport(completion: completion) }
+        devTools.captureView { [weak self] image in
+            if let image { return completion(image) }
+            guard let self else { return completion(nil) }
+            self.captureViewport(completion: completion)
+        }
+    }
+}

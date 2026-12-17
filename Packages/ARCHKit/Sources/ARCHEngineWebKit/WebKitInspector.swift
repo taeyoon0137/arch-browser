@@ -60,6 +60,29 @@ final class WebKitDevTools: EngineDevTools {
 
     func close() { perform("close") }
 
+    /// The page's view as it shows with the attached inspector in it: WebKit puts the inspector's own web view beside the page's inside the page's view, so each web view's snapshot goes in its place, at the page view's size in points. Nil while the inspector is closed or shows in a window of its own.
+    func captureView(completion: @escaping (NSImage?) -> Void) {
+        guard isOpen, let pageView = webView.superview else { return completion(nil) }
+        let webViews = pageView.subviews.compactMap { $0 as? WKWebView }.filter { !$0.isHidden && $0.frame.width > 0 && $0.frame.height > 0 }
+        guard webViews.count > 1 else { return completion(nil) }
+        var shots: [(frame: NSRect, image: NSImage)] = []
+        var remaining = webViews.count
+        for view in webViews {
+            let frame = view.frame
+            view.takeSnapshot(with: nil) { image, _ in
+                if let image { shots.append((frame, image)) }
+                remaining -= 1
+                guard remaining == 0 else { return }
+                guard shots.count == webViews.count else { return completion(nil) }
+                let size = pageView.bounds.size
+                completion(NSImage(size: size, flipped: pageView.isFlipped) { _ in
+                    for shot in shots { shot.image.draw(in: shot.frame) }
+                    return true
+                })
+            }
+        }
+    }
+
     private func perform(_ action: String) {
         _ = inspector?.perform(NSSelectorFromString(action))
     }

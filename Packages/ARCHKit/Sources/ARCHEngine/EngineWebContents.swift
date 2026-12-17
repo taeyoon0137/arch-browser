@@ -356,7 +356,7 @@ public protocol EngineDevTools: AnyObject {
     /// Whether the tools, as last opened, paint no surface of their own, so the app's view behind them shows: the app then draws nothing behind them but the window. Tools that paint their own surfaces return false.
     var showsViewBehind: Bool { get }
     func close()
-    /// Captures the open tools as they show in `view`, sized in points, for a still that stands in for them where their view is not; nil while they are closed or the engine cannot capture them. Calls `completion` once on the main thread.
+    /// Captures the open tools as they show in `view`, sized in points, for a still that stands in for them where their view is not; nil while they are closed or the engine cannot capture them. Tools that attach inside the page's view (`isPlacedByApp` false) give the page's view as it shows with them, which stands in for the page and the tools together. Calls `completion` once on the main thread.
     func captureView(completion: @escaping (NSImage?) -> Void)
 }
 
