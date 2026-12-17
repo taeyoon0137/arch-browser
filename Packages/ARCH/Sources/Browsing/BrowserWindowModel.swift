@@ -2177,19 +2177,22 @@ public enum BrowserWindowKind {
 
     // MARK: Developer tools
 
-    /// The selected tab while the window shows its page, or nil while another window shows it and this one shows the placeholder in its place. Only the window that shows a page docks its tools and searches it, because the page's view, and the tools' view with it, has one superview.
+    /// The selected tab while the window shows its page, or nil while another window shows it and this one shows the placeholder in its place. Only the window that shows a page searches it and makes room for its docked tools, because the page's view, and the tools' view with it, has one superview; a window that shows the placeholder lets the placeholder cover the tools' place too (`showsDevToolsDock`).
     var shownSelectedTab: Tab? {
         selectedTab.flatMap { shows($0) ? $0 : nil }
     }
 
-    /// Whether the selected tab's engine offers developer tools and the window shows its page.
-    public var canShowDeveloperTools: Bool { shownSelectedTab?.webContents.devTools != nil }
-    public var isShowingDeveloperTools: Bool { shownSelectedTab?.webContents.devTools?.isOpen == true }
+    /// Whether the page area makes room for the docked tools and holds their view: only while the window shows the selected tab's page. While another window shows it, the placeholder covers the whole page area, and the tools show beside the page in that window.
+    var showsDevToolsDock: Bool { shownSelectedTab != nil }
+
+    /// Whether the selected tab's engine offers developer tools.
+    public var canShowDeveloperTools: Bool { selectedTab?.webContents.devTools != nil }
+    public var isShowingDeveloperTools: Bool { selectedTab?.webContents.devTools?.isOpen == true }
     /// Whether the docking side applies to the selected tab's tools. Tools that dock inside the page have their own controls.
-    public var canChooseDevToolsSide: Bool { shownSelectedTab?.webContents.devTools?.isPlacedByApp == true }
-    /// Opens or closes the selected tab's developer tools when its engine provides them and the window shows its page.
+    public var canChooseDevToolsSide: Bool { selectedTab?.webContents.devTools?.isPlacedByApp == true }
+    /// Opens or closes the selected tab's developer tools when its engine provides them. In a window that shows the tab's placeholder, they open beside the page in the window that shows it, since this window's placeholder covers their place.
     public func toggleDeveloperTools() {
-        guard let tab = shownSelectedTab, let devTools = tab.webContents.devTools else { return }
+        guard let tab = selectedTab, let devTools = tab.webContents.devTools else { return }
         devToolsDock.track(tab)
         guard !devTools.isOpen else { return devTools.close() }
         let tokens = colorTokens

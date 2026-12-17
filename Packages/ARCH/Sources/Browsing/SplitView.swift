@@ -98,7 +98,8 @@ struct PageAreaView: View {
                 }
             }
             .padding(isPageFullscreen ? EdgeInsets() : margins)
-            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen, isSplit: windowModel.paneTabs.count > 1, margins: margins))
+            // While another window shows the selected tab, its placeholder covers the tools' place too, and only that window holds the tools' view.
+            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen || !windowModel.showsDevToolsDock, isSplit: windowModel.paneTabs.count > 1, margins: margins))
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
             .onChange(of: isPageFullscreen) { _, isFullscreen in
                 guard let window = windowModel.nsWindow else { return }

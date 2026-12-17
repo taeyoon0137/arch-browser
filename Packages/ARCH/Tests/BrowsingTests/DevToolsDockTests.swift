@@ -198,7 +198,7 @@ import Testing
         #expect(tools.closeRequests == 1)
     }
 
-    /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder, and only the window that shows the page docks its tools, toggles them, searches the page, and docks the tools of the page that replaces it.
+    /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder, whose cover takes the tools' place too: only the window that shows the page makes room for the tools and holds their view, also when the placeholder's window opens or closes them, and only it searches the page and docks the tools of the page that replaces it.
     @Test func onlyTheWindowThatShowsATabDocksItsTools() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchDevToolsWindows-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -217,16 +217,20 @@ import Testing
         first.selectTab(tab.id)
         #expect(first.canShowDeveloperTools)
         first.toggleDeveloperTools()
-        #expect(tools.isOpen && first.devToolsDock.view === tools.view)
+        #expect(tools.isOpen && first.showsDevToolsDock && first.devToolsDock.view === tools.view)
 
         second.selectTab(tab.id)
         #expect(second.shows(tab) && !first.shows(tab) && first.selectedTabID == tab.id)
-        #expect(second.devToolsDock.view === tools.view && first.devToolsDock.view == nil)
-        #expect(!first.canShowDeveloperTools && !first.isShowingDeveloperTools && !first.canChooseDevToolsSide)
-        #expect(second.canShowDeveloperTools && second.isShowingDeveloperTools)
-        // The Developer menu's command in the first window neither claims the tools' view nor closes them.
+        #expect(second.showsDevToolsDock && second.devToolsDock.view === tools.view)
+        #expect(!first.showsDevToolsDock && first.devToolsDock.view == nil)
+        // The Developer menu in the placeholder's window acts on the tab's one set of tools, which stay beside the page in the window that shows it.
+        #expect(first.canShowDeveloperTools && first.isShowingDeveloperTools)
         first.toggleDeveloperTools()
-        #expect(tools.closeRequests == 0 && first.devToolsDock.view == nil && second.devToolsDock.view === tools.view)
+        #expect(tools.closeRequests == 1)
+        tools.finishClosing()
+        #expect(second.devToolsDock.view == nil)
+        first.toggleDeveloperTools()
+        #expect(tools.isOpen && second.devToolsDock.view === tools.view && !first.showsDevToolsDock)
         first.showFindBar()
         #expect(!first.isFindBarVisible)
 
@@ -236,7 +240,7 @@ import Testing
         replacement.devTools = newTools
         newTools.open()
         session.replaceWebContents(of: tab, with: replacement)
-        #expect(second.devToolsDock.view === newTools.view && first.devToolsDock.view == nil)
+        #expect(second.devToolsDock.view === newTools.view && !first.showsDevToolsDock)
     }
 }
 
