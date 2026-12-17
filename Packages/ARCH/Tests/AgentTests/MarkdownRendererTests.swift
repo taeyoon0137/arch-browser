@@ -1,5 +1,6 @@
 // Tests the panel's reply renderer (docs/agents.md, Agent panel): the blocks GitHub's Markdown draws, inline and display LaTeX through SwiftMath, copying a formula as its LaTeX, and HTML output that runs its scripts.
 import AppKit
+import Controls
 import Foundation
 import SwiftUI
 import Testing
@@ -393,9 +394,9 @@ import WebKit
     @Test func codeIsHighlightedAndCopiesAsTheCode() throws {
         let content = AgentCodeBlock.highlighted("let a = \"b\"\n// note", language: "swift")
         let keyword = try #require(content.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
-        #expect(keyword != .labelColor)
-        let plain = try #require(content.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor)
-        #expect(plain == .labelColor)
+        let plain = try #require(content.attribute(.foregroundColor, at: 4, effectiveRange: nil) as? NSColor)
+        #expect(plain == ArchColor.nsLabel)
+        #expect(keyword != plain)
         #expect(AgentMathTextView.plainText(of: content, in: NSRange(location: 0, length: content.length)) == "let a = \"b\"\n// note")
     }
 
