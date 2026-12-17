@@ -171,6 +171,10 @@ public enum BrowserWindowKind {
     @Published public private(set) var isFindBarVisible = false
     /// Whether Find's shortcut was pressed once and waits for a second press (New Agent Task), during which the find bar shows collapsed to its magnifier at its corner; Find then grows it into the bar.
     @Published public private(set) var isFindPending = false
+    /// Whether the closed find bar is still on its way out: the whole bar moves back out past the page's trailing edge, the side it came from, as it fades.
+    @Published public private(set) var isFindBarLeaving = false
+    /// Counts the find bar's closings and openings, so that the end of an earlier closing does nothing.
+    private var findBarClosings = 0
     /// Counts the requests to focus the find bar's field, one for each time the bar opens.
     @Published public private(set) var findBarFocusRequests = 0
     /// The text in the find bar. Each change searches the selected tab while the bar is visible.
@@ -282,7 +286,8 @@ public enum BrowserWindowKind {
         if previousID != selectedTabID {
             // Another tab takes the focus, so a palette left open over the old page closes, as when a link from another app or Move to Main Window selects a tab.
             if commandPaletteMode != nil { commandPaletteMode = nil }
-            // Switching tabs ends the search because it belongs to one page.
+            // Switching tabs ends the search because it belongs to one page, and a leaving bar goes with the page it closed over.
+            stopClosingFindBar()
             if isFindBarVisible {
                 session.allTabs.first { $0.id == previousID }?.webContents.stopFind()
                 isFindBarVisible = false
@@ -1932,6 +1937,8 @@ public enum BrowserWindowKind {
     /// Shows or drops the collapsed find bar while Find's first press waits for a second. It shows only where Find would open the bar.
     public func setFindPending(_ pending: Bool) {
         let shows = pending && !isFindBarVisible && selectedTab != nil && preview == nil && !hasPromptOnSelectedTab
+        // A new press keeps a leaving bar, which comes back as the magnifier.
+        if shows { stopClosingFindBar() }
         if isFindPending != shows { isFindPending = shows }
     }
 
@@ -1948,17 +1955,33 @@ public enum BrowserWindowKind {
         nsWindow?.makeFirstResponder(nil)
         findBarFocusRequests += 1
         isFindPending = false
+        // A bar that is still leaving comes back from where it is.
+        stopClosingFindBar()
         isFindBarVisible = true
         runFind(forward: true)
     }
 
-    /// Stops the current search and returns keyboard focus to the selected page.
+    /// Stops the current search and returns keyboard focus to the selected page. The bar's close button, Escape, and every other way to close it go through here, so the bar always leaves the same way: whole, moving back out past the page's trailing edge as it fades, as long as a prompt card's departure. With Reduce Motion it leaves at once.
     public func hideFindBar() {
         guard isFindBarVisible else { return }
         isFindBarVisible = false
         findResult = nil
         selectedTab?.webContents.stopFind()
         focusPage()
+        stopClosingFindBar()
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let closing = findBarClosings
+        isFindBarLeaving = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + PromptMotion.departureDuration(reduceMotion: false)) { [weak self] in
+            guard let self, findBarClosings == closing else { return }
+            isFindBarLeaving = false
+        }
+    }
+
+    /// Ends a leaving find bar's departure, as when the bar opens again or Find's first press shows the magnifier.
+    private func stopClosingFindBar() {
+        findBarClosings += 1
+        if isFindBarLeaving { isFindBarLeaving = false }
     }
 
     /// Moves to the next match and shows the find bar if hidden so the user can see the search.
