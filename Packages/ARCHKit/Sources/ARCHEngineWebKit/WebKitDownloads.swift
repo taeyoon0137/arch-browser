@@ -7,13 +7,14 @@ import WebKit
 public final class WebKitDownloads: EngineDownloads {
     public weak var delegate: (any EngineDownloadsDelegate)?
     public private(set) var items: [any EngineDownloadItem] = []
-    unowned let context: WebKitBrowserContext
-    /// Resumes a download whose web view has closed. `resumeDownload` needs a web view in the same data store, and the tab's may be gone.
-    lazy var resumingWebView: WKWebView = {
+    /// Weak, since an item keeps its list for WebKit's later reports while the context, as when its Persona is deleted during a download, can go first.
+    weak var context: WebKitBrowserContext?
+    /// Resumes a download whose web view has closed. `resumeDownload` needs a web view in the same data store, and the tab's may be gone. None once the context has gone.
+    lazy var resumingWebView: WKWebView? = context.map { context in
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = context.dataStore
         return WKWebView(frame: .zero, configuration: configuration)
-    }()
+    }
 
     init(context: WebKitBrowserContext) {
         self.context = context
@@ -33,7 +34,7 @@ public final class WebKitDownloads: EngineDownloads {
 
     /// When no delegate picks a destination, uses the preferred folder or `~/Downloads` with an unused name. WebKit refuses to overwrite files.
     func defaultDestination(for filename: String) -> URL {
-        let directory = context.preferences.downloadFilePath
+        let directory = context?.preferences.downloadFilePath
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let base = (filename as NSString).deletingPathExtension
@@ -59,7 +60,8 @@ final class WebKitDownloadItem: NSObject, EngineDownloadItem, WKDownloadDelegate
     private(set) var totalBytes: Int64 = 0
     private var download: WKDownload
     private weak var webView: WKWebView?
-    private unowned let owner: WebKitDownloads
+    /// Weak, since `DownloadEntry.item` keeps the item after its list and context have gone; reports then reach no one.
+    private weak var owner: WebKitDownloads?
     private let restartRequest: URLRequest?
     private var lifecycle: WebKitDownloadLifecycle
     var canRetry: Bool { state == .failed && lifecycle.canRestart }
@@ -100,14 +102,14 @@ final class WebKitDownloadItem: NSObject, EngineDownloadItem, WKDownloadDelegate
     private func report(_ progress: Progress) {
         completedBytes = progress.completedUnitCount
         totalBytes = progress.totalUnitCount
-        owner.delegate?.downloads(owner, didUpdate: self)
+        if let owner { owner.delegate?.downloads(owner, didUpdate: self) }
     }
 
     /// Runs one of the lifecycle's decisions and reports the item when its state changed.
     private func decide<Value>(_ decision: (inout WebKitDownloadLifecycle) -> Value) -> Value {
         let previous = lifecycle.state
         let value = decision(&lifecycle)
-        if lifecycle.state != previous { owner.delegate?.downloads(owner, didUpdate: self) }
+        if lifecycle.state != previous, let owner { owner.delegate?.downloads(owner, didUpdate: self) }
         return value
     }
 
@@ -124,13 +126,13 @@ final class WebKitDownloadItem: NSObject, EngineDownloadItem, WKDownloadDelegate
         perform(restart)
     }
 
-    /// Asks WebKit for a new download. One that arrives after the item was cancelled or removed stops.
+    /// Asks WebKit for a new download. One that arrives after the item was cancelled or removed stops. Without the tab's web view and the list's, as once the context has gone, the download cannot restart and stays as it is.
     private func perform(_ restart: WebKitDownloadLifecycle.Restart) {
-        let webView = webView ?? owner.resumingWebView
+        guard let webView = webView ?? owner?.resumingWebView else { return }
         let take = { [weak self] (download: WKDownload) in
             guard let self, self.lifecycle.didRestart() else { return download.cancel() }
             self.attach(download)
-            self.owner.delegate?.downloads(self.owner, didUpdate: self)
+            if let owner = self.owner { owner.delegate?.downloads(owner, didUpdate: self) }
         }
         switch restart {
         case .resumeData(let data): webView.resumeDownload(fromResumeData: data, completionHandler: take)
@@ -146,7 +148,7 @@ final class WebKitDownloadItem: NSObject, EngineDownloadItem, WKDownloadDelegate
 
     func remove() {
         cancel()
-        owner.remove(self)
+        owner?.remove(self)
     }
 
     // MARK: WKDownloadDelegate
@@ -159,6 +161,8 @@ final class WebKitDownloadItem: NSObject, EngineDownloadItem, WKDownloadDelegate
             completionHandler(url)
             if url == nil { _ = self.decide { $0.cancel() } }
         }
+        // A download whose list has gone, with its context, has no one to ask and stops.
+        guard let owner else { return choose(nil) }
         guard let delegate = owner.delegate else { return choose(owner.defaultDestination(for: suggestedFilename)) }
         delegate.downloads(owner, determineFilenameFor: self, defaultFilename: suggestedFilename, completion: choose)
     }

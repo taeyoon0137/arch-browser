@@ -44,10 +44,10 @@ public final class ChromiumEngine: Engine {
         Self.linkNativeMessagingHosts(configuration)
         // Pages see the languages WebKit's pages see: the app's preferred languages, which Settings ▸ General ▸ Browser and Language sets for the next launch.
         let languages = Locale.preferredLanguages
-        ChromiumSafeStorage.runAtLaunch(rootCache: configuration.chromiumRootCache)
+        let safeStorage = ChromiumSafeStorage.runAtLaunch(rootCache: configuration.chromiumRootCache)
         guard ARCHCEFRuntime.initialize(withFrameworkPath: frameworkPath, helperPath: helperPath, cachePath: configuration.chromiumRootCache.path,
                                         acceptLanguageList: ChromiumLanguages.acceptLanguageList(from: languages), locale: ChromiumLanguages.locale(from: languages),
-                                        keychainService: ChromiumSafeStorage.item.service, keychainAccount: ChromiumSafeStorage.item.account) else {
+                                        keychainService: safeStorage.service, keychainAccount: safeStorage.account) else {
             throw StartError.initializationFailed
         }
         // The engine starts on the main thread, where the flags live.
@@ -415,7 +415,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
             applyPlacementZoom()
         }
     }
-    private var placementFrameObserver: NSObjectProtocol?
+    private var placementFrameObserver: NSObjectProtocol? {
+        didSet { placementObserverToken.observer = placementFrameObserver }
+    }
+    /// Removes the frame observer when the web contents goes with a placement's zoom still set: the notification center keeps a block's observer until it is removed.
+    private let placementObserverToken = NotificationObserverToken()
     /// Set by `endPlacementZoom()` until the emulated viewport has ended, which waits for the captures that run (`runningCaptures`).
     private var endsPlacement = false
     /// The captures on their way, each of which puts back, as it finishes, the emulated viewport it found as it started.
@@ -1780,5 +1784,14 @@ final class ChromiumPageContainerView: NSView, NSServicesMenuRequestor {
         guard let servicesText, !servicesText.isEmpty, types.contains(where: Self.textTypes.contains) else { return false }
         pboard.declareTypes([.string], owner: nil)
         return pboard.setString(servicesText, forType: .string)
+    }
+}
+
+/// Holds a block-based notification observer and removes it when the holder goes.
+private final class NotificationObserverToken {
+    var observer: NSObjectProtocol?
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 }

@@ -173,7 +173,12 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static func address(of origin: WKSecurityOrigin) -> URL? {
         guard !origin.protocol.isEmpty else { return nil }
         let port = origin.port == 0 ? "" : ":\(origin.port)"
-        return URL(string: "\(origin.protocol)://\(origin.host)\(port)/")
+        return URL(string: "\(origin.protocol)://\(addressHost(origin.host))\(port)/")
+    }
+
+    /// A host as an address writes it: an IPv6 address in brackets, without which no address forms. A host that has them keeps them.
+    static func addressHost(_ host: String) -> String {
+        host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
     }
 
     /// Downloads responses WebKit cannot render or that are served as attachments.
@@ -302,7 +307,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard !origin.protocol.isEmpty, !origin.host.isEmpty else { return nil }
         var components = URLComponents()
         components.scheme = origin.protocol
-        components.host = origin.host
+        components.host = addressHost(origin.host)
         if origin.port != 0 { components.port = origin.port }
         return components.url
     }
@@ -325,7 +330,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard !EngineCaptureAccess.isRefusedBySystem(mediaTypes) else { return decisionHandler(.deny) }
         // Port 0 stands for the scheme's default port; any other port belongs to the origin, as in Chromium's requests.
         let port = origin.port == 0 ? "" : ":\(origin.port)"
-        let request = EnginePermissionRequest(origin: URL(string: "\(origin.protocol)://\(origin.host)\(port)") ?? URL(string: "about:blank")!, types: types)
+        let request = EnginePermissionRequest(origin: URL(string: "\(origin.protocol)://\(Self.addressHost(origin.host))\(port)") ?? URL(string: "about:blank")!, types: types)
         delegate.webContents(owner, requestPermission: request) { granted in
             guard granted else { return decisionHandler(.deny) }
             EngineCaptureAccess.requestAccess(for: mediaTypes) { decisionHandler($0 ? .grant : .deny) }

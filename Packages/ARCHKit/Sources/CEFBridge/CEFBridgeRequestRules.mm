@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,8 +21,102 @@ using namespace cef_bridge;
 @property (nonatomic, readonly) NSRegularExpression *pattern;
 @end
 
+namespace {
+
+// How long one rule may take to match one address on the IO thread before it counts as runaway and stops matching.
+constexpr NSTimeInterval kRuleMatchTimeLimit = 0.05;
+
+// A pattern made only of literal text and `.*`, optionally anchored with `^` and `$`, as the agents' address patterns become (`BrowserAgentHost.urlFilter`): matched by finding its literal parts in order, in time linear in the address, instead of by the regular expression engine, which backtracks once for every `.*` and every position.
+struct Glob {
+    std::vector<NSString *> parts;
+    bool anchorsStart = false;
+    bool anchorsEnd = false;
+};
+
+std::optional<Glob> ParseGlob(NSString *pattern) {
+    static NSCharacterSet *special = [NSCharacterSet characterSetWithCharactersInString:@"\\^$.+?()[]{}|*"];
+    Glob glob;
+    NSUInteger length = pattern.length, start = 0, end = length;
+    if (length > 0 && [pattern characterAtIndex:0] == '^') {
+        glob.anchorsStart = true;
+        start = 1;
+    }
+    // A final `$` anchors unless a backslash escapes it, which an odd count of backslashes before it does.
+    if (end > start && [pattern characterAtIndex:end - 1] == '$') {
+        NSUInteger slashes = 0;
+        while (end - 1 - slashes > start && [pattern characterAtIndex:end - 2 - slashes] == '\\') {
+            slashes++;
+        }
+        if (slashes % 2 == 0) {
+            glob.anchorsEnd = true;
+            end--;
+        }
+    }
+    NSMutableString *part = [NSMutableString string];
+    for (NSUInteger index = start; index < end; index++) {
+        unichar character = [pattern characterAtIndex:index];
+        if (character == '\\') {
+            if (index + 1 >= end) {
+                return std::nullopt;
+            }
+            unichar escaped = [pattern characterAtIndex:++index];
+            // Only an escaped special character is plain text; `\d` and the like are classes.
+            if (![special characterIsMember:escaped]) {
+                return std::nullopt;
+            }
+            [part appendFormat:@"%C", escaped];
+        } else if (character == '.' && index + 1 < end && [pattern characterAtIndex:index + 1] == '*') {
+            glob.parts.push_back([part copy]);
+            part = [NSMutableString string];
+            index++;
+        } else if ([special characterIsMember:character] || character == '\n' || character == '\r') {
+            return std::nullopt;
+        } else {
+            [part appendFormat:@"%C", character];
+        }
+    }
+    glob.parts.push_back([part copy]);
+    return glob;
+}
+
+// Whether `url` matches, as the case-insensitive regular expression would: each part after the previous one, the first at the start and the last at the end where anchored. The caller leaves addresses with a line break, which `.` does not match, to the regular expression.
+bool MatchesGlob(const Glob &glob, NSString *url) {
+    const NSStringCompareOptions options = NSCaseInsensitiveSearch;
+    NSUInteger position = 0, length = url.length;
+    for (size_t index = 0; index < glob.parts.size(); index++) {
+        NSString *part = glob.parts[index];
+        const bool first = index == 0, last = index + 1 == glob.parts.size();
+        if (last && glob.anchorsEnd) {
+            if (part.length > length - position) {
+                return false;
+            }
+            NSRange tail = NSMakeRange(length - part.length, part.length);
+            if (first && glob.anchorsStart && tail.location != 0) {
+                return false;
+            }
+            return part.length == 0 || [url compare:part options:options range:tail] == NSOrderedSame;
+        }
+        if (part.length == 0) {
+            continue;
+        }
+        NSRange found = first && glob.anchorsStart
+            ? ([url rangeOfString:part options:options | NSAnchoredSearch range:NSMakeRange(0, length)])
+            : [url rangeOfString:part options:options range:NSMakeRange(position, length - position)];
+        if (found.location == NSNotFound) {
+            return false;
+        }
+        position = NSMaxRange(found);
+    }
+    return true;
+}
+
+}  // namespace
+
 @implementation ARCHCEFRequestRule {
     NSRegularExpression *_pattern;
+    std::optional<Glob> _glob;
+    // Set once the regular expression ran past its time limit; the rule then matches nothing.
+    std::atomic<bool> _runaway;
 }
 
 - (instancetype)initWithIdentifier:(NSString *)identifier
@@ -33,6 +128,8 @@ using namespace cef_bridge;
     if (self) {
         _identifier = [identifier copy];
         _pattern = pattern;
+        _glob = ParseGlob(pattern.pattern);
+        _runaway = false;
         _site = site.lowercaseString;
         NSMutableArray<NSString *> *upper = [NSMutableArray arrayWithCapacity:methods.count];
         for (NSString *method in methods) {
@@ -57,7 +154,30 @@ using namespace cef_bridge;
             return NO;
         }
     }
-    return [_pattern firstMatchInString:url options:0 range:NSMakeRange(0, url.length)] != nil;
+    if (_glob && [url rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound) {
+        return MatchesGlob(*_glob, url);
+    }
+    if (_runaway) {
+        return NO;
+    }
+    // Another pattern can backtrack for longer than any request may wait, which on the IO thread would hold up every request of the app, so a match that runs past the time limit stops, counts as none, and turns the rule off.
+    __block BOOL matched = NO, timedOut = NO;
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:kRuleMatchTimeLimit];
+    [_pattern enumerateMatchesInString:url options:NSMatchingReportProgress range:NSMakeRange(0, url.length)
+                            usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
+        if (result) {
+            matched = YES;
+            *stop = YES;
+        } else if (deadline.timeIntervalSinceNow < 0) {
+            timedOut = YES;
+            *stop = YES;
+        }
+    }];
+    if (timedOut && !matched) {
+        _runaway = true;
+        NSLog(@"Arch request rule %@ took longer than %.0f ms to match and no longer applies.", _identifier, kRuleMatchTimeLimit * 1000);
+    }
+    return matched;
 }
 
 @end

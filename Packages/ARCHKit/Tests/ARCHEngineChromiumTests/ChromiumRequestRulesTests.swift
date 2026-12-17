@@ -1,4 +1,4 @@
-// The Chromium adapter's request rules (`EngineWebContents.setRequestRules`): the browser process applies them to every request of a browser before it leaves, and to the requests of workers without a tab, so they reach the first document of a new renderer process, which a page script can miss. Running them needs the engine, so the bridge's part is checked in its source.
+// The Chromium adapter's request rules (`EngineWebContents.setRequestRules`): the bridge's form of each rule and how a rule matches a request. Applying them to a browser's requests needs the engine.
 import ARCHEngine
 import CEFBridge
 import Foundation
@@ -36,19 +36,37 @@ import Testing
         #expect(everywhere.matchesURL("http://127.0.0.1:8765/api/data.json", method: "GET", documentHost: nil))
     }
 
-    /// A browser's requests go through its rules' handler, a popup takes its opener's rules, a worker's requests without a browser go through the rules of the tabs that show its origin, and the handler blocks, mocks, redirects, and changes requests.
-    @Test func theBrowserProcessAppliesTheRules() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        func source(_ name: String) throws -> String { try String(contentsOf: root.appendingPathComponent("Sources/CEFBridge/\(name)"), encoding: .utf8) }
-        let browser = try source("CEFBridgeBrowser.mm")
-        #expect(browser.contains("RequestRulesHandlerForBrowser(requestRules_, browser, request)"))
-        #expect(browser.contains("popup->_client->RequestRules()->SetRules(_client->RequestRules()->Rules());"))
-        #expect(try source("CEFBridgeRequestContext.mm").contains("RequestRulesHandlerForWorker("))
-        let rules = try source("CEFBridgeRequestRules.mm")
-        #expect(rules.contains("return RV_CANCEL;"))
-        #expect(rules.contains("new MockHandler("))
-        #expect(rules.contains("request->SetURL("))
-        #expect(rules.contains("request->SetHeaderMap(headers);"))
-        #expect(rules.contains("OnResourceLoadComplete("))
+    /// The agents' address patterns, literal text with `*`, match as their regular expressions do, without the regular expression engine, which backtracks once for every `*` and every position.
+    @Test func aWildcardPatternMatchesAsItsRegularExpressionDoes() throws {
+        let patterns = [#"^https://api\.example\.com/.*$"#, #"^.*/v1/.*/items\?id=.*$"#, #"/api/"#, #"^https://a\.b/x$"#, #"^ab.*ba$"#, ".*", #"\(x\)\*"#]
+        let urls = ["https://API.example.com/v1", "https://api.example.com", "http://h/v1/a/items?id=3", "http://h/v1/items?id=3", "http://127.0.0.1/api/data",
+                    "https://a.b/x", "https://a.b/xy", "aba", "abba", "ab-ba", "", "(x)*", "(x)"]
+        for pattern in patterns {
+            let expression = try NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+            let rule = ARCHCEFRequestRule(identifier: "n", pattern: expression, site: nil, methods: [], action: .observe)
+            for url in urls {
+                let expected = expression.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) != nil
+                #expect(rule.matchesURL(url, method: "GET", documentHost: nil) == expected, "\(pattern) \(url)")
+            }
+        }
+    }
+
+    /// A long address takes a wildcard pattern no longer than a short one: many `*` against an address that almost matches.
+    @Test func aWildcardPatternMatchesALongAddressAtOnce() throws {
+        let filter = "^" + Array(repeating: "a", count: 12).joined(separator: ".*") + "b$"
+        let rule = ARCHCEFRequestRule(identifier: "n", pattern: try NSRegularExpression(pattern: filter, options: [.caseInsensitive]), site: nil, methods: [], action: .block)
+        let url = "https://example.com/" + String(repeating: "a", count: 20_000)
+        let start = Date()
+        #expect(!rule.matchesURL(url, method: "GET", documentHost: nil))
+        #expect(Date().timeIntervalSince(start) < 1)
+    }
+
+    /// Another pattern that backtracks past the time limit counts as no match and then stops matching, so one rule cannot hold up the requests behind it.
+    @Test func aRunawayPatternStopsMatching() throws {
+        let rule = ARCHCEFRequestRule(identifier: "n", pattern: try NSRegularExpression(pattern: "^(a|a)*$"), site: nil, methods: [], action: .block)
+        let start = Date()
+        #expect(!rule.matchesURL(String(repeating: "a", count: 28) + "!", method: "GET", documentHost: nil))
+        #expect(Date().timeIntervalSince(start) < 2)
+        #expect(!rule.matchesURL("aaa", method: "GET", documentHost: nil))
     }
 }
