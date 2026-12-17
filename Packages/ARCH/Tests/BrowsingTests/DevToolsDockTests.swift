@@ -198,7 +198,7 @@ import Testing
         #expect(tools.closeRequests == 1)
     }
 
-    /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder, whose cover takes the tools' place too: only the window that shows the page makes room for the tools and holds their view, also when the placeholder's window opens or closes them, and only it searches the page and docks the tools of the page that replaces it.
+    /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder and keeps following the tab's tools, whose place its placeholder covers with their last look, but only the window that shows the page holds the tools' view, also when the placeholder's window opens or closes them, and only it searches the page and docks the tools of the page that replaces it.
     @Test func onlyTheWindowThatShowsATabDocksItsTools() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchDevToolsWindows-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -222,13 +222,14 @@ import Testing
         second.selectTab(tab.id)
         #expect(second.shows(tab) && !first.shows(tab) && first.selectedTabID == tab.id)
         #expect(second.showsDevToolsDock && second.devToolsDock.view === tools.view)
-        #expect(!first.showsDevToolsDock && first.devToolsDock.view == nil)
+        // The placeholder's window keeps following the tools, for their place under its placeholder, but holds no view of theirs.
+        #expect(!first.showsDevToolsDock && first.devToolsDock.view === tools.view)
         // The Developer menu in the placeholder's window acts on the tab's one set of tools, which stay beside the page in the window that shows it.
         #expect(first.canShowDeveloperTools && first.isShowingDeveloperTools)
         first.toggleDeveloperTools()
         #expect(tools.closeRequests == 1)
         tools.finishClosing()
-        #expect(second.devToolsDock.view == nil)
+        #expect(second.devToolsDock.view == nil && first.devToolsDock.view == nil)
         first.toggleDeveloperTools()
         #expect(tools.isOpen && second.devToolsDock.view === tools.view && !first.showsDevToolsDock)
         first.showFindBar()

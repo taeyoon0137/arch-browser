@@ -47,6 +47,9 @@
 
 using namespace cef_bridge;
 
+// The global that the tools' front-end sets to its browser's identifier (`GetDevToolsInViewScript`).
+static NSString *const ARCHDevToolsBrowserMark = @"__archDevToolsBrowser";
+
 namespace {
 
 // How long the browser waits for the reply to a `kScriptRequest`. A frame that navigates or goes away before it answers drops the request.
@@ -1193,11 +1196,9 @@ public:
 #if defined(ARCH_CEF_DEVTOOLS_IN_VIEW_SCRIPT_API)
     // Arch's engine asks on the UI thread, which is the main thread, each time the tools' front-end has loaded its document.
     bool GetDevToolsInViewScript(CefRefPtr<CefBrowser> browser, CefString &script) override {
-        NSString *source = owner_.devToolsFrontendScript;
-        if (source.length == 0) {
-            return false;
-        }
-        script = CefString(source.UTF8String);
+        // The mark names the browser whose tools the front-end shows, which `captureDevTools` reads to tell one tab's tools from another's.
+        NSString *mark = [NSString stringWithFormat:@"globalThis.%@ = %d;\n", ARCHDevToolsBrowserMark, browser->GetIdentifier()];
+        script = CefString([mark stringByAppendingString:owner_.devToolsFrontendScript ?: @""].UTF8String);
         return true;
     }
 #endif
@@ -1457,6 +1458,39 @@ public:
         }
     }
 
+    // Sends `method` in the flattened session `sessionID` of a target that the page's session attached to, and passes its result object, or nil when it fails. Its messages carry the session's ID, which `OnDevToolsMessage` matches, so its message IDs never meet those of the page's own calls.
+    void SessionCall(CefRefPtr<CefBrowserHost> host, NSString *sessionID, NSString *method, NSDictionary *params, void (^completion)(NSDictionary *_Nullable)) {
+        int messageID = ++sessionMessageID_;
+        NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"id": @(messageID), @"sessionId": sessionID, @"method": method, @"params": params ?: @{}} options:0 error:nil];
+        std::pair<std::string, int> key(sessionID.UTF8String, messageID);
+        sessionPending_[key] = completion;
+        if (!json || !host->SendDevToolsMessage(json.bytes, json.length)) {
+            sessionPending_.erase(key);
+            completion(nil);
+        }
+    }
+
+    // Takes the results and events of attached sessions, which the page's calls never wait for; other messages go on to `OnDevToolsMethodResult`.
+    bool OnDevToolsMessage(CefRefPtr<CefBrowser> browser, const void *message, size_t message_size) override {
+        static const char marker[] = "\"sessionId\"";
+        if (sessionPending_.empty() || !memmem(message, message_size, marker, sizeof(marker) - 1)) { return false; }
+        NSData *json = [NSData dataWithBytesNoCopy:const_cast<void *>(message) length:message_size freeWhenDone:NO];
+        NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+        if (![parsed isKindOfClass:NSDictionary.class]) { return false; }
+        id session = parsed[@"sessionId"], identifier = parsed[@"id"];
+        if (![session isKindOfClass:NSString.class]) { return false; }
+        if ([identifier isKindOfClass:NSNumber.class]) {
+            auto pending = sessionPending_.find(std::pair<std::string, int>([session UTF8String], [identifier intValue]));
+            if (pending != sessionPending_.end()) {
+                void (^completion)(NSDictionary *_Nullable) = pending->second;
+                sessionPending_.erase(pending);
+                id result = parsed[@"result"];
+                completion([result isKindOfClass:NSDictionary.class] ? result : nil);
+            }
+        }
+        return true;
+    }
+
     // Ends every request still waiting with nil, as when the browser closes or its page's process quits.
     void FinishAll() {
         std::map<int, void (^)(NSData *_Nullable)> pending;
@@ -1470,6 +1504,9 @@ public:
         std::map<int, void (^)(NSDictionary *_Nullable)> objects;
         objects.swap(pendingObject_);
         for (auto &entry : objects) { entry.second(nil); }
+        std::map<std::pair<std::string, int>, void (^)(NSDictionary *_Nullable)> sessions;
+        sessions.swap(sessionPending_);
+        for (auto &entry : sessions) { entry.second(nil); }
     }
 
     void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id, bool success, const void *result,
@@ -1526,6 +1563,8 @@ private:
     std::map<int, bool> earlyBoolean_;
     std::map<int, void (^)(NSDictionary *_Nullable)> pendingObject_;
     std::map<int, NSDictionary *> earlyObject_;
+    std::map<std::pair<std::string, int>, void (^)(NSDictionary *_Nullable)> sessionPending_;
+    int sessionMessageID_ = 0;
     bool isSending_ = false;
     bool isSendingBoolean_ = false;
     bool isSendingObject_ = false;
@@ -3160,6 +3199,63 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     params->SetString("format", "png");
     params->SetBool("captureBeyondViewport", beyondViewport);
     _devToolsObserver->Capture(host, params, completion);
+}
+
+- (void)captureDevToolsWithCompletion:(void (^)(NSData *_Nullable))completion {
+    if (!_browser || !_client->DevToolsView() || !_browser->GetHost()->HasDevTools()) {
+        completion(nil);
+        return;
+    }
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    if (!_devToolsObserver) {
+        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
+    }
+    CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
+    const int identifier = _browser->GetIdentifier();
+    // The tools in a view have no browser of their own, so the page's session finds their front-end among its targets, attaches to each until one carries this browser's mark, captures it, and detaches.
+    observer->Call(host, "Target.getTargets", CefDictionaryValue::Create(), ^(NSDictionary *targets) {
+        NSMutableArray<NSString *> *candidates = [NSMutableArray array];
+        for (NSDictionary *info in targets[@"targetInfos"]) {
+            if ([info isKindOfClass:NSDictionary.class] && [info[@"type"] isEqual:@"other"] && [info[@"url"] isKindOfClass:NSString.class]
+                && [info[@"url"] hasPrefix:@"devtools://devtools/"] && [info[@"targetId"] isKindOfClass:NSString.class]) {
+                [candidates addObject:info[@"targetId"]];
+            }
+        }
+        __block void (^next)(NSUInteger);
+        void (^finish)(NSData *) = ^(NSData *png) {
+            next = nil;
+            completion(png);
+        };
+        next = ^(NSUInteger index) {
+            if (index >= candidates.count) { return finish(nil); }
+            CefRefPtr<CefDictionaryValue> attach = CefDictionaryValue::Create();
+            attach->SetString("targetId", candidates[index].UTF8String);
+            attach->SetBool("flatten", true);
+            observer->Call(host, "Target.attachToTarget", attach, ^(NSDictionary *attached) {
+                NSString *session = attached[@"sessionId"];
+                if (![session isKindOfClass:NSString.class]) { return next(index + 1); }
+                void (^detach)(void) = ^{
+                    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+                    params->SetString("sessionId", session.UTF8String);
+                    observer->Call(host, "Target.detachFromTarget", params, ^(NSDictionary *) {});
+                };
+                observer->SessionCall(host, session, @"Runtime.evaluate", @{@"expression": [@"globalThis." stringByAppendingString:ARCHDevToolsBrowserMark], @"returnByValue": @YES}, ^(NSDictionary *evaluated) {
+                    id value = evaluated[@"result"][@"value"];
+                    if (![value isKindOfClass:NSNumber.class] || [value intValue] != identifier) {
+                        detach();
+                        return next(index + 1);
+                    }
+                    observer->SessionCall(host, session, @"Page.captureScreenshot", @{@"format": @"png"}, ^(NSDictionary *captured) {
+                        detach();
+                        id base64 = captured[@"data"];
+                        finish([base64 isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:base64 options:0] : nil);
+                    });
+                });
+            });
+        };
+        next(0);
+    });
 }
 
 - (void)setPageScale:(double)scale width:(double)width height:(double)height {

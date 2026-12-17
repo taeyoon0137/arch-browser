@@ -928,6 +928,16 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     fileprivate func showDevTools() { browser?.showDevTools() }
     fileprivate func setDevToolsFrontendScript(_ script: String?) { browser?.devToolsFrontendScript = script }
     fileprivate func closeDevTools() { browser?.closeDevTools() }
+    /// The tools' front-end through the DevTools protocol, sized in points as a page capture is.
+    fileprivate func captureDevTools(completion: @escaping (NSImage?) -> Void) {
+        guard let browser else { return completion(nil) }
+        let scale = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        browser.captureDevTools { data in
+            guard let data, let image = NSImage(data: data), let pixels = image.representations.first else { return completion(nil) }
+            image.size = NSSize(width: CGFloat(pixels.pixelsWide) / scale, height: CGFloat(pixels.pixelsHigh) / scale)
+            completion(image)
+        }
+    }
 
     /// The address the app last asked to load, until the navigation delegate hears of it (`EngineNavigationAction.isAppLoad`) or a document commits.
     private var appLoadURL: URL?
@@ -1721,6 +1731,10 @@ final class ChromiumDevTools: EngineDevTools {
         webContents.showDevTools()
     }
     func close() { webContents.closeDevTools() }
+    func captureView(completion: @escaping (NSImage?) -> Void) {
+        guard isOpen, view != nil else { return completion(nil) }
+        webContents.captureDevTools(completion: completion)
+    }
 }
 
 /// A page in a Chromium tab's back-forward list. Its index records its position when read; its URL shows whether the entry is still there.

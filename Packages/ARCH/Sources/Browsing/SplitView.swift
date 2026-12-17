@@ -98,8 +98,16 @@ struct PageAreaView: View {
                 }
             }
             .padding(isPageFullscreen ? EdgeInsets() : margins)
-            // While another window shows the selected tab, its placeholder covers the tools' place too, and only that window holds the tools' view.
-            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen || !windowModel.showsDevToolsDock, isSplit: windowModel.paneTabs.count > 1, margins: margins))
+            // While another window shows the selected tab, only that window holds the tools' view. Here the tools keep their place with their last look, which the placeholder covers with the page as one (`placeholderCoversTools`).
+            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen || !(windowModel.showsDevToolsDock || windowModel.placeholderCoversTools), isSplit: windowModel.paneTabs.count > 1, margins: margins,
+                                        still: windowModel.placeholderCoversTools ? DevToolsStill(image: windowModel.selectedTabID.flatMap { windowModel.shownElsewhereToolsImages[$0] }, isBlurred: windowModel.toolsCoverPhase?.isDimmed == true) : nil))
+            // The placeholder's dim and notice over the page and the tools as one.
+            .overlay {
+                if windowModel.placeholderCoversTools, let tab = windowModel.selectedTab, let phase = windowModel.toolsCoverPhase {
+                    ShownElsewhereView(tab: tab, phase: phase, coversArea: true)
+                        .padding(margins)
+                }
+            }
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
             .onChange(of: isPageFullscreen) { _, isFullscreen in
                 guard let window = windowModel.nsWindow else { return }
@@ -406,15 +414,18 @@ private struct PaneSlot<Page: View>: View {
             }
             if let placeholder {
                 // Leaving, the placeholder lies over the page that is back, which takes the clicks and keys.
-                ShownElsewhereView(tab: tab, closePane: shows ? nil : closePane, image: image ?? heldImage, phase: placeholder)
-                    .allowsHitTesting(!shows)
+                ShownElsewhereView(tab: tab, closePane: shows ? nil : closePane, image: image ?? heldImage, phase: placeholder, isCovered: coversTools)
+                    .allowsHitTesting(!shows && !coversTools)
                     .accessibilityHidden(shows)
                     .transition(.identity)
             }
         }
         .onAppear {
             if let image { heldImage = image }
-            if !shows, windowModel.arrivingTabID != tab.id { placeholder = .shown }
+            if !shows, windowModel.arrivingTabID != tab.id { setPlaceholder(.shown) }
+        }
+        .onChange(of: coversTools) { _, covers in
+            windowModel.toolsCoverPhase = covers ? placeholder : nil
         }
         .onChange(of: image) { _, image in
             if let image { heldImage = image }
@@ -424,29 +435,48 @@ private struct PaneSlot<Page: View>: View {
         }
         // A wait for the page that another selection ended leaves the placeholder.
         .onChange(of: windowModel.arrivingTabID == tab.id) { _, arriving in
-            if !arriving, !windowModel.shows(tab), placeholder == nil { placeholder = .shown }
+            if !arriving, !windowModel.shows(tab), placeholder == nil { setPlaceholder(.shown) }
         }
     }
 
+    /// Whether the window draws this pane's dim and notice over the page and the docked tools' place as one (`BrowserWindowModel.placeholderCoversTools`); the pane then keeps only the page's still and its blur.
+    private var coversTools: Bool {
+        windowModel.placeholderCoversTools && windowModel.selectedTabID == tab.id
+    }
+
+    /// Changes the placeholder's state, and the window's cover with it while that covers the tools too, in the same transaction.
+    private func setPlaceholder(_ phase: ShownElsewhereView.Phase?) {
+        placeholder = phase
+        if coversTools { windowModel.toolsCoverPhase = phase }
+    }
+
+    private func updatePlaceholder(_ change: (inout ShownElsewhereView.Phase) -> Void) {
+        guard var phase = placeholder else { return }
+        change(&phase)
+        setPlaceholder(phase)
+    }
+
     private func arrive() {
-        placeholder = .hidden(noticeDrop: reduceMotion ? 0 : ShownElsewhereMotion.noticeRise)
+        setPlaceholder(.hidden(noticeDrop: reduceMotion ? 0 : ShownElsewhereMotion.noticeRise))
         // The still draws first, as the page did, and the dim and the notice come in from there.
         DispatchQueue.main.async {
             guard placeholder != nil, !windowModel.shows(tab) else { return }
-            withAnimation(ShownElsewhereMotion.dimArrival(reduceMotion: reduceMotion)) { placeholder?.isDimmed = true }
-            withAnimation(ShownElsewhereMotion.noticeArrival(reduceMotion: reduceMotion)) { placeholder?.showsNotice = true }
+            withAnimation(ShownElsewhereMotion.dimArrival(reduceMotion: reduceMotion)) { updatePlaceholder { $0.isDimmed = true } }
+            withAnimation(ShownElsewhereMotion.noticeArrival(reduceMotion: reduceMotion)) { updatePlaceholder { $0.showsNotice = true } }
         }
     }
 
     private func leave() {
         guard placeholder != nil else { return }
         withAnimation(ShownElsewhereMotion.departure(reduceMotion: reduceMotion)) {
-            placeholder?.noticeDrop = reduceMotion ? 0 : ShownElsewhereMotion.noticeSink
-            placeholder?.showsNotice = false
-            placeholder?.isDimmed = false
+            updatePlaceholder {
+                $0.noticeDrop = reduceMotion ? 0 : ShownElsewhereMotion.noticeSink
+                $0.showsNotice = false
+                $0.isDimmed = false
+            }
         } completion: {
             guard windowModel.shows(tab) else { return }
-            placeholder = nil
+            setPlaceholder(nil)
             heldImage = nil
         }
     }
@@ -494,11 +524,17 @@ struct ShownElsewhereView: View {
     /// The page's last look in a pane; the agent panel's comes from the window model.
     var image: NSImage? = nil
     var phase = Phase.shown
+    /// Whether the window's cover draws the dim and the notice over this pane and the docked tools' place as one, so the pane shows only the still and its blur.
+    var isCovered = false
+    /// Whether this is that cover: the dim, the notice, and the frame's edge over the page area, over the stills of the page and the tools.
+    var coversArea = false
 
     var body: some View {
         ZStack {
-            PageBackgroundView(isEmpty: false)
-            if inAgentPanel {
+            // The cover draws over the stills that the pane and the tools' place show.
+            if !coversArea { PageBackgroundView(isEmpty: false) }
+            if coversArea {
+            } else if inAgentPanel {
                 if let image = windowModel.shownElsewhereImages[tab.id] {
                     look(image)
                         .blur(radius: reduceTransparency ? 0 : ShownElsewhereMotion.blurRadius, opaque: true)
@@ -517,24 +553,12 @@ struct ShownElsewhereView: View {
                         .accessibilityHidden(true)
                 }
             }
-            ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)
-                .opacity(phase.isDimmed ? 1 : 0)
-                .accessibilityHidden(true)
-            VStack(spacing: 10) {
-                Text(windowModel.shownElsewhereNotice(for: tab))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ArchColor.onScrim)
-                    .multilineTextAlignment(.center)
-                    // A wide glow sets the white letters off a light page's dim, and is lost in a dark one's.
-                    .archShadow(.scrimTextWide)
-                Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
-                    .controlSize(.large)
+            if !isCovered {
+                ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)
+                    .opacity(phase.isDimmed ? 1 : 0)
+                    .accessibilityHidden(true)
+                notice
             }
-            .padding(20)
-            // The notice sits on the dark dim in either appearance, so its button takes the dark appearance's colors to stay legible.
-            .environment(\.colorScheme, .dark)
-            .opacity(phase.showsNotice ? 1 : 0)
-            .offset(y: phase.showsNotice ? 0 : phase.noticeDrop)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(PageFrameShape())
@@ -549,6 +573,26 @@ struct ShownElsewhereView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tab.shownTitle)
+        .accessibilityHidden(isCovered)
+    }
+
+    /// Where the page is in use, and Bring Back.
+    private var notice: some View {
+        VStack(spacing: 10) {
+            Text(windowModel.shownElsewhereNotice(for: tab))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(ArchColor.onScrim)
+                .multilineTextAlignment(.center)
+                // A wide glow sets the white letters off a light page's dim, and is lost in a dark one's.
+                .archShadow(.scrimTextWide)
+            Button(localized("Bring Back")) { windowModel.bringBack(tab, toAgentPanel: inAgentPanel) }
+                .controlSize(.large)
+        }
+        .padding(20)
+        // The notice sits on the dark dim in either appearance, so its button takes the dark appearance's colors to stay legible.
+        .environment(\.colorScheme, .dark)
+        .opacity(phase.showsNotice ? 1 : 0)
+        .offset(y: phase.showsNotice ? 0 : phase.noticeDrop)
     }
 
     /// The look fills the frame from its top without growing it, as the page filled it: an image that fills by its own size would widen the stack past the page frame.

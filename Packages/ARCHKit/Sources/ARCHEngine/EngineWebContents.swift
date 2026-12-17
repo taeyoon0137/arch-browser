@@ -356,11 +356,14 @@ public protocol EngineDevTools: AnyObject {
     /// Whether the tools, as last opened, paint no surface of their own, so the app's view behind them shows: the app then draws nothing behind them but the window. Tools that paint their own surfaces return false.
     var showsViewBehind: Bool { get }
     func close()
+    /// Captures the open tools as they show in `view`, sized in points, for a still that stands in for them where their view is not; nil while they are closed or the engine cannot capture them. Calls `completion` once on the main thread.
+    func captureView(completion: @escaping (NSImage?) -> Void)
 }
 
 extension EngineDevTools {
     public func open(colorTokens: EngineColorTokens) { open() }
     public var showsViewBehind: Bool { false }
+    public func captureView(completion: @escaping (NSImage?) -> Void) { completion(nil) }
 }
 
 /// Colors by role name, such as `surface-window` or `syntax-keyword`, each a CSS color, in the light and dark appearances: the app's color tokens as an engine's web screens take them.
