@@ -81,6 +81,8 @@ final class WebKitWebView: WKWebView {
 /// A tab's view: its web view, and the Web Inspector once WebKit attaches it beside the web view, so the inspector moves with the tab.
 final class WebKitPageView: NSView {
     let webView: WKWebView
+    /// Runs each time the view comes into a window, as when its tab moves to another window (`WebKitDevTools`).
+    var didMoveToWindow: (() -> Void)?
 
     init(webView: WKWebView) {
         self.webView = webView
@@ -99,6 +101,11 @@ final class WebKitPageView: NSView {
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         super.resizeSubviews(withOldSize: oldSize)
         fillWithWebView()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { didMoveToWindow?() }
     }
 
     /// Sets the web view to the page view's bounds while it is the only subview.

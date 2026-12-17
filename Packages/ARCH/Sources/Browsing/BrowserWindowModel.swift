@@ -86,8 +86,10 @@ public enum BrowserWindowKind {
     @Published var toolsCover: ToolsCover?
     /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); it keeps showing the panes it showed meanwhile (`panesUntilArrival`).
     @Published var arrivingTabID: UUID?
-    /// The tab whose page this window is about to give up to another window: its pane, and the docked tools' place with it, show the page's still over the page already, sharp, before the page leaves (`coverBeforeGivingUp(_:lastLook:toolsLook:)`). The page's views leave the window at once, while a still that comes in with them draws only a few frames later.
+    /// The tab whose page this window is about to give up to another window: its pane, and the docked tools' place with it, show the page's still over the page already, sharp, before the page leaves (`coverBeforeGivingUp(_:lastLook:toolsLook:then:)`). The page's views leave the window at once, while a still that comes in with them draws only a few frames later.
     @Published private(set) var leavingTabID: UUID?
+    /// What lets the page go once its still is on screen, with the wait for that.
+    private var leaving: (id: UUID, proceed: () -> Void, frames: FrameWaiter?)?
     /// Whether a request to focus the page came while the selected tab was on its way, so the page takes the focus once it arrives.
     private var focusesArrivingPage = false
     /// The internal page covering the page area, opened by its address from the command palette.
@@ -2890,13 +2892,39 @@ public enum BrowserWindowKind {
         case taken(NSImage?, tools: NSImage?)
     }
 
-    /// Puts the page's last look, and the docked tools' beside it, over the page that another window is about to take, as the placeholder's still before it dims (`leavingTabID`), so that the still has drawn by the time the page's views leave. Returns false, and changes nothing, while the window does not show the page or has no look for it.
-    func coverBeforeGivingUp(_ tab: Tab, lastLook: NSImage?, toolsLook: NSImage?) -> Bool {
+    /// Puts the page's last look, and the docked tools' beside it, over the page that another window is about to take, as the placeholder's still before it dims (`leavingTabID`), and runs `proceed` once the still is on screen: once the view that draws it has come in (`stillDidAppear(_:)`) and two of the display's frames have passed since, or after `leaveWait` at most, as for a window whose display shows no frames. Returns false, and changes nothing, while the window does not show the page or has no look for it.
+    func coverBeforeGivingUp(_ tab: Tab, lastLook: NSImage?, toolsLook: NSImage?, then proceed: @escaping () -> Void) -> Bool {
         guard kind == .main, shows(tab), !showsInAgentPanel(tab), let lastLook else { return false }
+        finishLeaving()
+        let id = UUID()
+        leaving = (id, proceed, nil)
         shownElsewhereImages[tab.id] = lastLook
         if let toolsLook, tab.id == selectedTabID { shownElsewhereToolsImages[tab.id] = toolsLook }
         leavingTabID = tab.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveWait) { [weak self] in
+            if self?.leaving?.id == id { self?.finishLeaving() }
+        }
         return true
+    }
+
+    /// How long a page that leaves waits at most for its still to show over it.
+    static let leaveWait: TimeInterval = 0.5
+
+    /// The view that draws the still of the page that leaves has come in; the page goes two display frames later, once that frame is on screen.
+    func stillDidAppear(_ tabID: UUID) {
+        guard leavingTabID == tabID, let current = leaving, current.frames == nil, let view = nsWindow?.contentView else { return }
+        let id = current.id
+        leaving?.frames = FrameWaiter(view: view, frames: 2) { [weak self] in
+            if self?.leaving?.id == id { self?.finishLeaving() }
+        }
+    }
+
+    /// Lets the page go, once.
+    private func finishLeaving() {
+        guard let current = leaving else { return }
+        leaving = nil
+        current.frames?.stop()
+        current.proceed()
     }
 
     /// Takes the still off a page that stays, as when another selection replaced the move it waited for.
@@ -2904,6 +2932,34 @@ public enum BrowserWindowKind {
         guard leavingTabID == tab.id else { return }
         leavingTabID = nil
         dropUnusedShownElsewhereImages()
+    }
+
+    /// Calls `done` once `frames` frames of the display that shows `view` have passed.
+    final class FrameWaiter: NSObject {
+        private var link: CADisplayLink?
+        private var remaining: Int
+        private let done: () -> Void
+
+        init(view: NSView, frames: Int, done: @escaping () -> Void) {
+            remaining = frames
+            self.done = done
+            super.init()
+            let link = view.displayLink(target: self, selector: #selector(frameDidArrive))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+
+        func stop() {
+            link?.invalidate()
+            link = nil
+        }
+
+        @objc private func frameDidArrive(_ link: CADisplayLink) {
+            remaining -= 1
+            guard remaining <= 0 else { return }
+            stop()
+            done()
+        }
     }
 
     /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, its tab joining its space's list where it stands in the session's tabs, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt and its popups in Peek go with it.

@@ -43,8 +43,32 @@ final class WebKitDevTools: EngineDevTools {
     var didChangeView: (() -> Void)?
     var isPlacedByApp: Bool { false }
 
-    init(webView: WKWebView) {
+    /// The window the page's view was in when the inspector last fitted it, to tell when the page moves to another window.
+    private weak var fittedWindow: NSWindow?
+
+    init(webView: WKWebView, pageView: WebKitPageView?) {
         self.webView = webView
+        // WebKit keeps an attached inspector at its current height as the page's view changes size, held to at most three quarters of it, and does not save that height. A page that moves through a lower window would come back with the inspector at that window's height. Once the page shows in another window, attaching again makes WebKit lay the inspector out anew from the height the user last chose, which it saved, held to the new window's page (`WebInspectorUIProxy::platformAttach`).
+        pageView?.didMoveToWindow = { [weak self] in self?.fitToWindow() }
+    }
+
+    private func fitToWindow() {
+        guard let window = webView.window, window !== fittedWindow else { return }
+        let moved = fittedWindow != nil
+        fittedWindow = window
+        guard moved, isOpen, isAttachedAtBottom else { return }
+        // After WebKit's own layout for the new size, which it runs on the next turn.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.webView.window === window, self.isOpen, self.isAttachedAtBottom else { return }
+            self.perform("attach")
+        }
+    }
+
+    /// Whether the inspector shows inside the page's view along its bottom edge: WebKit's `attach` attaches it there, so attaching again keeps its side. An inspector on a side, or in a window of its own, is left as it is.
+    private var isAttachedAtBottom: Bool {
+        guard let pageView = webView.superview,
+              let inspectorView = pageView.subviews.first(where: { $0 !== webView && $0 is WKWebView && !$0.isHidden }) else { return false }
+        return abs(inspectorView.frame.width - pageView.bounds.width) < 1 && inspectorView.frame.height < pageView.bounds.height - 1
     }
 
     private var inspector: NSObject? { webView.value(forKey: "_inspector") as? NSObject }
@@ -53,6 +77,7 @@ final class WebKitDevTools: EngineDevTools {
 
     /// A web view made while the private API flags were off has no developer extras, so they go on first. The web view shares its configuration's preferences, and the page follows their changes.
     func open() {
+        fittedWindow = webView.window
         WebKitInspectorAPI.enableDeveloperExtras(in: webView.configuration.preferences)
         perform("show")
         perform("attach")

@@ -584,6 +584,9 @@ struct ShownElsewhereView: View {
                 .modifier(ShownElsewhereStillBlur(isDimmed: phase.isDimmed, opaque: false))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+                // The page that leaves goes once the stills are in (`BrowserWindowModel.stillDidAppear(_:)`).
+                .onAppear { if !stills.isEmpty { windowModel.stillDidAppear(tab.id) } }
+                .onChange(of: stills.isEmpty) { _, isEmpty in if !isEmpty { windowModel.stillDidAppear(tab.id) } }
             } else if isCovered {
                 // The cover draws the still with the tools'; the pane keeps the page background under it, which hides the page that is back as the cover leaves.
                 Color.clear
@@ -602,6 +605,8 @@ struct ShownElsewhereView: View {
                 look(image)
                     .modifier(ShownElsewhereStillBlur(isDimmed: phase.isDimmed, opaque: true))
                     .accessibilityHidden(true)
+                    // The page that leaves goes once its still is in (`BrowserWindowModel.stillDidAppear(_:)`).
+                    .onAppear { windowModel.stillDidAppear(tab.id) }
             }
             if !isCovered {
                 ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)
