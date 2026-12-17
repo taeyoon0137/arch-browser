@@ -70,6 +70,10 @@ enum SettingsRoute: Hashable {
     case commandLineTools
     case agentSkills
     case agentActivity
+    /// Licenses and Agreements, opened from About Arch.
+    case licenses
+    /// One project's or trademark's notices, by its identifier in `Licenses.json`, opened from Licenses and Agreements.
+    case license(String)
 
     var title: String {
         switch self {
@@ -90,6 +94,8 @@ enum SettingsRoute: Hashable {
         case .commandLineTools: localized("Command-Line Tools")
         case .agentSkills: localized("Agent Skills")
         case .agentActivity: localized("Agent Activity")
+        case .licenses: localized("Licenses and Agreements")
+        case .license: localized("License")
         }
     }
 }

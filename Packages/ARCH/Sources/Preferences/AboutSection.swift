@@ -1,4 +1,4 @@
-// Settings ▸ About Arch, below the sidebar's sections, which the app menu's About Arch opens: the app's version with Check for Updates, then Welcome to Arch again and the repository, then, folded under Build, Engines, and Installation, the build and commit, its engines' versions, when Arch was first opened on this Mac, and when this copy was installed.
+// Settings ▸ About Arch, below the sidebar's sections, which the app menu's About Arch opens: the app's version with Check for Updates, then Welcome to Arch again, the repository, and Licenses and Agreements (`LicensesPage`), then, under Build, Engines, and Installation, the build and commit, its engines' versions, when Arch was first opened on this Mac, and when this copy was installed.
 import AI
 import AppKit
 import ARCHEngine
@@ -90,20 +90,18 @@ struct AboutSection: View {
                     .buttonStyle(.arch(.link, size: .small))
                 }
                 .settingsAnchor("about.sourceCode")
+                SettingsNavigationRow(title: localized("Licenses and Agreements"), route: .licenses)
+                    .settingsAnchor("about.licenses")
             }
-            // The facts a report needs, folded: build, commit, engines, and dates.
-            SettingsGroup {
-                SettingsDisclosure(id: "about.details", title: localized("Build, Engines, and Installation")) {
-                    if let build = facts.build { row("about.build", localized("Build"), build) }
-                    if let commit = facts.commit { row("about.commit", localized("Commit"), commit) }
-                    if let chromium = facts.chromium { row("about.chromium", localized("Chromium Engine"), chromium) }
-                    if let webKit = facts.webKit { row("about.webKit", localized("WebKit Engine"), webKit) }
-                    if let date = facts.firstOpened { row("about.firstOpened", localized("First Opened on This Mac"), AppLocale.string(from: date, date: .long, time: .omitted)) }
-                    if let date = facts.installed { row("about.installed", localized("This Copy Installed"), AppLocale.string(from: date, date: .long, time: .omitted)) }
-                    if facts.firstOpened != nil || facts.installed != nil {
-                        formFootnote(localized("First opened is when Arch made its data folder on this Mac. This copy installed is when this copy of Arch was added to its folder, which an update moves."))
-                    }
-                }
+            // The facts a report needs: build, commit, engines, and dates, as rows of their own group, with the note on the dates below it.
+            SettingsGroup(localized("Build, Engines, and Installation"),
+                          footer: facts.firstOpened != nil || facts.installed != nil ? localized("First opened is when Arch made its data folder on this Mac. This copy installed is when this copy of Arch was added to its folder, which an update moves.") : nil) {
+                if let build = facts.build { row("about.build", localized("Build"), build) }
+                if let commit = facts.commit { row("about.commit", localized("Commit"), commit) }
+                if let chromium = facts.chromium { row("about.chromium", localized("Chromium Engine"), chromium) }
+                if let webKit = facts.webKit { row("about.webKit", localized("WebKit Engine"), webKit) }
+                if let date = facts.firstOpened { row("about.firstOpened", localized("First Opened on This Mac"), AppLocale.string(from: date, date: .long, time: .omitted)) }
+                if let date = facts.installed { row("about.installed", localized("This Copy Installed"), AppLocale.string(from: date, date: .long, time: .omitted)) }
             }
         }
     }
