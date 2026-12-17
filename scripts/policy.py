@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TYPES = ("feat", "fix", "refactor", "test", "docs", "chore")
@@ -247,13 +248,40 @@ def verify_merges(base, head):
         require(decision_paragraphs(body) == decision_paragraphs(expected), "Squash body mismatch.")
 
 
+def ci_target(pr):
+    """Use the live PR only to resolve stack membership missing from the event."""
+    if target(pr) == "develop":
+        return "develop"
+    branch_type(pr["base"]["ref"])
+    # Stack submission opens each PR before linking it. Wait only for the link,
+    # never for a different target, revision, or decision to replace this event.
+    repo = os.environ.get("GITHUB_REPOSITORY", REPOSITORY)
+    for delay in (0, 1, 2, 4, 8, 15):
+        if delay:
+            time.sleep(delay)
+        live = github(repo, f"pulls/{pr['number']}")
+        require(live["number"] == pr["number"] and all(
+            live[side][key] == pr[side][key] for side in ("base", "head") for key in ("ref", "sha")
+        ), "The pull request moved before the stack was linked. Check the latest revision.")
+        if live.get("stack"):
+            return target(live)
+    raise ValueError("Target develop directly or link the pull request to a stack targeting develop.")
+
+
 def check_ci(event):
     if "pull_request" in event:
-        # The event payload omits the stack, so read the PR as the merge check does.
-        pr = github(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), f"pulls/{event['pull_request']['number']}")
-        check_pr(pr["head"]["ref"], target(pr), pr["title"], pr["body"] or "")
-        check_work(pr["head"]["ref"], pr["base"]["sha"], pr["head"]["sha"])
-        check_changeset(pr["title"], pr["base"]["sha"], pr["head"]["sha"])
+        # A queued run can outlive a rebase. Check the event's own commits and
+        # description together, even if the live PR has since changed.
+        pr = event["pull_request"]
+        base, head = pr["base"]["sha"], pr["head"]["sha"]
+        checkout = git("rev-parse", "HEAD")
+        require(checkout == os.environ["GITHUB_SHA"], "Check out the revision that triggered this run.")
+        if checkout != head:
+            for sha in (base, head):
+                subprocess.run(["git", "merge-base", "--is-ancestor", sha, checkout], check=True)
+        check_pr(pr["head"]["ref"], ci_target(pr), pr["title"], pr["body"] or "")
+        check_work(pr["head"]["ref"], base, head)
+        check_changeset(pr["title"], base, head)
         return
     branch = event["ref"].removeprefix("refs/heads/")
     before, head = event["before"], event["after"]
@@ -275,6 +303,14 @@ def main():
     elif command == "push-rebased":
         require(len(args) == 1, "Supply the remote branch SHA saved before rebasing.")
         push_rebased(args[0])
+    elif command == "pr-text":
+        require(len(args) == 3, "Usage: pr-text BRANCH TITLE BODY_FILE")
+        branch, title, path = args
+        try:
+            body = Path(path).read_text(encoding="utf-8")
+        except OSError as error:
+            raise ValueError(f"Cannot read the pull request body from {path}.") from error
+        check_pr(branch, "develop", title, body)
     elif command == "pr":
         require(len(args) == 3 and args[0].isdigit(), "Supply a PR number and pinned base and head SHAs.")
         pulls = review_prefix(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), int(args[0]))
@@ -282,7 +318,7 @@ def main():
     elif command == "ci":
         check_ci(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
     else:
-        raise ValueError("Expected commit, push, push-rebased, pr, or ci.")
+        raise ValueError("Expected commit, push, push-rebased, pr-text, pr, or ci.")
 
 
 if __name__ == "__main__":
