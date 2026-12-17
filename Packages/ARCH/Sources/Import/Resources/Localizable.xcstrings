@@ -46,7 +46,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 %@개"
+            "value" : "핀된 탭 %@개"
           }
         }
       }
@@ -56,7 +56,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 %@개"
+            "value" : "핀된 탭 %@개"
           }
         }
       }
@@ -146,7 +146,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@개는 이미 핀에 있었습니다."
+            "value" : "%@개는 이미 핀된 탭에 있었습니다."
           }
         }
       }
@@ -156,7 +156,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@개는 이미 핀에 있었습니다."
+            "value" : "%@개는 이미 핀된 탭에 있었습니다."
           }
         }
       }
@@ -216,7 +216,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀, Space, 설정을 추가하는 중…"
+            "value" : "핀된 탭, Space, 설정을 추가하는 중…"
           }
         }
       }
@@ -596,7 +596,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀"
+            "value" : "핀된 탭"
           }
         }
       }
