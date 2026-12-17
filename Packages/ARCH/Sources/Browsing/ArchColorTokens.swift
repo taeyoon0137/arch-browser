@@ -1,7 +1,7 @@
 // Arch's color tokens: one definition of the colors that screens drawn with web content take, by role, resolved for the
 // current Space's tint and each appearance. Surfaces and the divider come from `SpaceTheme`, control fills from
-// `ArchControlColors`, text from Arch's label colors and the accent from the system's, and the syntax palette is defined
-// here once. Web screens read them as CSS custom properties named `--arch-<role>` (`EngineColorTokens.css`); Chromium's
+// `ArchControlColors`, text from Arch's label colors and the accent from the system's, and the syntax palette from
+// `SyntaxPalette`, which native code blocks read too. Web screens read them as CSS custom properties named `--arch-<role>` (`EngineColorTokens.css`); Chromium's
 // developer tools take them through `EngineDevTools.open(colorTokens:)`.
 import AppKit
 import ARCHEngine
@@ -92,22 +92,5 @@ struct ArchColorTokens: Equatable {
     static func cssColor(_ color: SRGBColor) -> String {
         let parts = [color.red, color.green, color.blue, color.alpha].map { Int((max(0, min(1, $0)) * 255).rounded()) }
         return "#" + parts.prefix(parts[3] == 255 ? 3 : 4).map { String(format: "%02x", $0) }.joined()
-    }
-}
-
-/// The colors of code: the syntax palette of WebKit's Web Inspector on macOS (its `Main.css`: root variables and syntax rules, light and dark), with properties, calls, operators, and punctuation set apart as editors do.
-enum SyntaxPalette {
-    static let roles = ["syntax-variable", "syntax-keyword", "syntax-number", "syntax-bigint", "syntax-string", "syntax-regexp",
-                        "syntax-comment", "syntax-attribute", "syntax-meta", "syntax-type", "syntax-link", "syntax-inserted",
-                        "syntax-deleted", "syntax-property", "syntax-function", "syntax-operator", "syntax-punctuation"]
-
-    static func values(_ scheme: ColorScheme) -> [String: String] {
-        let light = ["hsl(0 0% 15%)", "hsl(309 85% 35%)", "hsl(248 100% 40%)", "hsl(192 100% 38%)", "hsl(1 79% 42%)", "hsl(20 100% 44%)",
-                     "hsl(119 100% 22%)", "hsl(44 53% 33%)", "hsl(0 0% 75%)", "hsl(0 0% 15%)", "hsl(240 100% 52%)", "hsl(90 61% 25%)",
-                     "hsl(0 100% 35%)", "hsl(195 100% 28%)", "hsl(214 80% 40%)", "hsl(0 0% 38%)", "hsl(0 0% 45%)"]
-        let dark = ["hsl(0 0% 85%)", "hsl(299 71% 80%)", "hsl(276 100% 85%)", "hsl(195 100% 85%)", "hsl(28 84% 63%)", "hsl(20 100% 64%)",
-                    "hsl(119 40% 72%)", "hsl(27 100% 80%)", "hsl(0 0% 60%)", "hsl(160 69% 64%)", "hsl(223 100% 77%)", "hsl(70 64% 70%)",
-                    "hsl(0 84% 75%)", "hsl(195 70% 72%)", "hsl(218 64% 76%)", "hsl(0 0% 72%)", "hsl(0 0% 62%)"]
-        return Dictionary(uniqueKeysWithValues: zip(roles, scheme == .dark ? dark : light))
     }
 }
