@@ -716,7 +716,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     public func tryToClose(completion: @escaping (Bool) -> Void) { completion(true) }
     /// The Web Inspector inside the app while its private API flags allow it; otherwise none.
     public var devTools: (any EngineDevTools)? { WebKitInspectorAPI.isAllowed ? inspector : nil }
-    private lazy var inspector = WebKitDevTools(webView: webView)
+    private lazy var inspector = WebKitDevTools(webView: webView, pageView: view as? WebKitPageView)
     public var input: (any EngineInput)? { webKitInput }
     private lazy var webKitInput = WebKitInput(webView: webView)
 

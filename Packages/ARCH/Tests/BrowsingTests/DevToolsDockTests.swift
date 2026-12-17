@@ -198,14 +198,50 @@ import Testing
         #expect(tools.closeRequests == 1)
     }
 
-    @Test func dockedToolsRoundTheSharedFramesCornersOnTheirSide() {
-        #expect(PageFrameCorners.tools(on: .right) == .trailing)
-        #expect(PageFrameCorners.tools(on: .left) == .leading)
-        #expect(PageFrameCorners.tools(on: .bottom) == .bottom)
-        #expect(PageFrameCorners.tools(on: .floating) == .all)
-        #expect(PageFrameCorners.all.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner])
-        #expect(PageFrameCorners.top.layerCorners == [.layerMinXMaxYCorner, .layerMaxXMaxYCorner])
-        #expect(PageFrameCorners.bottom.layerCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner])
+    /// Window rule 2: a window that gave its tab to another keeps it selected behind the placeholder and keeps following the tab's tools, whose place its placeholder covers with their last look, but only the window that shows the page holds the tools' view, also when the placeholder's window opens or closes them, and only it searches the page and docks the tools of the page that replaces it.
+    @Test func onlyTheWindowThatShowsATabDocksItsTools() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchDevToolsWindows-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = EngineRegistry()
+        registry.register(SessionTestEngine())
+        let session = try BrowserSession(testRegistry: registry, directory: directory)
+        defer { for window in session.windows { session.windowWillClose(window) } }
+        let space = try #require(session.spaces.first)
+        let first = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let second = session.makeWindow(from: .init(id: UUID(), frame: nil, currentSpaceID: space.id, selectedTabID: nil, isSidebarVisible: true), kind: .main)
+        let tab = session.openTab(url: URL(string: "https://example.org/tools"), in: space.id, select: false)
+        let page = try #require(tab.webContents as? PageDouble)
+        let tools = FakeDevTools()
+        page.devTools = tools
+        first.selectTab(tab.id)
+        #expect(first.canShowDeveloperTools)
+        first.toggleDeveloperTools()
+        #expect(tools.isOpen && first.showsDevToolsDock && first.devToolsDock.view === tools.view)
+
+        second.selectTab(tab.id)
+        #expect(second.shows(tab) && !first.shows(tab) && first.selectedTabID == tab.id)
+        #expect(second.showsDevToolsDock && second.devToolsDock.view === tools.view)
+        // The placeholder's window keeps following the tools, for their place under its placeholder, but holds no view of theirs.
+        #expect(!first.showsDevToolsDock && first.devToolsDock.view === tools.view)
+        // The Developer menu in the placeholder's window acts on the tab's one set of tools, which stay beside the page in the window that shows it.
+        #expect(first.canShowDeveloperTools && first.isShowingDeveloperTools)
+        first.toggleDeveloperTools()
+        #expect(tools.closeRequests == 1)
+        tools.finishClosing()
+        #expect(second.devToolsDock.view == nil && first.devToolsDock.view == nil)
+        first.toggleDeveloperTools()
+        #expect(tools.isOpen && second.devToolsDock.view === tools.view && !first.showsDevToolsDock)
+        first.showFindBar()
+        #expect(!first.isFindBarVisible)
+
+        // A new page for the tab, as after an engine switch, docks its tools in the window that shows it.
+        let replacement = PageDouble(url: tab.url)
+        let newTools = FakeDevTools()
+        replacement.devTools = newTools
+        newTools.open()
+        session.replaceWebContents(of: tab, with: replacement)
+        #expect(second.devToolsDock.view === newTools.view && !first.showsDevToolsDock)
     }
 }
 

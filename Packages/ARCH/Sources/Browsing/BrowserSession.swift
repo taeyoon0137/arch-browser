@@ -725,44 +725,97 @@ final class EngineRuntime {
 
     /// Window rule 2: before `window` shows the tab it selected, every other window that shows the tab gives it up (`BrowserWindowModel.giveUp(_:lastLook:)`). Then every window updates its panes: `window` shows the tab, and the panes that no window shows any longer, the ones `window` left among them, show again in the windows whose split views or selections have them (window rule 1).
     ///
-    /// A main window that shows the loaded page on screen keeps it until its viewport is captured, so that the placeholder puts that still in the page's place and at its size in the same frame as the page leaves, and nothing about the pane changes as it stops moving. `window` keeps showing the panes it showed meanwhile (`BrowserWindowModel.panesUntilArrival`). A capture that takes longer than `lastLookWait` does not hold the move back; the placeholder then takes the still when it arrives. Returns whether the move waits; `then` runs once it has happened, and not when another selection replaced it meanwhile.
+    /// A main window that shows the loaded page on screen keeps it until its viewport is captured, and its docked tools' with it, so that the placeholder puts that still over the page at its size before the page leaves, once the still is on screen, and nothing about the pane changes as it stops moving. `window` keeps showing the panes it showed meanwhile (`BrowserWindowModel.panesUntilArrival`). A capture that takes longer than `lastLookWait` does not hold the move back; the placeholder then takes the still when it arrives. Returns whether the move waits; `then` runs once it has happened, and not when another selection replaced it meanwhile.
     @discardableResult
     func release(_ tab: Tab?, except window: BrowserWindowModel, then: (() -> Void)? = nil) -> Bool {
-        window.arrivingTabID = nil
+        window.cancelArrival()
+        // A later selection of the same tab supersedes a pending move to another window.
+        // Invalidate its request before either capture or its display callback can move the tab.
+        if let tab, let superseded = windows.first(where: { $0.arrivingTabID == tab.id }) {
+            superseded.cancelArrival()
+            superseded.updateShownTabs()
+        }
         guard let tab, tab.isLoaded, tab.webContents.view.window != nil,
               let holder = windows.first(where: { $0 !== window && $0.kind == .main && $0.shows(tab) && !$0.showsInAgentPanel(tab) }) else {
             releaseNow(tab, except: window)
             return false
         }
-        window.arrivingTabID = tab.id
+        let arrivalID = UUID()
+        window.arrival = (arrivalID, tab.id)
+        holder.lastTransferID = arrivalID
+        // The tools docked beside the page leave with it, so their last look is taken with the page's, in the same wait (`BrowserWindowModel.placeholderCoversTools`).
+        let takesTools = holder.selectedTabID == tab.id && holder.paneTabs.count <= 1 && holder.devToolsDock.dockedSide != nil && tab.webContents.devTools?.isOpen == true
         var hasMoved = false
-        let move = { [weak self, weak window, weak holder, weak tab] (image: NSImage?) in
+        var page: NSImage?? = nil
+        let placement = takesTools ? holder.devToolsDock.stillPlacement : nil
+        var tools: DevToolsStill?? = placement == nil ? .some(nil) : nil
+        let move = { [weak self, weak window, weak holder, weak tab] in
+            guard !hasMoved else { return }
+            hasMoved = true
+            guard let self, let window, window.arrival?.id == arrivalID else { return }
+            guard let tab, self.allTabs.contains(where: { $0 === tab }) else {
+                window.arrival = nil
+                return window.updateShownTabs()
+            }
+            let lastLook = page ?? nil, toolsLook = tools ?? nil
+            // The window that shows the page puts its still over it first, and gives the page up only once the still is on screen (`BrowserWindowModel.coverBeforeGivingUp(_:lastLook:toolsLook:then:)`): the page's views leave at once, and a still that came in with them would draw only a few frames after, leaving the page's place empty meanwhile.
+            let proceed = { [weak self, weak window, weak holder, weak tab] in
+                guard let self, let window, window.arrival?.id == arrivalID, let tab, self.allTabs.contains(where: { $0 === tab }) else {
+                    if let tab { holder?.endLeaving(tab) }
+                    if let window, window.arrival?.id == arrivalID {
+                        window.arrival = nil
+                        window.updateShownTabs()
+                    }
+                    return
+                }
+                window.prepareForArrival(of: tab, id: arrivalID)
+                window.arrival = nil
+                self.releaseNow(tab, except: window, holder: holder, lastLook: lastLook, toolsLook: toolsLook)
+                // A holder that stopped showing the page meanwhile, as when it selected another tab, gave nothing up, and keeps no still for it.
+                holder?.endLeaving(tab)
+                then?()
+            }
+            guard let holder, holder.coverBeforeGivingUp(tab, lastLook: lastLook, toolsLook: toolsLook, then: proceed) else {
+                return proceed()
+            }
+        }
+        let arrive = { [weak holder, weak tab] in
+            // A capture after the move goes to the placeholder that waits for it.
             guard !hasMoved else {
-                // A capture after the move goes to the placeholder that waits for it.
-                if let image, let holder, let tab { holder.showLastLook(image, of: tab) }
+                if let holder, holder.lastTransferID == arrivalID, let tab {
+                    if case .some(let image?) = page { holder.showLastLook(image, of: tab) }
+                    if case .some(let image?) = tools { holder.showToolsLastLook(image, of: tab) }
+                }
                 return
             }
-            hasMoved = true
-            guard let self, let window, window.arrivingTabID == tab?.id else { return }
-            window.arrivingTabID = nil
-            guard let tab, self.allTabs.contains(where: { $0 === tab }) else { return window.updateShownTabs() }
-            self.releaseNow(tab, except: window, holder: holder, lastLook: image)
-            then?()
+            if page != nil, tools != nil { move() }
         }
-        tab.webContents.captureViewport { image in
-            if Thread.isMainThread { move(image) } else { DispatchQueue.main.async { move(image) } }
+        tab.webContents.captureLastLook { image in
+            DispatchQueue.main.async { page = .some(image); arrive() }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.lastLookWait) { move(nil) }
+        if let placement {
+            tab.webContents.devTools?.captureView { image in
+                DispatchQueue.main.async {
+                    tools = .some(image.map { DevToolsStill(image: $0, placement: placement) })
+                    arrive()
+                }
+            }
+        }
+        // Open tools, beside the page or inside its view, take longer to capture, and the page waits for them, so that the placeholder never shows their place empty.
+        let wait = takesTools || tab.webContents.devTools?.isOpen == true ? Self.toolsLookWait : Self.lastLookWait
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { move() }
         return true
     }
 
     /// How long a move waits for the page's last look at most: one capture usually arrives within a few frames.
     static let lastLookWait: TimeInterval = 0.15
+    /// How long a move waits for the last look of a page with open developer tools at most, which their capture usually takes a little longer than the page's.
+    static let toolsLookWait: TimeInterval = 0.5
 
-    private func releaseNow(_ tab: Tab?, except window: BrowserWindowModel, holder: BrowserWindowModel? = nil, lastLook: NSImage? = nil) {
+    private func releaseNow(_ tab: Tab?, except window: BrowserWindowModel, holder: BrowserWindowModel? = nil, lastLook: NSImage? = nil, toolsLook: DevToolsStill? = nil) {
         if let tab {
             for other in windows where other !== window && (other.shows(tab) || other.showsInAgentPanel(tab)) {
-                other.giveUp(tab, lastLook: other === holder ? .taken(lastLook) : .capture)
+                other.giveUp(tab, lastLook: other === holder ? .taken(lastLook, tools: toolsLook) : .capture)
             }
         }
         // `window` first, so that a window that gave the tab up and keeps it selected does not take it straight back.
@@ -2036,14 +2089,14 @@ final class EngineRuntime {
         }
     }
 
-    /// Puts `replacement`, which the Persona's runtime for its engine owns, in place of the tab's web contents and closes the old one. Prompts and searches belong to the old page, and the window that selects the tab docks the new page's tools.
+    /// Puts `replacement`, which the Persona's runtime for its engine owns, in place of the tab's web contents and closes the old one. Prompts and searches belong to the old page, and the window that selects and shows the tab docks the new page's tools; a window that keeps the tab selected behind the placeholder has neither.
     func replaceWebContents(of tab: Tab, with replacement: any EngineWebContents) {
         let old = tab.webContents
         closePopups(ofTab: tab.id)
         abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
         endAgentFileChoosers(of: tab.id)
-        let window = windows.first { $0.selectedTabID == tab.id }
+        let window = windows.first { $0.shownSelectedTab === tab }
         if window?.isFindBarVisible == true { window?.hideFindBar() }
         tab.replaceWebContents(with: replacement)
         window?.devToolsDock.track(tab)
