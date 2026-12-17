@@ -236,7 +236,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭을 핀된 탭에 추가"
+            "value" : "탭을 핀된 탭으로 추가"
           }
         }
       }
@@ -266,7 +266,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀된 탭에 추가함"
+            "value" : "핀된 탭을 추가함"
           }
         }
       }
@@ -856,7 +856,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀된 탭에서 뺌"
+            "value" : "핀된 탭을 뺌"
           }
         }
       }
