@@ -282,31 +282,30 @@ struct SiteSettingsView: View {
         VStack(alignment: .leading, spacing: SiteSettingsMetrics.sectionSpacing) {
             if let tab, !windowModel.isSelectedPageCovered {
                 SiteQuickActions(session: session, tab: tab, close: close)
-                // Each label has the same room above it, the room a hairline took before the labels came.
-                Color.clear.frame(height: 1)
-                SiteSettingsHeader(title: localized("Extensions"))
-                if let webExtensions = session.webExtensions(in: tab.personaID) {
-                    WebExtensionActionsSection(session: session, webExtensions: webExtensions, tab: tab, close: close)
-                } else {
-                    ExtensionTileGrid(count: 0, add: {
-                        close()
-                        windowModel.openTab(url: WebStore.homeURL)
-                    }) { EmptyView() }
+                SiteSettingsSection(title: localized("Extensions")) {
+                    if let webExtensions = session.webExtensions(in: tab.personaID) {
+                        WebExtensionActionsSection(session: session, webExtensions: webExtensions, tab: tab, close: close)
+                    } else {
+                        ExtensionTileGrid(count: 0, add: {
+                            close()
+                            windowModel.openTab(url: WebStore.homeURL)
+                        }) { EmptyView() }
+                    }
                 }
-                Color.clear.frame(height: 1)
-                SiteSettingsHeader(title: localized("Site Settings"))
-                VStack(alignment: .leading, spacing: 0) {
-                    TabEngineRow(session: session, tab: tab)
-                    if !tab.isPrivate {
-                        SiteRulePopoverRow(session: session, tab: tab)
-                        SitePopupsRow(session: session, store: session.sitePermissions, tab: tab)
-                        PageAISiteRow(tab: tab)
-                    }
-                    if EngineDefaultStyles.isOn(), let url = tab.url, EngineDefaultsCompatibility.host(of: url) != nil {
-                        CompatibilityModeRow(session: session, url: url)
-                    }
-                    if windowModel.canShowDeveloperTools {
-                        DeveloperToolsRow()
+                SiteSettingsSection(title: localized("Site Settings")) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        TabEngineRow(session: session, tab: tab)
+                        if !tab.isPrivate {
+                            SiteRulePopoverRow(session: session, tab: tab)
+                            SitePopupsRow(session: session, store: session.sitePermissions, tab: tab)
+                            PageAISiteRow(tab: tab)
+                        }
+                        if EngineDefaultStyles.isOn(), let url = tab.url, EngineDefaultsCompatibility.host(of: url) != nil {
+                            CompatibilityModeRow(session: session, url: url)
+                        }
+                        if windowModel.canShowDeveloperTools {
+                            DeveloperToolsRow()
+                        }
                     }
                 }
             } else {
@@ -348,7 +347,7 @@ struct SiteQuickActions: View {
                 windowModel.captureFullPage()
             }
             .disabled(!windowModel.canCapture)
-            SiteActionTile(symbol: "gearshape", title: localized("Site Settings"), help: localized("Opens this site\u{2019}s settings in Settings \u{25B8} Websites.")) {
+            SiteActionTile(symbol: "gearshape", title: localized("Site Settings"), help: localized("Opens this site\u{2019}s settings in Settings \u{25B8} Websites."), symbolSize: SiteSettingsMetrics.gearSymbolSize) {
                 close()
                 if let origin { session.showWebsiteSettings?(tab.personaID, origin) }
             }
@@ -364,7 +363,8 @@ struct CompatibilityModeRow: View {
     @State private var isOn = false
 
     var body: some View {
-        SiteSettingsSwitchRow(symbol: "textformat", title: localized("Compatibility Mode"),
+        // The palette in either state; the circle's on fill tells them apart.
+        SiteSettingsSwitchRow(symbol: "paintpalette", title: localized("Compatibility Mode"),
                               help: localized("Shows this site as the engine draws it, without Arch\u{2019}s system font."), isOn: isOn) {
             session.setCompatibilityMode(!isOn, for: url)
             isOn = EngineDefaultsCompatibility.isOn(for: url)

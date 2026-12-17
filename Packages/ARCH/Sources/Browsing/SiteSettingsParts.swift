@@ -18,6 +18,8 @@ enum SiteSettingsMetrics {
     /// The page's action tiles: as tall as a regular list row plus the space a symbol of 18 points needs to read as the popover's main actions.
     static let actionHeight: CGFloat = 44
     static let actionSymbolSize: CGFloat = 18
+    /// The gear's size: its round, toothed outline fills its square, so at 18 points it measures 19 × 19 points against the others' about 18 × 17 and looks larger and heavier; at 16 it is 18 points wide, as the capture symbols are, with as much ink as the others. The extensions' tiles correct their placeholder symbol the same way, by its size.
+    static let gearSymbolSize: CGFloat = 16
     /// The extensions' tiles with the add tile, which share a row as the sidebar's pinned tabs do (`FavoriteTileLayout`): one tile takes the whole width, and two to four take equal shares; from five on, every tile keeps a quarter and the rest wrap to more rows. They are as tall as a pinned tab.
     static let extensionColumns = 4
     static let extensionHeight: CGFloat = FavoriteTileLayout.height
@@ -35,6 +37,9 @@ enum SiteSettingsMetrics {
     static let sectionSpacing: CGFloat = 10
     /// Where the popover's labels and the extensions' notes start: the setting rows' circles' leading edge.
     static let labelInset: CGFloat = row.leadingPadding - rowBleed
+    /// A label's distance to its content, and the room above it beyond the section spacing, which make the release's 4 and 12 points.
+    static let labelSpacing: CGFloat = 4
+    static let labelTopRoom: CGFloat = 2
 }
 
 /// The tiles' fills, from Arch's color roles (`ArchControlColors`). The extension tiles rest on the field fill, as the boxes of the popover's earlier design did, take the on fill under the pointer and the pressed fill while pressed, with the controls' edge under Increase Contrast. The page's action tiles are raised (`SiteTileStyle.isRaised`), with the shadow of a selected pinned tab in the light appearance.
@@ -77,6 +82,8 @@ struct SiteActionTile: View {
     let symbol: String
     let title: String
     let help: String
+    /// The symbol's size, the tiles' 18 points unless a symbol needs an optical correction to look as large as the others.
+    var symbolSize: CGFloat = SiteSettingsMetrics.actionSymbolSize
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovering = false
@@ -84,7 +91,7 @@ struct SiteActionTile: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: SiteSettingsMetrics.actionSymbolSize, weight: .medium))
+                .font(.system(size: symbolSize, weight: .medium))
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, minHeight: SiteSettingsMetrics.actionHeight, maxHeight: SiteSettingsMetrics.actionHeight)
         }
@@ -393,17 +400,22 @@ struct ExtensionTileGrid<Tiles: View>: View {
     }
 }
 
-/// A label over a part of the popover in the task title's type: Extensions over the extensions' tiles and Site Settings over This Site's settings, both starting where the settings' circles do.
-struct SiteSettingsHeader: View {
+/// A part of the popover under its label, as the release's groups had their titles: the label in 11-point semibold secondary text, 4 points above the content and, with the popover's 10-point section spacing, 12 points below what comes before. Extensions and Site Settings use it; the label starts where the settings' circles do.
+struct SiteSettingsSection<Content: View>: View {
     let title: String
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
-        Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.primary)
-            .lineLimit(1)
-            .padding(.leading, SiteSettingsMetrics.labelInset)
-            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: SiteSettingsMetrics.labelSpacing) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, SiteSettingsMetrics.labelInset)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(.top, SiteSettingsMetrics.labelTopRoom)
     }
 }
 
