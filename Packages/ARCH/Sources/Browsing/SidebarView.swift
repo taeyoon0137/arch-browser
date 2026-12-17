@@ -289,7 +289,11 @@ struct SidebarSpaceContent: View {
             .frame(maxHeight: .infinity, alignment: .top)
             // Clip the other spaces' pages at the sides and the bottom, and leave room above for the prompt mark that a top-row tile carries on its corner.
             .mask(Rectangle().padding(.top, -FavoriteTileLayout.cornerMarkOverhang))
-            .animation(SidebarView.pageSpring, value: windowModel.currentSpaceID)
+            // A change of space moves every part of the pages as one, by the pages' spring. The same change also changes the selected tab, which the rows, the lists' heights, and the grid animate with their own `animation(_:value:)` springs; disabling those for this change keeps the grid, the header, each list's scroll view, and its rows from reaching their places by different curves while the pages move.
+            .transaction(value: windowModel.currentSpaceID) { transaction in
+                transaction.animation = SidebarView.pageSpring
+                transaction.disablesAnimations = true
+            }
         }
     }
 }
