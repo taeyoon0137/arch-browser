@@ -872,6 +872,15 @@ final class EngineRuntime {
         return now.timeIntervalSince(becameActiveAt) < smallWindowActivationGrace
     }
 
+    /// AppKit delivers documents and `open location` to the same delegate method. Only an Open Documents event can open a local HTML file.
+    public nonisolated static func address(forOpened opened: URL, event: NSAppleEventDescriptor?) -> URL? {
+        guard opened.isFileURL else { return webAddress(forOpened: opened) }
+        guard event?.eventClass == kCoreEventClass, event?.eventID == kAEOpenDocuments,
+              opened.host?.isEmpty != false, ["html", "htm"].contains(opened.pathExtension.lowercased()),
+              (try? opened.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        return opened
+    }
+
     /// The web address that a link from another app or an `open location` script names, or `nil` when it names none: only an http or https address opens, so a file, `mailto:`, or other address is dropped. A script's text may lack a scheme, so it is read as the address field reads it. AppKit escapes that text, spaces among them, so it is read with its escapes decoded first, then as it came for escapes the script wrote itself, as in a query's `%20`; escapes in a host stand for text that is no address.
     public nonisolated static func webAddress(forOpened opened: URL) -> URL? {
         let address: URL?

@@ -75,6 +75,15 @@ APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
 	<key>NSMicrophoneUsageDescription</key><string>Web pages can use the microphone after you allow them.</string>
 	<key>NSLocationUsageDescription</key><string>Web pages can use your location after you allow them.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>Web pages can use Bluetooth, for example to sign in with a passkey on your phone.</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>HTML Document</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key><array><string>public.html</string></array>
+		</dict>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

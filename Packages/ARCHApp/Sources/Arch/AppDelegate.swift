@@ -56,7 +56,7 @@ import Terminal
     private var helpMenu: NSMenu?
     /// Keeps the Plugins menu's controller, which its items target.
     private var pluginsMenu: PluginsMenu?
-    /// Links received during launch open as main-window tabs, including any delivered while the queue is draining.
+    /// Links and HTML documents received during launch open as main-window tabs, including any delivered while the queue is draining.
     private var pendingURLs: [URL] = []
     private var acceptsRunningLinks = false
     /// The session once it opens links from other apps, which the app intents wait for (`AppIntents.swift`); nil before then and when the launch is abandoned.
@@ -328,17 +328,18 @@ import Terminal
         }
     }
 
-    /// Opens web links from other apps and `open location` scripts through the session's window rules. Launch links wait for the session and open as regular tabs; later links may use small windows while Arch is in the background, except for hosts in the regular-window list.
+    /// HTML documents and launch links open as regular tabs. Later web links may use small windows while Arch is in the background.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !isAbandoningLaunch else { return }
-        let urls = urls.compactMap(BrowserSession.webAddress(forOpened:))
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let urls = urls.compactMap { BrowserSession.address(forOpened: $0, event: event) }
         guard !urls.isEmpty else { return }
         guard acceptsRunningLinks, let session else {
             pendingURLs += urls
             return
         }
         if allowsSmallWindowsForLinks, BrowserSession.opensLinkInSmallWindow(isAppActive: NSApp.isActive, becameActiveAt: becameActiveAt, now: Date()) {
-            urls.forEach { session.openExternalLink($0, prefersSmallWindow: true) }
+            urls.forEach { session.openExternalLink($0, prefersSmallWindow: !$0.isFileURL) }
             // Without `.activateAllWindows`, only the key and main windows come forward.
             NSRunningApplication.current.activate(options: [])
             return
