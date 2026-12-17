@@ -40,6 +40,10 @@ extension SettingsPages {
 
     /// Settings ▸ About Arch.
     static func about(route: SettingsRoute?, services: SettingsServices) -> AnyView {
-        AnyView(AboutSection(updates: services.updates, showOnboarding: services.showOnboarding))
+        switch route {
+        case .licenses?: AnyView(LicensesPage())
+        case .license(let id)?: AnyView(LicenseDetailPage(id: id))
+        default: AnyView(AboutSection(updates: services.updates, showOnboarding: services.showOnboarding))
+        }
     }
 }
