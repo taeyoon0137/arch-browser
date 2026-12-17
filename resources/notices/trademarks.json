@@ -1,45 +1,45 @@
 [
   {
     "id": "trademark.chromium",
-    "name": "Chromium logo",
+    "name": "Chromium symbol",
     "homepage": "https://www.chromium.org/",
     "texts": [
       {
-        "title": "Chromium logo",
-        "text": "Engine rows in the site settings popover show a one-color version of the Chromium logo, made from chrome/app/theme/chromium/product_logo.svg in the Chromium project. The logo belongs to its owners, and the file is distributed under the license below.\n\nCopyright 2015 The Chromium Authors\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google LLC nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+        "title": "Chromium symbol",
+        "text": "Engine rows in the site settings popover show a one-color version of the Chromium symbol, made from chrome/app/theme/chromium/product_logo.svg in the Chromium project. The symbol belongs to its owners, and the file is distributed under the license below.\n\nCopyright 2015 The Chromium Authors\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google LLC nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
       }
     ]
   },
   {
     "id": "trademark.google",
-    "name": "Google logo",
+    "name": "Google symbol",
     "homepage": "https://about.google/brand-resource-center/",
     "texts": [
       {
-        "title": "Google logo",
-        "text": "Arch shows the Google logo beside Google accounts. The Google logo belongs to Google LLC."
+        "title": "Google symbol",
+        "text": "Arch shows the Google symbol beside Google accounts. The Google symbol belongs to Google LLC."
       }
     ]
   },
   {
     "id": "trademark.claude",
-    "name": "Claude logo",
+    "name": "Claude symbol",
     "homepage": "https://www.anthropic.com/",
     "texts": [
       {
-        "title": "Claude logo",
-        "text": "Arch shows the Claude logo for agent connections to Anthropic: in the agent panel's model menu, in the agents indicator over the page, and as the picture of an agent's notifications while the Claude app is not installed. The mark comes from the Claude link button artwork at https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/link-button. The Claude logo belongs to Anthropic, PBC."
+        "title": "Claude symbol",
+        "text": "Arch shows the Claude symbol for agent connections to Anthropic: in the agent panel's model menu, in the agents indicator over the page, and as the picture of an agent's notifications while the Claude app is not installed. The mark comes from the Claude link button artwork at https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/link-button. The Claude symbol belongs to Anthropic, PBC."
       }
     ]
   },
   {
     "id": "trademark.openai",
-    "name": "OpenAI logo",
+    "name": "OpenAI symbol",
     "homepage": "https://openai.com/brand/",
     "texts": [
       {
-        "title": "OpenAI logo",
-        "text": "Arch shows the OpenAI Blossom mark for agent connections to OpenAI: in the agent panel's model menu, in the agents indicator over the page, and as the picture of an agent's notifications while none of OpenAI's own Mac apps is installed. The mark comes from OpenAI's logo files at https://cdn.openai.com/brand/OpenAI-Logos-2025.zip. The OpenAI logo belongs to OpenAI."
+        "title": "OpenAI symbol",
+        "text": "Arch shows the OpenAI Blossom mark for agent connections to OpenAI: in the agent panel's model menu, in the agents indicator over the page, and as the picture of an agent's notifications while none of OpenAI's own Mac apps is installed. The mark comes from OpenAI's symbol files at https://cdn.openai.com/brand/OpenAI-Symbols-2025.zip. The OpenAI symbol belongs to OpenAI."
       }
     ]
   },

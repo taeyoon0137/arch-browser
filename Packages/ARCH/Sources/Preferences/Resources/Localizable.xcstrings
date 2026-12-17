@@ -2241,12 +2241,12 @@
         }
       }
     },
-    "Chromium logo" : {
+    "Chromium symbol" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chromium 로고"
+            "value" : "Chromium 심볼"
           }
         }
       }
@@ -2261,12 +2261,12 @@
         }
       }
     },
-    "Claude logo" : {
+    "Claude symbol" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 로고"
+            "value" : "Claude 심볼"
           }
         }
       }
@@ -2691,12 +2691,12 @@
         }
       }
     },
-    "Google logo" : {
+    "Google symbol" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Google 로고"
+            "value" : "Google 심볼"
           }
         }
       }
@@ -2751,12 +2751,12 @@
         }
       }
     },
-    "OpenAI logo" : {
+    "OpenAI symbol" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 로고"
+            "value" : "OpenAI 심볼"
           }
         }
       }
@@ -2791,12 +2791,12 @@
         }
       }
     },
-    "Trademarks and Logos" : {
+    "Trademarks and Symbols" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "상표 및 로고"
+            "value" : "상표 및 심볼"
           }
         }
       }

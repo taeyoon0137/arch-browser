@@ -11,8 +11,8 @@ contains without anyone keeping it by hand:
   checkout in `.build/checkouts`, outside tests and examples.
 - The Chromium Embedded Framework's `LICENSE.txt`, and each project in the CEF
   distribution's `CREDITS.html`, Chromium's own credits for what it contains.
-- The trademark and logo notices in `resources/notices/trademarks.json`, in the same
-  form, for logos that Arch's interface shows. Their names are English; the page shows
+- The trademark and symbol notices in `resources/notices/trademarks.json`, in the same
+  form, for symbols that Arch's interface shows. Their names are English; the page shows
   each in the interface's language through `LicenseNotice.displayName`, so a new
   trademark also gets a case there and a key in the Preferences string catalog.
 

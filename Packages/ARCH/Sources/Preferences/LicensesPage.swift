@@ -1,8 +1,8 @@
-// Settings ▸ About Arch ▸ Licenses and Agreements: the open-source licenses of what the app contains and the notices for the trademarks and logos it shows, from `Licenses.json`, which `scripts/collect_licenses.py` writes into the bundle at each build. Nothing here is kept by hand or fetched while Arch runs.
+// Settings ▸ About Arch ▸ Licenses and Agreements: the open-source licenses of what the app contains and the notices for the trademarks and symbols it shows, from `Licenses.json`, which `scripts/collect_licenses.py` writes into the bundle at each build. Nothing here is kept by hand or fetched while Arch runs.
 import Foundation
 import SwiftUI
 
-/// One entry of `Licenses.json`: a project, or a trademark or logo, with the texts of its notices.
+/// One entry of `Licenses.json`: a project, or a trademark or symbol, with the texts of its notices.
 struct LicenseNotice: Decodable, Identifiable, Hashable {
     struct Text: Decodable, Hashable {
         /// The file the text came from, such as `LICENSE`, or the project's name.
@@ -18,23 +18,23 @@ struct LicenseNotice: Decodable, Identifiable, Hashable {
     let homepage: String?
     let texts: [Text]
 
-    /// The name the page shows: a trademark or logo in the interface's language, with the owner's name kept as written, and a project by its own name. A trademark the switch does not list shows its name from `trademarks.json`.
+    /// The name the page shows: a trademark or symbol in the interface's language, with the owner's name kept as written, and a project by its own name. A trademark the switch does not list shows its name from `trademarks.json`.
     var displayName: String {
         switch id {
-        case "trademark.chromium": localized("Chromium logo")
-        case "trademark.google": localized("Google logo")
-        case "trademark.claude": localized("Claude logo")
-        case "trademark.openai": localized("OpenAI logo")
+        case "trademark.chromium": localized("Chromium symbol")
+        case "trademark.google": localized("Google symbol")
+        case "trademark.claude": localized("Claude symbol")
+        case "trademark.openai": localized("OpenAI symbol")
         case "trademark.app-icons": localized("App icons")
         default: name
         }
     }
 
-    /// The page's groups in order, each with its title and the collector's groups it lists: Arch with its engine and Swift packages, the projects that Chromium credits, and the trademarks and logos.
+    /// The page's groups in order, each with its title and the collector's groups it lists: Arch with its engine and Swift packages, the projects that Chromium credits, and the trademarks and symbols.
     static let groups: [(id: String, title: () -> String, members: [String])] = [
         ("software", { localized("Software in Arch") }, ["arch", "engine", "package"]),
         ("chromium", { localized("Projects in Chromium") }, ["chromium"]),
-        ("trademark", { localized("Trademarks and Logos") }, ["trademark"]),
+        ("trademark", { localized("Trademarks and Symbols") }, ["trademark"]),
     ]
 }
 
