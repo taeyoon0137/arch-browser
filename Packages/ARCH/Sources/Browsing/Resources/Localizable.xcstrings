@@ -8936,7 +8936,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”와 일치하는 Flags 항목이 없습니다."
+            "value" : "“%@”과(와) 일치하는 Flags 항목이 없습니다."
           }
         }
       }
