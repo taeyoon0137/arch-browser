@@ -325,10 +325,9 @@ final class DevToolsWindow: NSWindow {
 }
 
 /// Makes room for docked developer tools beside the page: the page narrows by the tools' size, and the tools' view fills the free space. With one pane, the page's frame keeps its place, rounded edge, and shadow, and the page draws back from the tools' side only, as a card rounded at every corner that stays flush with the frame on its other three sides; the tools fill the rest of the frame as if behind the page, `innerInset` from the page's edge; in a split view, whose panes all lie on one side of the tools, the tools keep a frame of their own a margin away. The band between the page and the tools, or the margin, is a handle that resizes them. A strip over the tools picks their side, undocks them, and closes them. The tools show at their shared size, made to fit the page area (`DevToolsDock.shownSize(_:in:)`), so the page area never grows past the window.
-/// The tools' last look that stands in for their view where another window holds it, under the placeholder (`BrowserWindowModel.placeholderCoversTools`), blurred and faded as the page's still is; and over their view as the placeholder leaves once the page is back.
+/// The tools' last look that stands in for their view where another window holds it, under the placeholder (`BrowserWindowModel.placeholderCoversTools`); and over their view as the placeholder leaves once the page is back. The tools' place keeps only its surface: the placeholder draws the strip and the look in it with the page's still, as one picture that blurs and fades as one (`ShownElsewhereStills`).
 struct DevToolsStill: Equatable {
     var image: NSImage?
-    var isBlurred: Bool
     /// Whether this window holds the tools' view again, which shows under the look until the look goes.
     var isOverView = false
 }
@@ -507,18 +506,19 @@ private struct DevToolsPanel: View {
     var still: DevToolsStill? = nil
     @Environment(\.displayScale) private var displayScale
     @Environment(\.spaceTheme) private var theme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
+            // The place keeps its size under the placeholder, where it shows none of its own views, so that the bounds it hands up are the tools'.
+            Color.clear
             if still == nil || still?.isOverView == true { panel(still: nil) }
-            if let still {
-                // Under the placeholder the strip and the look blur and fade as the page's still does (`ShownElsewhereMotion`), within the tools' frame; Reduce Transparency keeps them sharp and whole under the dim. Over the tools' view that is back, the look keeps the window's surface under it.
-                panel(still: still)
-                    .modifier(DevToolsStillBlur(isBlurred: still.isBlurred && !reduceTransparency, corners: corners))
-                    .background { if still.isOverView { PageFrameShape(corners: corners).fill(theme.windowBackground.color) } }
-            }
+            // Over the tools' view that is back, the window's surface hides it until the placeholder, which draws the strip and the look here, has gone.
+            if let still, still.isOverView { PageFrameShape(corners: corners).fill(theme.windowBackground.color) }
+        }
+        // The strip and the look go to the placeholder, which draws them in this place with the page's still as one picture, so that the blur runs across the edge between them.
+        .anchorPreference(key: ShownElsewhereStills.self, value: .bounds) { bounds in
+            guard let still else { return [] }
+            return [ShownElsewhereStill(bounds: bounds, look: AnyView(panel(still: still).clipShape(PageFrameShape(corners: corners))))]
         }
         // Tools that paint no surface of their own show the window's background through the strip and the tools alike. Otherwise the strip and the
         // frame around the engine's view take the window's surface (`surface-window` of `ArchColorTokens`), which the tools' front-end takes too, so
@@ -552,19 +552,6 @@ private struct DevToolsPanel: View {
                 WebContentsHostView(contentView: dock.view, corners: corners.intersection(.bottom))
             }
         }
-    }
-}
-
-/// Blurs and fades the tools' strip and last look under the placeholder, within their frame, on the page's still's terms (`ShownElsewhereMotion`).
-private struct DevToolsStillBlur: ViewModifier {
-    let isBlurred: Bool
-    let corners: PageFrameCorners
-
-    func body(content: Content) -> some View {
-        content
-            .blur(radius: isBlurred ? ShownElsewhereMotion.blurRadius : 0)
-            .opacity(isBlurred ? ShownElsewhereMotion.stillOpacity : 1)
-            .clipShape(PageFrameShape(corners: corners))
     }
 }
 

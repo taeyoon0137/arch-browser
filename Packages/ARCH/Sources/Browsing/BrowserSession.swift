@@ -725,7 +725,7 @@ final class EngineRuntime {
 
     /// Window rule 2: before `window` shows the tab it selected, every other window that shows the tab gives it up (`BrowserWindowModel.giveUp(_:lastLook:)`). Then every window updates its panes: `window` shows the tab, and the panes that no window shows any longer, the ones `window` left among them, show again in the windows whose split views or selections have them (window rule 1).
     ///
-    /// A main window that shows the loaded page on screen keeps it until its viewport is captured, and its docked tools' with it, so that the placeholder puts that still in the page's place and at its size in the same frame as the page leaves, and nothing about the pane changes as it stops moving. `window` keeps showing the panes it showed meanwhile (`BrowserWindowModel.panesUntilArrival`). A capture that takes longer than `lastLookWait` does not hold the move back; the placeholder then takes the still when it arrives. Returns whether the move waits; `then` runs once it has happened, and not when another selection replaced it meanwhile.
+    /// A main window that shows the loaded page on screen keeps it until its viewport is captured, and its docked tools' with it, so that the placeholder puts that still over the page at its size before the page leaves (`coverLead`), and nothing about the pane changes as it stops moving. `window` keeps showing the panes it showed meanwhile (`BrowserWindowModel.panesUntilArrival`). A capture that takes longer than `lastLookWait` does not hold the move back; the placeholder then takes the still when it arrives. Returns whether the move waits; `then` runs once it has happened, and not when another selection replaced it meanwhile.
     @discardableResult
     func release(_ tab: Tab?, except window: BrowserWindowModel, then: (() -> Void)? = nil) -> Bool {
         window.arrivingTabID = nil
@@ -744,10 +744,34 @@ final class EngineRuntime {
             guard !hasMoved else { return }
             hasMoved = true
             guard let self, let window, window.arrivingTabID == tab?.id else { return }
-            window.arrivingTabID = nil
-            guard let tab, self.allTabs.contains(where: { $0 === tab }) else { return window.updateShownTabs() }
-            self.releaseNow(tab, except: window, holder: holder, lastLook: page ?? nil, toolsLook: tools ?? nil)
-            then?()
+            guard let tab, self.allTabs.contains(where: { $0 === tab }) else {
+                window.arrivingTabID = nil
+                return window.updateShownTabs()
+            }
+            let lastLook = page ?? nil, toolsLook = tools ?? nil
+            // The window that shows the page puts its still over it first, and gives the page up only once the still has drawn, `coverLead` later: the page's views leave at once, and a still that came in with them would draw only a few frames after, leaving the page's place empty meanwhile.
+            guard let holder, holder.coverBeforeGivingUp(tab, lastLook: lastLook, toolsLook: toolsLook) else {
+                window.arrivingTabID = nil
+                self.releaseNow(tab, except: window, holder: holder, lastLook: lastLook, toolsLook: toolsLook)
+                then?()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.coverLead) { [weak self, weak window, weak holder, weak tab] in
+                guard let tab else { return }
+                guard let self, let window, window.arrivingTabID == tab.id, self.allTabs.contains(where: { $0 === tab }) else {
+                    holder?.endLeaving(tab)
+                    if let window, window.arrivingTabID == tab.id {
+                        window.arrivingTabID = nil
+                        window.updateShownTabs()
+                    }
+                    return
+                }
+                window.arrivingTabID = nil
+                self.releaseNow(tab, except: window, holder: holder, lastLook: lastLook, toolsLook: toolsLook)
+                // A holder that stopped showing the page meanwhile, as when it selected another tab, gave nothing up, and keeps no still for it.
+                holder?.endLeaving(tab)
+                then?()
+            }
         }
         let arrive = { [weak holder, weak tab] in
             // A capture after the move goes to the placeholder that waits for it.
@@ -780,6 +804,8 @@ final class EngineRuntime {
     static let lastLookWait: TimeInterval = 0.15
     /// How long a move waits for the last look of a page with open developer tools at most, which their capture usually takes a little longer than the page's.
     static let toolsLookWait: TimeInterval = 0.5
+    /// How long the window that shows the page keeps it under its still before the page moves: a few frames, for the still to draw.
+    static let coverLead: TimeInterval = 0.1
 
     private func releaseNow(_ tab: Tab?, except window: BrowserWindowModel, holder: BrowserWindowModel? = nil, lastLook: NSImage? = nil, toolsLook: NSImage? = nil) {
         if let tab {

@@ -86,6 +86,8 @@ public enum BrowserWindowKind {
     @Published var toolsCover: ToolsCover?
     /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); it keeps showing the panes it showed meanwhile (`panesUntilArrival`).
     @Published var arrivingTabID: UUID?
+    /// The tab whose page this window is about to give up to another window: its pane, and the docked tools' place with it, show the page's still over the page already, sharp, before the page leaves (`coverBeforeGivingUp(_:lastLook:toolsLook:)`). The page's views leave the window at once, while a still that comes in with them draws only a few frames later.
+    @Published private(set) var leavingTabID: UUID?
     /// Whether a request to focus the page came while the selected tab was on its way, so the page takes the focus once it arrives.
     private var focusesArrivingPage = false
     /// The internal page covering the page area, opened by its address from the command palette.
@@ -2830,7 +2832,7 @@ public enum BrowserWindowKind {
 
     /// Whether the placeholder of the selected tab covers the page and the place of its docked tools as one: in a main window that shows no split view, while another window shows the tab and its tools are open and docked. The tools' view shows in the window that shows the page; this window shows their last look under the placeholder, in their place, as it shows the page's.
     var placeholderCoversTools: Bool {
-        guard kind == .main, let tab = selectedTab, !shows(tab), paneTabs.count <= 1, fullscreenTabID == nil else { return false }
+        guard kind == .main, let tab = selectedTab, !shows(tab) || leavingTabID == tab.id, paneTabs.count <= 1, fullscreenTabID == nil else { return false }
         // Until their look arrives, the tools' place stays out, as before they opened, rather than showing empty.
         return devToolsDock.dockedSide != nil && shownElsewhereToolsImages[tab.id] != nil
     }
@@ -2843,9 +2845,9 @@ public enum BrowserWindowKind {
 
     /// Keeps only the images of tabs this window still shows a placeholder for.
     func dropUnusedShownElsewhereImages() {
-        let kept = shownElsewhereImages.filter { id, _ in session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false }
+        let kept = shownElsewhereImages.filter { id, _ in id == leavingTabID || session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false }
         if kept.count != shownElsewhereImages.count { shownElsewhereImages = kept }
-        let keptTools = shownElsewhereToolsImages.filter { id, _ in id == selectedTabID && session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false }
+        let keptTools = shownElsewhereToolsImages.filter { id, _ in id == selectedTabID && (id == leavingTabID || session.allTabs.first { $0.id == id }.map(showsPlaceholder(for:)) ?? false) }
         if keptTools.count != shownElsewhereToolsImages.count { shownElsewhereToolsImages = keptTools }
     }
 
@@ -2888,11 +2890,28 @@ public enum BrowserWindowKind {
         case taken(NSImage?, tools: NSImage?)
     }
 
+    /// Puts the page's last look, and the docked tools' beside it, over the page that another window is about to take, as the placeholder's still before it dims (`leavingTabID`), so that the still has drawn by the time the page's views leave. Returns false, and changes nothing, while the window does not show the page or has no look for it.
+    func coverBeforeGivingUp(_ tab: Tab, lastLook: NSImage?, toolsLook: NSImage?) -> Bool {
+        guard kind == .main, shows(tab), !showsInAgentPanel(tab), let lastLook else { return false }
+        shownElsewhereImages[tab.id] = lastLook
+        if let toolsLook, tab.id == selectedTabID { shownElsewhereToolsImages[tab.id] = toolsLook }
+        leavingTabID = tab.id
+        return true
+    }
+
+    /// Takes the still off a page that stays, as when another selection replaced the move it waited for.
+    func endLeaving(_ tab: Tab) {
+        guard leavingTabID == tab.id else { return }
+        leavingTabID = nil
+        dropUnusedShownElsewhereImages()
+    }
+
     /// Lets another window take `tab` (window rule 2). A small window, which shows only its tab, closes, its tab joining its space's list where it stands in the session's tabs, letting go of the page's fullscreen and docked tools as it does. A main window keeps its selection, as for another pane of its split view (open decision 5): it ends the page's fullscreen here first, and for its selected tab lets go of the docked tools and closes the find bar and the question popover, which belong to the page. Its page area then shows a placeholder in the pane, and its sidebar dims the tab's row, until the user takes the tab back. The tab's prompt and its popups in Peek go with it.
     func giveUp(_ tab: Tab, lastLook: LastLook = .capture) {
+        if leavingTabID == tab.id { leavingTabID = nil }
         if showsInAgentPanel(tab) { giveUpFromAgentPanel(tab) }
         let showed = shows(tab)
-        // The still takes the page's place in the same frame as the page leaves.
+        // The still that lies over the page already (`coverBeforeGivingUp`) stays in the page's place as the page leaves.
         if showed, kind == .main, case .taken(let image, let tools) = lastLook {
             if let image { shownElsewhereImages[tab.id] = image }
             if let tools, tab.id == selectedTabID { shownElsewhereToolsImages[tab.id] = tools }
