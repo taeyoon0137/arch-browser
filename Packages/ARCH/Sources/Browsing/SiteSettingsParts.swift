@@ -35,7 +35,7 @@ enum SiteSettingsMetrics {
     static let rowVerticalPadding: CGFloat = 6
     /// The space between the popover's sections.
     static let sectionSpacing: CGFloat = 10
-    /// Where the popover's labels and the extensions' notes start: the setting rows' circles' leading edge.
+    /// Where the popover's labels start: the setting rows' circles' leading edge.
     static let labelInset: CGFloat = row.leadingPadding - rowBleed
     /// A label's distance to its content, and the room above it beyond the section spacing, which make the release's 4 and 12 points.
     static let labelSpacing: CGFloat = 4
