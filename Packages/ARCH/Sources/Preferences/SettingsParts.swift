@@ -73,7 +73,7 @@ extension SettingsPage where Accessory == EmptyView {
     }
 }
 
-/// Back to the screen before a detail screen, named for it, above the detail screen's title.
+/// Back to the screen before a detail screen, named for it, above the detail screen's title. The link button keeps its focus ring and behavior, and its label and chevron take the secondary label color, so the way back recedes behind the title instead of reading as an action in the accent color.
 struct SettingsBackButton: View {
     @EnvironmentObject private var model: SettingsModel
 
@@ -83,6 +83,8 @@ struct SettingsBackButton: View {
             model.back()
         } label: {
             Label(localized("Back to \(parent)"), systemImage: "chevron.left")
+                // A concrete color rather than `.secondary`, which would derive from the link's accent foreground.
+                .foregroundStyle(ArchColor.secondaryLabel)
         }
         .buttonStyle(.arch(.link))
     }
