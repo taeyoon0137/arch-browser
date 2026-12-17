@@ -11,13 +11,19 @@ public struct ArchRoutePicker: View {
     @Environment(\.archControlColors) private var colors
     @State private var isHovered = false
     @State private var isPresenting = false
+    /// Told whether the device list is open each time that changes, so that the caller can keep its own state while the list is open.
+    private let reportsPresenting: Binding<Bool>?
 
-    public init(color: Color) {
+    /// `isPresenting`, when given, follows whether this picker's device list is open.
+    public init(color: Color, isPresenting: Binding<Bool>? = nil) {
         self.color = color
+        reportsPresenting = isPresenting
     }
 
     public var body: some View {
         RoutePickerRepresentable(color: NSColor(color), isPresenting: $isPresenting)
+            .onChange(of: isPresenting) { _, presenting in reportsPresenting?.wrappedValue = presenting }
+            .onDisappear { if isPresenting { reportsPresenting?.wrappedValue = false } }
             .frame(width: 24, height: 24)
             .background(fill, in: RoundedRectangle(cornerRadius: ArchButtonSize.small.cornerRadius, style: .continuous))
             .onHover { isHovered = $0 }
