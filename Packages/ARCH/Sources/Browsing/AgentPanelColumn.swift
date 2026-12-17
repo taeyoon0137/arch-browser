@@ -20,6 +20,7 @@ struct AgentPanelColumn: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     // The panel's buttons are Arch's shared controls, which take a private window's palette from the window (`SpaceThemeModifier`).
     @ViewBuilder var body: some View {
@@ -27,7 +28,7 @@ struct AgentPanelColumn: View {
             AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel, handedPage: handedPage,
                        tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } })
                 .modifier(TrailingColumnWidth())
-                .background(PageFrameShape().fill(AgentPanelColumn.fill))
+                .background(PageFrameShape().fill(AgentPanelColumn.fill(in: colorScheme)))
                 .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
                 .modifier(DisplacedDim())
                 // While its page is expanded, the panel recedes and dims with the page area, as under Peek.
@@ -48,7 +49,7 @@ struct AgentPanelColumn: View {
     }
 
     /// A translucent shade over the window's own background, slightly darker than it, in place of an opaque fill.
-    static let fill = ArchColor.shade
+    static func fill(in scheme: ColorScheme) -> Color { ArchColor.shade(in: scheme) }
 
     private var actions: AgentPanelActions {
         AgentPanelActions(formatReply: PageReply.text,
@@ -208,6 +209,7 @@ private struct AgentPanelFrame: View {
     let keepTabs: (() -> Void)?
     @State private var swipeReveal: CGFloat?
     @Namespace private var accessNamespace
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         // The sidebar of earlier conversations slides in from the leading edge and pushes the panel's content aside, which keeps its width.
@@ -250,7 +252,7 @@ private struct AgentPanelFrame: View {
                                            }
                                        }))
         }
-        .background(PageFrameShape().fill(AgentPanelColumn.fill))
+        .background(PageFrameShape().fill(AgentPanelColumn.fill(in: colorScheme)))
         .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
         .onChange(of: windowModel.showsAgentConversations) { swipeReveal = nil }
     }
