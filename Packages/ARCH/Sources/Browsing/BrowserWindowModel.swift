@@ -82,8 +82,8 @@ public enum BrowserWindowKind {
     @Published private(set) var shownElsewhereImages: [UUID: NSImage] = [:]
     /// The last look of the docked developer tools of each tab whose placeholder this window shows beside them, taken as the page's is (`placeholderCoversTools`).
     @Published private(set) var shownElsewhereToolsImages: [UUID: NSImage] = [:]
-    /// The placeholder's state while it covers the page and the docked tools' place as one (`placeholderCoversTools`): the selected tab's pane drives it, and the page area draws its dim and notice over both.
-    @Published var toolsCoverPhase: ShownElsewhereView.Phase?
+    /// The placeholder over the page and the docked tools' place as one (`placeholderCoversTools`), and as it leaves from there once the page is back: the tab's pane drives it, and the page area draws its dim and notice over both.
+    @Published var toolsCover: ToolsCover?
     /// The tab this window selected while another window keeps its page until its last look is captured (`BrowserSession.release(_:except:then:)`); it keeps showing the panes it showed meanwhile (`panesUntilArrival`).
     @Published var arrivingTabID: UUID?
     /// Whether a request to focus the page came while the selected tab was on its way, so the page takes the focus once it arrives.
@@ -2820,6 +2820,12 @@ public enum BrowserWindowKind {
     func showToolsLastLook(_ image: NSImage, of tab: Tab) {
         guard kind == .main, tab.id == selectedTabID, showsPlaceholder(for: tab) else { return }
         shownElsewhereToolsImages[tab.id] = image
+    }
+
+    /// The placeholder's state over the page and the docked tools' place, for the tab whose pane drives it (`toolsCover`).
+    struct ToolsCover: Equatable {
+        let tabID: UUID
+        var phase: ShownElsewhereView.Phase
     }
 
     /// Whether the placeholder of the selected tab covers the page and the place of its docked tools as one: in a main window that shows no split view, while another window shows the tab and its tools are open and docked. The tools' view shows in the window that shows the page; this window shows their last look under the placeholder, in their place, as it shows the page's.

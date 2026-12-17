@@ -26,6 +26,13 @@ struct PageAreaView: View {
     @State private var showsOutsideCard = false
     /// Each pane's measured width, which the agent overlays over the panes take, so that a pane's glow and the agent's cursor lie over its own page after a resize.
     @State private var paneWidths: [UUID: CGFloat] = [:]
+    /// The docked tools' last look that the cover keeps while it leaves, after the window let go of the image.
+    @State private var heldToolsLook: NSImage?
+
+    /// The placeholder over the page and the docked tools' place as one, for the selected tab (`BrowserWindowModel.toolsCover`).
+    private var toolsCover: BrowserWindowModel.ToolsCover? {
+        windowModel.toolsCover.flatMap { $0.tabID == windowModel.selectedTabID ? $0 : nil }
+    }
 
     /// The window's full screen that a page asked for.
     private enum PageFullScreen {
@@ -99,14 +106,23 @@ struct PageAreaView: View {
             }
             .padding(isPageFullscreen ? EdgeInsets() : margins)
             // While another window shows the selected tab, only that window holds the tools' view. Here the tools keep their place with their last look, which the placeholder covers with the page as one (`placeholderCoversTools`).
-            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen || !(windowModel.showsDevToolsDock || windowModel.placeholderCoversTools), isSplit: windowModel.paneTabs.count > 1, margins: margins,
-                                        still: windowModel.placeholderCoversTools ? DevToolsStill(image: windowModel.selectedTabID.flatMap { windowModel.shownElsewhereToolsImages[$0] }, isBlurred: windowModel.toolsCoverPhase?.isDimmed == true) : nil))
-            // The placeholder's dim and notice over the page and the tools as one.
+            // As the page comes back, the cover leaves over it as it came, and the tools' look stays in their place, over their view that is back, until it has gone.
+            .modifier(DevToolsDockSpace(dock: windowModel.devToolsDock, isHidden: isPageFullscreen || !(windowModel.showsDevToolsDock || toolsCover != nil), isSplit: windowModel.paneTabs.count > 1, margins: margins,
+                                        still: toolsCover.map { DevToolsStill(image: windowModel.selectedTabID.flatMap { windowModel.shownElsewhereToolsImages[$0] } ?? heldToolsLook, isBlurred: $0.phase.isDimmed, isOverView: windowModel.showsDevToolsDock) }))
+            // The placeholder's dim and notice over the page and the tools as one. Leaving, it lies over the page that is back, which takes the clicks and keys.
             .overlay {
-                if windowModel.placeholderCoversTools, let tab = windowModel.selectedTab, let phase = windowModel.toolsCoverPhase {
-                    ShownElsewhereView(tab: tab, phase: phase, coversArea: true)
+                if let cover = toolsCover, let tab = windowModel.selectedTab {
+                    ShownElsewhereView(tab: tab, phase: cover.phase, coversArea: true)
                         .padding(margins)
+                        .allowsHitTesting(!windowModel.shows(tab))
+                        .accessibilityHidden(windowModel.shows(tab))
                 }
+            }
+            .onChange(of: windowModel.selectedTabID.flatMap { windowModel.shownElsewhereToolsImages[$0] }) { _, image in
+                if let image { heldToolsLook = image }
+            }
+            .onChange(of: windowModel.toolsCover == nil) { _, isGone in
+                if isGone { heldToolsLook = nil }
             }
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
             .onChange(of: isPageFullscreen) { _, isFullscreen in
@@ -414,8 +430,8 @@ private struct PaneSlot<Page: View>: View {
             }
             if let placeholder {
                 // Leaving, the placeholder lies over the page that is back, which takes the clicks and keys.
-                ShownElsewhereView(tab: tab, closePane: shows ? nil : closePane, image: image ?? heldImage, phase: placeholder, isCovered: coversTools)
-                    .allowsHitTesting(!shows && !coversTools)
+                ShownElsewhereView(tab: tab, closePane: shows ? nil : closePane, image: image ?? heldImage, phase: placeholder, isCovered: drivesCover)
+                    .allowsHitTesting(!shows && !drivesCover)
                     .accessibilityHidden(shows)
                     .transition(.identity)
             }
@@ -424,8 +440,12 @@ private struct PaneSlot<Page: View>: View {
             if let image { heldImage = image }
             if !shows, windowModel.arrivingTabID != tab.id { setPlaceholder(.shown) }
         }
-        .onChange(of: coversTools) { _, covers in
-            windowModel.toolsCoverPhase = covers ? placeholder : nil
+        .onChange(of: drivesCover) { _, drives in
+            windowModel.toolsCover = drives ? placeholder.map { .init(tabID: tab.id, phase: $0) } : nil
+        }
+        // A pane that goes, as when the window selects another tab, takes its cover with it.
+        .onDisappear {
+            if windowModel.toolsCover?.tabID == tab.id { windowModel.toolsCover = nil }
         }
         .onChange(of: image) { _, image in
             if let image { heldImage = image }
@@ -444,10 +464,16 @@ private struct PaneSlot<Page: View>: View {
         windowModel.placeholderCoversTools && windowModel.selectedTabID == tab.id
     }
 
-    /// Changes the placeholder's state, and the window's cover with it while that covers the tools too, in the same transaction.
+    /// Whether the pane drives the window's cover (`BrowserWindowModel.toolsCover`): while its placeholder covers the tools' place too, and while it leaves from there, as the page that is back lies under it.
+    private var drivesCover: Bool {
+        coversTools || (windowModel.shows(tab) && placeholder != nil && windowModel.toolsCover?.tabID == tab.id)
+    }
+
+    /// Changes the placeholder's state, and the window's cover with it while the pane drives that, in the same transaction.
     private func setPlaceholder(_ phase: ShownElsewhereView.Phase?) {
+        let drives = drivesCover
         placeholder = phase
-        if coversTools { windowModel.toolsCoverPhase = phase }
+        if drives { windowModel.toolsCover = phase.map { .init(tabID: tab.id, phase: $0) } }
     }
 
     private func updatePlaceholder(_ change: (inout ShownElsewhereView.Phase) -> Void) {
@@ -482,11 +508,13 @@ private struct PaneSlot<Page: View>: View {
     }
 }
 
-/// The placeholder's motion, from the app's own arrivals: the notice rises and sinks as an agent's waiting card does (`AgentCardMotion`, 12 points in, 8 out) on the agent panel's arrival spring (response 0.35, damping 0.82); the dim and blur come in as a prompt's scrim does (`PromptMotion.scrim`), and everything leaves as a prompt does (`PromptMotion.departure`). Reduce Motion keeps the blur's radius and only dissolves, on the prompt's reduced timings.
+/// The placeholder's motion, from the app's own arrivals: the notice rises and sinks as an agent's waiting card does (`AgentCardMotion`, 12 points in, 8 out) on the agent panel's arrival spring (response 0.35, damping 0.82); the dim and blur come in as a prompt's scrim does (`PromptMotion.scrim`), and everything leaves as a prompt does (`PromptMotion.departure`). The still fades with the blur, on the dim's timing. Reduce Motion keeps the blur's radius and only dissolves, on the prompt's reduced timings.
 enum ShownElsewhereMotion {
     static let noticeRise: CGFloat = 12
     static let noticeSink: CGFloat = 8
     static let blurRadius: CGFloat = 6
+    /// How opaque the page's still, and the docked tools' beside it, are once blurred, over the page background.
+    static let stillOpacity: Double = 0.4
 
     static func dimArrival(reduceMotion: Bool) -> Animation {
         PromptMotion.scrim(reduceMotion: reduceMotion)
@@ -543,15 +571,17 @@ struct ShownElsewhereView: View {
                         .accessibilityHidden(true)
                 }
             } else if let image {
-                // The still of the page, and over it the same look blurred, whose radius grows with its opacity.
-                look(image)
-                    .accessibilityHidden(true)
-                if !reduceTransparency {
+                // The still of the page, and over it the same look blurred, whose radius grows with its opacity. As the blur comes in, the still fades to `ShownElsewhereMotion.stillOpacity` over the page background with it; Reduce Transparency keeps it sharp and whole under the dim.
+                ZStack {
                     look(image)
-                        .blur(radius: phase.isDimmed || reduceMotion ? ShownElsewhereMotion.blurRadius : 0, opaque: true)
-                        .opacity(phase.isDimmed ? 1 : 0)
-                        .accessibilityHidden(true)
+                    if !reduceTransparency {
+                        look(image)
+                            .blur(radius: phase.isDimmed || reduceMotion ? ShownElsewhereMotion.blurRadius : 0, opaque: true)
+                            .opacity(phase.isDimmed ? 1 : 0)
+                    }
                 }
+                .opacity(phase.isDimmed && !reduceTransparency ? ShownElsewhereMotion.stillOpacity : 1)
+                .accessibilityHidden(true)
             }
             if !isCovered {
                 ArchColor.scrim(reduceTransparency ? 0.55 : 0.35)

@@ -325,10 +325,12 @@ final class DevToolsWindow: NSWindow {
 }
 
 /// Makes room for docked developer tools beside the page: the page narrows by the tools' size, and the tools' view fills the free space. With one pane, the page's frame keeps its place, rounded edge, and shadow, and the page draws back from the tools' side only, as a card rounded at every corner that stays flush with the frame on its other three sides; the tools fill the rest of the frame as if behind the page, `innerInset` from the page's edge; in a split view, whose panes all lie on one side of the tools, the tools keep a frame of their own a margin away. The band between the page and the tools, or the margin, is a handle that resizes them. A strip over the tools picks their side, undocks them, and closes them. The tools show at their shared size, made to fit the page area (`DevToolsDock.shownSize(_:in:)`), so the page area never grows past the window.
-/// The tools' last look that stands in for their view where another window holds it, under the placeholder (`BrowserWindowModel.placeholderCoversTools`), blurred as the page's still is.
+/// The tools' last look that stands in for their view where another window holds it, under the placeholder (`BrowserWindowModel.placeholderCoversTools`), blurred and faded as the page's still is; and over their view as the placeholder leaves once the page is back.
 struct DevToolsStill: Equatable {
     var image: NSImage?
     var isBlurred: Bool
+    /// Whether this window holds the tools' view again, which shows under the look until the look goes.
+    var isOverView = false
 }
 
 struct DevToolsDockSpace: ViewModifier {
@@ -509,6 +511,31 @@ private struct DevToolsPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ZStack {
+            if still == nil || still?.isOverView == true { panel(still: nil) }
+            if let still {
+                // Under the placeholder the strip and the look blur and fade as the page's still does (`ShownElsewhereMotion`), within the tools' frame; Reduce Transparency keeps them sharp and whole under the dim. Over the tools' view that is back, the look keeps the window's surface under it.
+                panel(still: still)
+                    .modifier(DevToolsStillBlur(isBlurred: still.isBlurred && !reduceTransparency, corners: corners))
+                    .background { if still.isOverView { PageFrameShape(corners: corners).fill(theme.windowBackground.color) } }
+            }
+        }
+        // Tools that paint no surface of their own show the window's background through the strip and the tools alike. Otherwise the strip and the
+        // frame around the engine's view take the window's surface (`surface-window` of `ArchColorTokens`), which the tools' front-end takes too, so
+        // neither the title row nor an edge of the frame stands apart from the tools. The fill keeps the frame's corners.
+        .background {
+            if !dock.showsWindowBehind {
+                ZStack {
+                    PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all)
+                    PageFrameShape(corners: corners).fill(theme.windowBackground.color)
+                }
+            }
+        }
+        .overlay { if corners == .all { PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false) } }
+    }
+
+    /// The strip over the tools' view, or over their last look.
+    private func panel(still: DevToolsStill?) -> some View {
         VStack(spacing: 0) {
             DevToolsControlStrip(side: side, title: localized("Developer Tools"), showsWindowControls: true, dock: { dock.choose($0) }, close: { dock.closeTools() })
             Rectangle().fill((dock.showsWindowBehind ? theme.translucentDivider : theme.divider).color).frame(height: 1 / max(1, displayScale))
@@ -525,37 +552,19 @@ private struct DevToolsPanel: View {
                 WebContentsHostView(contentView: dock.view, corners: corners.intersection(.bottom))
             }
         }
-        // Under the placeholder the strip and the look blur as the page's still does (`ShownElsewhereMotion.blurRadius`), within the tools' frame; Reduce Transparency keeps them sharp under the dim.
-        .modifier(DevToolsStillBlur(isBlurred: still?.isBlurred == true && !reduceTransparency, isStill: still != nil, corners: corners))
-        // Tools that paint no surface of their own show the window's background through the strip and the tools alike. Otherwise the strip and the
-        // frame around the engine's view take the window's surface (`surface-window` of `ArchColorTokens`), which the tools' front-end takes too, so
-        // neither the title row nor an edge of the frame stands apart from the tools. The fill keeps the frame's corners.
-        .background {
-            if !dock.showsWindowBehind {
-                ZStack {
-                    PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all)
-                    PageFrameShape(corners: corners).fill(theme.windowBackground.color)
-                }
-            }
-        }
-        .overlay { if corners == .all { PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false) } }
     }
 }
 
-/// Blurs the tools' strip and last look under the placeholder, within their frame; the tools' live view stays as it is.
+/// Blurs and fades the tools' strip and last look under the placeholder, within their frame, on the page's still's terms (`ShownElsewhereMotion`).
 private struct DevToolsStillBlur: ViewModifier {
     let isBlurred: Bool
-    let isStill: Bool
     let corners: PageFrameCorners
 
     func body(content: Content) -> some View {
-        if isStill {
-            content
-                .blur(radius: isBlurred ? ShownElsewhereMotion.blurRadius : 0)
-                .clipShape(PageFrameShape(corners: corners))
-        } else {
-            content
-        }
+        content
+            .blur(radius: isBlurred ? ShownElsewhereMotion.blurRadius : 0)
+            .opacity(isBlurred ? ShownElsewhereMotion.stillOpacity : 1)
+            .clipShape(PageFrameShape(corners: corners))
     }
 }
 
