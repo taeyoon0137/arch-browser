@@ -170,6 +170,15 @@ def apply(args):
     print(f"ranked {len(order)} changeset(s) and wrote {SUMMARY.relative_to(changeset.ROOT)}")
 
 
+def quota_exhausted(body):
+    """Whether a 429's error body says the account's credit or quota is used up, as `"type": "insufficient_quota"` does, which waiting does not fix, unlike a rate limit."""
+    try:
+        error = json.loads(body).get("error") or {}
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(error, dict) and "insufficient_quota" in (error.get("type"), error.get("code"))
+
+
 def openai(args):
     """One request; a limit or an error ends the run with what to do, without retrying."""
     key, model = os.environ.get("OPENAI_API_KEY"), os.environ.get("OPENAI_MODEL")
@@ -187,8 +196,12 @@ def openai(args):
         with urllib.request.urlopen(request, timeout=300) as response:
             reply = json.loads(response.read())
     except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")[:500]
+        body = error.read().decode(errors="replace")
+        detail = body[:500]
         if error.code == 429:
+            if quota_exhausted(body):
+                fail(f"the OpenAI API refused the request with 429: the account has no credit left ({detail}). "
+                     "Add credit on the OpenAI platform's billing page, or use the local path: scripts/release_notes.py codex")
             fail(f"the OpenAI API refused the request with 429: the model's rate or usage limit is reached ({detail}). "
                  "Run the workflow again later, set OPENAI_MODEL to a model with a higher limit, or use the local path: scripts/release_notes.py codex")
         fail(f"the OpenAI API answered {error.code}: {detail}")
