@@ -1,0 +1,79 @@
+# Ranks the pending changesets and writes the release's summary before a release (docs/updates.md, Changesets), then opens a pull request to develop with the result. The maintainer starts it from the Actions tab. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The local path, `scripts/release_notes.py codex`, makes the same change through `codex exec`.
+name: Release notes
+
+on:
+  workflow_dispatch:
+
+# One ranking at a time; a second run waits for the first.
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  rank:
+    name: Rank and summarize
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Check the model and the key
+        env:
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          HAS_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          set -eu
+          [ -n "$OPENAI_MODEL" ] || { echo "::error::Set the repository variable OPENAI_MODEL to the OpenAI model to use (Settings ▸ Secrets and variables ▸ Actions ▸ Variables)."; exit 1; }
+          [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret OPENAI_API_KEY (Settings ▸ Secrets and variables ▸ Actions ▸ Secrets)."; exit 1; }
+          python3 -I scripts/changeset.py status
+
+      - name: Rank the changesets and write the summary
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: |
+          set -eu
+          python3 -I scripts/release_notes.py openai --out "$RUNNER_TEMP/answer.json"
+          python3 -I scripts/release_notes.py apply "$RUNNER_TEMP/answer.json"
+          python3 -I scripts/changeset.py status
+          python3 -I scripts/changeset.py release --dry-run
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          branch="chore/rank-release-notes-$RUN_NUMBER"
+          title="Chore: Rank the pending changesets and write the release summary"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A .changeset
+          git diff --cached --quiet && { echo "::error::The answer left the changesets as they were."; exit 1; }
+          git commit -m "$title"
+          git push origin "refs/heads/$branch:refs/heads/$branch"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "## Decision"
+            echo
+            echo "Rank the pending changesets by their file names and write \`.changeset/00-summary.md\`, as $OPENAI_MODEL proposed through the Release notes workflow. Only the order and the summary changed; each changeset's text is as its change wrote it."
+            echo
+            echo "## Why"
+            echo
+            echo "Before a release, the notes need their order, from the change that matters most to users, and a summary of at most three lines in English and Korean."
+            echo
+            echo "## Verification"
+            echo
+            echo "- \`scripts/release_notes.py apply\` accepted the answer: it names each pending changeset once and has one to three single-line items in each language."
+            echo "- \`scripts/changeset.py status\` and \`scripts/changeset.py release --dry-run\` read the result. Read the summary and the order in both languages before merging."
+          } > "$body"
+          gh pr create --base develop --head "$branch" --title "$title" --body-file "$body"
