@@ -102,6 +102,13 @@ struct LicenseDetailPage: View {
     let id: String
     @ObservedObject private var notices = LicenseNotices.shared
 
+    /// A text's title in the interface's language: License Text for the project's own license file or a text named for the project, and License Text with the file's path for a file elsewhere in the project, such as a bundled font's.
+    static func title(of text: LicenseNotice.Text, in notice: LicenseNotice) -> String {
+        let isOwnFile = !text.title.contains("/") && text.title.range(of: #"^(licen[cs]e|copying|notice)(\.\w+)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        if text.title == notice.name || isOwnFile { return localized("License Text") }
+        return localized("License Text (\(text.title))")
+    }
+
     var body: some View {
         let notice = notices.notice(id)
         SettingsPage(title: notice?.name ?? localized("License")) {
@@ -124,8 +131,8 @@ struct LicenseDetailPage: View {
                     }
                 }
                 ForEach(notice.texts, id: \.self) { text in
-                    // A title only where a project ships more than one file, such as a library and the fonts it bundles.
-                    SettingsGroup(notice.texts.count > 1 ? text.title : nil) {
+                    // A title only where a project ships more than one text, such as a library and the fonts it bundles.
+                    SettingsGroup(notice.texts.count > 1 ? Self.title(of: text, in: notice) : nil) {
                         Text(verbatim: text.text)
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.secondary)

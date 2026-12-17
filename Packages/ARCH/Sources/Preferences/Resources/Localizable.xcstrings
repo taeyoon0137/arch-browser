@@ -2671,6 +2671,26 @@
         }
       }
     },
+    "License Text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용권 원문"
+          }
+        }
+      }
+    },
+    "License Text (%@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용권 원문(%@)"
+          }
+        }
+      }
+    },
     "Licenses and Agreements" : {
       "localizations" : {
         "ko" : {

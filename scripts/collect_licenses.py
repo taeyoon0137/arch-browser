@@ -99,20 +99,26 @@ def engine_entries(root):
     if not credits.is_file():
         warn(f"missing {credits}")
         return entries
-    seen = {}
+    # Some projects appear more than once, as "Abseil" and "abseil", once for each copy of their license: one entry each, by the name without case or spaces, which keeps every different text.
+    projects = {}
     for block, text in PRODUCT.findall(credits.read_text(encoding="utf-8", errors="replace")):
         title = TITLE.search(block)
         if not title:
             continue
         name = html.unescape(title.group(1)).strip()
         homepage = HOMEPAGE.search(block)
-        # Some projects appear more than once, once for each of their licenses.
-        count = seen.get(name.lower(), 0) + 1
-        seen[name.lower()] = count
-        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-        entries.append({"id": f"engine.chromium.{slug}" + (f".{count}" if count > 1 else ""), "name": name, "group": "chromium",
-                        "homepage": html.unescape(homepage.group(1)) if homepage else None,
-                        "texts": [{"title": name, "text": html.unescape(text).strip()}]})
+        text = html.unescape(text).strip()
+        key = re.sub(r"\s+", "", name).casefold()
+        project = projects.get(key)
+        if project is None:
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+            project = projects[key] = {"id": f"engine.chromium.{slug}", "name": name, "group": "chromium",
+                                       "homepage": html.unescape(homepage.group(1)) if homepage else None, "texts": []}
+            entries.append(project)
+        if project["homepage"] is None and homepage:
+            project["homepage"] = html.unescape(homepage.group(1))
+        if all(existing["text"] != text for existing in project["texts"]):
+            project["texts"].append({"title": name, "text": text})
     return entries
 
 
