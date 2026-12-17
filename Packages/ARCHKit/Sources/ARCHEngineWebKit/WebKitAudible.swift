@@ -148,8 +148,9 @@ extension WebKitWebContents {
         mediaFrames.removeAll()
         pictureInPictureDocuments.removeAll()
         webKitMediaSession.removeAllDocuments()
-        guard isAudible else { return }
+        // The documents go whatever the page reads as now: while the engine's own audible state or a mute hides them, they would come back once its flag goes off or the mute ends.
+        let wasAudible = isAudible
         audibleDocuments.removeAll()
-        uiDelegate?.webContentsDidChangeAudibleState(self)
+        if isAudible != wasAudible { uiDelegate?.webContentsDidChangeAudibleState(self) }
     }
 }

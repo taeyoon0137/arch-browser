@@ -16,9 +16,9 @@ using namespace cef_bridge;
 
 namespace {
 
-// Reports whether the document's media elements play sound, and describes the element that last played sound together with the page's Media Session metadata. It runs in the page's world before the page's scripts, so it records the page's action handlers as the page sets them and runs them for the media keys. Keep it in step with WebKitAudibleScript in the WebKit adapter.
-const char kAudibleScript[] = R"JS((() => {
-  const report = __archReportAudible, reportMedia = __archReportMedia, stringify = JSON.stringify, apply = Reflect.apply;
+// Reports whether the document's media elements play sound, and describes the element that last played sound together with the page's Media Session metadata. It runs in the page's world before the page's scripts, so it records the page's action handlers as the page sets them and runs them for the media keys. It evaluates to a function that takes the native reporters, which stay in its closure, so no page reaches them. Keep it in step with WebKitAudibleScript in the WebKit adapter.
+const char kAudibleScript[] = R"JS(((report, reportMedia) => {
+  const stringify = JSON.stringify, apply = Reflect.apply;
   const session = navigator.mediaSession, handlers = new Map();
   let audible = false, hidden = false, current = null, reported = "null";
   const sounds = (m) => !m.paused && !m.ended && !m.muted && m.volume > 0;
@@ -71,7 +71,7 @@ const char kAudibleScript[] = R"JS((() => {
     if (action === "play" && current) current.play().catch(() => {});
     if (action === "pause") { if (current) current.pause(); for (const m of document.querySelectorAll("video, audio")) if (sounds(m)) m.pause(); }
   } });
-})())JS";
+}))JS";
 
 // Records the anchor's default action without replacing navigation or creating a second page.
 // The native sender stays in this closure. Script popups clear evidence before calling the original window.open.
@@ -338,19 +338,16 @@ public:
 #endif
     }
 
-    // Every frame's document reports its audible state and its media, through functions pages can call but not replace. Then the browser's user style sheets go in where the engine has them, and the page scripts run, before the page's own scripts: each in its world's isolated world where the engine makes them, otherwise in the main world, which then gets its opener of page script endpoints first.
+    // Every frame's document reports its audible state and its media, through native functions that only the media script's closure holds. Then the browser's user style sheets go in where the engine has them, and the page scripts run, before the page's own scripts: each in its world's isolated world where the engine makes them, otherwise in the main world, which then gets its opener of page script endpoints first.
     // CEF calls this for the context of every world, also the extensions' content script worlds, the worlds DevTools makes, and the page script worlds that the scripts below create, so only the page's main world starts this.
     void OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override {
         if (!IsMainWorld(frame, context) || !context->Enter()) {
             return;
         }
-        context->GetGlobal()->SetValue("__archReportAudible", CefV8Value::CreateFunction("__archReportAudible", new AudibleReporter()),
-                                       static_cast<cef_v8_propertyattribute_t>(V8_PROPERTY_ATTRIBUTE_READONLY | V8_PROPERTY_ATTRIBUTE_DONTENUM |
-                                                                               V8_PROPERTY_ATTRIBUTE_DONTDELETE));
-        context->GetGlobal()->SetValue("__archReportMedia", CefV8Value::CreateFunction("__archReportMedia", new MediaReporter()),
-                                       static_cast<cef_v8_propertyattribute_t>(V8_PROPERTY_ATTRIBUTE_READONLY | V8_PROPERTY_ATTRIBUTE_DONTENUM |
-                                                                               V8_PROPERTY_ATTRIBUTE_DONTDELETE));
-        Evaluate(context, kAudibleScript);
+        if (CefRefPtr<CefV8Value> install = Evaluate(context, kAudibleScript); install && install->IsFunction()) {
+            install->ExecuteFunction(nullptr, {CefV8Value::CreateFunction("reportAudible", new AudibleReporter()),
+                                               CefV8Value::CreateFunction("reportMedia", new MediaReporter())});
+        }
         if (CefRefPtr<CefV8Value> install = Evaluate(context, kLinkActivationScript); install && install->IsFunction()) {
             install->ExecuteFunction(nullptr, {CefV8Value::CreateFunction("reportLinkActivation", new LinkActivationReporter())});
         }

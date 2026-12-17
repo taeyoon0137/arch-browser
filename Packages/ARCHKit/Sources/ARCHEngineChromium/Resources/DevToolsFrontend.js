@@ -4,13 +4,16 @@
 // 2. Colors come from Arch's color tokens, which the app passes; controls take Arch's shapes and fills; SF Symbols stand
 //    in for the front-end's common icons.
 // 3. JavaScript and HTML that the front-end shows as plain text are colored like the code it highlights itself. This
-//    part imports the front-end's own modules, so it runs only while the app's flags allow
+//    part imports the front-end's own modules, so it runs only while the app's flags allow the additions
 //    (`window.__archDevToolsUsesFrontendModules`).
-// All of it relies on the front-end's class names, custom properties, and shadow roots, so it runs only while the app's
-// flags allow those (`window.__archDevToolsUsesFrontendStyles`), and leaves out what this front-end lacks.
+// Parts 1 and 2 are the look, which runs only while the app's flags allow it (`window.__archDevToolsUsesFrontendStyles`).
+// Each part runs by its own flag: with the look off, the coloring still runs, and with the additions off, the look does.
+// Both rely on the front-end's class names, custom properties, and shadow roots, and leave out what this front-end lacks.
 (() => {
   const adopted = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'adoptedStyleSheets');
-  if (window.__archDevToolsFrontend || window.__archDevToolsUsesFrontendStyles === false || !adopted?.get || !adopted.set) {
+  const usesLook = window.__archDevToolsUsesFrontendStyles !== false;
+  const usesAdditions = window.__archDevToolsUsesFrontendModules !== false;
+  if (window.__archDevToolsFrontend || !(usesLook || usesAdditions) || !adopted?.get || !adopted.set) {
     return;
   }
   window.__archDevToolsFrontend = true;
@@ -50,7 +53,7 @@
   // Colors come from Arch's color tokens (ArchColorTokens in the app), which the app passes as CSS for both appearances
   // (`window.__archColorTokensCSS`): `--arch-<role>` custom properties such as `--arch-surface-window`. The front-end's
   // own tokens point at them, so no color is written here. Without tokens the front-end keeps its own colors.
-  const colorTokensCSS = window.__archColorTokensCSS;
+  const colorTokensCSS = usesLook ? window.__archColorTokensCSS : undefined;
   const arch = role => `var(--arch-${role})`;
   const frontEndTokens = {
     'sys-color-on-surface': 'text', 'sys-color-on-base': 'text', 'sys-color-on-surface-primary': 'text',
@@ -105,7 +108,7 @@
   // same ghost in the front-end's own output, and only an opaque fill hides it), so the surface stays opaque until that
   // is understood. A floating pane none of these covers keeps the opaque tokens, in the document and in every shadow
   // root.
-  const seesThrough = Boolean(colorTokensCSS && window.__archDevToolsSeeThrough);
+  const seesThrough = Boolean(usesLook && colorTokensCSS && window.__archDevToolsSeeThrough);
   const clearRoles = {
     'surface-window': 'transparent', 'surface-raised': arch('fill-row-hover'), 'surface-sunken': arch('fill-field'),
     'divider': arch('divider-translucent'),
@@ -271,8 +274,10 @@ input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: 0.4; }
 
   // The front-end's tokens choose its fonts and colors on the root element, by platform and theme. These win over
   // them: important declarations, and the dark theme's class for the dark palette.
+  // The coloring's rules belong to the additions, the rest to the look.
+  const coloringRules = usesAdditions ? `${highlightRules}\n${tokenClassRules}` : '';
   const documentStyle = document.createElement('style');
-  documentStyle.textContent = `
+  documentStyle.textContent = usesLook ? `
 :root, :root.platform-mac {
   --default-font-family: system-ui, sans-serif !important;
   --monospace-font-family: ${monospace} !important;
@@ -283,16 +288,15 @@ ${colorTokensCSS ?? ''}
 ${floatingRule}
 ${bodyRule}
 ${window.__archDevToolsIconCSS ?? ''}
-${highlightRules}
-${tokenClassRules}
-${archControls}`;
+${coloringRules}
+${archControls}` : coloringRules;
   document.head.append(documentStyle);
 
   // Shadow trees take no styles from the document, so each gets a sheet of its own: the highlights' colors, the extra
   // syntax classes, Arch's control shapes, the element chips, and the system font for the few parts whose own styles
   // name other fonts.
   const shadowSheet = new CSSStyleSheet();
-  shadowSheet.replaceSync(`
+  shadowSheet.replaceSync(usesLook ? `
 devtools-text-prompt, .filtered-list-widget-item, .request-headers-show-more-button {
   font-family: var(--default-font-family) !important;
 }
@@ -301,9 +305,8 @@ devtools-text-prompt, .filtered-list-widget-item, .request-headers-show-more-but
   color: var(--sys-color-on-surface-subtle) !important;
 }
 ${floatingRule}
-${highlightRules}
-${tokenClassRules}
-${archControls}`);
+${coloringRules}
+${archControls}` : coloringRules);
   const withShadowSheet = sheets => [...Array.from(sheets).filter(sheet => sheet !== shadowSheet), shadowSheet];
   Object.defineProperty(ShadowRoot.prototype, 'adoptedStyleSheets', {
     configurable: true,
@@ -319,8 +322,7 @@ ${archControls}`);
   // Every shadow root takes the sheet as it is made (`attachShadow`) or, for those made before this script ran, once at
   // the start. Only while code coloring runs does a mutation observer watch the roots for text to color, and only the
   // roots that changed are scanned again; detached roots go with their trees.
-  const highlightsCode = window.__archDevToolsUsesFrontendModules !== false && typeof Highlight === 'function' &&
-      Boolean(CSS.highlights);
+  const highlightsCode = usesAdditions && typeof Highlight === 'function' && Boolean(CSS.highlights);
   const roots = new WeakSet();
   const dirtyRoots = new Set();
   const observer = highlightsCode ? new MutationObserver(mutations => {
@@ -498,6 +500,7 @@ ${archControls}`);
   // holds back.
   const navigationKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', 'PageUp', 'PageDown']);
   let keyboardFocused = null;
+  const marksKeyboardFocus = usesLook;
   const markKeyboardFocus = element => {
     if (keyboardFocused !== element) {
       keyboardFocused?.classList.remove('arch-keyboard-focus');
@@ -512,17 +515,19 @@ ${archControls}`);
     }
     return element === document.body ? null : element;
   };
-  document.addEventListener('keydown', event => {
-    if (navigationKeys.has(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      setTimeout(() => markKeyboardFocus(deepActiveElement()));
-    }
-  }, true);
-  document.addEventListener('pointerdown', () => markKeyboardFocus(null), true);
-  document.addEventListener('focusout', () => setTimeout(() => {
-    if (keyboardFocused && deepActiveElement() !== keyboardFocused) {
-      markKeyboardFocus(null);
-    }
-  }), true);
+  if (marksKeyboardFocus) {
+    document.addEventListener('keydown', event => {
+      if (navigationKeys.has(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        setTimeout(() => markKeyboardFocus(deepActiveElement()));
+      }
+    }, true);
+    document.addEventListener('pointerdown', () => markKeyboardFocus(null), true);
+    document.addEventListener('focusout', () => setTimeout(() => {
+      if (keyboardFocused && deepActiveElement() !== keyboardFocused) {
+        markKeyboardFocus(null);
+      }
+    }), true);
+  }
 
   const attachShadow = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function(init) {
@@ -567,12 +572,21 @@ ${archControls}`);
       return;
     }
     clearNode(node);
-    highlighted.set(node, {text, start, ranges: []});
-    const {CodeHighlighter} = await codeHighlighterModule();
-    const code = prefix + text.slice(start);
-    const highlighter = await CodeHighlighter.create(code, mimeType);
-    const entry = highlighted.get(node);
-    if (!entry || node.data !== text) {
+    // The entry marks the text as on its way, so that scans meanwhile leave it; a text whose coloring fails loses it, so
+    // that the next scan tries again, as when the highlighter's module failed to load.
+    const entry = {text, start, ranges: []};
+    highlighted.set(node, entry);
+    let highlighter;
+    try {
+      const {CodeHighlighter} = await codeHighlighterModule();
+      highlighter = await CodeHighlighter.create(prefix + text.slice(start), mimeType);
+    } catch (error) {
+      if (highlighted.get(node) === entry) {
+        highlighted.delete(node);
+      }
+      throw error;
+    }
+    if (highlighted.get(node) !== entry || node.data !== text) {
       return;
     }
     let offset = -prefix.length;
@@ -600,6 +614,33 @@ ${archControls}`);
   const colorText = (...args) => void highlightText(...args).catch(() => {});
 
   const textNodes = element => Array.from(element.childNodes).filter(child => child.nodeType === Node.TEXT_NODE);
+
+  // Where the markup in a console message's text starts, or -1: the first `<` that opens a tag, comment, or end tag
+  // before the text's last `>`, after which only white space follows, and a tag name somewhere from there. It reads the
+  // text a fixed number of times, where a regular expression would backtrack from every `<`, and once for each text,
+  // since every scan meets the messages again; a text past the limit stays plain, as the highlighter would take long
+  // over it anyway.
+  const markupLimit = 100000;
+  const markupStarts = new WeakMap();
+  const markupStart = node => {
+    const text = node.data;
+    const known = markupStarts.get(node);
+    if (known?.text === text) {
+      return known.start;
+    }
+    let start = -1;
+    if (text.length <= markupLimit) {
+      const end = text.trimEnd().length - 1;
+      if (end >= 0 && text[end] === '>') {
+        const opening = text.slice(0, end).search(/<[A-Za-z!/]/);
+        if (opening >= 0 && /<\/?[A-Za-z][\w-]*[\s/>]/.test(text.slice(opening, end + 1))) {
+          start = opening;
+        }
+      }
+    }
+    markupStarts.set(node, {text, start});
+    return start;
+  };
   const firstTag = item => item?.querySelector('.webkit-html-tag-name')?.textContent?.toLowerCase();
 
   // The places where the front-end shows code without coloring it.
@@ -636,11 +677,11 @@ ${archControls}`);
         }
       }
     }
-    // Markup that a console message prints as a string.
+    // Markup that a console message prints as a string: from the first tag to a final `>`.
     for (const message of root.querySelectorAll('.console-message-text')) {
       for (const node of textNodes(message)) {
-        const start = node.data.search(/<[A-Za-z!/][^]*>\s*$/);
-        if (start >= 0 && /<\/?[A-Za-z][\w-]*[\s/>]/.test(node.data.slice(start))) {
+        const start = markupStart(node);
+        if (start >= 0) {
           colorText(node, start, 'text/html');
         }
       }
