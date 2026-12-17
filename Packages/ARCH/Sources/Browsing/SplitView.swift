@@ -305,19 +305,35 @@ private struct PagePaneView: View {
             .overlay(alignment: .topTrailing) {
                 if isSelected {
                     let hidesPanels = isCapturingRegion || showsCard
+                    // Below the agents indicator when it sits over this corner.
+                    let panelsTop = hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12
                     VStack(alignment: .trailing, spacing: 8) {
-                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar.
-                        if windowModel.isFindBarVisible || windowModel.isFindPending {
-                            FindBarView(isCollapsed: !windowModel.isFindBarVisible)
-                                // It grows out of the corner rather than fading in, and leaves at once, as before, so a magnifier that New Agent Task takes over leaves no trace over the panel.
+                        // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar out of the page's trailing edge. Closed, the whole bar moves back out past that edge, the side it came from, as it fades, on a prompt card's departure curve, until its leading edge has passed the edge, and it comes back from where it is if Find opens it again on the way.
+                        let isLeaving = windowModel.isFindBarLeaving
+                        let trailing = Self.panelsTrailing
+                        if windowModel.isFindBarVisible || windowModel.isFindPending || isLeaving {
+                            FindBarView(isCollapsed: !windowModel.isFindBarVisible && !isLeaving)
+                                .visualEffect { content, geometry in
+                                    content.offset(x: isLeaving ? geometry.size.width + trailing : 0)
+                                }
+                                // The page frame, corners included, cuts off what passes its edge, so the leaving bar never shows over the sidebar, a panel beside the page, or the window behind it. At rest the bar and its shadow are inside the frame.
+                                .mask(alignment: .topTrailing) {
+                                    PageFrameShape(corners: corners)
+                                        .padding(.top, -panelsTop)
+                                        .padding(.trailing, -Self.panelsTrailing)
+                                        .padding([.leading, .bottom], -Self.maskReach)
+                                }
+                                .opacity(isLeaving ? 0 : 1)
+                                .allowsHitTesting(!isLeaving)
+                                .animation(isLeaving ? PromptMotion.departure(reduceMotion: reduceMotion) : PromptMotion.arrival(reduceMotion: reduceMotion), value: isLeaving)
+                                // It grows out of the corner rather than fading in. Its removal is at once: a closed bar has already left, and a magnifier that New Agent Task takes over leaves no trace over the panel.
                                 .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .topTrailing), removal: .identity))
                         }
                         PageZoomIndicatorView(indicator: windowModel.zoomIndicator)
                         PageQuestionLayer(session: session)
                     }
-                    // Below the agents indicator when it sits over this corner.
-                    .padding(.top, hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12)
-                    .padding(.trailing, 16)
+                    .padding(.top, panelsTop)
+                    .padding(.trailing, Self.panelsTrailing)
                     .padding(.leading, isSplit ? PaneCloseButton.clearance : 16)
                     .opacity(hidesPanels ? 0 : 1)
                     .allowsHitTesting(!hidesPanels)
@@ -342,6 +358,11 @@ private struct PagePaneView: View {
             .onReceive(windowModel.paneTopClearances.$bottoms.map { [id = tab.id] in $0[id] ?? 0 }.removeDuplicates()) { topClearance = $0 }
             .onReceive(tab.heldPopups.$entries.map { !$0.isEmpty }.removeDuplicates()) { hasHeldPopups = $0 }
     }
+
+    /// The space between the page frame's trailing edge and the find bar's stack.
+    private static let panelsTrailing: CGFloat = 16
+    /// How far the find bar's mask reaches past the page's leading and bottom edges, which the bar never crosses, so that only the frame's top and trailing edges cut it.
+    private static let maskReach: CGFloat = 10_000
 
     /// The ring that marks the focused pane of a split view, or the faint edge of any other page frame, which fullscreen drops. A frame shared with docked developer tools gets its edge from the dock, around both.
     @ViewBuilder private var frameBorder: some View {
