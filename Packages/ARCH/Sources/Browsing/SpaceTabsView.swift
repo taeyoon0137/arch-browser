@@ -98,6 +98,9 @@ struct SpaceTabsView: View {
     @State private var pinnedFrames: [UUID: CGRect] = [:]
     @State private var openFrames: [UUID: CGRect] = [:]
     @State private var audioButtonFrames: [UUID: CGRect] = [:]
+    /// Each list tracks the rows it last showed, including the selected child of a collapsed folder.
+    @State private var pinnedDisclosure = DisclosureRecord()
+    @State private var openDisclosure = DisclosureRecord()
     /// Empty folders' child rows take tab drops without enlarging the draggable folder headers.
     @State private var pinnedEmptyFolderFrames: [UUID: CGRect] = [:]
     @State private var openEmptyFolderFrames: [UUID: CGRect] = [:]
@@ -173,17 +176,20 @@ struct SpaceTabsView: View {
     /// A row of the pinned or open area: a tab's or folder's, or the slot of the dragged row, where it lands on release.
     private enum Item: Identifiable {
         case row(FolderTree.Row)
+        case empty(UUID, depth: Int)
         case slot
 
         var id: String {
             switch self {
             case .row(let row): return row.id.uuidString
+            case .empty(let id, _): return "empty-\(id)"
             case .slot: return "slot"
             }
         }
 
         var depth: Int {
             if case .row(let row) = self { return row.depth }
+            if case .empty(_, let depth) = self { return depth }
             return 0
         }
     }
@@ -327,17 +333,61 @@ struct SpaceTabsView: View {
             .padding(.bottom, Self.headerBottomSpacing)
     }
 
+    /// The space's collapsed folders.
+    private var collapsedFolderIDs: Set<UUID> {
+        Set(session.folders.filter { $0.spaceID == space.id && $0.isCollapsed }.map(\.id))
+    }
+
+    /// The empty row moves with its siblings, but keeps a separate drop target from the folder header.
+    private func withEmptyRows(_ items: [Item], emptyFolders: Set<UUID>) -> [Item] {
+        guard !emptyFolders.isEmpty else { return items }
+        var rows: [Item] = []
+        for item in items {
+            rows.append(item)
+            if case .row(.folder(let folder, let depth)) = item, emptyFolders.contains(folder.id) {
+                rows.append(.empty(folder.id, depth: depth + 1))
+            }
+        }
+        return rows
+    }
+
     /// The rows of the pinned or open area.
-    @ViewBuilder private func rows(_ items: [Item], emptyFolders: Set<UUID>) -> some View {
-        ForEach(items) { item in
+    private func rows(_ items: [Item], pinned: Bool, emptyFolders: Set<UUID>) -> some View {
+        let drawn = withEmptyRows(items, emptyFolders: emptyFolders)
+        let disclosure = pinned ? pinnedDisclosure : openDisclosure
+        let frames = pinned ? pinnedFrames : openFrames
+        disclosure.record(drawn.map { item in
+            let height: CGFloat
+            if case .row(let row) = item {
+                height = frames[row.id]?.height ?? 36
+            } else {
+                height = 36
+            }
+            return .init(id: item.id, height: height + Self.rowSpacing)
+        }, collapsed: collapsedFolderIDs, dragging: sidebarDrag.item != nil)
+        return ForEach(drawn) { item in
             Group {
                 switch item {
                 case .row(.folder(let folder, let depth)):
-                    row(for: folder, collapsed: folder.id == draggedRowID, isEmpty: emptyFolders.contains(folder.id))
+                    row(for: folder, collapsed: folder.id == draggedRowID)
                         .padding(.leading, CGFloat(depth) * Self.folderIndent)
                 case .row(.tab(let tab, let depth)):
                     row(for: tab, collapsed: tab.id == draggedRowID)
                         .padding(.leading, CGFloat(depth) * Self.folderIndent)
+                case .empty(let id, let depth):
+                    EmptyFolderRow(folderID: id)
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: EmptyFolderFramesKey.self,
+                                                   value: [id: proxy.frame(in: .named(BrowserWindowView.coordinateSpace))])
+                        })
+                        .padding(.leading, CGFloat(depth) * Self.folderIndent)
+                        .padding(.bottom, Self.rowSpacing)
+                        .transaction { transaction in
+                            if sidebarDrag.item != nil {
+                                transaction.animation = nil
+                                transaction.disablesAnimations = true
+                            }
+                        }
                 case .slot:
                     DraggedSlot(height: favoriteTabDrop == nil ? draggedRowHeight : 36, isLifted: sidebarDrag.isLifted)
                         .background(frameReader(for: sidebarDrag.item?.id ?? UUID()))
@@ -345,14 +395,14 @@ struct SpaceTabsView: View {
                 }
             }
             // UUIDs stay with folder children as they move; a drag changes their layout, not their visibility.
-            .transition(transition(for: item))
+            .transition(transition(for: item, disclosure: disclosure))
         }
     }
 
     /// A list area's content: its rows, and the New Tab row after the open ones. While a dragged folder hides its rows, the area it started in keeps their height below its end, so that an area scrolled to its end does not scroll back and move other rows under the pointer.
     private func areaContent(_ items: [Item], pinned: Bool, emptyFolders: Set<UUID>, showsPinTarget: Bool, pinTargetIsSlot: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            rows(items, emptyFolders: emptyFolders)
+            rows(items, pinned: pinned, emptyFolders: emptyFolders)
             if pinned {
                 if showsPinTarget && !pinTargetIsSlot {
                     Color.clear.frame(height: Self.emptyPinnedEndHeight + Self.rowSpacing)
@@ -524,13 +574,15 @@ struct SpaceTabsView: View {
                 }
             } else {
                 let items = areaItems
-                area(items.pinned, pinned: true, emptyFolders: items.emptyFolders, showsPinTarget: items.pinnedIsEmpty || items.usesEmptyPinTarget, pinTargetIsSlot: items.usesEmptyPinTarget)
-                    .frame(height: pinnedAreaHeight)
-                    // Geometry reports the new content height after disclosure; move the divider and open list with it.
-                    .animation(sidebarDrag.item == nil ? Self.folderMotion : nil, value: pinnedAreaHeight)
-                divider
-                area(items.open, pinned: false, emptyFolders: items.emptyFolders)
-                    .frame(maxHeight: .infinity)
+                VStack(alignment: .leading, spacing: 0) {
+                    area(items.pinned, pinned: true, emptyFolders: items.emptyFolders, showsPinTarget: items.pinnedIsEmpty || items.usesEmptyPinTarget, pinTargetIsSlot: items.usesEmptyPinTarget)
+                        .frame(height: pinnedAreaHeight)
+                    divider
+                    area(items.open, pinned: false, emptyFolders: items.emptyFolders)
+                        .frame(maxHeight: .infinity)
+                }
+                // Geometry reports the new content height after disclosure. The animation covers the divider and the open list too, since they are the pinned area's siblings, so they move with it instead of jumping to their new place.
+                .animation(sidebarDrag.item == nil ? Self.folderMotion : nil, value: pinnedAreaHeight)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -562,12 +614,14 @@ struct SpaceTabsView: View {
     /// A closing row fades and shrinks a little in place; a new row fades in.
     private static let rowTransition = AnyTransition.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.96)))
 
-    private static let folderTransition = AnyTransition.offset(y: -8).combined(with: .opacity)
-
-    private func transition(for item: Item) -> AnyTransition {
+    /// SwiftUI keeps the transition installed when a row enters the list. The same transition
+    /// reads the placement for the current disclosure when it leaves, even on the first close.
+    private func transition(for item: Item, disclosure: DisclosureRecord) -> AnyTransition {
         guard sidebarDrag.item?.isRow != true else { return .identity }
-        if case .row(let row) = item, row.depth > 0 { return Self.folderTransition }
-        return Self.rowTransition
+        if case .empty = item, sidebarDrag.item != nil { return .identity }
+        guard item.depth > 0 else { return Self.rowTransition }
+        return .modifier(active: DisclosureReveal(progress: 0, id: item.id, disclosure: disclosure),
+                         identity: DisclosureReveal(progress: 1, id: item.id, disclosure: disclosure))
     }
 
     /// A tab's row. While dragged, it stays collapsed and hidden in the area where its drag started, and its slot shows where it lands.
@@ -588,7 +642,7 @@ struct SpaceTabsView: View {
     }
 
     /// A folder's row. While dragged, it stays collapsed and hidden in the area where its drag started, the rows inside it hide until release, and its slot shows where it is. An agent folder's waiting step shows under its row, outside the row's frame and drag.
-    private func row(for folder: TabFolder, collapsed: Bool, isEmpty: Bool) -> some View {
+    private func row(for folder: TabFolder, collapsed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             TabFolderRowView(session: session, folder: folder)
                 .background { if !collapsed { frameReader(for: folder.id) } }
@@ -605,28 +659,8 @@ struct SpaceTabsView: View {
             if folder.agentSessionID != nil {
                 SessionFolderStepLine(session: session, folder: folder)
             }
-            Group {
-                if isEmpty {
-                    EmptyFolderRow(folderID: folder.id)
-                        .background(GeometryReader { proxy in
-                            Color.clear.preference(key: EmptyFolderFramesKey.self,
-                                                   value: [folder.id: proxy.frame(in: .named(BrowserWindowView.coordinateSpace))])
-                        })
-                        .padding(.leading, Self.folderIndent)
-                        .padding(.top, Self.rowSpacing)
-                        .transition(sidebarDrag.item == nil ? Self.folderTransition : .identity)
-                }
-            }
-            .transaction { transaction in
-                if sidebarDrag.item != nil {
-                    transaction.animation = nil
-                    transaction.disablesAnimations = true
-                }
-            }
         }
         .modifier(CollapsedWhileDragged(isCollapsed: collapsed, isHidden: sidebarDrag.item?.id == folder.id, isLifted: sidebarDrag.isLifted, isSettling: sidebarDrag.isSettling))
-        // Drag previews change emptiness immediately; disclosure shares the children's motion.
-        .animation(sidebarDrag.item == nil ? Self.folderMotion : nil, value: isEmpty)
     }
 
     /// Reports a row's frame in the window to its area, whose own content collects its rows' frames apart from the other area's.
@@ -925,6 +959,101 @@ private struct CollapsedWhileDragged: ViewModifier {
             }
             .accessibilityHidden(isCollapsed)
             .padding(.bottom, isCollapsed ? 0 : SpaceTabsView.rowSpacing)
+    }
+}
+
+/// The rows in a disclosure share a slide and a fade between the rows that stay visible.
+private struct DisclosureReveal: ViewModifier, Animatable {
+    /// The row's distance from the top of its block and the block's height.
+    struct Placement {
+        let top: CGFloat
+        let blockHeight: CGFloat
+        let travelAbove: CGFloat
+    }
+
+    /// 1 in place, 0 under the row above the block.
+    var progress: CGFloat
+    let id: String
+    let disclosure: DisclosureRecord
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let placement = disclosure.placements[id]
+        let fraction = min(1, max(0, progress))
+        // A lower group also slides past the space being closed above its boundary.
+        let movingTop = (placement?.top ?? 0) + (1 - fraction) * (placement?.travelAbove ?? 0)
+        // Other child changes, such as selecting a different tab in an already closed folder,
+        // keep their short slide and fade.
+        let travel = placement.map { $0.blockHeight + $0.travelAbove } ?? 8
+        content
+            .offset(y: -(1 - fraction) * travel)
+            .opacity(fraction)
+            .mask(alignment: .top) {
+                if let placement, fraction < 1 {
+                    // All siblings sample the same two edges. The fade recedes as
+                    // the block settles, so its first and last rows finish crisp.
+                    let visible = fraction * placement.blockHeight
+                    let fade = min(ScrollEdgeFade.length, placement.blockHeight - visible, visible / 2)
+                    let edge = fade / max(1, visible)
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: edge),
+                        .init(color: .black, location: 1 - edge),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                    .frame(height: visible)
+                    .padding(.horizontal, -24)
+                    .offset(y: -movingTop)
+                } else {
+                    Color.black.padding(-24)
+                }
+            }
+    }
+}
+
+/// The previous visible rows supply each closing group's order and height. Keeping just the IDs
+/// and heights leaves hidden tabs out of the view tree and does not keep a closed tab alive.
+private final class DisclosureRecord {
+    struct Row {
+        let id: String
+        let height: CGFloat
+    }
+
+    private var collapsed: Set<UUID>?
+    private var rows: [Row] = []
+    private(set) var placements: [String: DisclosureReveal.Placement] = [:]
+
+    func record(_ current: [Row], collapsed: Set<UUID>, dragging: Bool) {
+        defer { rows = current; self.collapsed = collapsed }
+        guard !dragging, let previous = self.collapsed, previous != collapsed else {
+            if dragging || !rows.elementsEqual(current, by: { $0.id == $1.id }) { placements.removeAll() }
+            return
+        }
+        placements.removeAll(keepingCapacity: true)
+        let closing = !collapsed.isSubset(of: previous)
+        let retained = Set((closing ? current : rows).map(\.id))
+        let outline = closing ? rows : current
+        // Each row that stays visible is a boundary. Lower groups travel with the ones above it.
+        var start = 0, travel: CGFloat = 0
+        while start < outline.count {
+            if retained.contains(outline[start].id) { start += 1; continue }
+            var end = start, height: CGFloat = 0
+            while end < outline.count, !retained.contains(outline[end].id) {
+                height += outline[end].height
+                end += 1
+            }
+            var top: CGFloat = 0
+            for row in outline[start..<end] {
+                placements[row.id] = .init(top: top, blockHeight: height, travelAbove: travel)
+                top += row.height
+            }
+            travel += height
+            start = end
+        }
     }
 }
 
