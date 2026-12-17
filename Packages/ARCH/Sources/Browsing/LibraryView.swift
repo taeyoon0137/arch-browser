@@ -231,14 +231,18 @@ struct LibraryButton: View {
     /// The downloads' progress, which redraws this button without the views that follow the session.
     @ObservedObject private var downloads: DownloadSummary
     let activityOnly: Bool
+    /// Whether the button floats over the page while the sidebar is hidden: in the find bar's square (`FindBarView.side`, `FindBarView.shape`) with its edge and shadow, on the sidebar's glass and Space tint (`SpaceBackgroundView`) in the sidebar's appearance (`SidebarAppearance`).
+    let floatsOverPage: Bool
     /// Whether a download's icon flies to this button: the sidebar's, while the library's own does not cover it, the library's, and a small window's.
     let isFlightTarget: Bool
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @Environment(\.sidebarIsFloating) private var isFloating
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(session: BrowserSession, activityOnly: Bool = false, isFlightTarget: Bool = false) {
+    init(session: BrowserSession, activityOnly: Bool = false, floatsOverPage: Bool = false, isFlightTarget: Bool = false) {
         self.session = session
         self.activityOnly = activityOnly
+        self.floatsOverPage = floatsOverPage
         self.isFlightTarget = isFlightTarget
         _downloads = ObservedObject(wrappedValue: session.downloadSummary)
     }
@@ -265,11 +269,31 @@ struct LibraryButton: View {
     // A flight's target shows while a download's icon flies to it, also before the download reports its progress.
     var body: some View {
         FlightPresence(center: windowModel.downloadFlights) { isFlying in
-            if !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying) {
+            let shows = !activityOnly || downloads.isDownloading || !session.unseenDownloadIDs.isEmpty || (isFlightTarget && isFlying)
+            if floatsOverPage {
+                // Over the page it grows out of its corner as the find bar's magnifier does, with the prompts' arrival, and leaves whole toward that corner, fading as it goes, with the prompts' departure; with Reduce Motion it only fades as it leaves.
+                ZStack {
+                    if shows {
+                        button
+                            .frame(width: FindBarView.side, height: FindBarView.side)
+                            .background(SpaceBackgroundView(cornerRadius: FindBarView.cornerRadius))
+                            .overlay(FindBarView.shape.strokeBorder(ArchColor.edge))
+                            .archShadow(.floating)
+                            .modifier(SidebarAppearance())
+                            .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .bottomLeading),
+                                                    removal: (reduceMotion ? .opacity : AnyTransition.offset(x: -Self.cornerTravel, y: Self.cornerTravel).combined(with: .opacity))
+                                                        .animation(PromptMotion.departure(reduceMotion: reduceMotion))))
+                    }
+                }
+                .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: shows)
+            } else if shows {
                 button
             }
         }
     }
+
+    /// How far the button over the page moves toward the page's corner as it leaves: its side and its distance from the page frame's edges (`BrowserWindowView.pageMargin`), so it ends wholly past both edges, where the frame cuts it (`BrowserWindowView`).
+    private static let cornerTravel = FindBarView.side + BrowserWindowView.pageMargin
 
     private var button: some View {
         Button(action: toggle) {

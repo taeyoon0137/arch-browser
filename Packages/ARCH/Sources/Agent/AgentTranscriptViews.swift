@@ -599,7 +599,7 @@ struct AgentMarkdownText: View {
                 Text(verbatim: alt.isEmpty ? url.absoluteString : alt).foregroundStyle(.tertiary)
             }
             // A selection across the reply covers the image whole and copies its description, or its address without one.
-            .overlay(AgentSelectionMark(text: { alt.isEmpty ? url.absoluteString : alt }, cornerRadius: 10).allowsHitTesting(false))
+            .overlay(AgentSelectionMark(text: { alt.isEmpty ? url.absoluteString : alt }, overContent: true).allowsHitTesting(false))
             .accessibilityLabel(Text(verbatim: alt))
         case .math(let latex):
             AgentMathBlock(latex: latex, textStyle: textStyle, isSecondary: isSecondary)
@@ -1028,14 +1028,6 @@ struct AgentCodeBlock: View {
 
     static let tokenPattern = try! NSRegularExpression(pattern: "(//.*$|#.*$)|(\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b[A-Za-z_][A-Za-z0-9_]*\\b)", options: [.anchorsMatchLines])
 
-    /// A system color as is in Dark Mode and mixed with black in Light Mode, where the bright system hues are too light to read on the block's gray.
-    static func readable(_ color: NSColor, darkenedBy fraction: CGFloat) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark ? color : (color.blended(withFraction: fraction, of: .black) ?? color)
-        }
-    }
-
     /// The code in the 12-point monospaced font, every line as tall as the font's own line, so that a line with Korean or an emoji, drawn in a fallback font, does not break a tree's vertical rules; keywords, strings, numbers, and comments colored, and plain when the block names no language.
     static func highlighted(_ text: String, language: String, isSecondary: Bool = false) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
@@ -1054,13 +1046,13 @@ struct AgentCodeBlock: View {
             if match.range(at: 1).location != NSNotFound {
                 let comment = ns.substring(with: match.range(at: 1))
                 if comment.hasPrefix("#") && !hashComments { continue }
-                color = ArchColor.nsSecondaryLabel
+                color = SyntaxPalette.color("syntax-comment")
             } else if match.range(at: 2).location != NSNotFound {
-                color = Self.readable(.systemOrange, darkenedBy: 0.4)
+                color = SyntaxPalette.color("syntax-string")
             } else if match.range(at: 3).location != NSNotFound {
-                color = Self.readable(.systemBlue, darkenedBy: 0.15)
+                color = SyntaxPalette.color("syntax-number")
             } else if match.range(at: 4).location != NSNotFound, keywords.contains(ns.substring(with: match.range(at: 4))) {
-                color = Self.readable(.systemPink, darkenedBy: 0.25)
+                color = SyntaxPalette.color("syntax-keyword")
             } else {
                 continue
             }

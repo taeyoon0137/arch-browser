@@ -95,7 +95,7 @@ Layout references include `Browsing/BrowserWindowController.swift`, `BrowserWind
 
 Use proximity and alignment for ordinary groups. Reserve a distinct surface for independent input, selection or a decision. Avoid piling cards inside a panel just to separate paragraphs. Put scrolling content behind a clear boundary so it cannot show through fixed controls.
 
-The command palette uses regular glass where available and regular material as a fallback. Find floats over an engine view with a solid system window background, separator and black shadow at 20%, radius 12, offset 4 down. The shared soft shadow for a small floating control is black at 15%, radius 3, offset 1 down. Choose a surface that remains legible over both a bright page and moving dark content. Respect reduced transparency and increased contrast.
+A surface that floats over the window uses regular glass where available and regular material as a fallback. A control that floats over the page casts the shared floating shadow, black at 15%, radius 9, offset 3 down. The shared soft shadow for a small control resting on a surface is black at 15%, radius 3, offset 1 down. Choose a surface that remains legible over both a bright page and moving dark content. Respect reduced transparency and increased contrast.
 
 ## Shapes
 
