@@ -278,7 +278,7 @@ struct LibraryButton: View {
                             .frame(width: FindBarView.side, height: FindBarView.side)
                             .background(SpaceBackgroundView(cornerRadius: FindBarView.cornerRadius))
                             .overlay(FindBarView.shape.strokeBorder(ArchColor.edge))
-                            .archShadow(.floating)
+                            .archShadow(.floatingPageButton)
                             .modifier(SidebarAppearance())
                             .transition(.asymmetric(insertion: .scale(scale: 0.1, anchor: .bottomLeading),
                                                     removal: (reduceMotion ? .opacity : AnyTransition.offset(x: -Self.cornerTravel, y: Self.cornerTravel).combined(with: .opacity))

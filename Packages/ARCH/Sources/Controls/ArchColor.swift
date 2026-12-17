@@ -225,6 +225,8 @@ public enum ArchColor {
 public extension ArchShadow {
     /// What floats over the page, such as the find bar, the zoom indicator, the page questions, the back swipe's arrow, and a raised page preview: black at 20%, 12 points wide, 4 points down.
     static let floating = ArchShadow(opacity: 0.2, radius: 12, y: 4)
+    /// A small button floating over the page, such as the Library's download button while the sidebar is hidden: black at 15%, 9 points wide, 3 points down.
+    static let floatingPageButton = ArchShadow(opacity: 0.15, radius: 9, y: 3)
     /// A list that floats over the composer, such as the agent panel's mention list: black at 15%, 12 points wide, 4 points down, a little lighter than `floating`.
     static let popoverList = ArchShadow(opacity: 0.15, radius: 12, y: 4)
     /// A dragged tab, folder, or favorite lifted off the sidebar: black at 18%, 5 points wide, 2 points down.
