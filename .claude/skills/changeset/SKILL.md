@@ -1,34 +1,25 @@
 ---
 name: changeset
-description: Write Arch's release notes in English and Korean, including the changesets, screenshots, how-to guides, and summary that Arch Changes (the What's New page) shows after an update. During a release, Codex follows this skill using the list of changes since the last release (the release skill, .claude/skills/release/SKILL.md). Also use this skill when reviewing or rewriting files in .changeset/.
+description: Write Arch's release notes in English and Korean, including the changesets, screenshots, how-to guides, and summary that Arch Changes (the What's New page) shows after an update. Before a release, the changesets are only ranked and summarized (the release skill, .claude/skills/release/SKILL.md). Also use this skill when reviewing or rewriting files in .changeset/.
 ---
 
 # Writing an Arch changeset
 
-Arch's release notes start as plain changesets in `.changeset/`. The agent making each user-facing change includes one changeset with it. Before a release, Codex turns the changesets into release notes following the release skill (`.claude/skills/release/SKILL.md`). At release time, `scripts/changeset.py release` uses the pending files to add a new section to both the English notes (`Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md`) and the Korean notes (`ko.lproj/WhatsNew.md`). After the update, Arch displays the notes in Arch Changes (`docs/updates.md`, Changesets). The notes are public. Use every word and screenshot to introduce the change to users. Avoid the style of a commit message.
+Arch's release notes begin with changesets in `.changeset/`. For each user-facing change, the agent making it writes one complete changeset using a template from `.changeset/templates/`. Before a release, they are only ranked and given a summary, following the release skill (`.claude/skills/release/SKILL.md`). At release time, `scripts/changeset.py release` uses the pending files to add a new section to both the English notes (`Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md`) and the Korean notes (`ko.lproj/WhatsNew.md`). After the update, Arch displays the notes in Arch Changes (`docs/updates.md`, Changesets). The notes are public. Use every word and screenshot to introduce the change to users. Avoid the style of a commit message.
 
-## With each change: the plain changeset
+## With each change: the changeset
 
 For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request. A `Feat` or `Fix` pull request fails the check in `scripts/policy.py` unless it adds a changeset other than `.changeset/README.md`.
 
-- Name the file after the change using lowercase words separated by hyphens, as in `.changeset/keep-mac-awake.md`. Omit the rank number.
+- Choose `.changeset/templates/feature.md` for a feature or `.changeset/templates/fix.md` for a fix. Copy the template into `.changeset/`. Name the copy after the change, using lowercase words separated by hyphens, as in `.changeset/keep-mac-awake.md`. Leave out the rank number.
 - In the front matter, use `bump: minor` for something new or `bump: patch` for a fix.
-- In both `## en` and `## ko`, explain in one or two plain sentences what changed for users and, if applicable, where to find it. Use the names shown in the interface. For a feature, also include a `### ` title. Leave polishing, how-to lines, credits, and screenshots until release preparation.
+- For a feature, write the full note in both `## en` and `## ko`. Include a `### ` title, one or two paragraphs, and a how-to guide in each section. Add a credit line in each language if the screenshots show someone else's page or asset. As you write, capture screenshots in both languages and both appearances (see Screenshots). Follow the guidance below for the text, guide, translations, and screenshots.
+- For a fix, write one or two plain sentences in each language. Explain what changed for users and where to find it, if relevant. Use the names shown in the interface. Omit the title, screenshot, and guide.
 - Describe what the build does and check your description against the code.
-
-## Before a release: the release notes
-
-Codex follows these steps to replace all pending plain changesets with the release notes.
-
-
-1. Merge related entries into one, such as several changes to the same feature or several fixes of the same kind. Drop changes too small to be worth a user's attention.
-2. Rank the remaining changes by how much they benefit users or how strongly users will feel their effects. Put plain bug fixes last.
-3. Write one changeset per entry in ranked order, following the instructions below. Write the text and how-to guide in both languages. For each feature with something to show, include screenshots in both languages.
-4. Start with a bulleted summary of the release that users can understand at a glance. Keep the list to three lines or fewer and follow the guidance in the Voice section.
 
 ## The file
 
-Use one file per entry. Start the filename with the two-digit rank, then describe the change in lowercase words separated by hyphens, as in `.changeset/30-keep-mac-awake.md`. The script `scripts/changeset.py` processes files in filename order, with features before fixes. Name the summary `00-summary.md`.
+Use one file per change. Before a release, `scripts/release_notes.py apply` begins each filename with the entry's two-digit rank, as in `.changeset/03-keep-mac-awake.md`, and writes the summary as `00-summary.md`. The script `scripts/changeset.py` processes files in filename order, with features before fixes.
 
 A feature uses `minor`, or `major` when the maintainer requests a major release.
 
@@ -55,7 +46,7 @@ While an agent works, the Mac no longer goes to sleep on its own, so a long task
 > 설정 ▸ AI ▸ 에이전트 작업에서 ‘에이전트가 작업하는 동안 Mac 잠자기 방지’를 끄면 됩니다.
 ```
 
-A fix (`patch`) has one paragraph per language and no title, screenshot, or guide.
+For a fix (`patch`), write one or two sentences in each language. Omit the title, screenshot, and guide.
 
 ```markdown
 ---
@@ -120,7 +111,7 @@ Give every feature one to three `> ` lines explaining how to start using it.
 
 For each feature with something to show, name the screenshot pair in the front matter with `image: <name>`. Save the pair as `.changeset/images/<name>-light.png` and `<name>-dark.png`. If the screenshots show interface text, save a Korean pair alongside them as `<name>-ko-light.png` and `<name>-ko-dark.png`. The Korean notes use the Korean pair when available and the English pair otherwise. Do not include screenshots for fixes.
 
-- Capture screenshots from an isolated review app built from the change. Never use the user's own Arch. Stamp the binary with the current SDK by running `xcrun vtool -set-build-version macos <min> "$(xcrun --sdk macosx --show-sdk-version)" -replace` and then re-signing it, as `scripts/bundle_app.sh` does. Verify that `otool -l` shows the current SDK. Without the stamp, the window uses the old design.
+- Build an isolated review app from the change and use it to capture screenshots as you write the feature's changeset. Never use the user's own Arch. Stamp the binary with the current SDK by running `xcrun vtool -set-build-version macos <min> "$(xcrun --sdk macosx --show-sdk-version)" -replace` and then re-signing it, as `scripts/bundle_app.sh` does. Verify that `otool -l` shows the current SDK. Without the stamp, the window uses the old design.
 - Run the review app on a display the user is not working on. The `lldb` session keeps the app from activating. Never let the session continue until its breakpoints are set. Never detach or pause it while the app is running. Use a temporary home (`CFFIXED_USER_HOME`) and a separate bundle identifier. Do not trigger keychain prompts, activate the app, or use real input. To open what you need for the screenshot, use accessibility actions on the app's own menus or a prepared session file.
   - Launch it under `lldb` with `CFFIXED_USER_HOME` set in `target.env-vars`, `--use-mock-keychain` among its arguments, and breakpoints that keep it quiet: on `SecItemCopyMatching` and `SecItemAdd`, call `SecKeychainSetUserInteractionAllowed(0)` and continue; on `-[NSApplication activateIgnoringOtherApps:]`, `-[NSApplication activate]`, and `-[NSRunningApplication activateWithOptions:]`, return at once without activating.
   - Never set `ARCH_NO_LOGIN_KEYCHAIN`: it marks a test process, and `LoginKeychainGuard` stops the app on purpose when anything reaches the login keychain.
@@ -141,3 +132,12 @@ For each feature with something to show, name the screenshot pair in the front m
 
 - Read every sentence as a user who has never seen the code. Would they know what to try or what no longer happens?
 - Run `scripts/changeset.py status` to see all pending changes and the resulting version. Run `scripts/changeset.py release --dry-run` to read the notes in both languages as they will appear on the page. Check that no two entries say the same thing.
+
+## Before a release: order and summary
+
+Before a release, the pending changesets are ranked and summarized, and nothing else. Entries are not merged, dropped, or rewritten at this step: each one is already complete.
+
+1. Rank the changesets by how much they benefit users or how strongly users will feel their effects, features before fixes and plain bug fixes last.
+2. Write a summary of the release that users can understand at a glance: one to three single-line items in each language, following the Voice section, and saying only what the changesets say.
+
+`scripts/release_notes.py` holds the prompt for both steps and checks the model's JSON answer as data before applying it: the order names each pending changeset once, and the summary has one to three single-line items in both languages. The default path is the Release notes workflow, which the maintainer starts in GitHub Actions and which opens a pull request to `develop`. The local path runs the same prompt through `codex exec` (`scripts/release_notes.py codex`), also when the maintainer asks for a correction in their own words (`--request`), and `scripts/release_notes.py apply` applies its answer. See `docs/updates.md`, Changesets.
