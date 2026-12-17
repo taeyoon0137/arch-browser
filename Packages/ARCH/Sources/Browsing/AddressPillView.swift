@@ -309,7 +309,7 @@ struct SiteSettingsView: View {
                     }
                 }
             } else {
-                SiteSettingsMenuRow(title: localized("Engine for New Tabs"), value: session.defaultEngine.displayName,
+                SiteSettingsMenuRow(engine: session.defaultEngine, title: localized("Engine for New Tabs"), value: session.defaultEngine.displayName, isOn: false,
                                     help: localized("Tabs that a page opens use that page\u{2019}s engine.")) {
                     NewTabEnginePicker(session: session)
                 }
@@ -448,7 +448,7 @@ struct TabEngineRow: View {
 
     var body: some View {
         // On while the tab's engine differs from the engine for new tabs, as other settings are on away from their defaults.
-        SiteSettingsMenuRow(symbol: "square.stack.3d.up", title: localized("Engine"), value: tab.engineKind.displayName, isOn: tab.engineKind != session.defaultEngine, help: Self.note(for: tab)) {
+        SiteSettingsMenuRow(engine: tab.engineKind, title: localized("Engine"), value: tab.engineKind.displayName, isOn: tab.engineKind != session.defaultEngine, help: Self.note(for: tab)) {
             Picker(localized("Engine for This Tab"), selection: Binding(get: { tab.engineKind }, set: { session.switchEngine(of: tab, to: $0) })) {
                 ForEach(session.availableEngines, id: \.self) { Text($0.displayName).tag($0) }
             }

@@ -1,1 +1,35 @@
-[]
+[
+  {
+    "id": "trademark.chromium",
+    "name": "Chromium logo",
+    "homepage": "https://www.chromium.org/",
+    "texts": [
+      {
+        "title": "Chromium logo",
+        "text": "Engine rows in the site settings popover show a one-color version of the Chromium logo, made from chrome/app/theme/chromium/product_logo.svg in the Chromium project. The logo belongs to its owners, and the file is distributed under the license below.\n\nCopyright 2015 The Chromium Authors\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google LLC nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+      }
+    ]
+  },
+  {
+    "id": "trademark.google",
+    "name": "Google logo",
+    "homepage": "https://about.google/brand-resource-center/",
+    "texts": [
+      {
+        "title": "Google logo",
+        "text": "Arch shows the Google logo beside Google accounts. The Google logo belongs to Google LLC."
+      }
+    ]
+  },
+  {
+    "id": "trademark.webkit",
+    "name": "WebKit logo",
+    "homepage": "https://webkit.org/",
+    "texts": [
+      {
+        "title": "WebKit logo",
+        "text": "Engine rows in the site settings popover show a one-color version of the WebKit logo, made from Websites/webkit.org/wp-content/themes/webkit/images/webkit.svg in the WebKit project, to name the WebKit engine.\n\nCopyright © 2025 Apple Inc. All rights reserved."
+      }
+    ]
+  }
+]
