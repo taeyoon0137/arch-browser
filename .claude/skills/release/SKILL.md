@@ -12,7 +12,7 @@ A release publishes builds to every user. Start only when the maintainer explici
 Check that every user-facing change includes a changeset in `.changeset/` based on a template in `.changeset/templates/` (see With each change in `.claude/skills/changeset/SKILL.md`).
 
 - Find the newest `v*` tag on `origin/main` with `git describe --tags --abbrev=0 --match 'v*' origin/main`. That tag marks the last release. Read every commit from that tag to `develop`. If a commit subject is unclear, read the changes themselves.
-- If a changeset is missing, use the appropriate template and follow the changeset skill to write it now. Include screenshots for a feature. Omit work users won’t notice, such as refactors, tests, scripts, and documentation. You may include a changeset for a significant performance improvement.
+- If a changeset is missing, use the appropriate template and follow the changeset skill to write it now. Follow the screenshot guidance in the changeset skill and show the completed material to the user for review. Omit work users won’t notice, such as refactors, tests, scripts, and documentation. You may include a changeset for a significant performance improvement.
 - Do not merge, drop, or rewrite the changesets. Each one is complete when its change lands. The next step only ranks them and writes the summary.
 
 ## 2. Rank the changesets and write the summary

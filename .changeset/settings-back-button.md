@@ -4,8 +4,8 @@ bump: patch
 
 ## en
 
-The back button above a detail screen in Settings now shows only the name of the screen it returns to, such as General, in light gray instead of blue, so it no longer reads as an action.
+The back button in Settings now shows just a chevron and the previous screen’s name, such as General, in a muted color. VoiceOver still announces the full action, such as “Back to General.”
 
 ## ko
 
-설정의 상세 화면 위에 있는 뒤로 가기 버튼이 이제 ‘일반’처럼 돌아갈 화면의 이름만 보여 주고, 파란색 대신 옅은 회색으로 나와 동작 버튼처럼 보이지 않습니다.
+설정의 뒤로 가기 버튼에는 이제 화살표와 ‘일반’ 같은 이전 화면 이름만 옅은 색으로 표시됩니다. VoiceOver는 여전히 ‘일반으로 돌아가기’처럼 전체 동작을 읽어 줍니다.

@@ -4,7 +4,7 @@ Arch is a sidebar-first macOS browser. This file guides coding agents in the rep
 
 ## Start with the request
 
-1. Identify the outcome, what must stay unchanged, the deliverable and any explicit approval step. A correction supersedes only what it addresses. A question about a proposed change does not authorize that change. If the user asks for an explanation first, give it and wait on that decision.
+1. Identify the outcome, what must stay unchanged, the deliverable and any explicit approval step. Apply feedback only to the named targets and aspects. Preserve the rest, including previously approved work. Treat examples as examples and permission as permission. Before changing anything else, check whether the user actually requested it. If an unresolved choice would change the result, ask about that choice alone. A question about a proposed change does not authorize that change. If the user asks for an explanation first, give it and wait on that decision.
 2. Before edits, run `git status --short --branch`. Inspect the relevant staged, unstaged and untracked work. Preserve it, including changes in files you need to edit. Never reset, restore, stash, clean or overwrite someone else's work to get a clean build.
 3. Read the relevant sections of [the plan](docs/plan.md), affected files, callers and closest tests. Read [DESIGN.md](DESIGN.md) before UI work. For nontrivial changes, briefly plan the files, expected behavior and verification. Keep temporary plans out of tracked files.
 4. For a bug, establish trigger, expected result and actual result. Reproduce it when possible. Trace the failing path. If reproduction is blocked, label the hypothesis and check an observable consequence.
@@ -71,6 +71,8 @@ For each user-facing change, use a template to write a changeset in `.changeset/
 Update only the documentation affected by the change. Keep Current State and the feature index accurate. Distinguish planned, implemented and actually verified behavior. Close a requested queue item only when its acceptance conditions are met. Keep session logs out of permanent rules. Escape Markdown placeholders and table pipes, including pipes inside code spans. Check paired tildes and dollar signs in prose.
 
 ## Branches
+
+Use the repository's [arch-pr skill](.claude/skills/arch-pr/SKILL.md) before drafting, opening or updating a pull request and again before merging. This applies to drafts, individual pull requests and every affected member of a stack, regardless of the tool. If the skill is missing from the skill picker, read it at the linked path. Stop before publishing or merging if you cannot complete its review.
 
 Follow the [repository workflow](README.md#workflow), including its guidance on stacked pull requests and branches that fall behind `develop`.
 
