@@ -1,4 +1,4 @@
-// A tab's popups in Peek: their download questions follow their page into a tab and end with the tab that holds them, they close with a tab that unloads or a Persona that goes, they show again after any path that leaves an internal page, and their pages open in a window of their own Persona.
+// A tab's popups in Peek: their download questions follow their page into a tab and end with the tab that holds them, they close with a tab that unloads or a Persona that goes, and their pages open in a window of their own Persona.
 import ARCHTestSupport
 import AppKit
 import ARCHEngine
@@ -198,26 +198,6 @@ import Testing
             #expect(session.parkedPopups[host.id] != nil)
             session.unloadKeepingPage(host)
             #expect(session.parkedPopups.isEmpty && page.uiDelegate == nil)
-        }
-    }
-
-    /// Every path that leaves an internal page for the tab under it shows the tab's waiting popups again: Back, Forward, and an address in the palette.
-    @Test(arguments: ["back", "forward", "palette"]) func leavingAnInternalPageShowsTheTabsPopups(path: String) throws {
-        try withSession { session, window in
-            let (host, _, popup) = try openPopup(in: session, window: window)
-            window.showPreview(of: URL(string: "https://docs.example/")!, engine: .chromium, in: host.personaID)
-            #expect(session.parkedPopups[host.id]?.first === popup)
-            window.showInternalPage(.flags)
-            window.closePreview()
-            #expect(window.preview == nil && window.internalPage != nil)
-            switch path {
-            case "back": window.goBack()
-            case "forward": window.goForward()
-            default:
-                window.commandPaletteMode = .editCurrent
-                window.submitCommandPalette("https://shop.example/next", bypassSiteRules: true)
-            }
-            #expect(window.internalPage == nil && window.preview === popup && session.parkedPopups.isEmpty)
         }
     }
 

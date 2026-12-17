@@ -1,5 +1,5 @@
 // The command palette floats over a window. Its mode edits the current tab's address or opens a new tab.
-// It lists a Web Store install for recognized extension text, Ask Agent for two or more words, sessions to show, matching plugin commands, Ask About This Page when its name matches, and Move Tab to Space for each space whose row's title the text begins.
+// It lists a Web Store install for recognized extension text, Arch's internal pages whose address or name the text begins, Ask Agent for two or more words, sessions to show, matching plugin commands, Ask About This Page when its name matches, and Move Tab to Space for each space whose row's title the text begins.
 // On a Web Store page it lists Install Extension from This Page. It also finds open tabs, those whose address or title the text begins above the primary row, and history pages.
 // Text starting with a site-search keyword and a space searches that site.
 import Agent
@@ -103,11 +103,10 @@ struct CommandPaletteView: View {
         return session.siteRuleCommands(matching: text, forTab: tab)
     }
 
-    /// The Web Store rows for the text and the selected tab's page, which no internal page or preview panel covers, while the app shell can start a store install.
+    /// The Web Store rows for the text and the selected tab's page, which the preview panel does not cover, while the app shell can start a store install.
     private var webStoreRows: PaletteWebStoreRows {
         guard !windowModel.isPrivate, session.installFromWebStore != nil else { return PaletteWebStoreRows() }
-        let isPageCovered = windowModel.internalPage != nil || windowModel.preview != nil
-        return PaletteWebStoreRows(text: text, pageURL: isPageCovered ? nil : windowModel.selectedTab?.url)
+        return PaletteWebStoreRows(text: text, pageURL: windowModel.isSelectedPageCovered ? nil : windowModel.selectedTab?.url)
     }
 
     /// Closes the palette and opens the store sheet in Settings ▸ Extensions for the extension, in the selected tab's Persona and space for its page, else in the window's.
@@ -152,6 +151,7 @@ struct CommandPaletteView: View {
         // An open tab whose address or title the text begins comes first, so Return switches to it instead of opening its page again.
         var items: [PaletteItem] = tabs.leading.map(PaletteItem.tab) + [.primary]
         if let id = storeRows.typedExtension { items.append(.typedStore(id)) }
+        items += InternalPage.suggestions(for: text).map(PaletteItem.internalPage)
         items += tabs.others.map(PaletteItem.tab)
         if let offer = askAgentOffer { items.append(.askAgent(offer)) }
         items += matchingAgentSessions.map(PaletteItem.agentSession)
@@ -196,6 +196,8 @@ struct CommandPaletteView: View {
             windowModel.submitCommandPalette(text, bypassSiteRules: bypassSiteRules)
         case .typedStore(let id):
             installFromWebStore(id, fromPage: false)
+        case .internalPage(let page):
+            windowModel.submitCommandPalette(page.address, bypassSiteRules: bypassSiteRules)
         case .askAgent(let offer):
             windowModel.dismissCommandPalette()
             windowModel.askAgent(offer)
@@ -233,7 +235,8 @@ struct CommandPaletteView: View {
             windowModel.openFavorite(favorite)
             windowModel.dismissCommandPalette()
         case .history(let entry):
-            windowModel.submitCommandPalette(entry.url.absoluteString, bypassSiteRules: bypassSiteRules)
+            // An internal page's visit opens the page of this copy of the app, wherever the visit's file was.
+            windowModel.submitCommandPalette(InternalPage(url: entry.url)?.address ?? entry.url.absoluteString, bypassSiteRules: bypassSiteRules)
         }
     }
 
@@ -246,6 +249,10 @@ struct CommandPaletteView: View {
                        title: actionLabel, subtitle: windowModel.siteRuleHint(for: text), isPrimary: true, isSelected: isSelected)
         case .typedStore:
             PaletteRow(symbol: "puzzlepiece.extension", title: PaletteWebStoreRows.typedTitle, isSelected: isSelected)
+        case .internalPage(let page):
+            // The page's name with its symbol in its own color, and its address where a history page shows its site.
+            PaletteRow(symbol: page.symbol, symbolStyle: AddressPillView.symbolStyle(internalPage: page, isPrivate: windowModel.isPrivate, fallback: .secondary),
+                       title: page.title, detail: page.address, isSelected: isSelected)
         case .askAgent(let offer):
             PaletteRow(symbol: "sparkles", title: offer.title, subtitle: offer.sharingDetail, isSelected: isSelected)
         case .agentSession(let agentSession):
@@ -273,10 +280,16 @@ struct CommandPaletteView: View {
                            detail: localized("Switch to Tab"), isSelected: isSelected)
             }
         case .history(let entry):
-            // The site follows the title in the rows' trailing column, as a command's plugin does.
-            PaletteRow(symbol: "clock", icon: session.siteIcons.icon(for: entry.url, in: windowModel.personaID),
-                       title: entry.title.isEmpty ? entry.url.absoluteString : entry.title,
-                       detail: entry.title.isEmpty ? nil : AddressPillView.siteName(of: entry.url), isSelected: isSelected)
+            if let page = InternalPage(url: entry.url) {
+                // An internal page's visit reads as the page: its name, its symbol, and its address, never its file.
+                PaletteRow(symbol: page.symbol, symbolStyle: AddressPillView.symbolStyle(internalPage: page, isPrivate: windowModel.isPrivate, fallback: .secondary),
+                           title: page.title, detail: page.address, isSelected: isSelected)
+            } else {
+                // The site follows the title in the rows' trailing column, as a command's plugin does.
+                PaletteRow(symbol: "clock", icon: session.siteIcons.icon(for: entry.url, in: windowModel.personaID),
+                           title: entry.title.isEmpty ? entry.url.absoluteString : entry.title,
+                           detail: entry.title.isEmpty ? nil : AddressPillView.siteName(of: entry.url), isSelected: isSelected)
+            }
         }
     }
 
@@ -373,6 +386,8 @@ struct CommandPaletteView: View {
     /// Acts on the text as typed: an address, a site search, or a web search.
     case primary
     case typedStore(String)
+    /// An internal page whose address or name the text begins (`InternalPage.suggestions(for:)`).
+    case internalPage(InternalPage)
     case askAgent(AskAgentOffer)
     case agentSession(AgentSession)
     case command(Attributed<PluginCommand>)
@@ -388,6 +403,7 @@ struct CommandPaletteView: View {
         switch self {
         case .primary: return "primary"
         case .typedStore: return "typedStore"
+        case .internalPage(let page): return "internalPage-" + page.address
         case .askAgent: return "askAgent"
         case .agentSession(let session): return "agent-" + session.id.uuidString
         case .command(let command): return command.ref
@@ -445,7 +461,7 @@ extension BrowserWindowModel {
                                    [favorite.url] + (tab?.url.map { [$0] } ?? []), tab?.lastActivatedAt ?? .distantPast))
             }
         }
-        let mayLead = trimmed != selectedTab?.url?.absoluteString
+        let mayLead = trimmed != selectedTab?.url?.absoluteString && (internalPage == nil || InternalPage(address: trimmed) != internalPage)
         var matches = PaletteTabMatches()
         var leadingDates: [UUID: Date] = [:]
         for candidate in candidates {

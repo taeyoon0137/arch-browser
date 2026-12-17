@@ -378,7 +378,7 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func showTabRestorably(_ tabID: UUID) -> (@MainActor () -> Void)?
     /// The address of the Arch internal page that `text` names, such as `flags://`, as the address bar reads it; nil when `text` names none.
     func internalPageAddress(_ text: String) -> String?
-    /// Shows the Arch internal page that `text` names, such as `flags://`, as the address bar opens it: over the page area of the front main window, which comes forward. Returns the page's address, or nil when `text` names no internal page.
+    /// Shows the Arch internal page that `text` names, such as `flags://`, in a user tab of the front main window, which comes forward: the window's tab that already shows it, or a new tab. Returns the page's address, or nil when `text` names no internal page.
     func showInternalPage(_ text: String) -> String?
     /// For `hand_to_user` on an agent tab: shows the tab in a small window of its own or in the agent panel, leaving the main windows' selections as they are, and returns what gives it back to its folder, at its place there; nil for `.mainWindow` and any other tab, which `showTabRestorably` shows. The return does nothing once the user moved or closed the tab.
     func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)?

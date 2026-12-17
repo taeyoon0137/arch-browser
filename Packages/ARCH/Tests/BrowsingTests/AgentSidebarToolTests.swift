@@ -46,8 +46,8 @@ import Testing
         }
     }
 
-    /// `open_tab` and `navigate` open an Arch internal page as the address bar does, over the window's page area, not as a link to another app.
-    @Test func agentsOpenArchsInternalPagesAsTheAddressBarDoes() async throws {
+    /// `open_tab` opens an Arch internal page in a user tab of the front window, as Help ▸ Arch Changes does, not as a link to another app.
+    @Test func agentsOpenArchsInternalPagesInAUserTab() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let window = BrowserWindowModel(session: fixture.session, record: .init(id: UUID(), frame: nil, currentSpaceID: fixture.space.id,
@@ -57,10 +57,11 @@ import Testing
         let tabs = fixture.session.allTabs.count
         let opened = await fixture.run("open_tab", ["url": "flags:"], in: agent)
         #expect(opened.status == .ok && opened.text.contains("flags://"), "\(opened.text)")
-        #expect(fixture.session.sidebarTarget().internalPage == .flags && fixture.session.allTabs.count == tabs)
+        let target = fixture.session.sidebarTarget()
+        #expect(target.internalPage == .flags && fixture.session.allTabs.count == tabs + 1 && target.selectedTab?.agentOwnerID == nil)
         _ = window
-        fixture.session.sidebarTarget().closeInternalPage()
-        #expect(fixture.host.showInternalPage("https://flags.example/") == nil && fixture.session.sidebarTarget().internalPage == nil)
+        target.selectTab(nil)
+        #expect(fixture.host.showInternalPage("https://flags.example/") == nil && target.internalPage == nil)
     }
 
     /// Ask Before Acting asks once on a card before an Arch page shows: Allow Once shows it, Deny shows nothing; Act in Agent Tabs shows it without a card; Read Only refuses it.
@@ -89,11 +90,11 @@ import Testing
         #expect(denied.status != .ok && !shown(), "\(denied.text)")
         let allowed = try await answered(.allowOnce)
         #expect(allowed.status == .ok && shown(), "\(allowed.text)")
-        fixture.session.sidebarTarget().closeInternalPage()
+        fixture.session.sidebarTarget().selectTab(nil)
 
         let acting = await fixture.run("open_tab", ["url": "flags://"], in: agent(.actInAgentTabs))
         #expect(acting.status == .ok && shown() && fixture.tools.approvals.pending.isEmpty, "\(acting.text)")
-        fixture.session.sidebarTarget().closeInternalPage()
+        fixture.session.sidebarTarget().selectTab(nil)
 
         let refused = await fixture.run("open_tab", ["url": "flags://"], in: agent(.readOnly))
         #expect(refused.status == .refused && !shown() && fixture.tools.approvals.pending.isEmpty, "\(refused.text)")

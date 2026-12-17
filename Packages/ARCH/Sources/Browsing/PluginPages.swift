@@ -129,10 +129,11 @@ final class PluginPages {
 }
 
 extension BrowserSession {
-    /// The tab as its Persona's plugins see it before the manager applies a plugin's grant. It is selected while any window selects it.
+    /// The tab as its Persona's plugins see it before the manager applies a plugin's grant. It is selected while any window selects it. An internal page shows by its address, such as `flags://`, as the address pill names it, so that Copy Page Address copies that and no plugin learns where the app keeps the page's file.
     func pluginTab(_ tab: Tab) -> PluginTab {
-        PluginTab(id: tab.id, spaceID: tab.spaceID, title: tab.displayTitle, url: tab.url, engine: tab.engineKind, isPinned: tab.isPinned,
-                  isSelected: windows.contains { $0.selectedTabID == tab.id }, kind: BrowserEventSource.kind(of: tab), documentID: tab.documentID,
-                  documentURL: tab.committedURL)
+        func shown(_ url: URL?) -> URL? { InternalPage(url: url).flatMap { URL(string: $0.address) } ?? url }
+        return PluginTab(id: tab.id, spaceID: tab.spaceID, title: tab.displayTitle, url: shown(tab.url), engine: tab.engineKind, isPinned: tab.isPinned,
+                         isSelected: windows.contains { $0.selectedTabID == tab.id }, kind: BrowserEventSource.kind(of: tab), documentID: tab.documentID,
+                         documentURL: shown(tab.committedURL))
     }
 }

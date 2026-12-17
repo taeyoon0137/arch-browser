@@ -392,7 +392,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
             webView.interactionState = state
         }
         if webView.backForwardList.currentItem == nil, let url = configuration.initialURL {
-            webView.load(URLRequest(url: url))
+            webView.loadGrantingAppResources(URLRequest(url: url))
         }
     }
 
@@ -779,6 +779,17 @@ extension WebKitWebContents {
     }
 }
 
+extension WKWebView {
+    /// Loads `request`. A page of the app's own, a file inside the app's bundle such as an internal page (`flags://`), loads with read access to its folder, so that the style sheet and pictures beside it load as well: `load(_:)` gives the page of a file only that file. Any other file keeps that narrower access.
+    func loadGrantingAppResources(_ request: URLRequest) {
+        if let url = request.url, url.isFileURL, url.standardizedFileURL.path.hasPrefix(Bundle.main.bundleURL.standardizedFileURL.path + "/") {
+            loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            load(request)
+        }
+    }
+}
+
 /// The navigation controller of a WebKit tab, which drives its web view.
 public final class WebKitNavigationController: EngineNavigationController {
     let webView: WKWebView
@@ -793,7 +804,7 @@ public final class WebKitNavigationController: EngineNavigationController {
     public func load(_ request: URLRequest) {
         contents?.dismissDialogBeforeNavigation()
         contents?.appLoadURL = request.url?.absoluteURL
-        webView.load(request)
+        webView.loadGrantingAppResources(request)
     }
     public func reload() { reload(ignoringCache: false) }
     public func reloadWithoutCache() { reload(ignoringCache: true) }
