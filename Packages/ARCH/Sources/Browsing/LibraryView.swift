@@ -292,8 +292,8 @@ struct LibraryButton: View {
         }
     }
 
-    /// How far the button over the page moves toward the page's corner as it leaves: its distance from the page frame's corner, inside the page area's own margin (`BrowserWindowView.pageMargin`), so it fades out at the frame's edge rather than past it.
-    private static let cornerTravel = BrowserWindowView.pageMargin
+    /// How far the button over the page moves toward the page's corner as it leaves: its side and its distance from the page frame's edges (`BrowserWindowView.pageMargin`), so it ends wholly past both edges, where the frame cuts it (`BrowserWindowView`).
+    private static let cornerTravel = FindBarView.side + BrowserWindowView.pageMargin
 
     private var button: some View {
         Button(action: toggle) {

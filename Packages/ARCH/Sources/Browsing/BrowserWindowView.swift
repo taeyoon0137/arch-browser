@@ -83,11 +83,14 @@ public struct BrowserWindowView: View {
                     PageAreaView(session: session, sidebarDrag: sidebarDrag, margins: pageMargins)
                         // The agent panel's expanded page grows from its block in the panel and lands there, over the panel.
                         .zIndex(windowModel.agentPageExpansion != nil ? 1 : 0)
-                        // In the page's own bottom leading corner, on the side where the hidden sidebar keeps the button, so an agent panel or page reader beside the page keeps its controls.
-                        .overlay(alignment: .bottomLeading) {
+                        // In the page's own bottom leading corner, on the side where the hidden sidebar keeps the button, so an agent panel or page reader beside the page keeps its controls. The page frame's edge, rounded corners included, cuts the button and its shadow as it leaves past that edge.
+                        .overlay {
                             if !windowModel.isPrivate, !windowModel.isSidebarVisible, !isSidebarPeeking, !windowModel.isPageFullscreen {
                                 LibraryButton(session: session, activityOnly: true, floatsOverPage: true)
-                                    .padding(2 * Self.pageMargin)
+                                    .padding(Self.pageMargin)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                                    .clipShape(PageFrameShape())
+                                    .padding(pageMargins)
                             }
                         }
                     if !windowModel.isPageFullscreen {

@@ -4,7 +4,7 @@ bump: patch
 
 ## en
 
-Code in agent replies now uses the same colors as Arch's web screens. Selected formulas in a reply now look like selected text. An empty page and the agent panel now share one shade: black at 5% in the light appearance and 8% in the dark one. While the sidebar is hidden and a download is in progress, the library button now appears at the page's bottom left, on the sidebar's glass and Space color, and grows out of that corner as the find magnifier does.
+Code in agent replies now uses the same colors as Arch's web screens. Selected formulas in a reply now look like selected text. An empty page and the agent panel now share one shade: black at 5% in the light appearance and 8% in the dark one. While the sidebar is hidden and a download is in progress, the library button now appears at the page's bottom left, on the sidebar's glass and Space color, and grows out of that corner as the find magnifier does. When the download ends, it moves out past that corner of the page.
 
 ## ko
 
