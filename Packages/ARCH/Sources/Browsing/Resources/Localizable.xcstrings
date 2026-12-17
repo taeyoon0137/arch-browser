@@ -1,6 +1,216 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Arch's fonts, colors, controls, and icons in Chromium's developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구의 Arch 글꼴, 색상, 컨트롤, 아이콘"
+          }
+        }
+      }
+    },
+    "Code coloring, 3D View, Expand All, and Wrap Lines in Chromium's developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구의 코드 색상, 3D View, Expand All, Wrap Lines"
+          }
+        }
+      }
+    },
+    "The window's own background behind Chromium's developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구 뒤의 창 배경"
+          }
+        }
+      }
+    },
+    "Chromium pages for assistive apps that ask through undocumented attributes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문서화되지 않은 속성으로 요청하는 보조 앱을 위한 Chromium 페이지"
+          }
+        }
+      }
+    },
+    "File types in WebKit pages' file choosers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 페이지 파일 선택기의 파일 유형"
+          }
+        }
+      }
+    },
+    "Page scripts without the user's gesture" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 동작 없이 실행되는 페이지 스크립트"
+          }
+        }
+      }
+    },
+    "Plugins' page runs and messages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 페이지 실행과 메시지"
+          }
+        }
+      }
+    },
+    "Held pop-ups on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit에서 보류된 팝업"
+          }
+        }
+      }
+    },
+    "Picture in picture on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 화면 속 화면"
+          }
+        }
+      }
+    },
+    "User style sheets (Arch's engine defaults)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 스타일 시트(Arch의 엔진 기본값)"
+          }
+        }
+      }
+    },
+    "Web Inspector inside WebKit pages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 페이지 안의 Web Inspector"
+          }
+        }
+      }
+    },
+    "Tab audio muting on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭 소리 끄기"
+          }
+        }
+      }
+    },
+    "Tab sound state on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭 소리 상태"
+          }
+        }
+      }
+    },
+    "Title bar double click in the developer tools' window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구 창의 제목 막대 이중 클릭"
+          }
+        }
+      }
+    },
+    "Received-message tone for agent replies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 답장의 메시지 수신음"
+          }
+        }
+      }
+    },
+    "Transparent HTML output in agent replies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 답장의 투명한 HTML 출력"
+          }
+        }
+      }
+    },
+    "Sound effects follow Play user interface sound effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘사용자 인터페이스 사운드 효과 재생’을 따르는 사운드 효과"
+          }
+        }
+      }
+    },
+    "macOS accessibility" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 손쉬운 사용"
+          }
+        }
+      }
+    },
+    "Chromium developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구"
+          }
+        }
+      }
+    },
+    "macOS preferences" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 환경설정"
+          }
+        }
+      }
+    },
+    "%@ · Used by %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@에 사용"
+          }
+        }
+      }
+    },
     "%@ watches: %@" : {
       "localizations" : {
         "ko" : {

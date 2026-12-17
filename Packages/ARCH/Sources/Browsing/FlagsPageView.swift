@@ -1,4 +1,5 @@
 // Internal pages open by address from the command palette and cover the page area until the user closes them, selects a tab, or goes to another address. `flags://` shows the private API flags, and `whats-new://` Arch Changes, the bundled release notes (`WhatsNewPageView`).
+import AI
 import ARCHPrivateAPI
 import Controls
 import SwiftUI
@@ -409,8 +410,9 @@ private struct FlagsContent: View {
         var frameworks: [String] = []
         for api in flags.apis where !frameworks.contains(api.framework) { frameworks.append(api.framework) }
         let apiGroups = frameworks.map { framework in
-            FlagsGroup(id: "api.\(framework)", kind: .api, title: framework, rows: flags.apis.filter { $0.framework == framework }.map { api in
-                FlagRow(title: api.name, detail: availabilityText(api.id), isMonospaced: true,
+            FlagsGroup(id: "api.\(framework)", kind: .api, title: Bundle.module.localizedString(forKey: framework, value: framework, table: nil),
+                       rows: flags.apis.filter { $0.framework == framework }.map { api in
+                FlagRow(title: api.name, detail: apiDetail(api), isMonospaced: true,
                         isOn: Binding(get: { flags.isOn(api: api.id) }, set: { flags.setOn($0, api: api.id) }))
             })
         }
@@ -436,6 +438,13 @@ private struct FlagsContent: View {
         case false?: return localized("Missing on this system")
         case nil: return localized("Checking…")
         }
+    }
+
+    /// A private API's availability and the features that use it, by the names their rows show, so that each API's row pairs the name its framework gives it with what it is for, as each feature's row pairs its name with the APIs it uses.
+    private func apiDetail(_ api: PrivateAPI) -> String {
+        let availability = availabilityText(api.id)
+        let users = flags.features.filter { $0.apiIDs.contains(api.id) }.map { Bundle.module.localizedString(forKey: $0.name, value: $0.name, table: nil) }
+        return users.isEmpty ? availability : localized("\(availability) · Used by \(AppLocale.list(users))")
     }
 
     /// Summarizes a feature's active state and the private APIs it uses.
