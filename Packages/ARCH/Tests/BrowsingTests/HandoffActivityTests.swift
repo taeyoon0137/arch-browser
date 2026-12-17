@@ -15,6 +15,11 @@ import Testing
         #expect(offered("HTTPS://example.org")?.absoluteString == "HTTPS://example.org")
     }
 
+    @Test func aPageIsOfferedWithoutItsUserNameAndPassword() {
+        #expect(offered("https://someone:secret@example.org/a?b=c")?.absoluteString == "https://example.org/a?b=c")
+        #expect(offered("https://someone@example.org/")?.absoluteString == "https://example.org/")
+    }
+
     @Test func aPrivateWindowOffersNothing() {
         #expect(offered("https://example.org", isPrivate: true) == nil)
     }

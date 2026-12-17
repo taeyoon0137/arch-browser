@@ -298,7 +298,8 @@ extension BrowserAgentHost: AgentAppHost {
 
     /// The window that selects the tab: one that shows it already, or a main window of its space or Persona that selects it now.
     private func window(selecting tab: Tab) -> BrowserWindowModel? {
-        if let window = session.windows.first(where: { $0.selectedTabID == tab.id }) { return window }
+        // A window that keeps the tab selected behind the placeholder does not count: selecting it there would take the page from the window that shows it.
+        if let window = session.windows.first(where: { $0.shownSelectedTab === tab }) { return window }
         let candidates = session.windows.filter { $0.privateSessionID == tab.privateSessionID && ($0.kind == .main || $0.shows(tab)) }
         guard let window = candidates.first(where: { $0.shows(tab) }) ?? candidates.first(where: { tab.spaceID != nil && $0.currentSpaceID == tab.spaceID })
                 ?? candidates.first(where: { $0.personaID == tab.personaID }) ?? (tab.isPrivate ? nil : session.lastMainWindow) else { return nil }
