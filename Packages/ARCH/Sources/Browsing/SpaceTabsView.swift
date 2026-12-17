@@ -524,13 +524,15 @@ struct SpaceTabsView: View {
                 }
             } else {
                 let items = areaItems
-                area(items.pinned, pinned: true, emptyFolders: items.emptyFolders, showsPinTarget: items.pinnedIsEmpty || items.usesEmptyPinTarget, pinTargetIsSlot: items.usesEmptyPinTarget)
-                    .frame(height: pinnedAreaHeight)
-                    // Geometry reports the new content height after disclosure; move the divider and open list with it.
-                    .animation(sidebarDrag.item == nil ? Self.folderMotion : nil, value: pinnedAreaHeight)
-                divider
-                area(items.open, pinned: false, emptyFolders: items.emptyFolders)
-                    .frame(maxHeight: .infinity)
+                VStack(alignment: .leading, spacing: 0) {
+                    area(items.pinned, pinned: true, emptyFolders: items.emptyFolders, showsPinTarget: items.pinnedIsEmpty || items.usesEmptyPinTarget, pinTargetIsSlot: items.usesEmptyPinTarget)
+                        .frame(height: pinnedAreaHeight)
+                    divider
+                    area(items.open, pinned: false, emptyFolders: items.emptyFolders)
+                        .frame(maxHeight: .infinity)
+                }
+                // Geometry reports the new content height after disclosure. The animation covers the divider and the open list too, since they are the pinned area's siblings, so they move with it instead of jumping to their new place.
+                .animation(sidebarDrag.item == nil ? Self.folderMotion : nil, value: pinnedAreaHeight)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
