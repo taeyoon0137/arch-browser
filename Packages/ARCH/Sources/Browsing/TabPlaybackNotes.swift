@@ -1,14 +1,14 @@
-// Rising notes behind a playing tab's icon, for engines that supply no measured spectrum.
+// Rising notes behind a playing tab's icon: the playback indicator of a tab row, a Favorite Tab's or another. Pinned Tabs' tiles show measured bars instead (`TabPlaybackWaveform`).
 import AppKit
 import SwiftUI
 
-/// Notes rise from the icon's center while the tab plays sound and its engine has no spectrum feed.
+/// Notes rise from the icon's center while the tab plays unmuted sound, on either engine; during a call they pause with its silences instead of blinking out.
 /// Size the view to the row or tile's backing; the notes stay inside its rounded corners.
 struct TabPlaybackNotes: View {
     @ObservedObject var tab: Tab
     @ObservedObject private var audio: TabAudio
     var isEnabled = true
-    /// The icon center's distance from the leading edge; nil centers it, as in a favorite tile.
+    /// The icon center's distance from the leading edge; nil centers it.
     var iconCenterX: CGFloat?
     let cornerRadius: CGFloat
 
@@ -23,8 +23,10 @@ struct TabPlaybackNotes: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if isEnabled && audio.isAudible && tab.webContents.audioSpectrum == nil && !reduceMotion {
-            NoteEmitter(isDark: colorScheme == .dark, iconCenterX: iconCenterX, cornerRadius: cornerRadius)
+        // The emitter stays while the speaker shows (`showsSound`), which holds through a call and a short quiet spell, so the
+        // many-times-a-second starts and stops of a call's sound only pause new notes; notes already rising finish their lifetime.
+        if isEnabled && audio.showsSound && !audio.isMuted && !reduceMotion {
+            NoteEmitter(isDark: colorScheme == .dark, iconCenterX: iconCenterX, cornerRadius: cornerRadius, isEmitting: audio.isAudible)
                 // A new emitter restarts the notes in the new appearance's color.
                 .id(colorScheme)
                 .allowsHitTesting(false)
@@ -37,10 +39,13 @@ private struct NoteEmitter: NSViewRepresentable {
     let isDark: Bool
     let iconCenterX: CGFloat?
     let cornerRadius: CGFloat
+    /// Whether new notes start: the page is audible now. Notes already rising finish either way.
+    let isEmitting: Bool
 
     func makeNSView(context: Context) -> EmitterView { EmitterView(isDark: isDark) }
     func updateNSView(_ view: EmitterView, context: Context) {
         view.iconCenterX = iconCenterX
+        view.isEmitting = isEmitting
         // SwiftUI clipping does not reach an AppKit view, so its layer clips the notes to the backing's corners.
         view.layer?.cornerRadius = cornerRadius
         view.needsLayout = true
@@ -49,6 +54,16 @@ private struct NoteEmitter: NSViewRepresentable {
     final class EmitterView: NSView {
         private let emitter = CAEmitterLayer()
         var iconCenterX: CGFloat?
+        /// Starts or pauses new notes without removing the ones in flight.
+        var isEmitting = true {
+            didSet {
+                guard isEmitting != oldValue else { return }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                emitter.birthRate = isEmitting ? 1 : 0
+                CATransaction.commit()
+            }
+        }
 
         init(isDark: Bool) {
             super.init(frame: .zero)

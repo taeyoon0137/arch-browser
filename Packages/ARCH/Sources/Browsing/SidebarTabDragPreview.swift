@@ -58,9 +58,10 @@ struct SidebarTabDragPreview: View, Animatable {
             .overlay(shape.fill(controlColors.fieldFill(in: colorScheme)).opacity(fraction))
             .overlay(shape.fill(controlColors.rowSelectedFill(in: colorScheme)).opacity(isSelected ? fraction : 0))
             .archShadow(ArchShadow.selectedRow.shown(isSelected && colorScheme == .light))
+            // A dragged Pinned Tab keeps its tile's measured bars; a dragged row shows none, as rows do not. Neither shows rising notes, whose emitter would restart with each preview.
             .overlay {
                 if let tab {
-                    TabPlaybackWaveform(tab: tab, isEnabled: favorite != nil || isSelected)
+                    TabPlaybackWaveform(tab: tab, isEnabled: favorite != nil)
                         .clipShape(shape)
                 }
             }
