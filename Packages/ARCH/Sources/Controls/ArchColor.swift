@@ -20,15 +20,17 @@ public enum ArchColor {
     public static let columnDivider = ArchPrimitiveColor.primary10
     /// The light line inside a prompt's edge in the dark appearance: white at 6%.
     public static let innerHighlight = ArchPrimitiveColor.white6
-    /// An empty page area, before a page loads into it: black at 5% in the light appearance and 12% in the dark one.
+    /// An empty page area, before a page loads into it: black at 5% in the light appearance and 8% in the dark one, as the agent panel's column (`shade(in:)`).
     public static func emptyPageFill(in scheme: ColorScheme) -> Color {
-        scheme == .dark ? ArchPrimitiveColor.black12 : ArchPrimitiveColor.black5
+        scheme == .dark ? ArchPrimitiveColor.black8 : ArchPrimitiveColor.black5
     }
 
-    /// A translucent shade over the window's own background, slightly darker than it, such as the agent panel's column: black at 8%.
-    public static let shade = ArchPrimitiveColor.black8
+    /// A translucent shade over the window's own background, slightly darker than it, such as the agent panel's column: black at 5% in the light appearance and 8% in the dark one, as an empty page area (`emptyPageFill(in:)`).
+    public static func shade(in scheme: ColorScheme) -> Color {
+        scheme == .dark ? ArchPrimitiveColor.black8 : ArchPrimitiveColor.black5
+    }
 
-    /// The place that a moved element left, held empty while it is away, such as the address bar's place while the bar has moved toward the palette it opened and a dragged tab's, folder's, or favorite's place in the sidebar, or the gap the favorites' grid opens where it would land: black at 4% in the light appearance, as a row's hover fill, 8% in the dark one, as `shade`, and 45% in a private window, whose near-black sidebar only that much darkens visibly.
+    /// The place that a moved element left, held empty while it is away, such as the address bar's place while the bar has moved toward the palette it opened and a dragged tab's, folder's, or favorite's place in the sidebar, or the gap the favorites' grid opens where it would land: black at 4% in the light appearance, as a row's hover fill, 8% in the dark one, and 45% in a private window, whose near-black sidebar only that much darkens visibly.
     public static func placeholderFill(in scheme: ColorScheme, isPrivate: Bool) -> Color {
         isPrivate ? ArchPrimitiveColor.black45 : scheme == .dark ? ArchPrimitiveColor.black8 : ArchPrimitiveColor.black4
     }
@@ -200,8 +202,13 @@ public enum ArchColor {
     /// `accentPressed` for AppKit views.
     public static var nsAccentPressed: NSColor { ArchPrimitiveColor.nsAccent80 }
 
-    /// The selection of text that shows its own highlight, such as a message's selected text, at half the system's selection color, inactive while its window is not key.
+    /// The selection of text that shows its own highlight, such as a reply's selected text and the blocks a reply's selection covers whole: the system's text selection color, its inactive form while the text does not have the focus in the key window.
     public static func nsTextSelection(isActive: Bool) -> NSColor {
+        ArchPrimitiveColor.nsSelectedTextBackground(isActive: isActive)
+    }
+
+    /// `nsTextSelection` over content it would hide, such as a selected image or HTML output in a reply: the system's selection color at half strength.
+    public static func nsTextSelectionOverContent(isActive: Bool) -> NSColor {
         ArchPrimitiveColor.nsSelectedTextBackground50(isActive: isActive)
     }
 
@@ -216,9 +223,9 @@ public enum ArchColor {
 }
 
 public extension ArchShadow {
-    /// What floats over the page, such as the find bar, the zoom indicator, the page questions, the back swipe's arrow, and a raised page preview: black at 20%, 12 points wide, 4 points down.
-    static let floating = ArchShadow(opacity: 0.2, radius: 12, y: 4)
-    /// A list that floats over the composer, such as the agent panel's mention list: black at 15%, 12 points wide, 4 points down, a little lighter than `floating`.
+    /// What floats over the page, such as the find bar and its magnifier, the library button while the sidebar is hidden, the zoom indicator, the page questions, the back swipe's arrow, and a raised page preview: black at 15%, 9 points wide, 3 points down.
+    static let floating = ArchShadow(opacity: 0.15, radius: 9, y: 3)
+    /// A list that floats over the composer, such as the agent panel's mention list: black at 15%, 12 points wide, 4 points down, as dark as `floating` but wider and lower.
     static let popoverList = ArchShadow(opacity: 0.15, radius: 12, y: 4)
     /// A dragged tab, folder, or favorite lifted off the sidebar: black at 18%, 5 points wide, 2 points down.
     static let lifted = ArchShadow(opacity: 0.18, radius: 5, y: 2)

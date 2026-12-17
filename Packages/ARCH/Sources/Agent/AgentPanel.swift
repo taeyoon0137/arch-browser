@@ -965,12 +965,9 @@ private struct AgentBottomAnchor: ViewModifier {
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 28, height: 28)
-                                    .background(.regularMaterial, in: Circle())
-                                    .overlay(Circle().strokeBorder(ArchColor.edge, lineWidth: 0.5))
-                                    .shadow(color: ArchColor.shadow(0.08), radius: 4, y: 1)
+                                    .archFloatingSurface(Circle())
                                     .contentShape(Circle())
                             }
-                            // An exception to Arch's roles: a round material button floating over the transcript, which no role draws.
                             .buttonStyle(.plain)
                             .padding(.bottom, 10)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))

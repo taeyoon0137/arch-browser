@@ -371,23 +371,23 @@ extension EnvironmentValues {
     }
 }
 
-/// A block the reply's selection covers whole, such as an image, a formula, or HTML output: a view over it that lets the pointer through, tints it while selected, and copies as its text.
+/// A block the reply's selection covers whole, such as an image, a formula, or HTML output: a view behind or over it that lets the pointer through, fills its frame with the selection color while selected, square as a text line's selection is, and copies as its text. Behind a formula it takes the text selection's color; over an image or HTML output, which would hide it, it takes the half-strength color (`overContent`).
 struct AgentSelectionMark: NSViewRepresentable {
     let text: () -> String
-    var cornerRadius: CGFloat = 0
+    var overContent = false
 
     func makeNSView(context: Context) -> AgentSelectionMarkView { AgentSelectionMarkView() }
 
     func updateNSView(_ view: AgentSelectionMarkView, context: Context) {
         view.text = text
-        view.cornerRadius = cornerRadius
+        view.overContent = overContent
         view.join(context.environment)
     }
 }
 
 final class AgentSelectionMarkView: NSView, AgentReplySegment {
     var text: () -> String = { "" }
-    var cornerRadius: CGFloat = 0
+    var overContent = false
     weak var replySelection: AgentReplySelection?
     var selectionKey: [Int] = []
     var selectionSeparator = "\n\n"
@@ -428,8 +428,8 @@ final class AgentSelectionMarkView: NSView, AgentReplySegment {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let active = shown else { return }
-        ArchColor.nsTextSelection(isActive: active).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+        (overContent ? ArchColor.nsTextSelectionOverContent(isActive: active) : ArchColor.nsTextSelection(isActive: active)).setFill()
+        bounds.fill()
     }
 }
 

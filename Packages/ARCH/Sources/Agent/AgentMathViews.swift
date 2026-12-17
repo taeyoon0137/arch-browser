@@ -276,7 +276,7 @@ final class AgentMathTextView: NSTextView {
         if let shown = shownSelection, shown.range.length > 0, let layout = textLayoutManager, let content = layout.textContentManager,
            let start = content.location(content.documentRange.location, offsetBy: shown.range.location),
            let end = content.location(start, offsetBy: shown.range.length), let range = NSTextRange(location: start, end: end) {
-            (shown.active ? NSColor.selectedTextBackgroundColor : NSColor.unemphasizedSelectedTextBackgroundColor).setFill()
+            ArchColor.nsTextSelection(isActive: shown.active).setFill()
             let origin = textContainerOrigin
             // A text laid out lazily has no segment frames until its layout is ensured.
             layout.ensureLayout(for: range)
@@ -473,7 +473,12 @@ struct AgentMathBlock: View {
     var isSecondary = false
 
     var body: some View {
-        formula.overlay(AgentSelectionMark(text: { [latex] in "$$\(latex)$$" }).allowsHitTesting(false))
+        formula
+    }
+
+    /// The selection behind the drawn formula, as a text line's selection lies behind its letters and spans them rather than the panel's width.
+    private var mark: some View {
+        AgentSelectionMark(text: { [latex] in "$$\(latex)$$" }).allowsHitTesting(false)
     }
 
     @ViewBuilder private var formula: some View {
@@ -483,6 +488,7 @@ struct AgentMathBlock: View {
                 AgentMathLabelView(latex: latex, fontSize: size, isSecondary: isSecondary)
                     .fixedSize()
                     .padding(.vertical, 2)
+                    .background(mark)
             }
             .scrollIndicators(.never)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -493,6 +499,7 @@ struct AgentMathBlock: View {
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .background(mark)
         }
     }
 }
@@ -532,7 +539,7 @@ struct AgentHTMLOutput: View {
         AgentHTMLWebView(html: html, openLink: { openURL($0) }, height: $height, text: text)
             .frame(height: height)
             .modifier(AgentOutputBlock())
-            .overlay(AgentSelectionMark(text: { [text] in text.value }, cornerRadius: AgentOutputBlock.cornerRadius).allowsHitTesting(false))
+            .overlay(AgentSelectionMark(text: { [text] in text.value }, overContent: true).allowsHitTesting(false))
             .accessibilityLabel(localized("HTML output"))
     }
 }
