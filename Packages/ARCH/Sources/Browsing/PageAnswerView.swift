@@ -151,7 +151,7 @@ struct PageAIOffNotice: View {
     }
 }
 
-/// The site settings popover's Allow AI on This Site row in the This Tab group, with its switch. It shows while a feature that reads pages can run, after the engine's row, so it brings the hairline before it. What the switch allows is its help, for the pointer and VoiceOver.
+/// The site settings popover's Allow AI on This Site row, which a click switches: whether features that read pages may send this site's pages to the models chosen for them, On or Off below the name. It shows while a feature that reads pages can run. What allowing does is its help, for the pointer and VoiceOver.
 struct PageAISiteRow: View {
     @ObservedObject var tab: Tab
     @ObservedObject private var service = AIService.shared
@@ -159,11 +159,10 @@ struct PageAISiteRow: View {
 
     var body: some View {
         if let url = tab.url, PageAssistant.canRead(url), service.isAvailable(.pageReader) || service.isAvailable(.pageQuestion) {
-            SiteSettingsDivider()
-            SiteSettingsRow(symbol: "sparkles", title: localized("Allow AI on This Site"), help: localized("Features such as the page reader can send this site\u{2019}s pages to the models you chose for them.")) {
-                Toggle(localized("Allow AI on This Site"), isOn: Binding(get: { settings.allowsAI(on: url) }, set: { settings.setAllowsAI($0, on: url) }))
-                    .toggleStyle(.switch)
-            }
+            let allows = settings.allowsAI(on: url)
+            SiteSettingsSwitchRow(symbol: "sparkles", title: localized("Allow AI on This Site"),
+                                  help: localized("Features such as the page reader can send this site\u{2019}s pages to the models you chose for them."),
+                                  isOn: allows) { settings.setAllowsAI(!allows, on: url) }
         }
     }
 }
