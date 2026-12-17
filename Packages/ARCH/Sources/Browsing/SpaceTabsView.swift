@@ -327,16 +327,38 @@ struct SpaceTabsView: View {
             .padding(.bottom, Self.headerBottomSpacing)
     }
 
+    /// An area's row as drawn, which is closed to no height while its folder is collapsed.
+    private struct DrawnItem: Identifiable {
+        let item: Item
+        let isClosed: Bool
+        var id: String { item.id }
+    }
+
+    /// An area's rows as drawn: its items and, outside a drag, the rows inside collapsed folders, closed to no height. A folder's disclosure then opens and closes its rows in place, by the height the folder opens, as the rows below move, instead of inserting them at full height or leaving them behind as the rows below pass over them.
+    private func drawnItems(_ items: [Item], pinned: Bool) -> [DrawnItem] {
+        guard sidebarDrag.item == nil, favoriteTabDrop == nil else { return items.map { DrawnItem(item: $0, isClosed: false) } }
+        let shown = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var drawn: [DrawnItem] = [], drawnIDs: Set<String> = []
+        for row in session.folderTree.rows(in: space.id, pinned: pinned, includingCollapsed: true) {
+            let item = shown[row.id.uuidString] ?? .row(row)
+            drawn.append(DrawnItem(item: item, isClosed: shown[row.id.uuidString] == nil))
+            drawnIDs.insert(item.id)
+        }
+        // Every item is drawn even if the full outline lacks it.
+        drawn += items.filter { !drawnIDs.contains($0.id) }.map { DrawnItem(item: $0, isClosed: false) }
+        return drawn
+    }
+
     /// The rows of the pinned or open area.
-    @ViewBuilder private func rows(_ items: [Item], emptyFolders: Set<UUID>) -> some View {
-        ForEach(items) { item in
+    @ViewBuilder private func rows(_ items: [Item], pinned: Bool, emptyFolders: Set<UUID>) -> some View {
+        ForEach(drawnItems(items, pinned: pinned)) { drawn in
             Group {
-                switch item {
+                switch drawn.item {
                 case .row(.folder(let folder, let depth)):
-                    row(for: folder, collapsed: folder.id == draggedRowID, isEmpty: emptyFolders.contains(folder.id))
+                    row(for: folder, collapsed: drawn.isClosed || folder.id == draggedRowID, isEmpty: !drawn.isClosed && emptyFolders.contains(folder.id))
                         .padding(.leading, CGFloat(depth) * Self.folderIndent)
                 case .row(.tab(let tab, let depth)):
-                    row(for: tab, collapsed: tab.id == draggedRowID)
+                    row(for: tab, collapsed: drawn.isClosed || tab.id == draggedRowID)
                         .padding(.leading, CGFloat(depth) * Self.folderIndent)
                 case .slot:
                     DraggedSlot(height: favoriteTabDrop == nil ? draggedRowHeight : 36, isLifted: sidebarDrag.isLifted)
@@ -344,15 +366,16 @@ struct SpaceTabsView: View {
                         .padding(.bottom, Self.rowSpacing)
                 }
             }
+            .allowsHitTesting(!drawn.isClosed)
             // UUIDs stay with folder children as they move; a drag changes their layout, not their visibility.
-            .transition(transition(for: item))
+            .transition(transition(for: drawn.item))
         }
     }
 
     /// A list area's content: its rows, and the New Tab row after the open ones. While a dragged folder hides its rows, the area it started in keeps their height below its end, so that an area scrolled to its end does not scroll back and move other rows under the pointer.
     private func areaContent(_ items: [Item], pinned: Bool, emptyFolders: Set<UUID>, showsPinTarget: Bool, pinTargetIsSlot: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            rows(items, emptyFolders: emptyFolders)
+            rows(items, pinned: pinned, emptyFolders: emptyFolders)
             if pinned {
                 if showsPinTarget && !pinTargetIsSlot {
                     Color.clear.frame(height: Self.emptyPinnedEndHeight + Self.rowSpacing)

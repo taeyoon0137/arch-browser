@@ -125,8 +125,8 @@ import Foundation
         }
     }
 
-    /// A space's pinned or open list as the sidebar shows it: each folder's row followed by the rows of its folders and its tabs, then the tabs outside folders. A collapsed folder hides everything inside it but the tabs that `shows` picks, such as the selected tab, which show one level in from the folder. The folder `hiddenID`, a dragged folder, shows its row alone.
-    func rows(in spaceID: UUID, pinned: Bool, hidingContentsOf hiddenID: UUID? = nil, showingInCollapsedFolders shows: (Tab) -> Bool = { _ in false }) -> [Row] {
+    /// A space's pinned or open list as the sidebar shows it: each folder's row followed by the rows of its folders and its tabs, then the tabs outside folders. A collapsed folder hides everything inside it but the tabs that `shows` picks, such as the selected tab, which show one level in from the folder. The folder `hiddenID`, a dragged folder, shows its row alone. With `includingCollapsed`, collapsed folders list their rows as expanded ones do.
+    func rows(in spaceID: UUID, pinned: Bool, hidingContentsOf hiddenID: UUID? = nil, includingCollapsed: Bool = false, showingInCollapsedFolders shows: (Tab) -> Bool = { _ in false }) -> [Row] {
         var rows: [Row] = []
         func add(_ folder: TabFolder, depth: Int) {
             // An agent's internal tabs have no rows, and an agent folder that holds only such tabs has none either.
@@ -134,7 +134,7 @@ import Foundation
             if folder.isAgentFolder, !inside.isEmpty, !inside.contains(where: Self.hasRow) { return }
             rows.append(.folder(folder, depth: depth))
             if folder.id == hiddenID { return }
-            if folder.isCollapsed {
+            if folder.isCollapsed && !includingCollapsed {
                 rows += inside.filter { Self.hasRow($0) && shows($0) }.map { .tab($0, depth: depth + 1) }
             } else {
                 subfolders(of: folder.id).forEach { add($0, depth: depth + 1) }
