@@ -19,7 +19,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(onboarding["Installs in the Persona of \u{201C}%@\u{201D}."], "\u{201C}%@\u{201D}의 Persona에 설치합니다.")
         XCTAssertEqual(onboarding["Step %lld of %lld"], "%2$lld단계 중 %1$lld단계")
         let agent = try koreanStrings(of: "Agent")
-        XCTAssertEqual(agent["Tidy the Pinned Tabs at the top of my sidebar"], "사이드바 맨 위의 핀을 정리해 줘")
+        XCTAssertEqual(agent["Tidy the Pinned Tabs at the top of my sidebar"], "사이드바 맨 위의 핀된 탭을 정리해 줘")
         XCTAssertEqual(agent["Move my imported Favorite Tabs to the Spaces they fit"], "가져온 즐겨찾기를 알맞은 Space로 옮겨 줘")
     }
 }

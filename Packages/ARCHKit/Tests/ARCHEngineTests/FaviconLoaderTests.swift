@@ -292,11 +292,13 @@ private final class CookieServer: @unchecked Sendable {
         let server = try CookieServer()
         server.listener.newConnectionHandler = { [weak server] connection in server?.serve(connection) }
         server.listener.start(queue: server.queue)
-        for _ in 0..<50 where server.listener.port == nil {
+        // Before the listener binds, its requested loopback port can be .any (zero).
+        for _ in 0..<50 {
+            if let port = server.listener.port, port != .any { return server }
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard server.listener.port != nil else { throw URLError(.cannotConnectToHost) }
-        return server
+        server.stop()
+        throw URLError(.cannotConnectToHost)
     }
 
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port?.rawValue ?? 0)\(path)")! }

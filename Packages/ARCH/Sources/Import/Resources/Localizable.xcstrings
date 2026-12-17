@@ -46,7 +46,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 %@개"
+            "value" : "핀된 탭 %@개"
           }
         }
       }
@@ -56,7 +56,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 %@개"
+            "value" : "핀된 탭 %@개"
           }
         }
       }
@@ -146,7 +146,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@개는 이미 핀에 있었습니다."
+            "value" : "%@개는 이미 핀된 탭에 있었습니다."
           }
         }
       }
@@ -156,7 +156,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@개는 이미 핀에 있었습니다."
+            "value" : "%@개는 이미 핀된 탭에 있었습니다."
           }
         }
       }
@@ -176,7 +176,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 및 %2$@를 추가했습니다."
+            "value" : "%1$@ 및 %2$@을(를) 추가했습니다."
           }
         }
       }
@@ -186,7 +186,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 추가했습니다."
+            "value" : "%@을(를) 추가했습니다."
           }
         }
       }
@@ -216,7 +216,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "고정 탭, Space, 설정을 추가하는 중…"
+            "value" : "핀된 탭, Space, 설정을 추가하는 중…"
           }
         }
       }
@@ -356,7 +356,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 만들었습니다."
+            "value" : "%@을(를) 만들었습니다."
           }
         }
       }
@@ -466,7 +466,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "방문 기록에 %@를 가져왔습니다."
+            "value" : "방문 기록에 %@을(를) 가져왔습니다."
           }
         }
       }
@@ -596,7 +596,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀"
+            "value" : "핀된 탭"
           }
         }
       }

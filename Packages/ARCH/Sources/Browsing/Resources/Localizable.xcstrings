@@ -1,6 +1,216 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Arch's fonts, colors, controls, and icons in Chromium's developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구의 Arch 글꼴, 색상, 컨트롤, 아이콘"
+          }
+        }
+      }
+    },
+    "Code coloring, 3D View, Expand All, and Wrap Lines in Chromium's developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구의 코드 색상, 3D View, Expand All, Wrap Lines"
+          }
+        }
+      }
+    },
+    "The window's own background behind Chromium's developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구 뒤의 창 배경"
+          }
+        }
+      }
+    },
+    "Chromium pages for assistive apps that ask through undocumented attributes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문서화되지 않은 속성으로 요청하는 보조 앱을 위한 Chromium 페이지"
+          }
+        }
+      }
+    },
+    "File types in WebKit pages' file choosers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 페이지 파일 선택기의 파일 유형"
+          }
+        }
+      }
+    },
+    "Page scripts without the user's gesture" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 동작 없이 실행되는 페이지 스크립트"
+          }
+        }
+      }
+    },
+    "Plugins' page runs and messages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인의 페이지 실행과 메시지"
+          }
+        }
+      }
+    },
+    "Held pop-ups on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit에서 보류된 팝업"
+          }
+        }
+      }
+    },
+    "Picture in picture on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 화면 속 화면"
+          }
+        }
+      }
+    },
+    "User style sheets (Arch's engine defaults)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 스타일 시트(Arch의 엔진 기본값)"
+          }
+        }
+      }
+    },
+    "Web Inspector inside WebKit pages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 페이지 안의 Web Inspector"
+          }
+        }
+      }
+    },
+    "Tab audio muting on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭 소리 끄기"
+          }
+        }
+      }
+    },
+    "Tab sound state on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit 탭 소리 상태"
+          }
+        }
+      }
+    },
+    "Title bar double click in the developer tools' window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구 창의 제목 막대 이중 클릭"
+          }
+        }
+      }
+    },
+    "Received-message tone for agent replies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 답장의 메시지 수신음"
+          }
+        }
+      }
+    },
+    "Transparent HTML output in agent replies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 답장의 투명한 HTML 출력"
+          }
+        }
+      }
+    },
+    "Sound effects follow Play user interface sound effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘사용자 인터페이스 사운드 효과 재생’을 따르는 사운드 효과"
+          }
+        }
+      }
+    },
+    "macOS accessibility" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 손쉬운 사용"
+          }
+        }
+      }
+    },
+    "Chromium developer tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chromium 개발자 도구"
+          }
+        }
+      }
+    },
+    "macOS preferences" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 환경설정"
+          }
+        }
+      }
+    },
+    "%@ · Used by %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@에 사용"
+          }
+        }
+      }
+    },
     "%@ watches: %@" : {
       "localizations" : {
         "ko" : {
@@ -576,7 +786,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "확대/축소를 %@로 재설정"
+            "value" : "확대/축소를 %@(으)로 재설정"
           }
         }
       }
@@ -746,7 +956,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Persona, Space, 핀, 즐겨찾기 탭과 폴더, 일부 설정을 동기화합니다. 원하는 경우 다른 Mac과 열려 있는 탭의 주소와 제목을 공유할 수 있습니다. 쿠키, 웹사이트 데이터, 방문 기록 및 로그인 상태는 이 Mac에만 유지됩니다."
+            "value" : "Persona, Space, 핀된 탭, 즐겨찾기 탭과 폴더, 일부 설정을 동기화합니다. 원하는 경우 다른 Mac과 열려 있는 탭의 주소와 제목을 공유할 수 있습니다. 쿠키, 웹사이트 데이터, 방문 기록 및 로그인 상태는 이 Mac에만 유지됩니다."
           }
         }
       }
@@ -1076,7 +1286,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀에 추가"
+            "value" : "핀된 탭으로 추가"
           }
         }
       }
@@ -2386,7 +2596,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 삭제하겠습니까?"
+            "value" : "%@을(를) 삭제하겠습니까?"
           }
         }
       }
@@ -2696,7 +2906,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 편집"
+            "value" : "핀된 탭 편집"
           }
         }
       }
@@ -2706,7 +2916,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀 편집…"
+            "value" : "핀된 탭 편집…"
           }
         }
       }
@@ -3366,7 +3576,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %1$lld개와 핀 %2$lld개가 제거되고"
+            "value" : "Space %1$lld개와 핀된 탭 %2$lld개가 제거되고"
           }
         }
       }
@@ -3376,7 +3586,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %1$lld개와 핀 %2$lld개가 제거됩니다."
+            "value" : "Space %1$lld개와 핀된 탭 %2$lld개가 제거됩니다."
           }
         }
       }
@@ -3386,7 +3596,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %lld개와 핀 1개가 제거되고"
+            "value" : "Space %lld개와 핀된 탭 1개가 제거되고"
           }
         }
       }
@@ -3396,7 +3606,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space %lld개와 핀 1개가 제거됩니다."
+            "value" : "Space %lld개와 핀된 탭 1개가 제거됩니다."
           }
         }
       }
@@ -3466,7 +3676,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 핀 %lld개가 제거되고"
+            "value" : "Space와 핀된 탭 %lld개가 제거되고"
           }
         }
       }
@@ -3476,7 +3686,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 핀 %lld개가 제거됩니다."
+            "value" : "Space와 핀된 탭 %lld개가 제거됩니다."
           }
         }
       }
@@ -3486,7 +3696,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 핀 1개가 제거되고"
+            "value" : "Space와 핀된 탭 1개가 제거되고"
           }
         }
       }
@@ -3496,7 +3706,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space와 핀 1개가 제거됩니다."
+            "value" : "Space와 핀된 탭 1개가 제거됩니다."
           }
         }
       }
@@ -3526,7 +3736,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Space는 이름을 유지한 채 선택한 Persona로 옮겨지고, 핀은 해당 Persona의 핀 뒤에 추가됩니다. 탭은 해당 Persona의 프로필에서 다시 로드되며, 해당 Persona에 없는 플러그인과 확장 프로그램은 허용한 권한 그대로 설치됩니다."
+            "value" : "Space는 이름을 유지한 채 선택한 Persona로 옮겨지고, 핀된 탭은 해당 Persona의 핀된 탭 뒤에 추가됩니다. 탭은 해당 Persona의 프로필에서 다시 로드되며, 해당 Persona에 없는 플러그인과 확장 프로그램은 허용한 권한 그대로 설치됩니다."
           }
         }
       }
@@ -3726,7 +3936,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@를 다른 Persona에 합치겠습니까?"
+            "value" : "%@을(를) 다른 Persona에 합치겠습니까?"
           }
         }
       }
@@ -4586,7 +4796,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Persona, Space, 즐겨찾기 탭과 폴더, 핀."
+            "value" : "Persona, Space, 즐겨찾기 탭과 폴더, 핀된 탭."
           }
         }
       }
@@ -4706,7 +4916,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "비공개 API는 앱용으로 문서화되지 않은 macOS와 엔진의 일부입니다. Arch는 해당 플래그가 켜져 있고 실행 중인 시스템에 그 API가 있을 때만 사용합니다. 그렇지 않으면 기능이 대체 동작을 사용하거나 숨겨집니다."
+            "value" : "비공개 API는 앱용으로 문서화되지 않은 macOS와 엔진의 일부입니다. Arch는 Flags에서 해당 항목이 켜져 있고 실행 중인 시스템에 그 API가 있을 때만 사용합니다. 그렇지 않으면 기능이 대체 동작을 사용하거나 숨겨집니다."
           }
         }
       }
@@ -4836,7 +5046,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀에서 제거"
+            "value" : "핀된 탭에서 제거"
           }
         }
       }
@@ -6996,7 +7206,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "즐겨찾기 탭과 핀의 링크를 자동으로 피크에서 열기"
+            "value" : "즐겨찾기 탭과 핀된 탭의 링크를 자동으로 Peek에서 열기"
           }
         }
       }
@@ -7046,7 +7256,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "피크로 열기"
+            "value" : "Peek(으)로 열기"
           }
         }
       }
@@ -7076,7 +7286,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "피크"
+            "value" : "Peek"
           }
         }
       }
@@ -7086,7 +7296,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "피크 동작"
+            "value" : "Peek 동작"
           }
         }
       }
@@ -8546,7 +8756,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀과 즐겨찾기 탭의 링크를 피크에서 열기"
+            "value" : "핀된 탭과 즐겨찾기 탭의 링크를 Peek에서 열기"
           }
         }
       }
@@ -8656,7 +8866,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "핀과 즐겨찾기 탭의 링크 미리 보기"
+            "value" : "핀된 탭과 즐겨찾기 탭의 링크 미리 보기"
           }
         }
       }
@@ -8666,7 +8876,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 사이트로 가는 링크는 임시 페이지 미리 보기인 피크에서 열립니다."
+            "value" : "다른 사이트로 가는 링크는 임시 페이지 미리 보기인 Peek에서 열립니다."
           }
         }
       }
@@ -8756,7 +8966,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Persona, Space, 즐겨찾기 탭과 폴더, 핀."
+            "value" : "Persona, Space, 즐겨찾기 탭과 폴더, 핀된 탭."
           }
         }
       }
@@ -8926,7 +9136,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "플래그 검색"
+            "value" : "Flags 검색"
           }
         }
       }
@@ -8936,7 +9146,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”와 일치하는 플래그가 없습니다."
+            "value" : "“%@”과(와) 일치하는 Flags 항목이 없습니다."
           }
         }
       }
