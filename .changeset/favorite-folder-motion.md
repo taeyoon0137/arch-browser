@@ -4,8 +4,8 @@ bump: patch
 
 ## en
 
-When you open or close a folder in the sidebar, its tabs now slide out from under the folder and back under it together, and the divider and the tabs below move along with them instead of jumping to their new place or passing over the folder's tabs.
+When you open or close a sidebar folder, its contents slide and fade together while the selected tab stays visible. The divider and the tabs below move with the folder.
 
 ## ko
 
-사이드바에서 폴더를 열거나 닫으면 폴더 안의 탭이 한 묶음으로 폴더 밑에서 미끄러져 나오고 다시 그 밑으로 들어가며, 아래의 구분선과 탭들도 함께 움직입니다. 이제 새 자리로 갑자기 옮겨 가거나 폴더 안의 탭 위를 지나가지 않습니다.
+사이드바에서 폴더를 여닫으면 안에 있는 항목들이 함께 움직이며 서서히 나타나거나 사라집니다. 선택한 탭은 계속 보이고, 아래쪽 구분선과 탭도 폴더에 맞춰 움직입니다.
