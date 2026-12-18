@@ -87,7 +87,8 @@ struct SessionSnapshot: Codable {
     var version: Int?
     /// This session began without a readable local sidebar. Its old sync token cannot establish
     /// which bookmarks exist until a full fetch restores a durable sidebar.
-    var needsFullSidebarSync: Bool? = nil
+    /// A constant without a default, so that every place that builds a snapshot passes it and none drops this recovery marker unnoticed; a file without it still decodes, as nil.
+    let needsFullSidebarSync: Bool?
 
     /// Every Persona, the default one among them. `nil` in files before version 9.
     var personas: [Persona]?
@@ -152,7 +153,7 @@ struct SessionSnapshot: Codable {
     }
 
     /// What the session starts from when nothing was saved or the file did not load. Normalizing it gives the default Persona and its first space.
-    static var empty: SessionSnapshot { SessionSnapshot(spaces: [], currentSpaceID: UUID(), favorites: [], tabs: []) }
+    static var empty: SessionSnapshot { SessionSnapshot(needsFullSidebarSync: nil, spaces: [], currentSpaceID: UUID(), favorites: [], tabs: []) }
 
     /// Gives every space and favorite a listed Persona, every Persona a space, and the tab records their Personas. Files before version 9 list none, so everything joins the default Persona. An item whose Persona is not listed joins the first Persona. This local recovery rule preserves the old session.
     private mutating func assignPersonas() {

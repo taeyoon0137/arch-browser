@@ -63,9 +63,11 @@ import Foundation
     @Published public private(set) var url: URL?
     /// The address of the document the tab shows, which its events carry and a hook's name goes by. WebKit reports a navigation's address before it commits and the earlier address again once the navigation fails, stops, or becomes a download, so the tab takes a new document's address when the engine commits it, and `url` at once when it changes while the page does not load, as within the document, and otherwise once the load or its document's load ends.
     @Published private(set) var committedURL: URL? {
-        didSet { if EngineDefaultsCompatibility.host(of: committedURL) != EngineDefaultsCompatibility.host(of: oldValue) { followCompatibilityMode() } }
+        didSet { if EngineDefaultsCompatibility.host(of: committedURL) != EngineDefaultsCompatibility.host(of: oldValue) { followCompatibilityMode(in: userDefaults) } }
     }
-    /// The web contents that compatibility mode took the engine defaults' sheet out of (`followCompatibilityMode()`).
+    /// The session's settings, which the session hands the tab as it makes it (`BrowserSession.makeTab`). Compatibility mode reads them when the committed site changes.
+    var userDefaults: UserDefaults = .standard
+    /// The web contents that compatibility mode took the engine defaults' sheet out of (`followCompatibilityMode(in:)`).
     var withheldEngineDefaultsFrom: ObjectIdentifier?
     @Published public private(set) var isLoading: Bool
     @Published public private(set) var canGoBack: Bool
@@ -175,6 +177,8 @@ import Foundation
     var searchInNewTab: ((String) -> Void)?
     /// The page assistant sets this callback to ask about text selected in the page. The context menu offers it while a provider can answer questions about pages.
     var askAboutSelection: ((String, URL) -> Void)?
+    /// The page assistant sets this callback to say whether a provider of the session's AI service can answer questions about pages now.
+    var canAskAboutSelection: (() -> Bool)?
     /// The session's plugins set this callback to pass a value one of the page's scripts sent to the plugin it belongs to, with the reply. Without it, the script's promise settles with nothing.
     var receivePageScriptMessage: ((EnginePageScriptMessage, @escaping (String?) -> Void) -> Void)?
     /// Starts Arch's store install for an extension identifier, which the session sets: the install button of a store page in a WebKit tab asks for it (`WebStore.pageScript`).
@@ -841,7 +845,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             search.append(Self.menuItem(localized("Search with \(SearchEngine.current.title)"), PageContextMenuItem.searchWeb) { searchInNewTab(selection) })
         }
         // Text in a field is never sent, so the question needs a selection outside one. The question goes out under the page's site, so a selection in a frame inside the page, which can come from another site, gets none.
-        if let selection, !element.isEditable, element.isInMainFrame, let sourceURL = url, let askAboutSelection, PageAssistant.isQuestionAvailable {
+        if let selection, !element.isEditable, element.isInMainFrame, let sourceURL = url, let askAboutSelection, canAskAboutSelection?() == true {
             let sourceDocument = documentID
             search.append(Self.menuItem(localized("Ask About Selection\u{2026}"), PageContextMenuItem.askAboutSelection) { [weak self] in
                 guard self?.documentID == sourceDocument else { return }

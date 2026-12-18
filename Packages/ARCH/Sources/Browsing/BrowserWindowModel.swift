@@ -142,9 +142,9 @@ public enum BrowserWindowKind {
         didSet { if !isSidebarVisible { closeSidebarPanel() } }
     }
     /// The selected library tab. Each window keeps its choice; new windows and launches use the last saved choice.
-    @Published var libraryTab = LibraryTab(rawValue: UserDefaults.standard.string(forKey: LibraryTab.defaultsKey) ?? "") ?? .downloads {
+    @Published var libraryTab: LibraryTab {
         didSet {
-            UserDefaults.standard.set(libraryTab.rawValue, forKey: LibraryTab.defaultsKey)
+            session.userDefaults.set(libraryTab.rawValue, forKey: LibraryTab.defaultsKey)
             if isLibraryVisible && libraryTab == .downloads { session.markDownloadsSeen() }
         }
     }
@@ -178,8 +178,8 @@ public enum BrowserWindowKind {
     private var draftSpaceObserver: AnyCancellable?
     /// The question popover over the selected tab's page while it is open. It closes when another tab is selected or the tab loads another page.
     @Published private(set) var pageQuestion: PageQuestion?
-    /// Where the selected tab's developer tools show.
-    public let devToolsDock = DevToolsDock()
+    /// Where the selected tab's developer tools show, on the side and at the sizes of the session's shared dock settings.
+    public let devToolsDock: DevToolsDock
     /// The file icons that fly from a page to the library button as downloads start (`DownloadFlight`).
     let downloadFlights = ArchFlightCenter(fallbackEnd: DownloadFlight.fallbackEnd(in:))
     /// Arch's questions about the whole window, which show as cards over it (`WindowCards`).
@@ -252,6 +252,9 @@ public enum BrowserWindowKind {
     /// A window of `kind` as `record` describes it: its ID, space, sidebar, and frame. The session selects its tab once the window exists.
     init(session: BrowserSession, record: SessionSnapshot.WindowRecord, kind: BrowserWindowKind, privateSessionID: UUID? = nil, privateOwnerID: UUID? = nil) {
         self.session = session
+        // The library tab comes from the session's defaults and the dock follows the session's dock settings: the standard defaults and the shared settings in the app.
+        libraryTab = LibraryTab(rawValue: session.userDefaults.string(forKey: LibraryTab.defaultsKey) ?? "") ?? .downloads
+        devToolsDock = DevToolsDock(settings: session.devToolsDockSettings)
         id = record.id
         self.kind = kind
         self.privateSessionID = privateSessionID
@@ -843,7 +846,7 @@ public enum BrowserWindowKind {
         let source = previewPresentationSource(in: personaID, opener: nil, point: sourcePoint)
         guard let runtime = session.runtime(for: engine, in: personaID) else { return NSSound.beep() }
         // The preview shows the page as a tab would, with Arch's engine defaults.
-        let defaults = EngineDefaultStyles.parts(for: runtime.browser)
+        let defaults = EngineDefaultStyles.parts(for: runtime.browser, in: session.userDefaults)
         let webContents = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: session.googleAccountAddress(url, in: personaID, from: sourcePage),
                                                                                            pageScripts: defaults.pageScript.map { [$0] } ?? [], userStyleSheets: defaults.userStyleSheets))
         showPreview(webContents, openedURL: url, in: personaID, requestedEngine: engine,
@@ -1631,7 +1634,7 @@ public enum BrowserWindowKind {
     func sidebarAgentDraft(for tab: Tab, settings: AISettingsStore? = nil) -> AgentComposerContext? {
         // A private window's row is one of its own private session's tabs, in a window the user opened.
         guard tab.privateSessionID == privateSessionID, privateOwnerID == nil else { return nil }
-        let settings = settings ?? AIService.shared.settings
+        let settings = settings ?? session.ai.settings
         guard kind == .main, session.agents != nil, settings.route(for: .agent).isEnabled, tab.personaID == personaID, tab.isLoaded,
               session.allTabs.contains(where: { $0 === tab }) else { return nil }
         if let privateSessionID {
@@ -1707,7 +1710,7 @@ public enum BrowserWindowKind {
     func findAskAgentOffer() -> AskAgentOffer? {
         guard let url = selectedTab?.url,
               let task = Self.findAgentTask(isFindBarVisible: isFindBarVisible, numberOfMatches: findResult?.numberOfMatches, search: findText,
-                                            pageAllowsAI: AIService.shared.settings.allowsAI(on: url)) else { return nil }
+                                            pageAllowsAI: session.ai.settings.allowsAI(on: url)) else { return nil }
         let context = agentComposerContext()
         guard context.attachableTab != nil else { return nil }
         return AskAgentOffer(text: task, canRunSession: canStartAgentTask, context: context)
@@ -1728,7 +1731,7 @@ public enum BrowserWindowKind {
 
     /// Continue as Agent Task in the page reader and the question popover, whose questions are about the selected tab's page: the composer with the question and that tab.
     func continueAsAgentTask(_ question: String, from source: AgentHandoffSource, excerpt: AgentReaderExcerpt?) {
-        let settings = AIService.shared.settings
+        let settings = session.ai.settings
         guard !isSelectedPageCovered, let tab = selectedTab, tab.id == source.tabID, tab.documentID == source.documentID,
               let url = tab.url, url == source.url, settings.allowsAI(on: url) else { return }
         if let id = source.questionID {
@@ -1937,7 +1940,7 @@ public enum BrowserWindowKind {
     /// Whether the palette offers Ask About This Page: a provider can answer, and the selected tab shows a page that the preview panel does not cover.
     var canAskAboutPage: Bool {
         guard !isSelectedPageCovered, !hasPromptOnSelectedTab, let url = selectedTab?.url else { return false }
-        return PageAssistant.isQuestionAvailable && PageAssistant.canRead(url)
+        return session.ai.isAvailable(.pageQuestion) && PageAssistant.canRead(url)
     }
 
     /// Opens a question popover for the selected page when page questions are available.
@@ -1948,7 +1951,7 @@ public enum BrowserWindowKind {
 
     /// From the page's context menu, so the tab is this window's selected tab: a click in another pane selects that pane's tab first.
     func askAboutSelection(_ selection: AISelection, in tab: Tab) {
-        guard selectedTabID == tab.id, PageAssistant.isQuestionAvailable, !session.prompts.hasPrompt(for: tab.id),
+        guard selectedTabID == tab.id, session.ai.isAvailable(.pageQuestion), !session.prompts.hasPrompt(for: tab.id),
               selection.pageURL == tab.url, PageAssistant.canRead(selection.pageURL) else { return }
         openPageQuestion(in: tab, selection: selection)
     }
@@ -2290,7 +2293,7 @@ public enum BrowserWindowKind {
 
     /// Arch's color tokens for the current Space, which web screens such as the developer tools take when they open.
     var colorTokens: ArchColorTokens {
-        let strength = UserDefaults.standard.string(forKey: TintStrength.defaultsKey).flatMap(TintStrength.init(rawValue:)) ?? .subtle
+        let strength = session.userDefaults.string(forKey: TintStrength.defaultsKey).flatMap(TintStrength.init(rawValue:)) ?? .subtle
         return ArchColorTokens(tint: currentSpace.tint, strength: strength, isPrivate: isPrivate)
     }
 

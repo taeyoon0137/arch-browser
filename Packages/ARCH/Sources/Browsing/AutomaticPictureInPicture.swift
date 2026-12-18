@@ -81,9 +81,10 @@ struct PictureInPictureVisibility {
         let notifications: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification, NSWindow.willMiniaturizeNotification,
             NSWindow.didDeminiaturizeNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification]
         // Of the defaults, only the setting's own value matters; other keys change often, as the developer tools' size on each step of a drag.
+        let defaults = session.userDefaults
         let setting = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-            .map { _ in AutomaticPictureInPictureSetting.isEnabled() }
-            .prepend(AutomaticPictureInPictureSetting.isEnabled())
+            .map { _ in AutomaticPictureInPictureSetting.isEnabled(in: defaults) }
+            .prepend(AutomaticPictureInPictureSetting.isEnabled(in: defaults))
             .removeDuplicates()
             .dropFirst()
             .map { _ in Notification(name: UserDefaults.didChangeNotification) }
@@ -113,7 +114,7 @@ struct PictureInPictureVisibility {
         let contents = tab.flatMap { tab in model?.shows(tab) == true && model?.isSelectedPageCovered == false && tab.isLoaded ? tab.webContents : nil }
         let presentations = session.allTabs.map(\.webContents).filter { $0.isInPictureInPicture }
         update(selected: contents, isVisible: visibility.showsInline && !leavingView,
-               enabled: AutomaticPictureInPictureSetting.isEnabled(),
+               enabled: AutomaticPictureInPictureSetting.isEnabled(in: session.userDefaults),
                hasPictureInPicture: !presentations.isEmpty, activePresentations: presentations)
     }
 

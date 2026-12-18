@@ -1149,21 +1149,9 @@ import Foundation
         return acting.actors(on: tabID).map(\.id).first(where: answers)
     }
 
-    /// The user's tabs the session's tab range reaches: its Persona's, or every Persona's. A session of a private window reaches that private session's tabs and the tabs its range names, counted from the Persona and space the user opened the window from.
+    /// The user's tabs the session's tab range reaches, as the tool host's `sessionUserTabs` counts them for the session: its space's, its Persona's, or every Persona's. A session of a private window reaches that private session's tabs and the tabs its range names, counted from the Persona and space the user opened the window from.
     func userTabsInRange(of session: AgentSession) -> [AgentTabInfo] {
-        var seen: Set<UUID> = []
-        // A private window's session reaches its private window's tabs and those its range names from the window's origin: the origin space's, the origin Persona's, or every Persona's.
-        if let privateID = session.privateSessionID {
-            let origin = host.privateSessionOrigin(privateID)
-            let personaIDs = switch session.tabRange {
-            case .space, .persona: origin.map { [$0.personaID] } ?? []
-            case .allPersonas: host.personas.map(\.id)
-            }
-            let personaTabs = personaIDs.flatMap { host.userTabs(in: $0) }.filter { session.tabRange != .space || (origin?.spaceID != nil && $0.spaceID == origin?.spaceID) }
-            return (host.userTabs(in: privateID) + personaTabs).filter { seen.insert($0.id).inserted }
-        }
-        let personaIDs = session.tabRange == .allPersonas ? host.personas.map(\.id) : [session.personaID]
-        return personaIDs.flatMap { host.userTabs(in: $0) }.filter { (session.tabRange != .space || $0.spaceID == session.spaceID) && seen.insert($0.id).inserted }
+        toolHost().sessionUserTabs(AgentToolClient(session: session, searchesHistory: false))
     }
 
     /// The panel lists the user's eligible tabs that this app-started session's tab range reaches.

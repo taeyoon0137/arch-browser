@@ -212,7 +212,14 @@ struct TabRowView: View {
 struct SidebarAgentMenuItem: View {
     let windowModel: BrowserWindowModel
     @ObservedObject var tab: Tab
-    @ObservedObject var settings = AIService.shared.settings
+    /// The settings of the window's session's AI service.
+    @ObservedObject var settings: AISettingsStore
+
+    init(windowModel: BrowserWindowModel, tab: Tab) {
+        self.windowModel = windowModel
+        _tab = ObservedObject(wrappedValue: tab)
+        _settings = ObservedObject(wrappedValue: windowModel.session.ai.settings)
+    }
 
     var body: some View {
         if let context = windowModel.sidebarAgentDraft(for: tab, settings: settings) {

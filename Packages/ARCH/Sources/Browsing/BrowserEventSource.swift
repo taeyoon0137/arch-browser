@@ -99,9 +99,13 @@ final class BrowserEventSource {
     /// Whether a private window's session is one the user opened, whose events the private source posts. An agent's private window posts none. Attaching to the session sets it.
     var isUserPrivateSession: (UUID) -> Bool = { _ in false }
 
-    /// Made with the session, which attaches it once it exists.
-    nonisolated init(bus: BrowserEventBus, followsPrivateWindows: Bool = false) {
+    /// The session's defaults, where Settings decides whether a save panel asks for a download's name.
+    private let userDefaults: UserDefaults
+
+    /// Made with the session, which attaches it once it exists and passes its defaults as `userDefaults`.
+    nonisolated init(bus: BrowserEventBus, userDefaults: UserDefaults, followsPrivateWindows: Bool = false) {
         self.bus = bus
+        self.userDefaults = userDefaults
         self.followsPrivateWindows = followsPrivateWindows
     }
 
@@ -322,7 +326,7 @@ final class BrowserEventSource {
         }
         for entry in current where downloads[entry.id] == nil && (!followsPrivateWindows || isUserPrivateSession(entry.personaID)) {
             // A download joins the list as it starts, when Settings decides whether a save panel asks the user for its name.
-            let isNamedByUser = UserDefaults.standard.bool(forKey: BrowserSession.asksWhereToSaveDownloadsKey)
+            let isNamedByUser = userDefaults.bool(forKey: BrowserSession.asksWhereToSaveDownloadsKey)
             // The tab may leave its agent folder or close before the download finishes.
             let tab = entry.item.webContents.flatMap { page in tabs.values.first { $0.tab?.webContents === page }?.tab }
             let tabID = tab?.id

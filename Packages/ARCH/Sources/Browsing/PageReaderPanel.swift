@@ -15,8 +15,15 @@ struct PageReaderColumn: View {
 
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
-    @ObservedObject private var service = AIService.shared
-    @ObservedObject private var settings = AIService.shared.settings
+    /// The session's AI service and its settings, observed so that the column follows a provider that comes or goes.
+    @ObservedObject private var service: AIService
+    @ObservedObject private var settings: AISettingsStore
+
+    init(session: BrowserSession) {
+        _session = ObservedObject(wrappedValue: session)
+        _service = ObservedObject(wrappedValue: session.ai)
+        _settings = ObservedObject(wrappedValue: session.ai.settings)
+    }
 
     var body: some View {
         if windowModel.isPageReaderVisible, service.isAvailable(.pageReader) {

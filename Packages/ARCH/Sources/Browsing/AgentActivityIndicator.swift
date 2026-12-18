@@ -210,13 +210,13 @@ struct AgentActivityIndicator: View {
     /// The connection of the model a new task starts with, whose mark Open Agent shows: the saved new-task model, or the `agent` route's first, as the composer picks.
     private var newTaskProvider: AIProviderConfiguration? {
         guard let id = (agents.newSessionModel ?? agents.agentModels().first)?.provider else { return nil }
-        return AIService.shared.settings.providers.first { $0.id == id }
+        return windowModel.session.ai.settings.providers.first { $0.id == id }
     }
 
     /// The connection of the session's model, whose mark the burst shows, or nil for the automatic route.
     private func provider(of session: AgentSession) -> AIProviderConfiguration? {
         guard let id = (session.model ?? session.requestedModel)?.provider else { return nil }
-        return AIService.shared.settings.providers.first { $0.id == id }
+        return windowModel.session.ai.settings.providers.first { $0.id == id }
     }
 }
 
