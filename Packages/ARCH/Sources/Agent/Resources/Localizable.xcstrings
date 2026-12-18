@@ -1131,16 +1131,6 @@
         }
       }
     },
-    "A control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "구매, 보내기, 삭제처럼 되돌릴 수 없는 단계로 보이는 컨트롤은 사용자에게 묻습니다."
-          }
-        }
-      }
-    },
     "a cookie change" : {
       "localizations" : {
         "ko" : {
@@ -1537,26 +1527,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트는 자기 에이전트 탭, 사용자가 작업용으로 공유한 탭, 항상 허용에서는 세션의 탭 범위 안 사용자 탭에서 작업하고, 그 탭은 세션 모드에 따라 닫습니다."
-          }
-        }
-      }
-    },
-    "Agents close and act only in their own agent tabs and the tabs the user shared with them." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트는 자신의 에이전트 탭과 사용자가 공유한 탭에서만 탭을 닫고 작업합니다."
-          }
-        }
-      }
-    },
-    "Agents never need your passwords or codes. Type them only into the page after Take Over." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트에게는 암호나 코드가 필요하지 않습니다. 직접 제어한 다음 페이지에만 입력하세요."
           }
         }
       }
@@ -2751,16 +2721,6 @@
         }
       }
     },
-    "Every action in a tab the user shared asks the user." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용자가 공유한 탭에서의 모든 작업은 사용자에게 묻습니다."
-          }
-        }
-      }
-    },
     "Every program that runs in its shell can use this access too." : {
       "localizations" : {
         "ko" : {
@@ -3851,16 +3811,6 @@
         }
       }
     },
-    "Renaming a tab the user shared asks the user once for that tab." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용자가 공유한 탭의 이름을 바꾸려면 그 탭에 대해 한 번 사용자에게 묻습니다."
-          }
-        }
-      }
-    },
     "Reopen the most recently closed tab" : {
       "localizations" : {
         "ko" : {
@@ -4537,26 +4487,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "중단됨"
-          }
-        }
-      }
-    },
-    "Submitting a form with password, code, payment, or personal fields asks the user." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "암호, 코드, 결제 또는 개인 정보 입력란이 있는 양식을 제출하려면 사용자에게 묻습니다."
-          }
-        }
-      }
-    },
-    "Submitting what the agent typed to another site asks the user." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트가 입력한 내용을 다른 사이트로 제출하려면 사용자에게 묻습니다."
           }
         }
       }
@@ -5381,32 +5311,12 @@
         }
       }
     },
-    "Typing into a field for personal data asks the user, who sees the exact text." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "개인 정보 입력란에 입력하려면 사용자에게 묻고, 사용자는 입력할 텍스트를 그대로 확인합니다."
-          }
-        }
-      }
-    },
     "Typing into a password, code, or payment field follows the session's mode, as any typing does." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "암호, 코드 또는 결제 입력란에 입력하는 것도 다른 입력과 마찬가지로 세션의 모드를 따릅니다."
-          }
-        }
-      }
-    },
-    "Typing on a site outside the session's scope asks the user, who sees the exact text." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "세션 범위 밖의 사이트에 입력하려면 사용자에게 묻고, 사용자는 입력할 텍스트를 그대로 확인합니다."
           }
         }
       }
@@ -5797,16 +5707,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "직접 제어 중"
-          }
-        }
-      }
-    },
-    "You pick in Arch's panel. The agent learns only how many items you chose." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch 패널에서 직접 고르세요. 에이전트는 고른 항목의 개수만 알게 됩니다."
           }
         }
       }
