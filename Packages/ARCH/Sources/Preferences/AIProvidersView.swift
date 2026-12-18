@@ -1,4 +1,4 @@
-// Settings ▸ AI ▸ Connections lists the saved connections, each with Edit…, then the ways to add one: Claude Code or Codex on a subscription, an API key, or a custom command-line tool.
+// Settings ▸ AI ▸ Connections lists the saved connections, each with Move Up and Move Down while there are several and Edit…, then the ways to add one: Claude Code or Codex on a subscription, an API key, or a custom command-line tool.
 // Its API-key sheet walks through the service, the key, and the models; Back and Continue only change the step, and the draft lives across them.
 // This file also holds parts shared with the command-line tool sheets: the model editor, name and value rows, request limits, and the sheet's footer.
 import AI
@@ -22,8 +22,15 @@ struct AIConnectionsPage: View {
                     // Every saved entry shows, also one that cannot be used yet or has no models.
                     ForEach(settings.providers) { provider in
                         LabeledContent {
-                            Button(localized("Edit\u{2026}")) { editing = AIProviderSheet(provider) }
-                                .accessibilityLabel(localized("Edit \(provider.name)"))
+                            HStack(spacing: 4) {
+                                // The order is the one the model menus list, and the default model follows the first connection that has one.
+                                if settings.providers.count > 1 {
+                                    moveButton(provider, by: -1)
+                                    moveButton(provider, by: 1)
+                                }
+                                Button(localized("Edit\u{2026}")) { editing = AIProviderSheet(provider) }
+                                    .accessibilityLabel(localized("Edit \(provider.name)"))
+                            }
                         } label: {
                             Text(provider.name)
                             Text(Self.detail(of: provider))
@@ -52,6 +59,22 @@ struct AIConnectionsPage: View {
             case .commandLine(let draft): AICommandLineEditor(draft: draft, service: service, settings: settings)
             }
         }
+    }
+
+    /// Move Up or Move Down on a saved connection's row, disabled where the connection is already at that end of the list.
+    private func moveButton(_ provider: AIProviderConfiguration, by offset: Int) -> some View {
+        let isUp = offset < 0
+        let index = settings.providers.firstIndex(where: { $0.id == provider.id })
+        let isAtEnd = index == (isUp ? 0 : settings.providers.count - 1)
+        return Button {
+            settings.moveProvider(provider.id, by: offset)
+        } label: {
+            Image(systemName: isUp ? "chevron.up" : "chevron.down")
+        }
+        .buttonStyle(.arch(.icon(), size: .small))
+        .disabled(isAtEnd)
+        .help(isUp ? localized("Move Up") : localized("Move Down"))
+        .accessibilityLabel(isUp ? localized("Move \(provider.name) Up") : localized("Move \(provider.name) Down"))
     }
 
     private func addRow(_ title: String, detail: String, anchor: String, action: @escaping () -> Void) -> some View {

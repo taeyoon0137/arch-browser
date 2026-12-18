@@ -166,8 +166,10 @@ struct AICommandLineEditor: View {
     @ViewBuilder private func findStep(_ agent: AIAgentKind) -> some View {
         Section {
             LabeledContent(localized("Service"), value: agent.title)
+            // The name lists, menus and the agent panel show for this connection, so two of one service can be told apart. Routes and hooks keep the connection's identifier, so renaming it changes nothing else.
+            TextField(localized("Alias"), text: $draft.name, prompt: Text(verbatim: agent.title))
             // Folded once the tool is found, open while it is missing; decided when the sheet opens, so typing a path does not fold it mid-edit.
-            AIFold(title: localized("Connection Name and Executable"), isInitiallyOpen: draft.executableURL == nil) {
+            AIFold(title: localized("Executable"), isInitiallyOpen: draft.executableURL == nil) {
                 toolRows
             }
         } footer: {
@@ -218,6 +220,7 @@ struct AICommandLineEditor: View {
 
     @ViewBuilder private var customGroups: some View {
         Section {
+            TextField(localized("Name"), text: $draft.name)
             toolRows
         } header: {
             Text("Tool", bundle: .module)
@@ -277,7 +280,6 @@ struct AICommandLineEditor: View {
     // MARK: Tool
 
     @ViewBuilder private var toolRows: some View {
-        TextField(localized("Name"), text: $draft.name)
         HStack {
             TextField(localized("Executable"), text: $draft.executable, prompt: Text("Name or path", bundle: .module))
                 .onSubmit { Task { await locate() } }

@@ -1051,6 +1051,16 @@
         }
       }
     },
+    "Alias" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "별칭"
+          }
+        }
+      }
+    },
     "All" : {
       "localizations" : {
         "ko" : {
@@ -9821,16 +9831,6 @@
         }
       }
     },
-    "Connection Name and Executable" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "연결 이름 및 실행 파일"
-          }
-        }
-      }
-    },
     "Refresh Status" : {
       "localizations" : {
         "ko" : {
@@ -11727,6 +11727,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "지침은 작업이 일치하는 페이지를 처음 다룰 때 전달됩니다."
+          }
+        }
+      }
+    },
+    "Move %@ Down" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@을(를) 아래로 이동"
+          }
+        }
+      }
+    },
+    "Move %@ Up" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@을(를) 위로 이동"
           }
         }
       }
@@ -15777,6 +15797,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 사이트로 가는 새 링크와 입력한 주소는 선택한 Space에서 열립니다."
+          }
+        }
+      }
+    },
+    "Move Down" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아래로 이동"
+          }
+        }
+      }
+    },
+    "Move Up" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위로 이동"
           }
         }
       }
