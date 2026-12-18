@@ -1564,7 +1564,7 @@ import Terminal
 
     @objc private func showOnboarding() { onboarding.show() }
 
-    /// Help ▸ Arch Changes: the release notes bundled with this build (`whats-new://`) over the sidebar target's page area.
+    /// Help ▸ Arch Changes: the release notes bundled with this build (`whats-new://`) in the sidebar target's tab that shows them, or in a new tab of that window (`BrowserWindowModel.showInternalPage(_:)`).
     @objc private func showWhatsNew() { frontSidebarTarget().showInternalPage(.whatsNew) }
 
     // MARK: Default browser

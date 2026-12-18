@@ -342,7 +342,7 @@ import Foundation
         window.nsWindow?.makeKeyAndOrderFront(nil)
         guard previousTabID != tabID, window.selectedTabID == tabID else { return nil }
         return { [weak self, weak window] in
-            guard let self, let window, window.selectedTabID == tabID, window.internalPage == nil else { return }
+            guard let self, let window, window.selectedTabID == tabID else { return }
             if window.currentSpaceID != previousSpaceID, self.session.spaces.contains(where: { $0.id == previousSpaceID }) { window.switchToSpace(previousSpaceID) }
             if let previousTabID {
                 if window.selectedTabID != previousTabID, self.session.allTabs.contains(where: { $0.id == previousTabID && !$0.isInSmallWindow }) { window.selectTab(previousTabID) }

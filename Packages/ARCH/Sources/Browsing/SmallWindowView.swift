@@ -109,7 +109,7 @@ private struct SmallWindowButtonsPlacement: NSViewRepresentable {
     }
 }
 
-/// The small window's controls on the line of the traffic light buttons: Persona / Space / page icon, security indicator and page title, then the page actions. The title opens the palette to edit the address. While an internal page covers the tab, the row names that page. In full screen, where the traffic lights hide, the row starts at the page's margin.
+/// The small window's controls on the line of the traffic light buttons: Persona / Space / page icon, security indicator and page title, then the page actions. The title opens the palette to edit the address. A tab that shows an internal page is named by the page's title, address, and symbol. In full screen, where the traffic lights hide, the row starts at the page's margin.
 private struct SmallWindowTopRow: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -118,7 +118,7 @@ private struct SmallWindowTopRow: View {
     let windowButtons: WindowButtonMetrics
     @State private var pageMenuAnchor = SmallWindowMenuAnchor()
 
-    /// The name of the web extension whose page the tab shows (`AddressPillView.extensionName(ofPageAt:in:session:)`), unless an internal page covers it.
+    /// The name of the web extension whose page the tab shows (`AddressPillView.extensionName(ofPageAt:in:session:)`), unless it shows an internal page.
     private var extensionName: String? {
         guard windowModel.internalPage == nil, let url = tab.url else { return nil }
         return AddressPillView.extensionName(ofPageAt: url, in: tab, session: session)
@@ -144,7 +144,7 @@ private struct SmallWindowTopRow: View {
                 .accessibilityHidden(true)
             Button { windowModel.focusCommandBar() } label: {
                 HStack(spacing: 6) {
-                    // The icon belongs to the tab, which an internal page hides.
+                    // An internal page shows its own symbol, after this, in place of its file's icon.
                     if windowModel.internalPage == nil {
                         TabIconView(tab: tab)
                             .frame(width: 16, height: 16)

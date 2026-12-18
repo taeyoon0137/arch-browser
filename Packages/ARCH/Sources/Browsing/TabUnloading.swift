@@ -143,9 +143,9 @@ public enum TabUnloading {
     }
     """, injectionTime: .documentStart, mainFrameOnly: false)
 
-    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too, the store page script, which renames the Web Store's install button on its pages (`WebStore.pageScript`), and `engineDefaults`, Arch's engine defaults script for an engine without user style sheets (`EngineDefaultStyles.pageScript(for:)`), when it has one.
+    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too, the store page script, which renames the Web Store's install button on its pages (`WebStore.pageScript`), the internal pages' script, which draws `flags://` and `whats-new://` and does nothing on any other page (`InternalPageBridge.pageScript`), and `engineDefaults`, Arch's engine defaults script for an engine without user style sheets (`EngineDefaultStyles.pageScript(for:)`), when it has one.
     static func pageScripts(withPluginScripts scripts: [EnginePageScript], inAgentTab: Bool = false, engineDefaults: EnginePageScript? = nil) -> [EnginePageScript] {
-        [inputScript, AgentPageScripts.targetCheck, WebStore.pageScript] + (engineDefaults.map { [$0] } ?? []) + scripts
+        [inputScript, AgentPageScripts.targetCheck, WebStore.pageScript, InternalPageBridge.pageScript] + (engineDefaults.map { [$0] } ?? []) + scripts
     }
 
     /// What `inputScript` reports.

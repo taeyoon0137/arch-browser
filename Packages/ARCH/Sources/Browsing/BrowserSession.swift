@@ -1671,7 +1671,13 @@ final class EngineRuntime {
     func makeWebContents(url: URL?, engine: EngineKind?, state: Data?, in personaID: Persona.ID, agentTab: Bool = false) -> any EngineWebContents {
         let requested = engine ?? defaultEngine
         // A new page that Arch opens at a Google service address opens under the Persona's current account; a restored page keeps its own.
-        let url = state == nil && !agentTab ? url.map { googleAccountAddress($0, in: personaID) } : url
+        var url = state == nil && !agentTab ? url.map { googleAccountAddress($0, in: personaID) } : url
+        var state = state
+        // An internal page opens fresh from this copy of the app, also when another copy at another place or on another Mac saved it, so that the engine grants it its resources' folder (`InternalPage.url`); its tab's earlier pages stay behind.
+        if let page = InternalPage(url: url) {
+            url = page.url
+            state = nil
+        }
         // Without a profile the tab keeps its address in a stand-in, which opens the page once a profile can.
         guard let runtime = runtime(for: requested, in: personaID) else { return UnloadedWebContents(url: url, title: "", engine: requested, state: state) }
         let defaults = EngineDefaultStyles.parts(for: runtime.browser)
@@ -1876,15 +1882,11 @@ final class EngineRuntime {
             guard let self, let tab else { return }
             self.prompts.dismiss(tabID: tab.id) { $0 == .federatedSignIn }
         }
-        // A leave-page card shows over its page. The window that shows the tab makes it the focused pane, or leaves the internal page over it when it is selected already, and another window selects a tab that no window shows.
+        // A leave-page card shows over its page. The window that shows the tab makes it the focused pane, and another window selects a tab that no window shows.
         tab.requestSelection = { [weak self, weak tab] in
             guard let self, let tab else { return }
             guard let window = self.window(showing: tab) else { return self.selectUnshownTab(tab) }
-            if window.selectedTabID != tab.id {
-                window.selectTab(tab.id)
-            } else if window.internalPage != nil {
-                window.closeInternalPage()
-            }
+            if window.selectedTabID != tab.id { window.selectTab(tab.id) }
         }
         // The page asks to be seen, as the return button of its picture-in-picture window does: the tab is selected as above, and its window comes forward, out of the Dock if it is minimized, with the app.
         tab.requestActivation = { [weak self, weak tab] in
@@ -1894,6 +1896,11 @@ final class EngineRuntime {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
+        }
+        // An internal page's script asks for what the page shows and acts through the session (`InternalPageBridge`).
+        tab.receiveInternalPageMessage = { [weak self, weak tab] message, reply in
+            guard let self, let tab else { return reply(nil) }
+            self.internalPages.receive(message, from: tab, reply: reply)
         }
         // Chromium does not report cookie changes, so a finished load is the moment to copy them.
         // Saving after each load keeps the page state that a crash would otherwise lose.
@@ -2514,9 +2521,10 @@ final class EngineRuntime {
         }
     }
 
-    /// Accepts only a full URL with a scheme and host, a file URL, which has no host, or an address without spaces whose host is dotted, `localhost` or a name under it, or an IPv6 address in brackets. Adds `http://` to an address on this Mac, where development servers run without TLS, and `https://` to the others. `localhost:3000` is thus an address, though it parses as a URL whose scheme is `localhost`. A file URL loads as typed, so the address of a dropped file that the palette shows reloads the file instead of sending its path to the search engine.
+    /// Accepts only a full URL with a scheme and host, a file URL, which has no host, or an address without spaces whose host is dotted, `localhost` or a name under it, or an IPv6 address in brackets. Adds `http://` to an address on this Mac, where development servers run without TLS, and `https://` to the others. `localhost:3000` is thus an address, though it parses as a URL whose scheme is `localhost`. A file URL loads as typed, so the address of a dropped file that the palette shows reloads the file instead of sending its path to the search engine. An internal page's address, such as `flags://`, is the page's file in the app (`InternalPage.url`).
     public nonisolated static func url(forInput input: String) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let page = InternalPage(address: text) { return page.url }
         if let parsed = URL(string: text), let scheme = parsed.scheme, parsed.host != nil || scheme.lowercased() == "file" { return parsed }
         guard !text.contains(" "), let parsed = URL(string: "https://\(text)"), let host = parsed.host?.lowercased(), !host.isEmpty else { return nil }
         if isOnThisMac(host) { return URL(string: "http://\(text)") }
@@ -2556,6 +2564,8 @@ final class EngineRuntime {
     let pluginSecrets: PluginSecretsLocation
     /// Connects each tab to its Persona's plugins.
     private let pluginPages = PluginPages()
+    /// Answers the internal pages' script in every tab (`InternalPageBridge`), made when a page first asks.
+    lazy var internalPages = InternalPageBridge(session: self)
     /// The agents' request rules, whose page script `pluginPages` gives each tab they reach (docs/agents.md, Tools ▸ Network).
     let agentNetwork = AgentNetworkRules()
 

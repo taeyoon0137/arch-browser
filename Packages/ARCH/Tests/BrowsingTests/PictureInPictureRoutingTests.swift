@@ -78,15 +78,10 @@ import Testing
     }
 
     @Test(arguments: [EngineKind.webKit, .chromium])
-    func coveredUnloadedAndNonWebPagesAreUnavailable(_ engine: EngineKind) throws {
+    func unloadedAndNonWebPagesAreUnavailable(_ engine: EngineKind) throws {
         try withSession(engine) { session, window, space in
-            let (video, page) = makeTab(in: session, space: space, engine: engine)
+            let (video, _) = makeTab(in: session, space: space, engine: engine)
             window.selectTab(video.id)
-            window.submitCommandPalette("flags://")
-            #expect(!window.canTogglePictureInPicture(video))
-            window.togglePictureInPicture(video)
-            #expect(page.pictureInPictureRequests == 0)
-            window.closeInternalPage()
             #expect(window.canTogglePictureInPicture(video))
 
             let (internalTab, internalPage) = makeTab(in: session, space: space, engine: engine, address: "about:blank")

@@ -324,7 +324,7 @@ extension BrowserAgentHost: AgentAppHost {
         default: break
         }
         guard let window = window(selecting: tab) else { return .failed("No window can show the tab.") }
-        guard !window.isSelectedPageCovered else { return .failed("A preview or an internal page covers the tab's page.") }
+        guard !window.isSelectedPageCovered else { return .failed("A preview covers the tab's page.") }
         switch command {
         case .stop: window.stopLoading()
         case .reload: window.reload(.normal)

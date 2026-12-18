@@ -19,7 +19,7 @@ struct AddressPillView: View {
 
     private var url: URL? { tab?.url }
 
-    /// The name of the web extension whose page the tab shows (`extensionName(ofPageAt:in:session:)`), unless an internal page covers it.
+    /// The name of the web extension whose page the tab shows (`extensionName(ofPageAt:in:session:)`), unless it shows an internal page.
     private var extensionName: String? {
         guard windowModel.internalPage == nil, let tab, let url else { return nil }
         return Self.extensionName(ofPageAt: url, in: tab, session: session)
@@ -58,7 +58,7 @@ struct AddressPillView: View {
         return url.scheme == "https" ? "lock.fill" : "globe"
     }
 
-    /// The style of an internal page's symbol wherever it shows (the page's title, the address pill, the small window, the palette, and the covered tab's sidebar row), and of the symbol before any other page's site: an internal page's own color (`InternalPage.symbolColor`) in a main or small window, and `fallback`, the place's own gray, for any other page and everywhere in a private window.
+    /// The style of an internal page's symbol wherever it shows (the address pill, the small window, the palette, and the tab's sidebar row), and of the symbol before any other page's site: an internal page's own color (`InternalPage.symbolColor`) in a main or small window, and `fallback`, the place's own gray, for any other page and everywhere in a private window.
     static func symbolStyle(internalPage: InternalPage?, isPrivate: Bool, fallback: HierarchicalShapeStyle) -> AnyShapeStyle {
         if let internalPage, !isPrivate { return AnyShapeStyle(internalPage.symbolColor) }
         return AnyShapeStyle(fallback)
@@ -268,7 +268,7 @@ struct AddressPillFrameKey: PreferenceKey {
     }
 }
 
-/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Save Page As…, Capture, Capture Full Page, and Site Settings, which opens the site's page in Settings; under an Extensions label, the actions of the Persona's web extensions as tiles that share their rows as pinned tabs do, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), a Keep Using row under the engine while the tab runs a temporary engine, with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. While an internal page or the preview panel covers the tab, it shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
+/// The site settings popover (`SiteSettingsParts.swift`), from top to bottom: icon tiles for the page's main actions, Save Page As…, Capture, Capture Full Page, and Site Settings, which opens the site's page in Settings; under an Extensions label, the actions of the Persona's web extensions as tiles that share their rows as pinned tabs do, ending with a tile that opens the Web Store, with the Web Store's row on a store page; and, under a Site Settings label, This Site's settings as rows with an icon that show their current choice and open a menu of the choices (the tab's engine, which Persona / Space the site always opens in, its pop-ups, and AI on it), a Keep Using row under the engine while the tab runs a temporary engine, with Compatibility Mode, which shows the site without Arch's engine defaults, and Developer Tools as switches. What a setting does is its tooltip or a note inside its menu. An internal page shows the same parts as any page, whose actions it cannot take dimmed or left out: it has no site whose settings or pop-ups to show. While the preview panel covers the tab, the popover shows only the engine for new tabs, as in a window without a tab. A click closes the preview before it reaches the button, but a press through VoiceOver leaves the preview open.
 struct SiteSettingsView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel

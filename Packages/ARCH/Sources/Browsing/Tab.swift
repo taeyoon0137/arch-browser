@@ -180,6 +180,8 @@ import Foundation
     var receivePageScriptMessage: ((EnginePageScriptMessage, @escaping (String?) -> Void) -> Void)?
     /// Starts Arch's store install for an extension identifier, which the session sets: the install button of a store page in a WebKit tab asks for it (`WebStore.pageScript`).
     var installFromWebStore: ((String) -> Void)?
+    /// The session sets this callback to answer the script of an internal page, such as `flags://`, with the reply (`InternalPageBridge`). Without it, the script's promise settles with nothing.
+    var receiveInternalPageMessage: ((EnginePageScriptMessage, @escaping (String?) -> Void) -> Void)?
     /// The session's plugins set this callback to add their items for what the user clicked on to the end of the page's context menu.
     var addPluginMenuItems: ((EngineContextMenuElement, NSMenu) -> Void)?
     /// The session sets this callback to show a web link the user clicked with Shift in the preview panel instead of opening it.
@@ -1419,7 +1421,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 // MARK: Page scripts
 
 extension Tab: @preconcurrency EnginePageScriptDelegate {
-    /// `TabUnloading.inputScript`'s reports set `hasTypedInput`, a store page's install button in a WebKit tab starts Arch's store install, and the main frame's change reports for agents' watches go to `agentPageChanges`; every other world's values go to the plugins.
+    /// `TabUnloading.inputScript`'s reports set `hasTypedInput`, a store page's install button in a WebKit tab starts Arch's store install, an internal page's script reaches the session (`InternalPageBridge`), and the main frame's change reports for agents' watches go to `agentPageChanges`; every other world's values go to the plugins.
     public func webContents(_ webContents: any EngineWebContents, didReceive message: EnginePageScriptMessage, reply: @escaping (String?) -> Void) {
         if message.world == TabUnloading.inputWorld {
             if webContents === self.webContents, let event = TabUnloading.InputEvent(message) { hasTypedInput = event == .typed }
@@ -1432,6 +1434,10 @@ extension Tab: @preconcurrency EnginePageScriptDelegate {
                 installFromWebStore?(id)
             }
             return reply(nil)
+        }
+        if message.world == InternalPageBridge.world {
+            guard webContents === self.webContents, let receiveInternalPageMessage else { return reply(nil) }
+            return receiveInternalPageMessage(message, reply)
         }
         if message.world == AgentPageScripts.changesWorld {
             if webContents === self.webContents, message.isMainFrame { agentPageChanges.send() }

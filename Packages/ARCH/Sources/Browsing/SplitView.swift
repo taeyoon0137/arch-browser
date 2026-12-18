@@ -198,7 +198,6 @@ struct PageAreaView: View {
                 ShownElsewhereView(tab: previous, image: frozen.page, phase: frozen.phase, isCovered: true)
             } else if panes.isEmpty {
                 PageBackgroundView(isEmpty: true)
-                    .overlay { InternalPageOverlay() }
                     .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
                     .modifier(DisplacedDim())
             } else {
@@ -285,7 +284,7 @@ struct PageAreaView: View {
     }
 }
 
-/// One tab's page in its rounded frame, with the crash notice and, for the selected tab, the internal page, the region capture overlay, the find bar, and the question popover, and above them the tab's prompt card, which waits while an internal page or the preview panel covers the page. In a split view, a click on the page selects its tab, the selected tab's pane has a ring in the space's tint, and each pane has a close control, which stays above the card, and the card leaves it room.
+/// One tab's page in its rounded frame, with the crash notice and, for the selected tab, the region capture overlay, the find bar, and the question popover, and above them the tab's prompt card, which waits while the preview panel covers the page. In a split view, a click on the page selects its tab, the selected tab's pane has a ring in the space's tint, and each pane has a close control, which stays above the card, and the card leaves it room.
 private struct PagePaneView: View {
     @ObservedObject var session: BrowserSession
     /// Observed so that VoiceOver leaves the page under a card.
@@ -311,21 +310,19 @@ private struct PagePaneView: View {
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
     private var cornerRadius: CGFloat { isPageFullscreen ? 0 : PageFrameShape.cornerRadius }
     /// Whether the region capture overlay covers the pane. The find bar, the question popover, and the close control then hide, so that they neither cover the overlay's hint nor take its drags.
-    private var isCapturingRegion: Bool { isSelected && windowModel.regionCaptureTabID == tab.id && windowModel.internalPage == nil }
+    private var isCapturingRegion: Bool { isSelected && windowModel.regionCaptureTabID == tab.id }
 
     var body: some View {
         let isOnScreen = windowModel.tabsOnScreen.contains { $0.id == tab.id }
         // The preview panel floats over every pane.
-        let isCovered = (isSelected && windowModel.internalPage != nil) || windowModel.preview != nil
+        let isCovered = windowModel.preview != nil
         let showsCard = PromptPresentation.shownPrompt(in: prompts, tabID: tab.id, isOnScreen: isOnScreen, isCovered: isCovered) != nil
         let hasTopBanner = topClearance > 0
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, corners: corners, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
                             standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil,
-                            screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() },
-                            isContentDrawn: !(isSelected && windowModel.internalPage != nil))
+                            screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
             .background(PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all))
             .overlay { PageCrashNoticeView(tab: tab) }
-            .overlay { if isSelected { InternalPageOverlay() } }
             .overlay {
                 if isCapturingRegion {
                     CaptureRegionOverlay(windowModel: windowModel, pageView: tab.webContents.view, cornerRadius: cornerRadius)
@@ -424,7 +421,7 @@ private struct PagePaneView: View {
         }
     }
 
-    /// Selecting the tab again would close an internal page over it.
+    /// Selects the pane's tab unless it is selected already.
     private func selectTab() {
         if windowModel.selectedTabID != tab.id { windowModel.selectTab(tab.id) }
     }
@@ -734,18 +731,6 @@ private struct ShownElsewhereStillBlur: ViewModifier {
             }
             .compositingGroup()
             .opacity(isDimmed ? ShownElsewhereMotion.stillOpacity : 1)
-        }
-    }
-}
-
-/// The internal page over the selected tab's pane, or over the empty page frame with no tab open.
-private struct InternalPageOverlay: View {
-    @EnvironmentObject private var windowModel: BrowserWindowModel
-
-    var body: some View {
-        if let page = windowModel.internalPage {
-            InternalPageView(page: page)
-                .clipShape(PageFrameShape())
         }
     }
 }

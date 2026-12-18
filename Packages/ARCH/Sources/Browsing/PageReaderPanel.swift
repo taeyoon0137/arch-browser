@@ -4,7 +4,7 @@ import AI
 import Controls
 import SwiftUI
 
-/// Places the reader beside the page while it is open, a provider can serve it, and no internal page covers the tab. The page narrows to make room.
+/// Places the reader beside the page while it is open and a provider can serve it. The page narrows to make room.
 struct PageReaderColumn: View {
     /// The trailing column's width, shared by the page reader and the agent panel, which the user sets by dragging its leading edge.
     static let defaultWidth: CGFloat = 340
@@ -19,7 +19,7 @@ struct PageReaderColumn: View {
     @ObservedObject private var settings = AIService.shared.settings
 
     var body: some View {
-        if windowModel.isPageReaderVisible, service.isAvailable(.pageReader), windowModel.internalPage == nil {
+        if windowModel.isPageReaderVisible, service.isAvailable(.pageReader) {
             PageReaderPanel(assistant: session.pageAssistant, tab: windowModel.selectedTab)
                 .modifier(TrailingColumnWidth())
                 .modifier(DisplacedDim())

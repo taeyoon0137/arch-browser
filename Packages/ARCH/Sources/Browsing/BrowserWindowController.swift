@@ -303,7 +303,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         return CGRect(x: area.midX - fitted.width / 2, y: area.midY - fitted.height / 2, width: fitted.width, height: fitted.height)
     }
 
-    /// The title bar hides the title. The Window menu and Mission Control show it, with the window's Persona and current space as `title(tabTitle:spaceName:place:)` builds it, and the selected tab's title as its row shows it (`Tab.shownTitle`). While an internal page covers the page area, the title names that page, as the page area and the address pill do, not the tab under it.
+    /// The title bar hides the title. The Window menu and Mission Control show it, with the window's Persona and current space as `title(tabTitle:spaceName:place:)` builds it, and the selected tab's title as its row shows it (`Tab.shownTitle`). A tab that shows an internal page is named by the page's title (`InternalPage.tabTitle`), which its document also takes once it loads.
     private func updateTitle() {
         guard let window else { return }
         if model.isPrivate {
@@ -315,7 +315,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         if window.title != title { window.title = title }
     }
 
-    /// Offers the selected tab's page through Handoff, or withdraws the offer while an internal page covers it or the page has no web address (`HandoffActivity.webpageURL(for:isPrivate:showsInternalPage:)`).
+    /// Offers the selected tab's page through Handoff, or withdraws the offer while the tab shows an internal page or the page has no web address (`HandoffActivity.webpageURL(for:isPrivate:showsInternalPage:)`).
     private func updateHandoff() {
         guard let handoff else { return }
         let tab = model.selectedTab
@@ -323,7 +323,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
         handoff.update(url: url, title: tab?.shownTitle)
     }
 
-    /// A window's title: `tabTitle`, the selected tab's title or the internal page's while one is open, followed by `place`, the window's Persona and current space, as "Example Domain — Work / Research", or without either title `place` alone. With one Persona, `place` is nil, and the title is the tab's or page's title or the space's name.
+    /// A window's title: `tabTitle`, the selected tab's title, or the internal page's that it shows, followed by `place`, the window's Persona and current space, as "Example Domain — Work / Research", or without either title `place` alone. With one Persona, `place` is nil, and the title is the tab's or page's title or the space's name.
     nonisolated static func title(tabTitle: String?, spaceName: String, place: String?) -> String {
         guard let tabTitle else { return place ?? spaceName }
         return place.map { "\(tabTitle) \u{2014} \($0)" } ?? tabTitle

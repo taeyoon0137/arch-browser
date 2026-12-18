@@ -10,7 +10,7 @@ import AppKit
         self.window = window
     }
 
-    /// The address Handoff offers for a window's page: an http or https page with a host in a regular window that no internal page covers, without the user name and password it may carry, as Screen Time gets it (`PageRequestState.reportedURL`). A private window, an internal page, a file, another address, or no page offers nothing.
+    /// The address Handoff offers for a window's page: an http or https page with a host in a regular window that shows no internal page, without the user name and password it may carry, as Screen Time gets it (`PageRequestState.reportedURL`). A private window, an internal page, a file, another address, or no page offers nothing.
     nonisolated static func webpageURL(for url: URL?, isPrivate: Bool, showsInternalPage: Bool) -> URL? {
         guard !isPrivate, !showsInternalPage, let url, let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }

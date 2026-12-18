@@ -69,7 +69,7 @@ import Testing
         #expect(context.place == "Work / Research")
         #expect(context.tab == tab)
         #expect(context.text == "compare plans")
-        // An internal page or the preview covers the tab's page, so no tab goes with the task.
+        // The preview covers the tab's page, so no tab goes with the task.
         #expect(BrowserWindowModel.agentComposerContext(in: research, personas: [work], selectedTab: tab, isPageCovered: true, text: "").tab == nil)
         // A space from before Personas belongs to the default one.
         let old = BrowserWindowModel.agentComposerContext(in: Space(name: "Inbox"), personas: [Persona(id: Persona.defaultID, name: "Default")], selectedTab: nil, isPageCovered: false, text: "")

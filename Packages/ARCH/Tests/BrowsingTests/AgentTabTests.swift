@@ -212,7 +212,7 @@ import Testing
         let info = try #require(host.openAgentTab(at: URL(string: "https://example.org/form")!, engine: .webKit, for: AgentTabOwner(id: owner, spaceID: space.id, folderName: "Task")))
         let agentPage = try #require(session.tabs.first { $0.id == info.id }?.webContents as? PageDouble)
         // A page without user style sheets takes Arch's engine defaults as a page script after the app's own.
-        let appScripts = { (page: PageDouble) in [TabUnloading.inputScript, AgentPageScripts.targetCheck, WebStore.pageScript] + [EngineDefaultStyles.pageScript(for: page)].compactMap { $0 } }
+        let appScripts = { (page: PageDouble) in [TabUnloading.inputScript, AgentPageScripts.targetCheck, WebStore.pageScript, InternalPageBridge.pageScript] + [EngineDefaultStyles.pageScript(for: page)].compactMap { $0 } }
         #expect(agentPage.pageScripts == appScripts(agentPage))
         #expect(host.trustedInput(of: info.id) == nil)
         agentPage.input = InputDouble()

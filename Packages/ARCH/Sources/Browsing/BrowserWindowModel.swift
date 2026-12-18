@@ -117,8 +117,8 @@ public enum BrowserWindowKind {
     private var leaving: (id: UUID, proceed: () -> Void, frames: FrameWaiter?)?
     /// Whether a request to focus the page came while the selected tab was on its way, so the page takes the focus once it arrives.
     private var focusesArrivingPage = false
-    /// The internal page covering the page area, opened by its address from the command palette.
-    @Published public private(set) var internalPage: InternalPage?
+    /// The internal page that the selected tab shows: an ordinary page of the tab, loaded from the app's bundle (`InternalPage.url`), which the address pill, the window's title, and the palette name by its address.
+    public var internalPage: InternalPage? { InternalPage(url: selectedTab?.url) }
     /// The tab whose page fills the window in fullscreen. Only engines that leave the transition to the app report it; WebKit shows fullscreen in its own window. The other panes of a split view leave the screen meanwhile, and their prompts wait until the panes return.
     @Published public private(set) var fullscreenTabID: UUID? {
         // A page in fullscreen takes the docked sidebar off the screen, and a sidebar panel's page ends with it.
@@ -281,7 +281,7 @@ public enum BrowserWindowKind {
     /// Selects the tab `id`, or the empty page for nil, and does what a selection does, in this order (`docs/windows-personas.md`, `BrowserWindowModel`). Selecting the tab already selected runs every step except the end of step 2.
     ///
     /// 1. Every other window that shows the tab gives it up (window rule 2): a main window keeps it selected behind a placeholder (open decision 5), and a small window closes. Then the window shows the tab. Selecting the tab already selected behind a placeholder takes it back so.
-    /// 2. The window leaves its internal page and another tab's page fullscreen, stamps the tab's activation, clears its unread dot, follows its space, and, while the agent panel shows an outside client, switches it to the client that owns the newly selected agent tab. Only for another tab, the command palette, the search, and the question popover, which belong to the old tab's page, close.
+    /// 2. The window leaves another tab's page fullscreen, stamps the tab's activation, clears its unread dot, follows its space, and, while the agent panel shows an outside client, switches it to the client that owns the newly selected agent tab. Only for another tab, the command palette, the search, and the question popover, which belong to the old tab's page, close.
     /// 3. The session updates the focused tab.
     /// 4. The docked developer tools follow the tab.
     /// 5. The window republishes the tab's changes, the popups of a tab's page in Peek wait while another tab is selected and show again with their tab (`followPopupHost()`), and keyboard focus leaves another pane of the split view.
@@ -306,8 +306,6 @@ public enum BrowserWindowKind {
            next.spaceID == outgoing.tab.spaceID, paneTabs.count == 1, next.webContents.view.window == nil {
             retainPane(outgoing.tab, cover: outgoing.cover, id: UUID())
         }
-        // 2. Selecting a tab, even the one under the page, leaves an internal page.
-        internalPage = nil
         // Another tab ends the fullscreen of the page that filled the window.
         if fullscreenTabID != nil, fullscreenTabID != selectedTabID { exitPageFullscreen() }
         selectedTab?.lastActivatedAt = Date()
@@ -687,10 +685,10 @@ public enum BrowserWindowKind {
 
     // MARK: Home pages
 
-    /// Whether the selected tab shows a web page that can become a space's home page. An internal page over it has no address to use.
+    /// Whether the selected tab shows a web page that can become a space's home page.
     public var canSetCurrentPageAsHome: Bool {
         guard !isPrivate else { return false }
-        guard internalPage == nil, let scheme = selectedTab?.url?.scheme?.lowercased() else { return false }
+        guard let scheme = selectedTab?.url?.scheme?.lowercased() else { return false }
         return scheme == "http" || scheme == "https"
     }
 
@@ -700,7 +698,7 @@ public enum BrowserWindowKind {
         session.updateSpace(id) { $0.homeURL = url }
     }
 
-    /// Home needs a home page for the current space and no internal page or preview over the tab.
+    /// Home needs a home page for the current space and no preview over the tab.
     public var canGoHome: Bool { !isPrivate && !isSelectedPageCovered && currentSpace.homeURL != nil }
 
     /// Loads the current space's home page in the selected tab, or in a new tab when no tab is selected.
@@ -731,7 +729,7 @@ public enum BrowserWindowKind {
 
     // MARK: Saved pages
 
-    /// Tab ▸ Go Back to Saved Page: the selected tab, a pinned tab or a favorite's tab, is off its saved page (bookmark rule 3), and no internal page or preview covers it, as for Home.
+    /// Tab ▸ Go Back to Saved Page: the selected tab, a pinned tab or a favorite's tab, is off its saved page (bookmark rule 3), and no preview covers it, as for Home.
     public var canGoBackToSavedPage: Bool {
         !isSelectedPageCovered && selectedTab.map(session.isOffSavedPage) == true
     }
@@ -826,8 +824,8 @@ public enum BrowserWindowKind {
         return window.mouseLocationOutsideOfEventStream
     }
 
-    /// Whether an internal page or the preview panel covers the selected tab's page, so that the commands for the page in front, and the site settings popover, leave the tab alone.
-    var isSelectedPageCovered: Bool { internalPage != nil || preview != nil }
+    /// Whether the preview panel covers the selected tab's page, so that the commands for the page in front, and the site settings popover, leave the tab alone. An internal page is the tab's own page and covers nothing.
+    var isSelectedPageCovered: Bool { preview != nil }
 
     /// Previews a favorite in the default engine and the favorite's Persona, which opening the favorite would use.
     func previewFavorite(_ favorite: Favorite) {
@@ -1010,7 +1008,7 @@ public enum BrowserWindowKind {
                 if let host, let other = session.window(showing: host), other !== self { other.followPopupHost() }
             }
         }
-        guard preview == nil, internalPage == nil, let id = selectedTabID, let tab = selectedTab, shows(tab),
+        guard preview == nil, let id = selectedTabID, let tab = selectedTab, shows(tab),
               let stack = parkedPopups.removeValue(forKey: id), let top = stack.last else { return }
         coveredPreviews = Array(stack.dropLast())
         preview = top
@@ -1042,7 +1040,7 @@ public enum BrowserWindowKind {
     }
 
     private func previewPresentationSource(in personaID: Persona.ID, opener: (any EngineWebContents)?, point: CGPoint?) -> PagePreview.PresentationSource? {
-        guard preview == nil, internalPage == nil, let window = nsWindow, let point else { return nil }
+        guard preview == nil, let window = nsWindow, let point else { return nil }
         let tab = opener.flatMap { page in session.allTabs.first { $0.webContents === page } } ?? selectedTab
         guard let tab, tab.personaID == personaID, shows(tab) else { return nil }
         return PagePreview.PresentationSource(tab: tab, window: window, point: point)
@@ -1254,10 +1252,9 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// The preview panel or an internal page is what the user sees, so it closes instead of the tab under it. A window with no tab selected closes itself while another browser window stays open.
+    /// The preview panel is what the user sees, so it closes instead of the tab under it. A window with no tab selected closes itself while another browser window stays open.
     public func closeSelectedTab() {
         if preview != nil { return dismissPreview() }
-        if internalPage != nil { return closeInternalPage() }
         if let tab = selectedTab { return session.requestCloseTab(tab) }
         if session.windows.count > 1 { nsWindow?.performClose(nil) }
     }
@@ -1422,16 +1419,13 @@ public enum BrowserWindowKind {
         focusPage()
     }
 
-    /// Opens an internal page, navigates the selected tab, or opens a new tab for the submitted text.
+    /// Navigates the selected tab, or opens a new tab, for the submitted text. An internal page's address loads the page's file like any address (`BrowserSession.url(forInput:)`).
     public func submitCommandPalette(_ input: String, bypassSiteRules: Bool = false) {
         defer {
             commandPaletteMode = nil
             focusPage()
         }
-        if let page = InternalPage(address: input) { return internalPage = page }
         guard let mode = commandPaletteMode, let url = BrowserSession.destination(forInput: input, siteSearch: session.siteSearch) else { return }
-        // The tab under the internal page shows its popups again only when it stays selected: a tab the palette opens is selected instead, which shows its own (`selectTab(_:)`).
-        internalPage = nil
         if !isPrivate, !bypassSiteRules, let destination = session.destination(forOpening: currentSpace, url: url) {
             session.openRoutedTab(url: url, destination: destination, source: self, background: false)
             return followPopupHost()
@@ -1448,21 +1442,17 @@ public enum BrowserWindowKind {
 
     public func focusCommandBar(from origin: CommandPaletteOrigin = .keyboard) { showCommandPalette(selectedTab == nil ? .newTab : .editCurrent, from: origin) }
 
-    /// Shows an internal page over the page area, as the command palette does for its address, and as Help ▸ Arch Changes does.
+    /// Shows an internal page, as Help ▸ Arch Changes, the launch's Arch Changes, and an agent's step do: selects a tab of the window's Persona, or of its private session, that already shows it, one in the current space first, or else opens the page in a new tab of the window.
     public func showInternalPage(_ page: InternalPage) {
-        internalPage = page
-    }
-
-    /// Reveals the selected tab and returns keyboard focus to its page.
-    public func closeInternalPage() {
-        leaveInternalPage()
-        focusPage()
-    }
-
-    /// Leaves an internal page, after which the popups of the tab under it show again. Every path that leaves one for the tab under it comes here, and an address in the palette shows them as it does (`submitCommandPalette(_:bypassSiteRules:)`); selecting a tab shows its popups once it is selected (`selectTab(_:)`).
-    private func leaveInternalPage() {
-        internalPage = nil
-        followPopupHost()
+        let tabs = isPrivate ? privateTabs : kind == .main ? session.tabs.filter { $0.isListedInSidebar && $0.agentOwnerID == nil && $0.personaID == personaID && !$0.isPrivate } : []
+        let showing = tabs.filter { InternalPage(url: $0.url) == page }
+        // A tab of the current space before one of another space, which selecting would switch to.
+        if let tab = showing.first(where: { $0.spaceID == currentSpaceID }) ?? showing.first {
+            selectTab(tab.id)
+            focusPage()
+            return
+        }
+        openTab(url: page.url)
     }
 
     /// Ends the fullscreen of the page that fills the window, as Escape does.
@@ -1472,7 +1462,7 @@ public enum BrowserWindowKind {
         session.allTabs.first { $0.id == id }?.webContents.exitFullscreen()
     }
 
-    /// Whether the selected tab has a prompt, which its card shows over the page unless an internal page covers it. The page's own commands, such as find, printing, and Clear Site Data, wait for the answer.
+    /// Whether the selected tab has a prompt, which its card shows over the page. The page's own commands, such as find, printing, and Clear Site Data, wait for the answer.
     var hasPromptOnSelectedTab: Bool { session.prompts.hasPrompt(for: selectedTabID) }
 
     /// Returns keyboard focus to the page after the palette or the question popover closes. Runs after the next layout pass so a new tab's view is in the window, and leaves a page that another window has taken in the meantime alone. A newly opened agent panel keeps its focus, as when the second Find shortcut closes Find and opens a task. Given the view that focus is `leaving`, focus moves only while it is still there or nowhere, so a field the user clicked in the meantime keeps it.
@@ -1489,11 +1479,6 @@ public enum BrowserWindowKind {
                   let window = view.window, window === self.nsWindow else { return }
             if let previous, let responder = window.firstResponder, responder !== window,
                (responder as? NSView)?.isDescendant(of: previous) != true { return }
-            // Keys must not reach a page an internal page covers.
-            guard self.preview != nil || self.internalPage == nil else {
-                window.makeFirstResponder(nil)
-                return
-            }
             // A card over the page takes the keys in its place.
             if self.preview == nil, self.hasPromptOnSelectedTab {
                 self.promptFocusRequests += 1
@@ -1589,7 +1574,7 @@ public enum BrowserWindowKind {
         Task { await session.plugins(in: space.resolvedPersonaID).run(command, invocation) }
     }
 
-    /// The selected tab, for the plugins of `personaID`, before the manager applies a plugin's grant: for their commands, and for their `selectedTab()` from the window that last became main. A plugin sees only its Persona's tabs, so it gets no tab of another Persona, such as a favorite's, and none while an internal page or the preview panel covers the tab's page.
+    /// The selected tab, for the plugins of `personaID`, before the manager applies a plugin's grant: for their commands, and for their `selectedTab()` from the window that last became main. A plugin sees only its Persona's tabs, so it gets no tab of another Persona, such as a favorite's, and none while the preview panel covers the tab's page.
     func selectedPluginTab(of personaID: Persona.ID) -> PluginTab? {
         guard !isSelectedPageCovered, let tab = selectedTab, tab.personaID == personaID else { return nil }
         return session.pluginTab(tab)
@@ -1597,9 +1582,9 @@ public enum BrowserWindowKind {
 
     // MARK: Page reader and questions
 
-    /// The reader opens beside a selected tab that no internal page covers, and closes at any time.
+    /// The reader opens beside a selected tab, and closes at any time.
     public var canTogglePageReader: Bool {
-        isPageReaderVisible || (selectedTab != nil && internalPage == nil)
+        isPageReaderVisible || selectedTab != nil
     }
 
     /// Shows or hides the page reader. Showing it summarizes the selected tab's page unless its conversation has begun or AI is off for its site; hiding it has the session stop the reader's replies (`BrowserSession.pageReaderDidHide`). The agent panel, which takes the same place, closes.
@@ -1622,7 +1607,7 @@ public enum BrowserWindowKind {
         privateOwnerID == nil && !(session.agents?.agentModels().isEmpty ?? true)
     }
 
-    /// Where a session started in this window goes and what it starts with: the window's current space, which for a small window is the space Move to Main Window would use, its Persona, and the selected tab unless an internal page or the preview covers it. A private window's session runs in the window's private session instead.
+    /// Where a session started in this window goes and what it starts with: the window's current space, which for a small window is the space Move to Main Window would use, its Persona, and the selected tab unless the preview covers it. A private window's session runs in the window's private session instead.
     func agentComposerContext(text: String = "") -> AgentComposerContext {
         let selected = selectedTab.map(BrowserAgentHost.info(of:))
         if let privateSessionID {
@@ -1631,12 +1616,12 @@ public enum BrowserWindowKind {
         return Self.agentComposerContext(in: currentSpace, personas: session.personas, selectedTab: selected, isPageCovered: isSelectedPageCovered, text: text)
     }
 
-    /// The context for a private window's session `id`, which stands in for the Persona and the space, with `selectedTab` unless an internal page or the preview covers its page.
+    /// The context for a private window's session `id`, which stands in for the Persona and the space, with `selectedTab` unless the preview covers its page.
     static func privateAgentComposerContext(_ id: UUID, selectedTab: AgentTabInfo?, isPageCovered: Bool, text: String) -> AgentComposerContext {
         AgentComposerContext(personaID: id, spaceID: id, place: AgentService.privateWindowPlace, tab: isPageCovered ? nil : selectedTab, text: text, privateSessionID: id)
     }
 
-    /// The context for `space` and its Persona among `personas`, named "Persona / Space", with `selectedTab` unless an internal page or the preview covers its page.
+    /// The context for `space` and its Persona among `personas`, named "Persona / Space", with `selectedTab` unless the preview covers its page.
     static func agentComposerContext(in space: Space, personas: [Persona], selectedTab: AgentTabInfo?, isPageCovered: Bool, text: String) -> AgentComposerContext {
         let persona = personas.first { $0.id == space.resolvedPersonaID }?.name ?? localized("Default")
         return AgentComposerContext(personaID: space.resolvedPersonaID, spaceID: space.id, place: "\(persona) / \(space.name)", tab: isPageCovered ? nil : selectedTab, text: text)
@@ -1821,7 +1806,7 @@ public enum BrowserWindowKind {
         }
         destination.closeLinkPreview()
         destination.commandPaletteMode = nil
-        if destination.selectedTabID != id || destination.internalPage != nil { destination.selectTab(id) }
+        if destination.selectedTabID != id { destination.selectTab(id) }
         if destination !== self { destination.nsWindow?.makeKeyAndOrderFront(nil) }
     }
 
@@ -1949,7 +1934,7 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Whether the palette offers Ask About This Page: a provider can answer, and the selected tab shows a page that neither an internal page nor the preview panel covers.
+    /// Whether the palette offers Ask About This Page: a provider can answer, and the selected tab shows a page that the preview panel does not cover.
     var canAskAboutPage: Bool {
         guard !isSelectedPageCovered, !hasPromptOnSelectedTab, let url = selectedTab?.url else { return false }
         return PageAssistant.isQuestionAvailable && PageAssistant.canRead(url)
@@ -2184,19 +2169,18 @@ public enum BrowserWindowKind {
 
     // MARK: Navigation
 
-    // Going to another page leaves an internal page, and reloading does not reach the page under it. While the preview panel shows, Back, Forward, and Reload act on its page instead of the tab under it. Each tells the tab that the user asked for the load (`Tab.userDidNavigate()`), Back and Forward only when there is a page to go to. The user's navigation drops the cause of one that code started (`Tab.pendingCause`).
-    /// Goes back in the preview or selected tab and leaves any internal page. In a main window, a tab that a page opened and that has no earlier page closes instead, as ⌘W closes it, and the window selects the tab of the page that opened it (`Tab.closesOnBack`).
+    // While the preview panel shows, Back, Forward, and Reload act on its page instead of the tab under it. Each tells the tab that the user asked for the load (`Tab.userDidNavigate()`), Back and Forward only when there is a page to go to. The user's navigation drops the cause of one that code started (`Tab.pendingCause`).
+    /// Goes back in the preview or selected tab. In a main window, a tab that a page opened and that has no earlier page closes instead, as ⌘W closes it, and the window selects the tab of the page that opened it (`Tab.closesOnBack`).
     public func goBack() {
         if let preview { return preview.webContents.navigationController.goBack() }
         if closesSelectedTabOnBack, let tab = selectedTab { return session.requestCloseTab(tab, returningToOpener: true) }
-        leaveInternalPage()
         guard let tab = selectedTab else { return }
         if tab.webContents.canGoBack { tab.userDidNavigate() }
         tab.pendingCause = nil
         tab.webContents.navigationController.goBack()
     }
-    /// Whether Back closes the selected tab rather than going back (`goBack()`): in a main window, with no preview or internal page over the tab, which a page opened and which has no earlier page (`Tab.closesOnBack`). A back swipe over its page then closes it too, which the engine, with no earlier page, would ignore (`PageBackSwipe`).
-    public var closesSelectedTabOnBack: Bool { preview == nil && internalPage == nil && kind == .main && selectedTab?.closesOnBack == true }
+    /// Whether Back closes the selected tab rather than going back (`goBack()`): in a main window, with no preview over the tab, which a page opened and which has no earlier page (`Tab.closesOnBack`). A back swipe over its page then closes it too, which the engine, with no earlier page, would ignore (`PageBackSwipe`).
+    public var closesSelectedTabOnBack: Bool { preview == nil && kind == .main && selectedTab?.closesOnBack == true }
     /// `NSEvent.buttonNumber` of the mouse's back button, the fourth.
     static let backButtonNumber = 3
     /// Takes a release of the mouse's back button over the selected tab's page and acts as Back (`goBack()`) when Back acts on that tab: it goes back, or it closes a tab that a page opened. Chromium alone goes back on that release by itself, WebKit ignores it, and neither closes a tab, so the window takes it on both. Returns whether it took the release; any other press, and one while Back has nothing to do, stays with the engine.
@@ -2205,10 +2189,9 @@ public enum BrowserWindowKind {
         goBack()
         return true
     }
-    /// Goes forward in the preview or selected tab and leaves any internal page.
+    /// Goes forward in the preview or selected tab.
     public func goForward() {
         if let preview { return preview.webContents.navigationController.goForward() }
-        leaveInternalPage()
         guard let tab = selectedTab else { return }
         if tab.webContents.canGoForward { tab.userDidNavigate() }
         tab.pendingCause = nil
@@ -2223,7 +2206,6 @@ public enum BrowserWindowKind {
     public func go(to item: any EngineBackForwardListItem, inTab tabID: UUID) {
         guard let tab = selectedTab, tab.id == tabID else { return }
         closeLinkPreview()
-        leaveInternalPage()
         tab.userDidNavigate()
         tab.pendingCause = nil
         tab.webContents.navigationController.go(to: item)
@@ -2238,10 +2220,10 @@ public enum BrowserWindowKind {
         case emptyingCache
     }
 
-    /// Reloads the preview or uncovered selected tab.
+    /// Reloads the preview or selected tab.
     public func reload() { reload(.normal) }
 
-    /// Reloads the preview or uncovered selected tab in `mode`.
+    /// Reloads the preview or selected tab in `mode`.
     public func reload(_ mode: ReloadMode) {
         let contents: any EngineWebContents
         let personaID: Persona.ID
@@ -2249,7 +2231,7 @@ public enum BrowserWindowKind {
             contents = preview.webContents
             personaID = preview.personaID
         } else {
-            guard internalPage == nil, let tab = selectedTab else { return }
+            guard let tab = selectedTab else { return }
             tab.userDidNavigate()
             tab.pendingCause = nil
             contents = tab.webContents
@@ -2275,10 +2257,10 @@ public enum BrowserWindowKind {
     /// Whether Back acts on `tab`, the selected tab, for the sidebar's button: it goes back, or it closes a tab that a page opened (`goBack()`).
     public func canGoBack(in tab: Tab?) -> Bool {
         guard let tab else { return false }
-        return tab.canGoBack || (internalPage == nil && kind == .main && tab.closesOnBack)
+        return tab.canGoBack || (kind == .main && tab.closesOnBack)
     }
     public var canGoForward: Bool { preview?.webContents.canGoForward ?? (selectedTab?.canGoForward == true) }
-    public var canReload: Bool { preview != nil || (internalPage == nil && selectedTab != nil) }
+    public var canReload: Bool { preview != nil || selectedTab != nil }
     public var isLoadingPage: Bool { preview?.isLoading ?? (selectedTab?.isLoading == true) }
 
     // MARK: Developer tools
@@ -2317,7 +2299,7 @@ public enum BrowserWindowKind {
     /// The factors that zooming in and out steps through, alike on both engines.
     private static let zoomFactors: [Double] = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
-    /// Zooming needs a selected tab that no internal page or preview covers.
+    /// Zooming needs a selected tab that no preview covers.
     public var canZoom: Bool { selectedTab != nil && !isSelectedPageCovered }
 
     public func zoomIn() { changeZoom { Self.zoomFactor(after: $0, zoomingIn: true) } }
@@ -2342,7 +2324,7 @@ public enum BrowserWindowKind {
 
     // MARK: Printing
 
-    /// Whether Print and Export as PDF can act: a page is selected with no internal page or preview over it and no prompt waiting, no PDF is rendering, and the window shows no sheet or card.
+    /// Whether Print and Export as PDF can act: a page is selected with no preview over it and no prompt waiting, no PDF is rendering, and the window shows no sheet or card.
     public var canPrint: Bool {
         guard selectedTab != nil, !isSelectedPageCovered, !hasPromptOnSelectedTab, !isRenderingPDF else { return false }
         return !showsSheetOrCard
@@ -2353,7 +2335,7 @@ public enum BrowserWindowKind {
         return scheme == "http" || scheme == "https"
     }
 
-    /// View ▸ Picture in Picture and a tab row's menu: a loaded tab whose committed page is a web page or a file, and that no internal page covers when it is the selected tab.
+    /// View ▸ Picture in Picture and a tab row's menu: a loaded tab whose committed page is a web page or a file, and that no preview covers when it is the selected tab.
     public func canTogglePictureInPicture(_ tab: Tab) -> Bool {
         guard tab.isLoaded, ["http", "https", "file"].contains(tab.committedURL?.scheme?.lowercased() ?? "") else { return false }
         return tab !== selectedTab || !isSelectedPageCovered
@@ -2416,7 +2398,7 @@ public enum BrowserWindowKind {
 
     // MARK: Capture
 
-    /// Whether the capture commands can act: a page is selected and no internal page or preview covers it.
+    /// Whether the capture commands can act: a page is selected and no preview covers it.
     public var canCapture: Bool { selectedTab != nil && !isSelectedPageCovered }
 
     /// Saves the visible part of the selected page as a PNG file in the captures folder and shows it in the Finder.
@@ -2487,12 +2469,12 @@ public enum BrowserWindowKind {
 
     // MARK: Sharing and site controls
 
-    /// Whether the selected tab shows a page to share. An internal page has nothing to share, and the preview panel hides the tab's page.
-    public var canShareSelectedPage: Bool { !isSelectedPageCovered && selectedTab?.url != nil }
+    /// Whether the selected tab shows a page to share. An internal page has nothing to share, as its address is a file in the app, and the preview panel hides the tab's page.
+    public var canShareSelectedPage: Bool { !isSelectedPageCovered && internalPage == nil && selectedTab?.url != nil }
 
     /// Shows the system share picker for the selected tab's address and title, below the share button, or from the top of the window while the sidebar or the library hides the button.
     public func shareSelectedPage() {
-        guard !isSelectedPageCovered, let tab = selectedTab, let url = tab.url, let anchor = siteControlAnchor(shareButtonView) else { return }
+        guard canShareSelectedPage, let tab = selectedTab, let url = tab.url, let anchor = siteControlAnchor(shareButtonView) else { return }
         let picker = PageSharePicker(url: url, title: tab.shownPageTitle, icon: tab.favicon)
         sharePicker = picker
         picker.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
@@ -2573,7 +2555,7 @@ public enum BrowserWindowKind {
 
     // MARK: Site data
 
-    /// Whether Clear Site Data can act: the selected tab shows a web page that no internal page or preview covers and whose tab has no prompt waiting, and the window shows no sheet or card.
+    /// Whether Clear Site Data can act: the selected tab shows a web page that no preview covers and whose tab has no prompt waiting, and the window shows no sheet or card.
     public var canClearSiteData: Bool {
         guard !isPrivate else { return false }
         guard !isSelectedPageCovered, !hasPromptOnSelectedTab, SiteDataScope(url: selectedTab?.url) != nil else { return false }
@@ -3131,13 +3113,12 @@ public enum BrowserWindowKind {
         ids.insert(tab.id, at: position)
         guard (2...BrowserSession.maximumPanes).contains(ids.count) else { return }
         session.setSplitView(ids, ofSpace: spaceID)
-        // Selecting the tab again would close an internal page over it.
         if selectedTabID != tab.id { selectTab(tab.id) }
     }
 
-    /// Whether the menu bar's Open in Split View can act: the selected tab can open as a pane, and no internal page covers it.
+    /// Whether the menu bar's Open in Split View can act: the selected tab can open as a pane.
     public var canOpenSelectedTabInSplitView: Bool {
-        internalPage == nil && selectedTab.map(canOpenInSplitView) == true
+        selectedTab.map(canOpenInSplitView) == true
     }
 
     /// Adds the selected tab to a split view when it can join another pane.
