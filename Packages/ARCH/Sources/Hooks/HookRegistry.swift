@@ -733,7 +733,7 @@ public final class HookRegistry: ObservableObject {
         if recordProviders(providers), store.hasFile { persist() }
     }
 
-    /// Records each provider whose destination differs from the one last seen: `ai.json` is read only at launch, so such a change is one the user made in Settings ▸ AI ▸ Connections.
+    /// Records each provider whose destination differs from the one last seen: `ai.json` is read only at launch, so such a change is one made through Arch while it runs, by the user in Settings ▸ AI ▸ Connections or by an agent's `save_ai_provider` as the session's mode or the grant's level decided.
     private func recordProviders(_ providers: [AIProviderConfiguration]) -> Bool {
         var changed = false
         for provider in providers.map(HookKnownProvider.init) where seenProviders[provider.id] != provider.destination {

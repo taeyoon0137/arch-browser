@@ -186,7 +186,7 @@ public struct AgentHookRunReport: Equatable, Sendable {
     func deleteHook(_ id: UUID) -> Result<Void, AgentHookRefusal>
     /// The row's switch off.
     func pauseUserHook(_ id: UUID) -> Result<Void, AgentHookRefusal>
-    /// The row's switch on, Resume, or Review ▸ Allow for provider destinations; the hook's state afterwards says whether it runs.
+    /// The row's switch on, or Resume. It never allows provider destinations, which only the user's Review ▸ Allow does; the hook's state afterwards says whether it runs, and its `providersForReview` what its runs still wait for.
     func resumeUserHook(_ id: UUID) -> Result<Void, AgentHookRefusal>
     /// Dragging the row; `index` from 0.
     func moveHook(_ id: UUID, to index: Int) -> Result<Void, AgentHookRefusal>
@@ -324,12 +324,17 @@ extension AgentToolHost {
             text = "Paused the hook \u{201C}\(title)\u{201D}."
         case "resume_hook":
             result = registry.resumeUserHook(id)
-            if let now = registry.listedHooks().first(where: { $0.id == id }), !now.isActive {
+            let now = registry.listedHooks().first(where: { $0.id == id })
+            if let now, !now.isActive {
                 text = "The hook \u{201C}\(title)\u{201D} stays paused: \(now.pauseSentence ?? now.pauseReason ?? "")"
                 structured["active"] = .bool(false)
             } else {
                 text = "Resumed the hook \u{201C}\(title)\u{201D}."
                 structured["active"] = .bool(true)
+            }
+            // resume_hook never allows provider destinations, so the agent learns which ones its runs still wait for; a pause for them already says so.
+            if let now, !now.providersForReview.isEmpty, now.pauseReason != "unknownProvider" {
+                text += " Its runs wait for provider destinations that only the user can allow, with Review ▸ Allow in Settings ▸ Automation: \(now.providersForReview.joined(separator: ", "))."
             }
         case "move_hook":
             guard case .number(let position)? = arguments["position"] else { return Self.error("invalidArguments", "move_hook needs position.") }
