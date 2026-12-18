@@ -1,4 +1,4 @@
-// Checks that `SyncController` keeps fetched pages and writes `sync.json` only after the session saved them, and that records this build cannot apply wait on the server instead of being deleted.
+// Checks that `SyncController` keeps fetched pages and writes `sync.json` only after the session saved them, that records this build cannot apply wait on the server instead of being deleted, and that a replacement sidebar restores the server's items instead of deleting what the old `sync.json` knew.
 import ARCHEngine
 import ARCHTestSupport
 import Browsing
@@ -9,9 +9,15 @@ import Testing
 
 @MainActor @Suite struct SyncControllerTests {
     private final class Sidebar: SyncedSidebar {
-        let needsFullSidebarSync = false
+        var needsFullSidebarSync = false
         let defaultEngine = EngineKind.webKit
-        func finishSidebarSyncRecovery() {}
+        /// Called when sync ends the recovery, as the session then clears its marker in `session.json`.
+        var onFinishRecovery: (() -> Void)?
+        func finishSidebarSyncRecovery() {
+            guard needsFullSidebarSync else { return }
+            needsFullSidebarSync = false
+            onFinishRecovery?()
+        }
         var sidebarSyncState: SidebarSyncState
         var onSidebarSyncSave: ((SidebarSyncState) -> Void)?
         var firstReplacements: [SidebarSyncReplacements] = []
@@ -162,5 +168,40 @@ import Testing
         #expect(f.sidebar.sidebarSyncState.pinnedTabs.map(\.id.uuidString).contains(labTab))
         #expect(!later.pendingChanges.contains(.deleteRecord(lab)) && !later.pendingChanges.contains(.deleteRecord(labTab)))
         #expect(f.copy.unapplied.isEmpty)
+    }
+
+    /// A Mac whose session did not load starts with an empty replacement sidebar. Compared with the old `sync.json`, every item the file knows would become a delete for every Mac, so sync starts from the server, and the session's marker ends only once `sync.json` holds what was fetched.
+    @Test func aReplacementSidebarRestoresTheServersItemsInsteadOfDeletingThem() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        let personas = f.sidebar.sidebarSyncState.personas
+        let space = f.space
+        let favorite = Favorite(url: URL(string: "https://example.test/kept")!, title: "Old", personaID: Persona.defaultID)
+        let name = favorite.id.uuidString
+        f.sidebar.sidebarSyncState = SidebarSyncState(personas: personas, spaces: [space], folders: [], favorites: [favorite], pinnedTabs: [])
+        _ = try await f.startAndSend()
+        await f.controller.waitUntilIdle()
+        try #require(f.copy.records[name] != nil)
+        // The session file was lost: a new sidebar, and the server still holds the items, the favorite renamed on another Mac.
+        f.sidebar.sidebarSyncState = SidebarSyncState(personas: personas, spaces: [Space(name: "Personal")], folders: [], favorites: [], pinnedTabs: [])
+        f.sidebar.needsFullSidebarSync = true
+        var renamed = favorite
+        renamed.title = "Server"
+        let server = SidebarSyncState(personas: personas, spaces: [space], folders: [], favorites: [renamed], pinnedTabs: [])
+        let rows = try SidebarRecords.records(from: server, foundAt: f.clock).map { SyncCloudKitRecords.ckRecord(from: $0) }
+        f.onCreate = { $0.fetchScript = [.fetchedChanges(.init(records: rows))] }
+        var fileAtRecovery: Data?
+        // The bytes on disk, read without waiting for queued writes.
+        f.sidebar.onFinishRecovery = { fileAtRecovery = try? Data(contentsOf: f.file) }
+        f.newController()
+        await f.controller.refresh()
+        let later = try #require(f.engines.last)
+        // Pending or already sent: the send that follows the fetch can run before this line.
+        #expect(!later.pendingChanges.contains(.deleteRecord(name)) && !later.batches.flatMap(\.deletedRecordNames).contains(name))
+        #expect(f.sidebar.sidebarSyncState.favorites.map(\.id).contains(favorite.id))
+        let copy = f.directory.appendingPathComponent("recovery.json")
+        try #require(fileAtRecovery).write(to: copy)
+        let atRecovery = SyncMirror.read(from: copy, database: f.database)
+        #expect(atRecovery.records[name].flatMap(SyncCloudKitRecords.syncRecord(from:))?[.title] == .text("Server"))
     }
 }

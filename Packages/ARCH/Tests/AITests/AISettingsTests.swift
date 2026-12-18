@@ -1,4 +1,4 @@
-// The `ai.json` file: the documented example decodes in full, its command-line tool among its providers, instead of being set aside as unreadable.
+// The `ai.json` file: the documented example, with one site the user excluded added, decodes in full, its command-line tool among its providers and the user's excluded sites kept, instead of being set aside as unreadable or reset to the defaults.
 import Foundation
 import Testing
 @testable import AI
@@ -34,12 +34,14 @@ import Testing
             "hook.tabName": { "isEnabled": false, "models": [] },
             "tier.fast": { "isEnabled": true, "models": [ { "provider": "6F1C", "model": "model-a" } ] }
           },
-          "excludedSites": ["file:", "local-network"],
+          "excludedSites": ["file:", "local-network", "intranet.example.com"],
           "limits": { "automaticRequestsPerDay": 300 }
         }
         """.utf8).write(to: file)
         let store = AISettingsStore(fileURL: file, keys: InMemoryKeys())
         #expect(!store.replacedUnreadableFile)
+        // A site that is not among the defaults, so that a stored key the decoder no longer finds cannot pass by giving the defaults.
+        #expect(store.excludedSites.contains(AISitePattern("intranet.example.com")))
         #expect(store.providers.first?.models.first?.price?.outputPerMillion == 15)
         // A tier's route, since the default route without models of its own would name the same model.
         #expect(store.route(for: .tier(.fast)).models == [AIModelRef(provider: AIProviderID(rawValue: "6F1C"), model: "model-a")])

@@ -117,7 +117,7 @@ let package = Package(
         .testTarget(name: "AITests", dependencies: ["AI"], path: "Packages/ARCH/Tests/AITests"),
         // No test reads `Fixtures`. Its pages are what the plan's manual checks of the agent's page tools open (`docs/plan.md`).
         .testTarget(name: "AgentTests", dependencies: ["Agent"], path: "Packages/ARCH/Tests/AgentTests", resources: [.copy("Fixtures")]),
-        .testTarget(name: "BrowsingTests", dependencies: ["Browsing"], path: "Packages/ARCH/Tests/BrowsingTests"),
+        .testTarget(name: "BrowsingTests", dependencies: ["Browsing", "AI", "ARCHTestSupport"], path: "Packages/ARCH/Tests/BrowsingTests"),
         // No test reads `Fixtures`. Its sample web extension is what the plan's manual checks load (`docs/plan.md`).
         .testTarget(name: "ExtensionsTests", dependencies: ["Extensions"], path: "Packages/ARCH/Tests/ExtensionsTests", resources: [.copy("Fixtures")]),
         .testTarget(name: "HistoryTests", dependencies: ["History"], path: "Packages/ARCH/Tests/HistoryTests"),

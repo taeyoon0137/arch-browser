@@ -1,4 +1,4 @@
-// Loading `session.json` files that earlier versions wrote: each still loads with its spaces, favorites, tabs, and closed tabs.
+// Loading `session.json` files that earlier versions wrote: each still loads with its spaces, favorites, tabs, and closed tabs. A file that a newer build wrote stays in place until its versioned copy exists.
 import CryptoKit
 import Foundation
 import Testing
@@ -15,6 +15,24 @@ import Testing
         let spaceOfTab = Dictionary(snapshot.tabs.map { ($0.url, $0.spaceID) }, uniquingKeysWith: { first, _ in first })
         #expect(spaceOfTab == [URL(string: "https://example.org/a"): spaceA, URL(string: "https://example.org/b"): spaceA, URL(string: "https://example.org/c"): spaceB])
         #expect(snapshot.closedTabs?.map(\.url) == [URL(string: "https://example.org/closed")])
+    }
+
+    /// A directory in place of the versioned copy makes the copy fail even on a writable volume.
+    @Test func aFailedBackupPreservesTheNewerSessionUntilTheWriteCanRetry() throws {
+        let folder = try SessionFolder()
+        let store = folder.store
+        let newer = version7File.replacingOccurrences(of: #""version": 7,"#, with: #""version": 99,"#)
+        try folder.write(newer)
+        let backup = folder.url.appendingPathComponent("session-v99.json")
+        try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: false)
+
+        let snapshot = try #require(store.load())
+        _ = store.saveNow(snapshot)
+        #expect(try folder.contents(of: "session.json") == Data(newer.utf8))
+
+        try FileManager.default.removeItem(at: backup)
+        try store.saveNow(snapshot).get()
+        #expect(try folder.contents(of: "session-v99.json") == Data(newer.utf8))
     }
 }
 
@@ -38,6 +56,10 @@ private final class SessionFolder {
 
     func write(_ text: String, to name: String = "session.json") throws {
         try Data(text.utf8).write(to: url.appendingPathComponent(name))
+    }
+
+    func contents(of name: String) throws -> Data {
+        try Data(contentsOf: url.appendingPathComponent(name))
     }
 }
 

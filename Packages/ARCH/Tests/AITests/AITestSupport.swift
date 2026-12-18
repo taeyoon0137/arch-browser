@@ -1,17 +1,24 @@
-// Test doubles that keep every test off the network and out of the Keychain: an in-memory key store, a scripted provider, the run's folder for the tests' files, and helpers to build services and read streams.
+// Test doubles that keep every test off the network and out of the Keychain: an in-memory key store that can hold a read, a scripted provider, the run's folder for the tests' files, and helpers to build services and read streams.
 import Foundation
 @testable import AI
 
 final class InMemoryKeys: AIKeyStore, @unchecked Sendable {
     private let lock = NSLock()
     private var keys: [AIProviderID: String] = [:]
-    private var failures: (read: (any Error)?, removal: (any Error)?) = (nil, nil)
+    private var nextReadHold: (@Sendable () async -> Void)?
+
+    /// Makes the next key read, and only that one, await `hold` before it reads the stored key, so a test can change the settings while a request waits for its key.
+    func holdNextRead(_ hold: @escaping @Sendable () async -> Void) {
+        locked { nextReadHold = hold }
+    }
 
     func key(for provider: AIProviderID) async throws -> String? {
-        try locked {
-            if let error = failures.read { throw error }
-            return keys[provider]
+        let hold = locked { () -> (@Sendable () async -> Void)? in
+            defer { nextReadHold = nil }
+            return nextReadHold
         }
+        await hold?()
+        return locked { keys[provider] }
     }
 
     func setKey(_ key: String, for provider: AIProviderID, label: String) async throws {
@@ -19,10 +26,7 @@ final class InMemoryKeys: AIKeyStore, @unchecked Sendable {
     }
 
     func removeKey(for provider: AIProviderID) async throws {
-        try locked {
-            if let error = failures.removal { throw error }
-            keys[provider] = nil
-        }
+        locked { keys[provider] = nil }
     }
 
     private func locked<T>(_ body: () throws -> T) rethrows -> T {
@@ -43,17 +47,10 @@ enum Step: Sendable {
 final class ProviderLog: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [AIProviderRequest] = []
-    private var terminatedCount = 0
 
     func record(_ request: AIProviderRequest) {
         lock.lock()
         entries.append(request)
-        lock.unlock()
-    }
-
-    func terminated() {
-        lock.lock()
-        terminatedCount += 1
         lock.unlock()
     }
 
@@ -78,22 +75,12 @@ struct ScriptedProvider: AIProvider {
         log.record(request)
         let steps = script[request.model] ?? [.event(.finished(.completed))]
         return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    for step in steps {
-                        switch step {
-                        case .event(let event): continuation.yield(event)
-                        }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
+            for step in steps {
+                switch step {
+                case .event(let event): continuation.yield(event)
                 }
             }
-            continuation.onTermination = { [log] _ in
-                task.cancel()
-                log.terminated()
-            }
+            continuation.finish()
         }
     }
 }

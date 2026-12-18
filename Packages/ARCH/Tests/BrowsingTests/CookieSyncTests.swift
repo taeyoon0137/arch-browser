@@ -101,13 +101,13 @@ private final class CookieStore: EngineBrowser {
     func removeHTTPSignIns(completion: @escaping () -> Void) { completion() }
 }
 
-private final class NoContext: EngineBrowserContext {
+final class NoContext: EngineBrowserContext {
     let downloads: any EngineDownloads = NoDownloads()
     var preferences = EnginePreferences()
     let extensions: (any EngineExtensions)? = nil
 }
 
-private final class NoDownloads: EngineDownloads {
+final class NoDownloads: EngineDownloads {
     weak var delegate: (any EngineDownloadsDelegate)?
     let items: [any EngineDownloadItem] = []
 }
