@@ -70,6 +70,4 @@ The `RemoteTabs` schema is deployed to Production; live two-Mac behavior remains
 
 ## Verification
 
-Automated tests use session fixtures and a fake sync engine without contacting iCloud. They cover the open-tab projection, encrypted payloads, publication debounce, device ownership, folder filtering and expiry, the local switch, cleanup, and opening a remote row in the correct space. Run `swift build`, `swift test --filter BrowsingTests`, and `swift test --filter SyncTests`.
-
 The running app's folder layout, collapsed state, favicon rendering, context menus, and two-Mac delivery still need a manual check.

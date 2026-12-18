@@ -80,7 +80,7 @@ The bridge needs the experimental DevTools, picture-in-picture, extension runtim
 
 A bundle uses Sparkle to check the repository's GitHub Releases for updates once a day, at launch and activation, and when a release notice arrives, after the update signing key is set. `docs/updates.md` covers the key, releases with `./scripts/release_app.sh`, and notarization.
 
-Before making changes, enable the repository's Git hooks as described in [Working on Arch](#workflow).
+Before making changes, enable the repository's push hook as described in [Working on Arch](#workflow).
 
 ### Start a task from a tab
 
@@ -92,7 +92,7 @@ Before making changes, enable the repository's Git hooks as described in [Workin
 
 ## 🌿 Working on Arch
 
-Start from `develop`. Enable the local Git hooks in every clone. The policy checks also use the GitHub CLI.
+Start from `develop`. Enable the local push hook in every clone. `./scripts/check-pr.sh` also uses the GitHub CLI.
 
 ```bash
 git config core.hooksPath .githooks
@@ -112,14 +112,14 @@ Run `./scripts/verify.sh` to check your working changes. Use `--since <base>` to
 | Merge | Run `./scripts/check-pr.sh NUMBER` with a clean working tree at the pull request head. Once the maintainer approves the merge, run `./scripts/check-pr.sh NUMBER --merge`. It squash merges the checked revision with the pull request's title and body as the commit message. GitHub deletes the work branch after the merge. |
 | Release | Push the exact remote `develop` commit to `main` with `git push origin refs/remotes/origin/develop:refs/heads/main` only when a release is requested. Never create a separate release commit on `main`. |
 
-Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hooks reject a commit title or a push, the rejection message comes from [`scripts/policy.py`](./scripts/policy.py).
+Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hook rejects a push, the rejection message comes from [`scripts/policy.py`](./scripts/policy.py).
 
-Before opening a pull request, save its completed body in a Markdown file. Run `python3 scripts/policy.py pr-text BRANCH "TITLE" BODY_FILE` for each branch, including each branch in a stack. This local command checks the branch name, title and body without contacting GitHub. Use the checked text when opening the pull request. Before merging, [`scripts/check-pr.sh`](./scripts/check-pr.sh) verifies the published text, target and revisions.
+Review the branch name, title and body yourself before opening a pull request: no script checks them. Before merging, [`scripts/check-pr.sh`](./scripts/check-pr.sh) runs the local checks and then verifies the target and revisions.
 
 ### Stacked pull requests
 
 1. With [GitHub's CLI extension](https://github.com/github/gh-stack), run `gh stack init --base develop <branch>`. After you commit the first decision, use `gh stack add <next-branch>` to build on the preceding branch.
-2. Once the maintainer approves the push and each pull request, run `gh stack submit` in an interactive terminal. Enter each checked title and body in the editor before submitting the stack. Both `--auto` and non-interactive runs skip the editor and generate titles.
+2. Once the maintainer approves the push and each pull request, run `gh stack submit` in an interactive terminal. Enter each reviewed title and body in the editor before submitting the stack. Both `--auto` and non-interactive runs skip the editor and generate titles.
 3. **Get separate merge approval for all open pull requests from the bottom of the stack through the selected pull request.** Check out the highest approved pull request and run `./scripts/check-pr.sh NUMBER` once. The script checks the pull request order and commit SHAs and reuses local results for unchanged inputs. Leave auto-merge off. A [stack squash](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merge-methods) leaves one commit per pull request on `develop`.
 
 ### Parallel branches
@@ -133,29 +133,26 @@ git rebase origin/develop
 python3 scripts/policy.py push-rebased "$expected"
 ```
 
-The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. If someone else has pushed to the branch, stop and integrate that work. The hook rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs before and after local verification. Merge only the revision the script prints.
+The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. If someone else has pushed to the branch, stop and integrate that work. The hook rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs after local verification. Merge only the revision the script prints.
 
 <a id="checks"></a>
 
 ### Choose checks by risk
 
-Start with no tests. Keep a test only when a likely regression could cause serious harm or a fragile boundary needs an executable check. Test each risk once, where it occurs.
+Start with no tests. An automated test or check stays only when it guards a serious failure that reading the change cannot reliably catch: lost or corrupted user data, a page, extension, plugin, agent or outside program that reads or does what the user did not allow, data that crosses between Personas or leaves a private window, a release that cannot install or update, or published work in Git that is deleted or rewritten. A guard that a reviewer can read whole in one place gets no test, even on a permission boundary. Test each failure once, where it surfaces. A Swift test stays inside its process and never waits on real time, loads a page, starts a process or reaches the network or your profile, and the whole suite stays under one second. Conventions such as commit and pull request titles, branch names and Markdown style have no script. [`AGENTS.md`](./AGENTS.md) holds the full rule under Keep automated tests and checks to the minimum.
 
 `./scripts/verify.sh` compares the working tree with `HEAD`, including staged and new files. Use `./scripts/verify.sh --since <base>` for a branch. For a stack, use the branch directly below the change as the base.
 
 | Changed area | Local check |
 | --- | --- |
-| Markdown | `./scripts/check_markdown.py`, and `./scripts/check_markdown.py DESIGN.md` when that file changes |
-| `AGENTS.md` | `CLAUDE.md` is still a symbolic link to it |
-| README preset, hero, or generator | `README.md` and `resources/readme-hero.svg` match a fresh `./scripts/readme_update.sh` run in a scratch copy |
-| Changesets or release notes | `scripts/changeset.py status` |
-| Git policy and hooks | `scripts/test_policy.py` protects branch history, reviewed revisions and peer commits in a temporary repository |
-| A module or its tests | `swift test --filter` for the module's own test target. This builds every target first. |
-| A module without tests, the app, or the package manifest | `swift build` |
+| Git policy and the push hook | `scripts/test_policy.py` protects branch history and peer commits in a temporary repository |
+| Swift sources, tests, the package manifest or its resolved versions, or `scripts/setup_cef.sh` | `swift test`. This builds every target first. |
 
-The pull request check reuses successful local results when their inputs and tool versions match. It always verifies the current base and head. Checks for app behavior, UI, and engines still require the bundle and the isolated review app (`AGENTS.md`, Verify the requested result).
+`./scripts/verify.sh` runs nothing else. Review Markdown, the regenerated README and changesets by reading them. `./scripts/check_page_reads.py` is the only scripted check of a real engine. Run it by hand on the debug bundle when Chromium's page reads change.
 
-The Check workflow (`.github/workflows/check.yml`) runs the same history and pull request checks on GitHub for every pull request and every push except pushes to `main`. Local hooks can be bypassed, so `./scripts/check-pr.sh` also waits for the workflow's Pull Request Verify job to pass on every pull request it checks.
+`./scripts/check-pr.sh` reuses successful local results when their inputs and tool versions match. It always verifies the current base and head. A failure that only the running app, a real engine or a device can show is checked by hand in the bundle, and only when the change touches what the check guards. No check by hand is a routine step of a change, a pull request or a release (`AGENTS.md`, Keep automated tests and checks to the minimum).
+
+No workflow runs for a pull request or for a push to a work branch. GitHub runs only the release workflows.
 
 <a id="docs"></a>
 
@@ -200,21 +197,18 @@ The Check workflow (`.github/workflows/check.yml`) runs the same history and pul
 | `./scripts/setup_cef.sh` | Downloads the pinned CEF distribution, a release of the private `taeyoon0137/arch-chromium` repository, with the GitHub CLI into `Frameworks/cef` and copies its wrapper sources into the `CEFBridge` target. Run once per checkout and again after the pin changes. `ARCH_CEF_ARCHIVE` installs a local archive instead, to try an engine build before its release (see Getting started). |
 | `./scripts/bundle_app.sh` | Assembles `build/Arch.app` from the build products and resource bundles, among them SwiftMath's math fonts, the CEF framework, the Sparkle framework for updates, the helper apps, `arch-cli` with its `arch-mcp` link, the app icon, the scripting definition, and the App Intents metadata, which it writes with Apple's metadata processor, and signs it. Sparkle's parts are signed from the inside out. It runs `scripts/opaque_icon.swift` to prepare the icon. With a provisioning profile that suits the signing identity, it embeds the profile and gives the app the iCloud and push entitlements the profile grants. |
 | `./scripts/release_app.sh` | Creates a DMG with `Arch.app` and a link to `/Applications` in a laid-out window, using dmgbuild, codesigns it, signs it for Sparkle, and writes `appcast.xml` in `build/release/`. It notarizes and staples the app and DMG when `ARCH_NOTARY_PROFILE` names a `notarytool` profile. Only `--publish` uploads the DMG and appcast as the latest GitHub release, through `publish_release.sh`; otherwise it prints what it would upload. A dry run without a notary profile works offline (`docs/updates.md`). |
-| `./scripts/changeset.py` | Manages changesets and the release notes (`docs/updates.md`, Changesets). `status` lists the pending changesets and the version they make; `release` writes them into the English and Korean notes of Arch Changes with their screenshots, under the release date and the next version (1.0.0 next, then minor for features and patch for fixes), sets `VERSION` in `bundle_app.sh`, and deletes them; `check`, which the release workflow runs, fails until that is done. `--dry-run` prints the notes. |
+| `./scripts/changeset.py` | Manages changesets and the release notes (`docs/updates.md`, Changesets). `status` lists the pending changesets and the version they make; `release` writes them into the English and Korean notes of Arch Changes with their screenshots, under the release date and the next version (1.0.0 next, then minor for features and patch for fixes), sets `VERSION` in `bundle_app.sh`, and deletes them. `--dry-run` prints the notes. |
 | `./scripts/publish_release.sh` | Publishes the DMG and appcast that `release_app.sh` made as the latest GitHub release, tagged `v<version>-<build>` on the build's commit. The release workflow runs it as its own step after notarization; `--dry-run` prints the command. |
 | `./scripts/post_release_notice.py` | Saves the release notice, only the build number and version, in the public database of Arch's CloudKit container with a server-to-server key, so running copies check for the update right away. The Release notice workflow runs it after each successful release; without `CLOUDKIT_KEY_ID` and `CLOUDKIT_PRIVATE_KEY` it skips. `--dry-run` prints the request (`docs/updates.md`, Release notice). |
 | `./scripts/set_release_secrets.sh` | Sets the repository secrets of the release pipeline with the GitHub CLI: the Developer ID identity from the Keychain with a random password, the Developer ID provisioning profile, the Sparkle key, the App Store Connect API key, and the engine token. It prints no value (`docs/updates.md`, Release pipeline). |
-| `./scripts/check_page_reads.py` | Checks Chromium's visible text and editable-field exclusion on a local fixture page with a temporary profile. `swift test` covers WebKit (`WebKitReadableContentTests`). Run after assembling the debug bundle. |
-| `./scripts/check_engine_input.py` | Checks Chromium's trusted input, keys and text included, and scripts in a frame of another site, in a window that is never ordered in, on a local page with a temporary profile. `swift test` covers WebKit (`WebKitInputTests`). Run after assembling the debug bundle. |
-| `./scripts/check_engine_restore/run.py` | Checks that one favorite tab keeps its Chromium choice through a temporary WebKit fallback and a third launch. Run after assembling the debug bundle. It uses a disposable profile and a local page. |
+| `./scripts/check_page_reads.py` | Checks Chromium's visible text and editable-field exclusion on a local fixture page with a temporary profile. Run after assembling the debug bundle. |
 | `./scripts/provision_app.sh` | Gets the development and Developer ID provisioning profiles for `xyz.taeyoon.arch` through Xcode's automatic signing of a stand-in project in a temporary folder, signed in with the Xcode account or an App Store Connect API key (`ARCH_ASC_KEY_ID`, `ARCH_ASC_ISSUER_ID`, `ARCH_ASC_KEY_PATH`), and reports each profile without the team. `--dry-run` prints the steps and the installed profiles. |
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
 | `./scripts/dmg_background.sh` | Renders the DMG window's background, `resources/dmg/background.svg`, to `resources/dmg/background.tiff` at 1× and 2×. |
-| `./scripts/verify.sh` | Runs the smallest set of local checks needed for your working changes or, with `--since <base>`, for a branch. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
-| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It uses `scripts/policy.py` to check the order, commit SHAs, titles, bodies, and history. It runs `git diff --check` and `./scripts/verify.sh --since` with the base as the argument. It waits for the Check workflow's Pull Request Verify job to pass on each pull request, then prints the checked revision. With `--merge`, it squash merges that revision with the pull request's title and body. |
-| `python3 scripts/policy.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The Git hooks run the same script for commit titles and pushes. |
+| `./scripts/verify.sh` | Runs the automated checks that apply to your working changes or, with `--since <base>`, to a branch: `scripts/test_policy.py` and `swift test`. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
+| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It runs `./scripts/verify.sh --since` with the base as the argument, uses `scripts/policy.py` to check the order and commit SHAs, then prints the checked revision. |
+| `python3 scripts/policy.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The push hook runs the same script. |
 | `./scripts/readme_update.sh` | Regenerates `README.md` and `resources/readme-hero.svg` from `resources/README.preset.md` and `resources/readme-hero.preset.svg`. |
-| `./scripts/check_markdown.py` | Finds Markdown that GitHub renders differently from the text in `README.md`, `AGENTS.md`, the README preset, and `docs/`: angle-bracket placeholders outside code, pipes inside code spans in table cells, and paired tildes or dollar signs in prose. `--fix` escapes the placeholders. |
 
 <a id="repository-structure"></a>
 
@@ -223,12 +217,12 @@ The Check workflow (`.github/workflows/check.yml`) runs the same history and pul
 ```plaintext
 arch-browser
 ├── .changeset/                     # Pending changesets, one plain note per user-facing change, used to create the text and screenshots for Arch Changes before a release
-├── .claude/skills/                 # The changeset skill for writing release notes and the release skill
-├── .github/                        # Pull request template, the Check workflow, and workflows that run the release pipeline on each push to main and send the release notice after each release
-├── .githooks/                      # Hooks that run scripts/policy.py to check commit titles and pushes
+├── .claude/skills/                 # The arch-pr skill for reviewing pull requests, the changeset skill for writing release notes, and the release skill
+├── .github/                        # Pull request template and the release workflows: ranking the changesets, the release pipeline on each push to main, and the release notice after each release
+├── .githooks/                      # Push hook that runs scripts/policy.py to protect branch history
 ├── Packages/
 │   ├── ARCH/Sources/               # Feature modules: Agent, AgentControl, AI, Browsing, Controls, Events, Extensions, History, Hooks, Import, Onboarding, Plugins, Preferences, Sync, Terminal
-│   ├── ARCH/Tests/                 # Tests: AgentControlTests, AgentTests, AITests, BrowsingTests, EventsTests, ExtensionsTests, HistoryTests, HooksTests, ImportTests, PluginsTests, PreferencesTests, SyncTests, TerminalTests
+│   ├── ARCH/Tests/                 # Tests: AgentTests, AITests, BrowsingTests, ExtensionsTests, HistoryTests, PluginsTests, SyncTests
 │   ├── ARCHApp/Sources/            # App target, CEF helper executable, and arch-cli
 │   ├── ARCHKit/Sources/
 │   │   ├── ARCHEngine/             # Engine protocols, registry, and shared helpers
@@ -236,7 +230,7 @@ arch-browser
 │   │   ├── ARCHEngineWebKit/       # WebKit adapter
 │   │   ├── ARCHPrivateAPI/         # Private API registry and flags
 │   │   └── CEFBridge/              # Objective-C++ bridge to the CEF C++ API
-│   └── ARCHKit/Tests/              # Tests: ARCHEngineChromiumTests, ARCHEngineInputCheck, ARCHEngineReadCheck, ARCHEngineTests, ARCHEngineWebKitTests, ARCHPrivateAPITests, ARCHTestSupport, ARCHTestSupportTests
+│   └── ARCHKit/Tests/              # ARCHEngineReadCheck for the manual page-read check and ARCHTestSupport for isolated test defaults
 ├── docs/                           # Design documents
 ├── resources/                      # README source, hero images, app icon, and DMG background
 ├── scripts/                        # Build, install, and README scripts (see Scripts)

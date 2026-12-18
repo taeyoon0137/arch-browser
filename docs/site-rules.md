@@ -120,17 +120,11 @@ Hooks may still extend it:
 
 ## Tests
 
-- `BrowsingTests` (`SiteRuleSetTests`, `SiteRuleStoreTests`): exact hosts with `www.` and the listed groups, `*.` for subdomains, an exact rule winning over a `*.` rule of the same host, rules saved before `*.` covering subdomains, IP addresses and `localhost` matching only themselves, ports ignored, prefixes at segment boundaries (`/work` against `/work`, `/work/`, `/work/inbox`, and `/workshop`), case-sensitive paths, query and fragment ignored, non-web schemes refused, specificity by labels then prefix length, and duplicate sites refused.
-- `BrowsingTests` (`SiteRuleRoutingTests`, on fake web contents): a link from another app opening in the destination space as a tab and, in the background, as a small window of that space; a Command-click into the same Persona keeping opener and referrer; one into another Persona cancelling the engine's policy and opening new web contents in that Persona without an opener; a background opening leaving every window's space unchanged; In a New Window; typed addresses in both palette modes, with Option-Return navigating the current tab; `target="_blank"`, `window.open`, same-tab navigation, redirects, pinned tabs, favorite tabs, previews, agent tabs, and plugins' tabs never routed; an opening already in the destination unchanged.
-- `BrowsingTests` (`SiteRuleRoutingTests`): routing toast only for a different context, background toast without switching, Undo returning and selecting the tab in its original space, cross-Persona Undo recreating its original profile, and expired or closed-tab Undo doing nothing.
-- `BrowsingTests` (`SiteRuleStoreTests`): reading and writing the file with mode 0600, preserving a later version without writing to it, a deleted space falling back to the Persona's preferred space and marked, a deleted Persona deleting its rules, a Persona without a profile getting the stand-in.
-- `PreferencesTests`: the table's rows named "Persona / Space", or by space alone with one Persona, the duplicate refusal offering to edit the first rule, and the popover's picker adding, changing, and removing the tab host's rule.
-- `SyncTests`: the `SiteRule` record with its encrypted fields and plain references, the two merge units, the first-sync join, and a rule held until its space arrives.
 - Bundle checks, added to the regression checklist in `docs/plan.md` as each step is built: a link from Terminal (`open https://…`) and from Mail with Arch in front and in the background on both engines; a Command-click into another Persona that loads signed out there while the source tab keeps its sign-in; Always Open This Site In ▸ and Move This Tab.
 
 ## Build order
 
-1. `SiteRule`, `SiteRuleSet`, and `SiteRuleStore`, with `SiteRuleSetTests` and `SiteRuleStoreTests`.
+1. `SiteRule`, `SiteRuleSet`, and `SiteRuleStore`.
 2. Routing of links from other apps and typed addresses, with the palette's hint and Option-Return.
 3. Routing of links opened in new tabs from a page, across spaces and Personas.
 4. Settings ▸ Tabs & Appearance ▸ Where Sites Open, the popover group, and Always Open This Site In ▸ in the menus and the palette.

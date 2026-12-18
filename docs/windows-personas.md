@@ -19,7 +19,7 @@
 - Private windows, including agent-owned ones, never open Peek or a small window and bypass automatic space rules, their hints, and their quick controls. A private link stays in its private session. Regular-window lookup never selects a private window, and a preview cannot transfer a private page into a regular tab.
 - An agent's `open_tab` tool accepts `private: true` (`arch-cli open --private`). Such a tab belongs to no Persona or space and is within the owning client or session's reach. The private flag does not grant access to another private session's tabs. A user opening a tab from an agent-owned private window gets a separate private window and context. Allowed plugins and matching hooks may operate within the private session under their settings and grants. Durable agent activity omits private sites.
 - In-app agent steps in private windows follow the same session mode as elsewhere: Read Only refuses actions, Ask Before Acting asks once on the panel's card, and Act in Agent Tabs and Always Allow run them without asking, including closing a user tab within reach. Besides the mode, only tabs outside the session's reach are excluded. Outside clients follow their grants.
-- Unit and source checks cover context selection, persistence exclusion, owner access, and shortcut wiring without launching Arch. Visual appearance, live CEF storage, popup behavior, and teardown with active downloads still need verification in the running app.
+- No automated test covers private windows. Context selection, visual appearance, live CEF storage, popup behavior, and teardown with active downloads still need verification in the running app.
 
 ## Facts this design relies on
 
@@ -422,7 +422,7 @@ public func favorites(in persona: Persona.ID) -> [Favorite]
 func persona(withID id: Persona.ID) -> Persona?
 /// The Persona's name alone, as the space header's prefix before the space's name, or nil while the default Persona is the only one. The Persona pickers of Settings ▸ Extensions and the import sheet list `Persona.name`.
 func displayedName(ofPersona id: Persona.ID) -> String?
-/// Persona rule 7: "Work / Research", the Persona's name alone without a space, or nil while the default Persona is the only one. A static variant takes the Personas, for callers that hold them, such as the sheets' texts, the Bookmarks menu, and tests. Every surface that names a Persona takes the name from here; one that names a space falls back to the space's name while it returns nil.
+/// Persona rule 7: "Work / Research", the Persona's name alone without a space, or nil while the default Persona is the only one. A static variant takes the Personas, for callers that hold them, such as the sheets' texts and the Bookmarks menu. Every surface that names a Persona takes the name from here; one that names a space falls back to the space's name while it returns nil.
 func displayedPlace(ofPersona id: Persona.ID, space: Space?) -> String?
 /// The last main window's space when it belongs to the Persona, else the Persona's first space.
 func preferredSpace(in persona: Persona.ID) -> Space
@@ -500,10 +500,10 @@ public protocol Engine: AnyObject {
 
 ### WebKit adapter
 
-- `WebKitApplication.createBrowserContext(storageIdentifier:)` picks the store: `.default()` without a storage identifier and `WKWebsiteDataStore(forIdentifier:)` with one. The adapter's tests make a profile over `.nonPersistent()` through the internal `makeBrowserContext(storageIdentifier:dataStore:)`. Each context keeps its store object for the app's lifetime.
+- `WebKitApplication.createBrowserContext(storageIdentifier:)` picks the store: `.default()` without a storage identifier and `WKWebsiteDataStore(forIdentifier:)` with one. Each context keeps its store object for the app's lifetime.
 - Tabs, popups, the downloads' hidden web view, and the cookie observer already use the context's store and need no change.
 - `WebKitEngine.removeStoredData` calls `+removeDataStoreForIdentifier:completionHandler:` and reports success when the error is nil. It does not start the WebKit application.
-- Web extensions: one `WKWebExtensionController` per context, and thus per Persona. Its configuration follows the store: `.nonPersistent()` for a store that keeps nothing on disk, as in the adapter's tests, `.default()` without a storage identifier because the default Persona keeps WebKit's default store, and `configurationWithIdentifier:` with one. Its `defaultWebsiteDataStore` is the context's store.
+- Web extensions: one `WKWebExtensionController` per context, and thus per Persona. Its configuration follows the store: `.nonPersistent()` for a store that keeps nothing on disk, `.default()` without a storage identifier because the default Persona keeps WebKit's default store, and `configurationWithIdentifier:` with one. Its `defaultWebsiteDataStore` is the context's store.
 
 ### Chromium adapter
 
@@ -548,13 +548,9 @@ public protocol Engine: AnyObject {
 
 ## session.json
 
-`./scripts/check_engine_restore/run.py` checks that a favorite tab in a named Persona keeps its Chromium choice through a WebKit-only launch.
-
 Before migrations or session setup, Arch takes an exclusive advisory lock on its Application Support directory and holds it through process exit. Copies using this guard compete for the same directory even through a symlink. Distinct directories can open independently. If the directory is busy, Quit closes this copy and Try Again starts it after the other copy exits. The waiting copy keeps incoming web links and HTML file URLs in memory until a successful retry or discards them on Quit. The operating system releases ownership after a crash. Older builds do not take the lock and can still overwrite the saved session. Quit any older copy before opening the same folder in another build. On a volume without advisory locks, Arch starts without the guard.
 
 While Arch starts, including while it waits on a locked folder, it queues web links and local HTML documents and opens them in arrival order as tabs of the restored main window. Once startup finishes, web links follow the small-window preference. HTML documents continue to open in regular windows. Delivery from Mail or Notes during startup has not been checked.
-
-A two-process test (`ProfileOwnershipTests`) checks the same directory, a symlink, a separate directory, and recovery after the owner is killed.
 
 ```swift
 struct SessionSnapshot: Codable {
@@ -616,7 +612,7 @@ Older builds
 - They ignore the unknown keys and open the front window's state. When they save, they drop `personaID`, `personas`, and `removedPersonaIDs`, so every space comes back in the default Persona and the other Personas' stores stay on disk unused (open decision 13).
 
 Tests
-- Step 1 adds a `BrowsingTests` target (Swift Testing; one `.testTarget` line in `Package.swift`, path `Packages/ARCH/Tests/BrowsingTests`) whose tests call `normalized()` on files of each version. `swift test --filter BrowsingTests` runs them.
+- Step 1 adds a `BrowsingTests` target (Swift Testing; one `.testTarget` line in `Package.swift`, path `Packages/ARCH/Tests/BrowsingTests`), where `SessionSnapshotTests` loads files that earlier versions wrote. `swift test --filter BrowsingTests` runs it.
 
 ## Windows and menus (III.6)
 
@@ -742,10 +738,10 @@ Selection
 - Every other window that selected the tab selects another as closing the tab would after a menu or palette move, unless its current space is the tab's new one, where it selects the tab's new ID; after a drop it follows the tab to its new space. A window to reopen selects the new ID where it selected the old. Plugin and sync moves, which the user did not start, pass no window and select nothing.
 
 Sync
-- The moves are ordinary changes. A move within a Persona changes the places of the favorite tab's and folder's records. A move into another Persona deletes the old records and uploads new ones in the target Persona, so another Mac removes the old favorite tab or folder and adds the new one there (`SpaceMoveSyncTests`). Open tabs do not sync.
+- The moves are ordinary changes. A move within a Persona changes the places of the favorite tab's and folder's records. A move into another Persona deletes the old records and uploads new ones in the target Persona, so another Mac removes the old favorite tab or folder and adds the new one there. Open tabs do not sync.
 
 The drag onto a space's symbol
-- The user reported on November 23 that dragging a tab onto a space's symbol did nothing. In code, every symbol of another Persona refused the tab: `updateDropTargets(for:at:)` filtered the symbol under the pointer through `canMoveTab(_:toSpace:)`, which refuses every space of another Persona, so the symbol did not light and the release returned the row to its slot. The symbols report their frames: `SpaceMoveTests` hosts the bottom bar and finds each symbol's frame in the window, inside the strip's visible part, and the space under a symbol's middle. Within a Persona the drop's path reads correctly in code, so if a drop there still fails in the app, the cause is outside these checks, such as event delivery to the dragged row's gesture.
+- The user reported on November 23 that dragging a tab onto a space's symbol did nothing. In code, every symbol of another Persona refused the tab: `updateDropTargets(for:at:)` filtered the symbol under the pointer through `canMoveTab(_:toSpace:)`, which refuses every space of another Persona, so the symbol did not light and the release returned the row to its slot. The symbols report their frames. Within a Persona the drop's path reads correctly in code, so if a drop there still fails in the app, the cause is elsewhere, such as event delivery to the dragged row's gesture.
 
 ## Interactions with other features
 

@@ -4,7 +4,7 @@ import ARCHEngine
 import Combine
 import MediaPlayer
 
-/// Feeds `MPNowPlayingInfoCenter` from the media session of the focused tab, the active window's selected tab, while it plays sound, and otherwise of the tab that played sound last, and sends `MPRemoteCommandCenter` commands to that session. The page's Media Session metadata names the media; without it, the page's title and site stand in.
+/// Feeds `MPNowPlayingInfoCenter` from the media session of the focused tab, the active window's selected tab, while it plays sound, and otherwise of the tab that played sound last, and sends `MPRemoteCommandCenter` commands to that session. The page's Media Session metadata names the media; without it, the page's title and site stand in. A private tab counts like any other, since its media does play; only `items`, the cards that other windows show, leave private sessions out.
 @MainActor final class NowPlaying: ObservableObject, @preconcurrency EngineMediaSessionDelegate {
     /// A live tab's media, excluding private sessions and playback position, without retaining its page.
     struct Item: Identifiable, Equatable {
