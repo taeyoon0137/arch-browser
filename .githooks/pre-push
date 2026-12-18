@@ -1,3 +1,3 @@
 #!/bin/sh
 set -eu
-exec python3 scripts/policy.py push "$1"
+exec python3 scripts/git_guard.py push "$1"
