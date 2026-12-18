@@ -61,6 +61,9 @@ struct FindBarView: View {
         }
     }
 
+    /// The narrowest the field gets while it holds a search, so the controls after it keep their room.
+    private static let typedFieldMinimum: CGFloat = 44
+
     /// The magnifier symbol's width at the bar's size.
     private static let magnifierWidth: CGFloat = 13
     /// The space on each side of the square's magnifier.
@@ -76,7 +79,8 @@ struct FindBarView: View {
     @ViewBuilder private var controls: some View {
         TextField(localized("Find in page"), text: $windowModel.findText)
             .font(.system(size: ArchFieldSize.regular.fontSize))
-            .frame(minWidth: minimumFieldWidth)
+            // An empty field keeps the placeholder's width. Once the user types, the count, Ask Agent, and the buttons appear beside it, and the field gives up width to them instead of pushing the close button past the bar's 380-point limit, where the clipped bar would hide it.
+            .frame(minWidth: windowModel.findText.isEmpty ? minimumFieldWidth : min(minimumFieldWidth, Self.typedFieldMinimum))
             .background {
                 // Reserve the placeholder's natural width without duplicating the input field.
                 Text(localized("Find in page"))
