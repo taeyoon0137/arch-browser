@@ -683,6 +683,7 @@ import Foundation
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
                                      site: nil, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+            card.displayAction = localized("Show \(address) in the front window")
             card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)

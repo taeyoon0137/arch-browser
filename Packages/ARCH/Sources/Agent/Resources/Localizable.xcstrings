@@ -411,6 +411,16 @@
         }
       }
     },
+    "Copy “%@” to the clipboard" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 클립보드에 복사"
+          }
+        }
+      }
+    },
     "Deny %@ for %@" : {
       "localizations" : {
         "ko" : {
@@ -781,6 +791,26 @@
         }
       }
     },
+    "Print “%@” as a PDF to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”을(를) PDF로 %2$@에 프린트"
+          }
+        }
+      }
+    },
+    "Print “%@” on %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”을(를) %2$@에서 프린트"
+          }
+        }
+      }
+    },
     "Private Window" : {
       "localizations" : {
         "ko" : {
@@ -957,6 +987,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 사이드바의 탭, 폴더, 핀된 탭 보기"
+          }
+        }
+      }
+    },
+    "Show %@ in the front window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맨 앞 윈도우에서 %@ 보기"
           }
         }
       }
