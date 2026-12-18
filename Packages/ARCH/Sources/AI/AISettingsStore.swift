@@ -157,6 +157,18 @@ public final class AISettingsStore: ObservableObject {
         removeRouteModels { ref in ref.provider == provider.id && !provider.models.contains(where: { $0.name == ref.model }) }
     }
 
+    /// Moves the provider `offset` places in the list, -1 for one place toward its start and 1 for one toward its end, and no further than either end. The order is the one Connections and every model menu list, and the default route without models of its own uses the first provider that has a model (`route(for:)`).
+    public func moveProvider(_ id: AIProviderID, by offset: Int) {
+        guard let index = providers.firstIndex(where: { $0.id == id }) else { return }
+        let destination = min(max(index + offset, 0), providers.count - 1)
+        guard destination != index else { return }
+        // One assignment, so the list is published and saved once.
+        var moved = providers
+        let provider = moved.remove(at: index)
+        moved.insert(provider, at: destination)
+        providers = moved
+    }
+
     /// Saves a provider from an edit that started from `original`, its models when the edit opened, keeping each model the saved provider gained meanwhile, as from model discovery while the sheet was open, unless the edit has one by that name. A model the edit removed stays removed, since `original` had it.
     public func save(_ provider: AIProviderConfiguration, editedFrom original: [AIModelConfiguration]) {
         var provider = provider
