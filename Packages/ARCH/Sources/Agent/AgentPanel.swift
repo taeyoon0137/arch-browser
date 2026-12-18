@@ -361,9 +361,13 @@ public struct AgentSessionPanel: View {
                 .padding(.vertical, 14)
                 // A wide table in a reply scrolls sideways across the transcript's padding, to its edges.
                 .environment(\.agentTableBleed, AgentTableBleed(leading: 16, trailing: 16))
-                // Only a new turn animates its layout; the rows of a running turn come into view with the transcript's rise.
+                // A new turn rises on its spring, and the end of a turn eases its fold; the modifiers nearer the stack win when their values change too.
                 .animation(Self.arrival(reduceMotion), value: turns.count)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: session.isTurnRunning)
+                // A row that joins the running turn, as a thought or a step, fades in with its rise (`AgentItemMotion`), and the rows under it move down with it. Only while a turn runs: the rows a session opens with appear at once, and text streaming into a row changes no count, so it does not animate.
+                .transaction(value: session.items.count) { transaction in
+                    if transaction.animation == nil, session.isTurnRunning { transaction.animation = AgentItemMotion.animation(reduceMotion) }
+                }
             }
             // The scroller stays inside the faded edges, so the fade never covers it.
             .contentMargins(.vertical, Self.edgeFade, for: .scrollIndicators)
@@ -456,14 +460,17 @@ public struct AgentSessionPanel: View {
                             .modifier(AgentStepsMenu(steps: Self.steps(in: items)))
                             .padding(.top, gap)
                             .modifier(AgentFoldRow(isShown: !folded))
+                            .transition(AgentItemMotion.insertion(reduceMotion))
                     case .item(let item):
                         if Self.isKept(item) {
                             row(item, resend: item.id == turn.answer?.id ? resend : nil)
                                 .padding(.top, gap)
+                                .transition(AgentItemMotion.insertion(reduceMotion))
                         } else {
                             row(item)
                                 .padding(.top, gap)
                                 .modifier(AgentFoldRow(isShown: !folded))
+                                .transition(AgentItemMotion.insertion(reduceMotion))
                         }
                     }
                 }
