@@ -13,6 +13,8 @@ struct SidebarMediaStackView: View {
     @Environment(\.sidebarIsFloating) private var isFloating
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
+    /// Whether a card's AirPlay list is open. The list is a popover outside the stack, so the pointer leaves the stack to reach it; the stack stays spread out until the list closes.
+    @State private var isRoutePickerPresenting = false
     @FocusState private var focusedControl: SidebarMediaControl?
     @State private var shownCards: [Card] = []
     /// Cards that come into or leave the spread-out stack, drawn behind the others while they move.
@@ -39,7 +41,7 @@ struct SidebarMediaStackView: View {
         nowPlaying.items.filter { tab(for: $0.id) != nil }
     }
 
-    private var isExpanded: Bool { isHovered || focusedControl != nil }
+    private var isExpanded: Bool { isHovered || focusedControl != nil || isRoutePickerPresenting }
     private var animation: Animation? { reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9) }
 
     var body: some View {
@@ -100,7 +102,7 @@ struct SidebarMediaStackView: View {
                 withAnimation(animation) { shownCards = next }
             }
             if let focusedControl, !ids.contains(focusedControl.tabID) { self.focusedControl = nil }
-            if ids.isEmpty { isHovered = false }
+            if ids.isEmpty { isHovered = false; isRoutePickerPresenting = false }
         }
         .onChange(of: isActiveHost) { _, active in
             if !active { isHovered = false; focusedControl = nil }
@@ -112,7 +114,7 @@ struct SidebarMediaStackView: View {
         // A card whose tab no longer qualifies is on its way out and takes no input.
         let isLive = isActiveHost && tab(for: card.id) != nil
         let isReachable = expanded || rank == 0
-        return SidebarMediaCard(item: card.item, tab: card.tab, expanded: expanded, focusedControl: $focusedControl) { control in
+        return SidebarMediaCard(item: card.item, tab: card.tab, expanded: expanded, focusedControl: $focusedControl, routePickerPresenting: $isRoutePickerPresenting) { control in
             perform(control)
         }
         .frame(width: max(0, width - (expanded ? 0 : CGFloat(min(rank * 10, 90)))), height: expanded ? 66 : 33)
@@ -196,17 +198,21 @@ private struct SidebarMediaCard: View {
     @ObservedObject private var privateAPIFlags = PrivateAPIFlags.shared
     let expanded: Bool
     var focusedControl: FocusState<SidebarMediaControl?>.Binding
+    /// Whether the card's AirPlay list is open, which keeps the stack spread out while the pointer is over the list instead of the card.
+    let routePickerPresenting: Binding<Bool>
     let action: (SidebarMediaControl) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.spaceTheme) private var theme
     @State private var artwork: NSImage?
 
-    init(item: NowPlaying.Item, tab: Tab, expanded: Bool, focusedControl: FocusState<SidebarMediaControl?>.Binding, action: @escaping (SidebarMediaControl) -> Void) {
+    init(item: NowPlaying.Item, tab: Tab, expanded: Bool, focusedControl: FocusState<SidebarMediaControl?>.Binding, routePickerPresenting: Binding<Bool>,
+         action: @escaping (SidebarMediaControl) -> Void) {
         self.item = item
         self.tab = tab
         _audio = ObservedObject(wrappedValue: tab.audio)
         self.expanded = expanded
         self.focusedControl = focusedControl
+        self.routePickerPresenting = routePickerPresenting
         self.action = action
     }
 
@@ -232,7 +238,17 @@ private struct SidebarMediaCard: View {
                         .help([item.title, item.artist].compactMap { $0 }.joined(separator: " — "))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: expanded ? 8 : 0)
+                    // The picker belongs to no tab, so every card's picker opens the same list of devices. It sits before Close in the title row, so it shows and hides with Close as the card spreads out and stacks up.
+                    // Stacked up, it takes no width, so the title runs as far as before; it stays mounted so an open list is not torn down.
+                    ArchRoutePicker(color: controlColor, isPresenting: routePickerPresenting)
+                        .frame(width: expanded ? 24 : 0)
+                        .clipped()
+                        .opacity(expanded ? 1 : 0)
+                        .disabled(!expanded)
+                        .allowsHitTesting(expanded)
+                        .accessibilityHidden(!expanded)
+                    Spacer().frame(width: expanded ? 4 : 0)
                     control("xmark", label: localized("Close Player"), command: .close(item.id))
                         .opacity(expanded ? 1 : 0)
                         .disabled(!expanded)
@@ -269,9 +285,6 @@ private struct SidebarMediaCard: View {
                     control(audio.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
                             label: audio.isMuted ? localized("Unmute Tab") : localized("Mute Tab"),
                             command: .mute(item.id), enabled: tab.canSetAudioMuted)
-                    Spacer(minLength: 8)
-                    // The picker belongs to no tab, so every card's picker opens the same list of devices.
-                    ArchRoutePicker(color: controlColor)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 33)
