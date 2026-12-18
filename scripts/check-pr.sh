@@ -17,11 +17,11 @@ snapshot() {
 before=$(snapshot)
 git diff --check "$base...$revision"
 ./scripts/verify.sh --since "$base"
-# Every PR in the checked range needs a passing Verify job from the Check workflow.
+# Every PR in the checked range needs a passing Pull Request Verify job from the Check workflow.
 while read -r pr digest; do
   gh pr checks "$pr" -R "$GITHUB_REPOSITORY" --watch --fail-fast
   gh pr checks "$pr" -R "$GITHUB_REPOSITORY" --json name,state \
-    --jq '.[] | select(.name == "Verify" and .state == "SUCCESS") | .name' | grep -qx Verify
+    --jq '.[] | select(.name == "Pull Request Verify" and .state == "SUCCESS") | .name' | grep -qx "Pull Request Verify"
 done <<< "$before"
 git fetch --prune origin
 after=$(snapshot)

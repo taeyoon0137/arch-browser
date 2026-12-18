@@ -51,7 +51,7 @@ else
   protection=$(gh api "repos/$REPO/branches/main/protection" --jq '[.required_pull_request_reviews != null, .restrictions != null, .required_status_checks != null, (.lock_branch.enabled // false)] | any') \
     || protection=unknown
   [ "$protection" = false ] && ok "main's protection lets the workflow fast-forward it" || bad "main's protection would refuse the workflow's push (pull request, restriction, status check, or lock)"
-  verify=$(gh api "repos/$REPO/commits/$develop/check-runs" --jq '[.check_runs[] | select(.name == "Verify") | .conclusion] | join(",")')
+  verify=$(gh api "repos/$REPO/commits/$develop/check-runs" --jq '[.check_runs[] | select(.name == "Pull Request Verify") | .conclusion] | join(",")')
   case "$verify" in
     *failure*) bad "the Check run of develop ${develop:0:8} failed" ;;
     "" | *null*) bad "the Check run of develop ${develop:0:8} has not finished" ;;
