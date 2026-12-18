@@ -475,7 +475,7 @@ private struct FavoriteTabSavedPageItems: View {
     }
 }
 
-/// One favorite's tile in `FavoritesGridView`, also drawn as the drag preview: its icon, dimmed while unopened, its selected fill, and the prompt mark.
+/// One favorite's tile in `FavoritesGridView`: its icon, dimmed while unopened, its selected fill, its playback indicator, and the prompt mark.
 struct FavoriteTileView: View {
     let favorite: Favorite
     /// Set while the favorite's tab is selected.
@@ -484,7 +484,7 @@ struct FavoriteTileView: View {
     let isOpen: Bool
     /// Observed for the waiting mark, since the session does not republish the queue's changes.
     @ObservedObject var prompts: TabPromptQueue
-    /// The waveform observes the open tab independently of the grid's session updates.
+    /// The favorite's open tab. Its playback bars observe it independently of the grid's session updates.
     let tab: Tab?
     /// The icon a page of the favorite's site showed before (`SiteIconStore`), used before any download.
     var storedIcon: NSImage?
@@ -505,6 +505,13 @@ struct FavoriteTileView: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(controlColors.rowHoverFill(in: colorScheme).opacity(isHovering && !isActive ? 1 : 0)))
             .frame(maxWidth: .infinity)
             .frame(height: FavoriteTileLayout.height)
+            // While the open tab plays sound, the tile shows its measured bars, the Pinned Tabs' own playback indicator; rising notes belong to the rows (`TabRowView`). The bars lie over the backing, below the icon, inside the tile's rounded corners, and after the shadow, so they cast none.
+            .overlay {
+                if let tab {
+                    TabPlaybackWaveform(tab: tab)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
             .overlay {
                 if let icon {
                     Image(nsImage: icon)
