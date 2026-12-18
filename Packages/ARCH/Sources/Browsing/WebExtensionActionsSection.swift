@@ -57,7 +57,7 @@ struct WebExtensionActionsSection: View {
                     // Where the tab's engine runs no extension, the buttons are dimmed and only switching the engine uses them, so that stays in view.
                     if !items.isEmpty, !engineRunsExtensions, let note {
                         Text(note)
-                            .font(.system(size: 11))
+                            .font(.system(size: SiteSettingsMetrics.noteTextSize))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -118,7 +118,7 @@ struct WebExtensionActionsSection: View {
     private func notes(for item: WebExtensionActionItem, runsNote: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.name)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: SiteSettingsMetrics.noteTitleSize, weight: .medium))
                 .lineLimit(1)
                 .padding(.bottom, 6)
             VStack(alignment: .leading, spacing: 6) {
@@ -132,13 +132,13 @@ struct WebExtensionActionsSection: View {
                 if let runsNote {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(runsNote)
-                            .font(.system(size: 11))
+                            .font(.system(size: SiteSettingsMetrics.noteTextSize))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         if item.asksForVersion {
                             let engine = tab.engineKind
                             Text("Its developer may offer a separate package for \(engine.displayName).", bundle: .module)
-                                .font(.system(size: 11))
+                                .font(.system(size: SiteSettingsMetrics.noteTextSize))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             let install = Button(localized("Install Package for \(engine.displayName)\u{2026}")) {
