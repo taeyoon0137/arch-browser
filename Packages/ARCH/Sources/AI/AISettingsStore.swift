@@ -1,7 +1,7 @@
 // The AI settings in `ai.json`: providers, routes (the model tiers' among them), site exclusions, and limits. The file holds no secrets; keys go to the Keychain. Personas share one file.
 import Foundation
 
-/// Loads AI settings and saves provider, route, exclusion, and limit changes.
+/// Loads AI settings and saves provider, route, exclusion, and limit changes. A save writes only the fields this build knows, so a file from a newer build first leaves a copy, `ai-v<version>.json`, that keeps that build's fields.
 @MainActor
 public final class AISettingsStore: ObservableObject {
     @Published public var providers: [AIProviderConfiguration] { didSet { scheduleSave() } }
@@ -56,17 +56,29 @@ public final class AISettingsStore: ObservableObject {
         }
     }
 
+    /// The version a file was written with, read on its own so that a newer file is copied even when the rest does not decode.
+    private struct SavedVersion: Decodable {
+        var version: Int?
+    }
+
     let fileURL: URL
     let keys: any AIKeyStore
     private var pendingSave: DispatchWorkItem?
+    /// A newer build's file whose copy could not be written yet: each save tries the copy again first and leaves `ai.json` as it is until the copy exists.
+    private var pendingCopy: (url: URL, data: Data)?
 
-    /// Loads settings from disk, setting an unreadable file aside before using defaults.
+    /// Loads settings from disk, setting an unreadable file aside before using defaults. A file from a newer build first leaves a copy, `ai-v<version>.json` beside it, whether or not the rest decodes; the copy replaces an older one of that name, and a copy that cannot be written is tried again before each save, which waits for it, as `session.json`'s does.
     init(fileURL: URL, keys: any AIKeyStore) {
         self.fileURL = fileURL
         self.keys = keys
         var file = File()
         var isUnreadable = false
+        var copyToRetry: (url: URL, data: Data)?
         if let data = try? Data(contentsOf: fileURL) {
+            if let version = try? JSONDecoder().decode(SavedVersion.self, from: data).version, version > File.currentVersion {
+                let copy = fileURL.deletingLastPathComponent().appendingPathComponent("ai-v\(version).json")
+                do { try data.write(to: copy, options: .atomic) } catch { copyToRetry = (copy, data) }
+            }
             if let decoded = try? JSONDecoder().decode(File.self, from: data) {
                 file = decoded
             } else {
@@ -74,6 +86,8 @@ public final class AISettingsStore: ObservableObject {
                 try? FileManager.default.removeItem(at: unreadable)
                 try? FileManager.default.moveItem(at: fileURL, to: unreadable)
                 isUnreadable = true
+                // The newer file stays whole beside it, so no save waits for its copy.
+                copyToRetry = nil
             }
         }
         var topsUpPresets = false
@@ -90,6 +104,7 @@ public final class AISettingsStore: ObservableObject {
         excludedSites = file.excludedSites
         limits = file.limits
         replacedUnreadableFile = isUnreadable
+        pendingCopy = copyToRetry
         if topsUpPresets { scheduleSave() }
         // The AI module does not link AppKit, so it names the notification; a change made just before quitting still reaches the file.
         NotificationCenter.default.addObserver(forName: Notification.Name("NSApplicationWillTerminateNotification"), object: nil, queue: .main) { [weak self] _ in
@@ -208,6 +223,10 @@ public final class AISettingsStore: ObservableObject {
     func saveNow() {
         pendingSave?.cancel()
         pendingSave = nil
+        if let copy = pendingCopy {
+            guard (try? copy.data.write(to: copy.url, options: .atomic)) != nil else { return }
+            pendingCopy = nil
+        }
         var file = File()
         file.providers = providers
         file.routes = routes

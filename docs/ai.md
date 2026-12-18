@@ -533,7 +533,7 @@ The service resolves the route when a request starts and keeps it for the whole 
 
 ### Storage
 
-Settings live in `ai.json` in Arch's data folder. `AISettingsStore` writes it with the same debounced atomic write as `SessionStore`. The file is app-wide. Personas (III.12) share providers and routes; AI-written plugins belong to a Persona through V.11.
+Settings live in `ai.json` in Arch's data folder. `AISettingsStore` writes it with the same debounced atomic write as `SessionStore`, with only the fields this build knows and its own `version`. The file is app-wide. Personas (III.12) share providers and routes; AI-written plugins belong to a Persona through V.11.
 
 ```swift
 @MainActor
@@ -586,7 +586,7 @@ public final class AISettingsStore: ObservableObject {
 
 - A feature without an entry in `routes` uses the defaults in the table above. Removing a provider removes its models from every route, the tiers' among them; a route left empty falls back as described, and a tier left empty fails.
 - A field missing from the file takes its default, and so do these fields of a provider or route written by hand: a provider's `models` (none) and `limits` (those of its kind), an HTTP provider's `headers` (none) and `hasKey` (false), a route's `models` (none) and `isEnabled` (its feature's default in the table above, so a hook stays off), and `automaticRequestsPerDay` in `limits` (300). A provider still needs its `id`, `name`, and `kind`.
-- A file whose `version` is newer than this build's first leaves a copy, `ai-v<version>.json` beside it, whether or not the rest decodes, because the next save writes only the fields this build knows, at the latest when Arch quits. The copy replaces an older one of that name. A copy that cannot be written is not retried.
+- A file whose `version` is newer than this build's first leaves a copy, `ai-v<version>.json` beside it, whether or not the rest decodes, because the next save writes only the fields this build knows, at the latest when Arch quits. The copy replaces an older one of that name. A copy that cannot be written is tried again before each save, and `ai.json` keeps the newer file until the copy exists, as `session.json` does; a file that does not decode is moved aside whole instead.
 - Arch renames a file that does not decode to `ai.json.unreadable`, replaces it with defaults, and reports this in Settings ▸ AI.
 
 ## Page access
