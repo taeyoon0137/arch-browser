@@ -232,6 +232,7 @@ struct AgentStageGroup: View {
     let showTab: (UUID) -> Void
     /// The user's own choice to open or fold it, which outlasts the stage's end.
     @State private var opened: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isOpen: Bool { opened ?? isCurrent }
     private var steps: [AgentStep] {
@@ -288,18 +289,22 @@ struct AgentStageGroup: View {
         VStack(alignment: .leading, spacing: 7) {
             ForEach(items) { item in
                 switch item.kind {
+                // Each row joins the running stage as the panel's rows do (`AgentItemMotion`), under the transcript's animation of the new row.
                 case .step(let step):
                     AgentActivityLine(step: step, showTab: showTab)
-                        .transition(.opacity.combined(with: .offset(y: 4)))
+                        .transition(AgentItemMotion.insertion(reduceMotion))
                 case .reply(let text):
                     AgentMarkdownText(text: text, inline: formatReply, isSecondary: true)
                         .foregroundStyle(.secondary)
+                        .transition(AgentItemMotion.insertion(reduceMotion))
                 case .thinking(let text):
                     AgentThinkingLine(text: text, isOngoing: isCurrent && item.id == items.last?.id)
+                        .transition(AgentItemMotion.insertion(reduceMotion))
                 case .notice(let text):
                     Text(text)
                         .foregroundStyle(.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .transition(AgentItemMotion.insertion(reduceMotion))
                 default:
                     EmptyView()
                 }
