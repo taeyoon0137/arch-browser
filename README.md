@@ -112,7 +112,7 @@ Run `./scripts/verify.sh` to check your working changes. Use `--since <base>` to
 | Merge | Run `./scripts/check-pr.sh NUMBER` with a clean working tree at the pull request head. Once the maintainer approves the merge, run `./scripts/check-pr.sh NUMBER --merge`. It squash merges the checked revision with the pull request's title and body as the commit message. GitHub deletes the work branch after the merge. |
 | Release | Push the exact remote `develop` commit to `main` with `git push origin refs/remotes/origin/develop:refs/heads/main` only when a release is requested. Never create a separate release commit on `main`. |
 
-Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hook rejects a push, the rejection message comes from [`scripts/policy.py`](./scripts/policy.py).
+Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hook rejects a push, the rejection message comes from [`scripts/git_guard.py`](./scripts/git_guard.py).
 
 Review the branch name, title and body yourself before opening a pull request: no script checks them. Before merging, [`scripts/check-pr.sh`](./scripts/check-pr.sh) runs the local checks and then verifies the target and revisions.
 
@@ -130,7 +130,7 @@ Work branches and pull requests can fall behind `develop`. If a published work b
 git fetch --prune origin
 expected=$(git rev-parse "refs/remotes/origin/$(git branch --show-current)")
 git rebase origin/develop
-python3 scripts/policy.py push-rebased "$expected"
+python3 scripts/git_guard.py push-rebased "$expected"
 ```
 
 The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. It also refuses the push if the rebase lost a published change: merged back in memory, the published tip must add nothing, and where that merge conflicts, the rebase may add lines but not remove published ones. Files where replaying the published branch onto the new base conflicts are not compared, because a conflict resolved by hand looks like a drop. To drop published content, remove it in an ordinary commit and push that before you rebase. The comparison needs Git 2.40 or newer. If someone else has pushed to the branch, stop and integrate that work. The hook runs the same checks and rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs after local verification. Merge only the revision the script prints.
@@ -145,7 +145,7 @@ Start with no tests. An automated test or check stays only when it guards a seri
 
 | Changed area | Local check |
 | --- | --- |
-| Git policy and the push hook | `scripts/test_policy.py` protects branch history and peer commits in a temporary repository |
+| Git guard and the push hook | `scripts/test_git_guard.py` protects branch history and peer commits in a temporary repository |
 | Swift sources, tests, the package manifest or its resolved versions, or `scripts/setup_cef.sh` | `swift test`. This builds every target first. |
 
 `./scripts/verify.sh` runs nothing else. Review Markdown, the regenerated README and changesets by reading them. `./scripts/check_page_reads.py` is the only scripted check of a real engine. Run it by hand on the debug bundle when Chromium's page reads change.
@@ -205,9 +205,9 @@ No workflow runs for a pull request or for a push to a work branch. GitHub runs 
 | `./scripts/provision_app.sh` | Gets the development and Developer ID provisioning profiles for `xyz.taeyoon.arch` through Xcode's automatic signing of a stand-in project in a temporary folder, signed in with the Xcode account or an App Store Connect API key (`ARCH_ASC_KEY_ID`, `ARCH_ASC_ISSUER_ID`, `ARCH_ASC_KEY_PATH`), and reports each profile without the team. `--dry-run` prints the steps and the installed profiles. |
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
 | `./scripts/dmg_background.sh` | Renders the DMG window's background, `resources/dmg/background.svg`, to `resources/dmg/background.tiff` at 1× and 2×. |
-| `./scripts/verify.sh` | Runs the automated checks that apply to your working changes or, with `--since <base>`, to a branch: `scripts/test_policy.py` and `swift test`. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
-| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It runs `./scripts/verify.sh --since` with the base as the argument, uses `scripts/policy.py` to check the order and commit SHAs, then prints the checked revision. |
-| `python3 scripts/policy.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The push hook runs the same script. |
+| `./scripts/verify.sh` | Runs the automated checks that apply to your working changes or, with `--since <base>`, to a branch: `scripts/test_git_guard.py` and `swift test`. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
+| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It runs `./scripts/verify.sh --since` with the base as the argument, uses `scripts/git_guard.py` to check the order and commit SHAs, then prints the checked revision. |
+| `python3 scripts/git_guard.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The push hook runs the same script. |
 | `./scripts/readme_update.sh` | Regenerates `README.md` and `resources/readme-hero.svg` from `resources/README.preset.md` and `resources/readme-hero.preset.svg`. |
 
 <a id="repository-structure"></a>
@@ -219,7 +219,7 @@ arch-browser
 ├── .changeset/                     # Pending changesets, one plain note per user-facing change, used to create the text and screenshots for Arch Changes before a release
 ├── .claude/skills/                 # The arch-pr skill for reviewing pull requests, the changeset skill for writing release notes, and the release skill
 ├── .github/                        # Pull request template and the release workflows: ranking the changesets, the release pipeline on each push to main, and the release notice after each release
-├── .githooks/                      # Push hook that runs scripts/policy.py to protect branch history
+├── .githooks/                      # Push hook that runs scripts/git_guard.py to protect branch history
 ├── Packages/
 │   ├── ARCH/Sources/               # Feature modules: Agent, AgentControl, AI, Browsing, Controls, Events, Extensions, History, Hooks, Import, Onboarding, Plugins, Preferences, Sync, Terminal
 │   ├── ARCH/Tests/                 # Tests: AgentTests, AITests, BrowsingTests, ExtensionsTests, HistoryTests, PluginsTests, SyncTests

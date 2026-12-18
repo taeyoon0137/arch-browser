@@ -282,10 +282,10 @@ if __name__ == "__main__":
     try:
         main()
     except ValueError as error:
-        sys.exit(f"Arch workflow: {error}")
+        sys.exit(f"Git guard: {error}")
     except OSError as error:
-        sys.exit(f"Arch workflow: {error.filename or 'a file'} could not be read ({error.strerror}). "
+        sys.exit(f"Git guard: {error.filename or 'a file'} could not be read ({error.strerror}). "
                  "Check that the path exists and is readable, then retry.")
     except KeyError as error:
-        sys.exit(f"Arch workflow: the data GitHub sent has no {error} field. Check the GitHub CLI version "
+        sys.exit(f"Git guard: the data GitHub sent has no {error} field. Check the GitHub CLI version "
                  "(gh --version) or the workflow event, then retry.")

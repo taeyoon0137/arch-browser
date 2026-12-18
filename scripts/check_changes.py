@@ -10,7 +10,7 @@ import sys
 PYTHON = [sys.executable, "-B"]
 # Every Swift target builds from these inputs.
 SWIFT = ["Package.swift", "Package.resolved", "Packages", "scripts/setup_cef.sh"]
-POLICY = {"scripts/policy.py", "scripts/test_policy.py", ".githooks/pre-push"}
+GIT_GUARD = {"scripts/git_guard.py", "scripts/test_git_guard.py", ".githooks/pre-push"}
 STAMPS = Path(".build/verification")
 
 
@@ -61,8 +61,8 @@ def check(since):
         print("No changes to verify.")
         return
 
-    if changed & POLICY:
-        once("policy", POLICY, ["git"], *PYTHON, "scripts/test_policy.py")
+    if changed & GIT_GUARD:
+        once("git guard", GIT_GUARD, ["git"], *PYTHON, "scripts/test_git_guard.py")
     if any(p == name or p.startswith(name + "/") for p in changed for name in SWIFT):
         # swift test builds every target first, so it covers the build check.
         once("swift-test", SWIFT, ["swift"], "swift", "test")

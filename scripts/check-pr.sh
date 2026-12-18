@@ -17,7 +17,7 @@ revision=$(git rev-parse HEAD) || fail "HEAD does not name a commit. Check out t
   || fail "The local checks failed at ${revision:0:8} (see above). Fix them, commit, push, and run this again."
 # The pull request and develop must still be what was just checked.
 git fetch --prune origin || fail "Could not fetch origin after the checks (see Git's message above). Retry once the network is back."
-python3 -B scripts/policy.py pr "$number" "$base" "$revision" || exit 1
+python3 -B scripts/git_guard.py pr "$number" "$base" "$revision" || exit 1
 echo "$revision"
 [[ -n "$merge" ]] || exit 0
 # Pass the PR's own title and body: GitHub's default squash message adds a co-author line for each other commit author.

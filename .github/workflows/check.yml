@@ -25,4 +25,4 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check attribution
-        run: python3 scripts/policy.py ci
+        run: python3 scripts/git_guard.py ci
