@@ -123,7 +123,7 @@ struct GoogleAccountTabLayer: View {
                         .frame(width: contentWidth, height: Self.tabHeight)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.archPlain)
                 .help(localized("Google Account: \(name)"))
                 .accessibilityLabel(localized("Google Account: \(name)"))
                 .accessibilityHidden(!isGrown || isOpen)

@@ -161,7 +161,7 @@ public struct AgentSessionPanel: View {
                             .truncationMode(.tail)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.archPlain)
                     .help(localized("Rename Task"))
                     .accessibilityLabel(session.title)
                     .accessibilityHint(localized("Rename Task"))
@@ -962,7 +962,7 @@ private struct AgentBottomAnchor: ViewModifier {
                                     .archFloatingSurface(Circle())
                                     .contentShape(Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ArchPlainButtonStyle(.control))
                             .padding(.bottom, 10)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
                             .help(localized("Scroll to Bottom"))

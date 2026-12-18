@@ -65,7 +65,7 @@ struct AIConnectionsPage: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .accessibilityLabel(title)
         .accessibilityHint(detail)
         .settingsAnchor(anchor)

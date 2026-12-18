@@ -73,7 +73,7 @@ private struct PromptChoiceRow: View {
             .contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isHovered ? colors.rowHoverFill(in: colorScheme) : .clear))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

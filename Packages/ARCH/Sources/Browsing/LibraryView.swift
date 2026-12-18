@@ -193,7 +193,7 @@ struct LibrarySectionHeader: View {
                 .frame(height: 36)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 13, style: .continuous).inset(by: 1))
         .focusable(interactions: .activate)
         .focusEffectDisabled(!usesKeyboardFocus)

@@ -159,7 +159,7 @@ struct SettingsDisclosureStyle: DisclosureGroupStyle {
                 // The whole row takes the click, not only the title's width.
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .accessibilityValue(configuration.isExpanded ? localized("Expanded") : localized("Collapsed"))
             if configuration.isExpanded {
                 VStack(alignment: .leading, spacing: 10) {
@@ -204,7 +204,7 @@ struct SettingsNavigationRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .accessibilityLabel(title)
     }
 }

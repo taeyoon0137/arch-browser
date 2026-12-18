@@ -362,6 +362,7 @@ private struct SidebarMediaButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .background(fill, in: RoundedRectangle(cornerRadius: ArchButtonSize.small.cornerRadius, style: .continuous))
+                .archPressScale(configuration.isPressed && isEnabled)
                 .onHover { isHovered = $0 }
         }
     }

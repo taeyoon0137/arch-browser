@@ -339,7 +339,7 @@ struct TabWatchIndicator: View {
                     .frame(width: 16, height: 22)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ArchPlainButtonStyle(.control))
             .help(help)
             .accessibilityLabel(localized("Watched by an agent"))
             .accessibilityHint(help)

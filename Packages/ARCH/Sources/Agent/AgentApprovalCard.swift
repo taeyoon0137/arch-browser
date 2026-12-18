@@ -187,7 +187,7 @@ struct AgentApprovalCard: View {
                     .archRowFill(isHovering: highlightedChoice == index && questionFocus == .choices || hoveredChoice == index)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.archPlain)
                 .onHover { hoveredChoice = $0 ? index : (hoveredChoice == index ? nil : hoveredChoice) }
                 .id(index)
                 .accessibilityLabel(choice)
@@ -455,7 +455,7 @@ struct AgentApprovalCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .frame(maxWidth: .infinity, maxHeight: AgentPanelMetrics.captureMaxHeight)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.archPlain)
                 .help(localized("Show Larger"))
                 .accessibilityLabel(localized("The page, with the element marked"))
                 .accessibilityHint(localized("Shows the capture larger"))
@@ -1035,6 +1035,8 @@ final class AgentPointerNSButton: NSButton {
     private var paletteHover: NSColor?
     private var paletteOn: NSColor?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    /// Whether the layer shows the press scale, so that it animates only when the pressed state changes.
+    private var isShownPressed = false
 
     override var acceptsFirstResponder: Bool { false }
 
@@ -1120,6 +1122,10 @@ final class AgentPointerNSButton: NSButton {
             layer?.borderColor = edge ? ArchControlColors.nsEdge(for: appearance).cgColor : nil
         }
         alphaValue = isEnabled ? 1 : 0.4
+        if isPressed != isShownPressed {
+            isShownPressed = isPressed
+            animatePress(isPressed)
+        }
         let font = NSFont.systemFont(ofSize: isSmall ? 12 : 13, weight: .medium)
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
@@ -1127,6 +1133,32 @@ final class AgentPointerNSButton: NSButton {
         attributedTitle = NSAttributedString(string: title, attributes: [
             .font: font, .foregroundColor: isProminent ? ArchColor.nsOnAccent : ArchColor.nsLabel, .paragraphStyle: paragraph,
         ])
+    }
+
+    /// Arch's press scale (`archPressScale`, `.control`): the layer shrinks around its center while pressed, quickly, and springs back on release. With Reduce Motion it keeps its size. A view's layer scales from its origin, so the transform moves the center there and back.
+    private func animatePress(_ isPressed: Bool) {
+        guard let layer else { return }
+        let scale = isPressed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? ArchPressScale.control.pressed : 1
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        var transform = CATransform3DMakeTranslation(center.x, center.y, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
+        transform = CATransform3DTranslate(transform, -center.x, -center.y, 0)
+        let animation: CABasicAnimation
+        if isPressed {
+            animation = CABasicAnimation(keyPath: "transform")
+            animation.duration = 0.12
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        } else {
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.stiffness = 600
+            spring.damping = 34
+            spring.duration = spring.settlingDuration
+            animation = spring
+        }
+        animation.fromValue = NSValue(caTransform3D: layer.presentation()?.transform ?? layer.transform)
+        animation.toValue = NSValue(caTransform3D: transform)
+        layer.transform = transform
+        layer.add(animation, forKey: "archPressScale")
     }
 
     override func mouseDown(with event: NSEvent) {
