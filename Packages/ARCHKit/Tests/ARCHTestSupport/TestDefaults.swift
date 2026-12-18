@@ -1,4 +1,4 @@
-// A defaults suite for one test that leaves no file in the user's Preferences folder. Every test that needs a `UserDefaults` other than the standard one makes it here; `TestDefaultsTests` fails the run when a test makes one another way.
+// A defaults suite for one test that leaves no file in the user's Preferences folder. Every test that needs a `UserDefaults` other than the standard one makes it here (`AGENTS.md`, Keep automated tests and checks to the minimum).
 import Foundation
 
 /// A defaults suite whose domain is a file in a temporary folder, removed together with that file when `remove()` runs or the last reference goes away.

@@ -1,4 +1,4 @@
-// Codex's `codex` as Arch runs it: the exact arguments of a session's first and resumed turns, of an ordinary request, and of deleting a thread; the feature derivation and its keep list, the effort levels from the bundled catalog, and the configuration probe, all in an empty `CODEX_HOME`; and the stream decoder (`docs/agents.md`, Codex). The recorded streams and `codex-features-list.txt` in `AITests/Fixtures/Agent` are the reference for what is read here.
+// Codex's `codex` as Arch runs it: the exact arguments of a session's first and resumed turns, of an ordinary request, and of deleting a thread; the feature derivation and its keep list, the effort levels from the bundled catalog, and the configuration probe, all in an empty `CODEX_HOME`; and the stream decoder (`docs/agents.md`, Codex).
 import Darwin
 import Foundation
 

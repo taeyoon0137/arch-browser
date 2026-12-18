@@ -32,7 +32,7 @@ final class WebKitInput: EngineInput {
         events.forEach { Self.deliver($0, to: webView) }
     }
 
-    // No drag goes: WebKit reads the buttons a move holds from the hardware's state (`NSEvent.pressedMouseButtons`), not from the event, so a move it delivers holds none, and outside the key window it delivers almost none (`WebKitInputTests`). `pressButton`, `dragPointer`, and `releaseButton` keep `EngineInput`'s refusal.
+    // No drag goes: WebKit reads the buttons a move holds from the hardware's state (`NSEvent.pressedMouseButtons`), not from the event, so a move it delivers holds none, and outside the key window it delivers almost none. `pressButton`, `dragPointer`, and `releaseButton` keep `EngineInput`'s refusal.
 
     private static func downType(_ button: EngineMouseButton) -> NSEvent.EventType {
         switch button {
