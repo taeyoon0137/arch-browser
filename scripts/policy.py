@@ -333,6 +333,8 @@ def main():
         except OSError as error:
             raise ValueError(f"Cannot read the pull request body from {path}.") from error
         check_pr(branch, "develop", title, body)
+        # The Check workflow applies this rule to the pull request, so the text check applies it first.
+        check_changeset(title, "origin/develop", branch)
     elif command == "pr":
         require(len(args) == 3 and args[0].isdigit(), "Supply a PR number and pinned base and head SHAs.")
         pulls = review_prefix(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), int(args[0]))
