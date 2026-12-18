@@ -21,12 +21,14 @@ public struct AgentMentionInput: View {
     let skills: () -> [AIAgentSkill]
     /// A tab's icon as the sidebar draws it (`AgentPanelActions.tabIcon`).
     let tabIcon: ((UUID) -> AnyView?)?
+    /// Takes pasted files as attachments; nil pastes their paths into the text.
+    let onPasteFiles: (([URL]) -> Void)?
     @StateObject private var state = AgentMentionInputState()
 
     public init(text: Binding<String>, selectedTabs: Binding<[AgentTabInfo]>, draft: AgentMentionDraft, tabs: [AgentTabInfo], currentTabID: UUID? = nil,
                 isFocused: Binding<Bool>, placeholder: String = "", onSubmit: @escaping () -> Void, onSubmitNow: (() -> Void)? = nil,
                 onEmptyArrow: ((Int) -> Bool)? = nil, onEscape: (() -> Bool)? = nil, skills: @escaping () -> [AIAgentSkill] = { [] },
-                tabIcon: ((UUID) -> AnyView?)? = nil) {
+                tabIcon: ((UUID) -> AnyView?)? = nil, onPasteFiles: (([URL]) -> Void)? = nil) {
         _text = text
         _selectedTabs = selectedTabs
         self.draft = draft
@@ -40,12 +42,14 @@ public struct AgentMentionInput: View {
         self.onEscape = onEscape
         self.skills = skills
         self.tabIcon = tabIcon
+        self.onPasteFiles = onPasteFiles
     }
 
     public var body: some View {
         AgentMentionEditor(text: $text, selectedTabs: $selectedTabs, draft: draft, tabs: tabs, currentTabID: currentTabID,
                            isFocused: $isFocused, placeholder: placeholder, state: state,
-                           onSubmit: onSubmit, onSubmitNow: onSubmitNow, onEmptyArrow: onEmptyArrow, onEscape: onEscape, skills: skills)
+                           onSubmit: onSubmit, onSubmitNow: onSubmitNow, onEmptyArrow: onEmptyArrow, onEscape: onEscape, skills: skills,
+                           onPasteFiles: onPasteFiles)
             .frame(height: state.height)
             .overlay(alignment: .top) {
                 if state.isOpen {
@@ -207,6 +211,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
     let onEmptyArrow: ((Int) -> Bool)?
     let onEscape: (() -> Bool)?
     let skills: () -> [AIAgentSkill]
+    let onPasteFiles: (([URL]) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -220,6 +225,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
         editor.keyHandler = { [weak coordinator = context.coordinator] event in coordinator?.handle(event) ?? false }
         editor.isListOpen = { [weak coordinator = context.coordinator] in coordinator?.parent.state.isOpen ?? false }
         editor.focusChanged = { [weak coordinator = context.coordinator] focused in coordinator?.setFocus(focused) }
+        editor.attachFiles = onPasteFiles
         scroll.didLayout = { [weak coordinator = context.coordinator] in coordinator?.measure() }
         context.coordinator.editor = editor
         state.choose = { [weak coordinator = context.coordinator] tab in coordinator?.choose(tab) }
@@ -234,6 +240,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
         let editor = scroll.editor
         editor.placeholder = placeholder
         editor.isEditable = isEnabled
+        editor.attachFiles = onPasteFiles
         if editor.string != text, !editor.hasMarkedText() {
             coordinator.replaceExternalText(text)
         }
@@ -541,6 +548,8 @@ enum AgentMentionReturn {
     /// The time of the last key that went down while an input method composed: an input method that ends its composition may hand the same key on again.
     private var lastComposedKey: TimeInterval?
     var focusChanged: ((Bool) -> Void)?
+    /// Takes pasted files as the draft's attachments (`AgentMentionInput.onPasteFiles`); nil pastes their paths.
+    var attachFiles: (([URL]) -> Void)?
     /// The field's own undo history, which goes away with the field. With the window's, the typing it recorded stayed after the field left the panel, and ⌘Z in the window then sent it to the released field, which ended the app.
     private let fieldUndoManager = UndoManager()
 
@@ -584,6 +593,10 @@ enum AgentMentionReturn {
     func pasteFiles(from pasteboard: NSPasteboard) -> Bool {
         let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         guard !files.isEmpty else { return false }
+        if let attachFiles {
+            attachFiles(files)
+            return true
+        }
         insertText(files.map(AgentDropText.path).joined(separator: "\n"), replacementRange: selectedRange())
         return true
     }

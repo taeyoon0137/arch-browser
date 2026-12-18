@@ -311,6 +311,26 @@
         }
       }
     },
+    "Attached file: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부 파일: %@"
+          }
+        }
+      }
+    },
+    "Attached file: %@, %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부 파일: %@, %@"
+          }
+        }
+      }
+    },
     "Camera" : {
       "localizations" : {
         "ko" : {
@@ -621,6 +641,16 @@
         }
       }
     },
+    "Folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더"
+          }
+        }
+      }
+    },
     "Hard reload “%@”" : {
       "localizations" : {
         "ko" : {
@@ -741,6 +771,16 @@
         }
       }
     },
+    "Not Found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "찾을 수 없음"
+          }
+        }
+      }
+    },
     "Notifications" : {
       "localizations" : {
         "ko" : {
@@ -837,6 +877,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” 새로고침"
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 제거"
           }
         }
       }
