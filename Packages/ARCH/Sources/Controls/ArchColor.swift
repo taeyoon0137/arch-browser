@@ -18,6 +18,8 @@ public enum ArchColor {
     public static let frameEdge = ArchPrimitiveColor.primary8
     /// The line between the sidebar's two columns: the primary color at 10%. `SpaceTheme.divider` is another line, opaque, between the page and docked developer tools.
     public static let columnDivider = ArchPrimitiveColor.primary10
+    /// The line between two parts of a view (`ArchDivider`) and between a Settings form's rows: the primary color at 10%, lighter than the system's separator.
+    public static let divider = ArchPrimitiveColor.primary10
     /// The light line inside a prompt's edge in the dark appearance: white at 6%.
     public static let innerHighlight = ArchPrimitiveColor.white6
     /// An empty page area, before a page loads into it: black at 5% in the light appearance and 8% in the dark one, as the agent panel's column (`shade(in:)`).

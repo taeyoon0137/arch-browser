@@ -115,13 +115,14 @@ private struct SiteSearchEditor: View {
                     formFootnote(localized("Write \("%s") where the search words go."))
                 }
             }
-            .formStyle(.grouped)
+            .settingsForm()
             HStack {
                 if !isNew {
                     Button(localized("Remove Shortcut"), role: .destructive) {
                         store.remove(shortcut)
                         dismiss()
                     }
+                    .buttonStyle(.arch(.destructive))
                 }
                 Spacer()
                 Button(localized("Cancel"), role: .cancel) { dismiss() }
@@ -130,9 +131,11 @@ private struct SiteSearchEditor: View {
                     store.save(shortcut)
                     dismiss()
                 }
+                .buttonStyle(.arch(.prominent))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!store.canSave(shortcut))
             }
+            .settingsSheetButtons()
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: 640)

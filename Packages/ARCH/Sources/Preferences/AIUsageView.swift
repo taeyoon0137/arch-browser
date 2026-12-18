@@ -44,11 +44,12 @@ struct AIUsageSheet: View {
                 case .activity: AIActivityPage(service: service, settings: settings)
                 }
             }
-            .formStyle(.grouped)
-            Divider()
+            .settingsForm()
+            ArchDivider()
             HStack {
                 Spacer()
                 Button(localized("Done")) { dismiss() }
+                    .buttonStyle(.arch(.prominent))
                     .keyboardShortcut(.defaultAction)
             }
             .padding(20)

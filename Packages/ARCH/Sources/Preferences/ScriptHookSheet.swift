@@ -424,7 +424,7 @@ struct ScriptHookSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
                 .accessibilityAddTraits(.isHeader)
-            Divider()
+            ArchDivider()
             Form {
                 if draft.isReview {
                     Section {
@@ -456,8 +456,8 @@ struct ScriptHookSheet: View {
                     }
                 }
             }
-            .formStyle(.grouped)
-            Divider()
+            .settingsForm()
+            ArchDivider()
             VStack(alignment: .leading, spacing: 8) {
                 if let problem {
                     Text(problem).font(.callout).foregroundStyle(ArchColor.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -469,10 +469,12 @@ struct ScriptHookSheet: View {
                         .keyboardShortcut(.cancelAction)
                         .disabled(trusting != nil)
                     Button(saveTitle) { save() }
+                        .buttonStyle(.arch(.prominent))
                         .keyboardShortcut(.defaultAction)
                         .disabled(testing != nil || trusting != nil || draft.name.trimmingCharacters(in: .whitespaces).isEmpty || routeProblem != nil
                                   || (draft.isShell && draft.shell?.resolution == nil))
                 }
+                .settingsSheetButtons()
             }
             .padding(16)
         }

@@ -3041,6 +3041,16 @@
         }
       }
     },
+    "Expanded" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펼쳐짐"
+          }
+        }
+      }
+    },
     "Exported Files" : {
       "localizations" : {
         "ko" : {
@@ -10287,6 +10297,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "텍스트만"
+          }
+        }
+      }
+    },
+    "Collapsed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접힘"
           }
         }
       }
