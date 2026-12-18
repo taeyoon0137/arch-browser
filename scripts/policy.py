@@ -101,10 +101,42 @@ def check_final_pr(pulls, base, head):
 
 def check_rebase(ref, old, new):
     require(git("rev-parse", ref) == new, "The local branch moved.")
-    action = git("reflog", "show", "-1", "--format=%gs", ref)
-    require(action.startswith("rebase (finish):"), "Push immediately after a completed rebase.")
+    finish = re.fullmatch(r"rebase \(finish\): \S+ onto ([0-9a-f]+)",
+                          git("reflog", "show", "-1", "--format=%gs", ref))
+    require(finish, "Push immediately after a completed rebase.")
     previous = git("rev-parse", ref + "@{1}")
     require(git("merge-base", old, previous) == old, "Remote work is missing from the pre-rebase branch.")
+    # Merged into the rebased tip from where it forked from the new base, the published tip must add nothing.
+    fork = subprocess.run(["git", "merge-base", old, finish[1]], capture_output=True, text=True).stdout.strip()
+    require(fork, "The published branch shares no history with the new base in this clone.")
+    merged, conflicts = merge_tree("--merge-base=" + fork, new, old)
+    lost = set(changes(new, merged)) - conflicts
+    # A conflicted path cannot be judged where replaying the published branch onto the new base conflicts too:
+    # a conflict resolved by hand looks the same. Elsewhere the rebase may add lines to it but not remove any.
+    replay, unclear = merge_tree("--merge-base=" + fork, finish[1], old)
+    lost |= {path for path, (added, removed) in changes(replay, new).items()
+             if path in conflicts - unclear and (removed != b"0" or added == b"0")}
+    require(not lost, "The rebase dropped published changes to " + ", ".join(sorted(map(os.fsdecode, lost)))
+            + f". Put them back. If they should go, reset to {old}, remove them in an ordinary commit, "
+            "push it and rebase again.")
+
+
+def merge_tree(*args):
+    """Merge in memory and return the tree and the conflicted paths."""
+    merge = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only", "-z", "--no-messages", *args],
+                           capture_output=True)
+    error = merge.stderr.decode(errors="replace").strip().partition("\n")[0]
+    require(merge.returncode in (0, 1) and merge.stdout.endswith(b"\0"),
+            f"Could not compare the rebase with the published branch: {error or 'no merge result'}")
+    tree, *conflicts = merge.stdout.split(b"\0")[:-1]
+    return tree, set(conflicts)
+
+
+def changes(a, b):
+    """Map each path that differs to the lines b adds and removes; binary files count as removed."""
+    out = subprocess.check_output(["git", "diff-tree", "-r", "-z", "--no-renames", "--minimal", "--numstat", a, b])
+    return {path: (added, removed) for added, removed, path in
+            (record.split(b"\t", 2) for record in out.split(b"\0")[:-1])}
 
 
 def push_rebased(expected):

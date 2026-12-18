@@ -80,6 +80,22 @@ class HistoryTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(policy.git("-C", remote, "rev-parse", WORK), peer)
 
+        # A rebase may rewrite published commits but not drop what they changed, also where merging the
+        # published tip back conflicts because the branch created the file.
+        policy.git("reset", "-q", "--hard", peer)
+        Path("notes").write_text("published\n")
+        policy.git("add", "notes")
+        policy.git("commit", "-qm", TITLE)
+        published = policy.git("rev-parse", "HEAD")
+        advance("develop")
+        policy.git("fetch", "-q", "origin")
+        for args in (["--onto", "HEAD~1", "HEAD"],
+                     ["origin/develop", "--exec", "test ! -f notes || (echo > notes && git commit -qa --amend -C HEAD)"]):
+            policy.git("reset", "-q", "--hard", published)
+            policy.git("rebase", "-q", *args)
+            with self.assertRaises(ValueError):
+                policy.check_rebase("refs/heads/" + WORK, published, policy.git("rev-parse", "HEAD"))
+
 
 if __name__ == "__main__":
     unittest.main()

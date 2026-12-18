@@ -133,7 +133,7 @@ git rebase origin/develop
 python3 scripts/policy.py push-rebased "$expected"
 ```
 
-The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. If someone else has pushed to the branch, stop and integrate that work. The hook rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs after local verification. Merge only the revision the script prints.
+The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. It also refuses the push if the rebase lost a published change: merged back in memory, the published tip must add nothing, and where that merge conflicts, the rebase may add lines but not remove published ones. Files where replaying the published branch onto the new base conflicts are not compared, because a conflict resolved by hand looks like a drop. To drop published content, remove it in an ordinary commit and push that before you rebase. The comparison needs Git 2.40 or newer. If someone else has pushed to the branch, stop and integrate that work. The hook runs the same checks and rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs after local verification. Merge only the revision the script prints.
 
 <a id="checks"></a>
 
