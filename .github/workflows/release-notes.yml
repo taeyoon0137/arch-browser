@@ -1,4 +1,4 @@
-# Ranks the pending changesets and writes the release's summary before a release (docs/updates.md, Changesets), then opens a pull request to develop with the result. The maintainer starts it from the Actions tab. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The local path, `scripts/release_notes.py codex`, makes the same change through `codex exec`.
+# Writes the release notes before a release (docs/updates.md, Changesets) and opens the one pull request to develop that holds them: it ranks the pending changesets and writes the release's summary, then runs scripts/changeset.py release, which writes both notes files, sets VERSION, and removes the changesets. The maintainer starts it from the Actions tab, reads the pull request, and merges it on GitHub; nothing runs on a local machine. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The commit and the pull request are github-actions[bot]'s, so the squash commit names the bot as author and co-author; scripts/policy.py accepts that one co-author and no other. The local path, `scripts/release_notes.py codex`, makes the same ranking through `codex exec`.
 name: Release notes
 
 on:
@@ -43,21 +43,27 @@ jobs:
           python3 -I scripts/release_notes.py openai --out "$RUNNER_TEMP/answer.json"
           python3 -I scripts/release_notes.py apply "$RUNNER_TEMP/answer.json"
           python3 -I scripts/changeset.py status
-          python3 -I scripts/changeset.py release --dry-run
+          # The notes carry the maintainer's date, not the runner's UTC date.
+          python3 -I scripts/changeset.py release --date "$(TZ=Asia/Seoul date +%F)"
+          python3 -I scripts/changeset.py check
 
       - name: Open the pull request
         env:
           GH_TOKEN: ${{ github.token }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -eu
-          branch="chore/rank-release-notes-$RUN_NUMBER"
-          title="Chore: Rank the pending changesets and write the release summary"
+          version="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/bundle_app.sh)"
+          branch="chore/release-notes-$(echo "$version" | tr . -)"
+          title="Chore: Write the release notes for $version"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "::error::The branch $branch already exists. Merge or close its pull request and delete the branch, then run this again."
+            exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add -A .changeset
+          git add -A .changeset Packages/ARCH/Sources/Browsing/Resources scripts/bundle_app.sh
           git diff --cached --quiet && { echo "::error::The answer left the changesets as they were."; exit 1; }
           git commit -m "$title"
           git push origin "refs/heads/$branch:refs/heads/$branch"
@@ -65,15 +71,15 @@ jobs:
           {
             echo "## Decision"
             echo
-            echo "Rank the pending changesets by their file names and write \`.changeset/00-summary.md\`, as $OPENAI_MODEL proposed through the Release notes workflow. Only the order and the summary changed; each changeset's text is as its change wrote it."
+            echo "Release Arch $version. Rank the pending changesets and write the release's summary as $OPENAI_MODEL proposed through the Release notes workflow, then write the $version notes in both \`WhatsNew.md\` files with \`scripts/changeset.py release\`, which also sets \`VERSION\` and removes the changesets. Each changeset's text is as its change wrote it."
             echo
             echo "## Why"
             echo
-            echo "Before a release, the notes need their order, from the change that matters most to users, and a summary of at most three lines in English and Korean."
+            echo "The app ships its notes inside the bundle, so the notes and the version reach \`develop\` before the release is built from it."
             echo
             echo "## Verification"
             echo
             echo "- \`scripts/release_notes.py apply\` accepted the answer: it names each pending changeset once and has one to three single-line items in each language."
-            echo "- \`scripts/changeset.py status\` and \`scripts/changeset.py release --dry-run\` read the result. Read the summary and the order in both languages before merging."
+            echo "- \`scripts/changeset.py check\` passed after \`scripts/changeset.py release\`. Read the new section of both notes files in this pull request before merging."
           } > "$body"
           gh pr create --base develop --head "$branch" --title "$title" --body-file "$body"

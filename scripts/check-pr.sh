@@ -35,9 +35,7 @@ if [[ $(wc -l <<< "$before") -ne 1 ]]; then
   echo "--merge merges one PR; merge a stack with gh stack merge." >&2
   exit 1
 fi
-# GitHub's default squash message adds a Co-authored-by line for each other commit author, such as
-# github-actions[bot] on a Release notes PR, and the develop Check rejects any message that is not the
-# PR's title and body. Pass both, so that the squash commit is exactly the reviewed text.
+# Pass the PR's own title and body, so that the squash commit is exactly the reviewed text and GitHub adds no co-author line.
 message=$(mktemp)
 trap 'rm -f "$message"' EXIT
 gh pr view "$number" -R "$GITHUB_REPOSITORY" --json body --jq .body > "$message"

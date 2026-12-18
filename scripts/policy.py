@@ -55,6 +55,8 @@ def check_pr(branch, base, title, body):
     # A planned task may be any kind of work, so its title fits every work branch.
     require(branch_type(branch) == kind or kind == "task", "Match the PR title type to the work branch.")
     decision(body)
+    # The body becomes the squash commit's message.
+    check_coauthors(body)
 
 
 def check_changeset(title, base, head):
@@ -66,7 +68,24 @@ def check_changeset(title, base, head):
             "Add a changeset in .changeset/ for this feature or fix.")
 
 
+# GitHub adds this line to the squash of a pull request that the Release notes workflow opened. No other co-author is accepted.
+BOT_COAUTHOR = "Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+COAUTHOR = re.compile(r"^\s*co-authored-by\s*:", re.I)
+
+
+def check_coauthors(message):
+    for line in message.splitlines():
+        require(not COAUTHOR.match(line) or line.strip() == BOT_COAUTHOR,
+                "Remove the Co-authored-by line. Only github-actions[bot] may be a co-author.")
+
+
+def without_bot_coauthor(body):
+    """Drop the one accepted trailer so the rest must equal the pull request body."""
+    return "\n".join(line for line in body.replace("\r\n", "\n").split("\n") if line.strip() != BOT_COAUTHOR)
+
+
 def check_commit(branch, message):
+    check_coauthors(message)
     lines = [line for line in message.splitlines() if not line.lstrip().startswith("#")]
     title = next((line for line in lines if line.strip()), "")
     if title.startswith(("fixup! ", "squash! ")):
@@ -87,6 +106,8 @@ def check_work(branch, base, head):
         title = git("show", "-s", "--format=%s", sha)
         require(not title.startswith(("fixup! ", "squash! ")), "Squash fixup commits before pushing.")
         check_commit(branch, git("show", "-s", "--format=%B", sha))
+        require("@anthropic.com" not in git("show", "-s", "--format=%ae %ce", sha).lower(),
+                "Commit under your own name. Claude must not be a commit's author or committer.")
 
 
 def github(repo, path):
@@ -245,7 +266,8 @@ def verify_merges(base, head):
         require(title in {pr["title"], f'{pr["title"]} (#{pr["number"]})'}, "Squash title mismatch.")
         expected = pr["body"].replace("\r\n", "\n").strip()
         # GitHub rewraps every squash body near 72 columns, stacked or not.
-        require(decision_paragraphs(body) == decision_paragraphs(expected), "Squash body mismatch.")
+        check_coauthors(body)
+        require(decision_paragraphs(without_bot_coauthor(body)) == decision_paragraphs(expected), "Squash body mismatch.")
 
 
 def ci_target(pr):
