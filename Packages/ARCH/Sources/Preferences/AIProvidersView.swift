@@ -65,7 +65,7 @@ struct AIConnectionsPage: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .accessibilityLabel(title)
         .accessibilityHint(detail)
         .settingsAnchor(anchor)
@@ -411,8 +411,8 @@ struct AIConnectionSheet<Content: View, Footer: View>: View {
             Form {
                 content()
             }
-            .formStyle(.grouped)
-            Divider()
+            .settingsForm()
+            ArchDivider()
             footer()
         }
         .frame(width: 640)
@@ -604,6 +604,7 @@ struct AIConnectionSheetFooter: View {
             HStack {
                 if !isNew {
                     Button(localized("Remove Connection\u{2026}"), role: .destructive) { confirmsRemoval = true }
+                        .buttonStyle(.arch(.destructive))
                 }
                 Spacer()
                 if let step, current > 0 {
@@ -617,10 +618,12 @@ struct AIConnectionSheetFooter: View {
                 }
                 if !isNew || isLast {
                     Button(isNew ? localized("Add Connection") : localized("Save Connection")) { Task { await save() } }
+                        .buttonStyle(.arch(.prominent))
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canSave)
                 }
             }
+            .settingsSheetButtons()
         }
         .padding(20)
         .windowCard(isPresented: $confirmsRemoval, card: {

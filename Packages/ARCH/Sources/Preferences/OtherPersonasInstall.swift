@@ -160,6 +160,7 @@ struct OtherPersonasResult: View {
             HStack {
                 Spacer()
                 Button(localized("Done"), action: done)
+                    .buttonStyle(.arch(.prominent))
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -201,16 +202,18 @@ struct InstallInPersonasSheet: View {
                             PersonaChecklist(others: others, manifestIDs: manifestIDs, selection: $selection)
                         }
                     }
-                    .formStyle(.grouped)
+                    .settingsForm()
                     .frame(minHeight: 120, idealHeight: 320, maxHeight: ExtensionSheet.maxHeight - 160)
                     HStack {
                         Spacer()
                         Button(localized("Cancel"), role: .cancel) { dismiss() }
                             .keyboardShortcut(.cancelAction)
                         Button(localized("Install")) { install() }
+                            .buttonStyle(.arch(.prominent))
                             .keyboardShortcut(.defaultAction)
                             .disabled(others.ordered(selection).isEmpty)
                     }
+                    .settingsSheetButtons()
                     .padding([.horizontal, .bottom], 20)
                 }
             }

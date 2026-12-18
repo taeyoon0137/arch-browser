@@ -101,7 +101,7 @@ public struct AgentMentionInput: View {
                 // The highlighted row follows the keys and the pointer, so it takes the row's hover fill.
                 .archRowFill(isHovering: index == state.selected)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .focusable(false)
             .onHover { if $0, state.selected != index { state.selected = index } }
             .accessibilityAddTraits(index == state.selected ? .isSelected : [])
@@ -150,7 +150,7 @@ public struct AgentMentionInput: View {
                             // The highlighted row follows the keys and the pointer, so it takes the row's hover fill.
                 .archRowFill(isHovering: index == state.selected)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.archPlain)
                         .focusable(false)
                         .onHover { if $0, state.selected != index { state.selected = index } }
                         .accessibilityAddTraits(index == state.selected ? .isSelected : [])

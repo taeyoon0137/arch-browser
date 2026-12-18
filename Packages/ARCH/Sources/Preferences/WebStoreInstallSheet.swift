@@ -85,6 +85,7 @@ struct WebStoreInstallSheet: View {
                 if installedNote != nil {
                     // The installed version is the store's current one, so nothing is left to cancel.
                     Button(localized("Done"), action: close)
+                        .buttonStyle(.arch(.prominent))
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button(localized("Cancel"), role: .cancel) {
@@ -95,11 +96,13 @@ struct WebStoreInstallSheet: View {
                     // A start from a page asks at once, so it has nothing to continue unless that failed.
                     if !start.startsAtOnce || failure != nil {
                         Button(localized("Continue"), action: begin)
+                            .buttonStyle(.arch(.prominent))
                             .keyboardShortcut(.defaultAction)
                             .disabled(!canBegin || install != nil)
                     }
                 }
             }
+            .settingsSheetButtons()
         }
         .onAppear {
             guard start.startsAtOnce, !hasStarted else { return }

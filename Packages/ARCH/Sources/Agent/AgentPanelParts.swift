@@ -380,7 +380,7 @@ struct AgentDisclosureLine<Label: View, Accessories: View, Details: View>: View 
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.archPlain)
                     .accessibilityLabel(Text(verbatim: title))
                     .accessibilityValue(Text(isOpen ? localized("Expanded") : localized("Collapsed")))
                 } else {

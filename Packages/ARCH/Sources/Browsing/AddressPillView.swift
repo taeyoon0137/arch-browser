@@ -87,7 +87,7 @@ struct AddressPillView: View {
                 .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .help(windowModel.internalPage?.address ?? url?.absoluteString ?? "")
             .accessibilityLabel(pageLabel.isEmpty ? localized("Edit Address") : localized("Edit Address, \(pageLabel)"))
             if let tab, !windowModel.isSelectedPageCovered {

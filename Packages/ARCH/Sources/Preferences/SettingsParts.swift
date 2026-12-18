@@ -24,7 +24,7 @@ struct SettingsPage<Content: View, Accessory: View>: View {
                 Section {} header: { header }
                 content()
             }
-            .formStyle(.grouped)
+            .settingsForm()
             // The card's own fill shows behind the groups.
             .scrollContentBackground(.hidden)
             // The form keeps its own margins: an inset added around its content leaves part of each button and disclosure row unclickable.
@@ -133,6 +133,47 @@ struct SettingsDisclosure<Content: View>: View {
     }
 }
 
+/// A disclosure in a Settings form. Its header is one row-wide button, at least 28 points high, with a chevron that turns as it opens, so a click anywhere on the row unfolds it. The folded rows sit under it, past the chevron, with room between them.
+struct SettingsDisclosureStyle: DisclosureGroupStyle {
+    /// The chevron's width and the gap after it, which the folded rows are indented by.
+    private static let chevronWidth: CGFloat = 12
+    private static let chevronGap: CGFloat = 6
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(spacing: Self.chevronGap) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .frame(width: Self.chevronWidth)
+                        .accessibilityHidden(true)
+                    configuration.label
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 28)
+                // The whole row takes the click, not only the title's width.
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.archPlain)
+            .accessibilityValue(configuration.isExpanded ? localized("Expanded") : localized("Collapsed"))
+            if configuration.isExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    configuration.content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, Self.chevronWidth + Self.chevronGap)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+            }
+        }
+    }
+}
+
 /// A row that opens a detail screen: its label, an optional explanation, an optional current value, and a chevron.
 struct SettingsNavigationRow: View {
     let title: String
@@ -163,12 +204,25 @@ struct SettingsNavigationRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .accessibilityLabel(title)
     }
 }
 
 extension View {
+    /// The look of every form in Settings and its sheets: grouped, with Arch's small secondary button for a button that sets no style of its own in place of the system's bordered one, Arch's light line between rows, and Arch's disclosure rows (`SettingsDisclosureStyle`).
+    func settingsForm() -> some View {
+        formStyle(.grouped)
+            .buttonStyle(.arch(.secondary, size: .small))
+            .disclosureGroupStyle(SettingsDisclosureStyle())
+            .listRowSeparatorTint(ArchColor.divider)
+    }
+
+    /// The buttons under a sheet's form: Arch's regular secondary button for each that sets no style of its own. The default action sets `.arch(.prominent)` and a removal `.arch(.destructive)`.
+    func settingsSheetButtons() -> some View {
+        buttonStyle(.arch(.secondary))
+    }
+
     /// Marks a row a search result can point at: the page scrolls to it, and an outline shows around it for a moment.
     func settingsAnchor(_ id: String) -> some View {
         modifier(SettingsAnchor(id: id))

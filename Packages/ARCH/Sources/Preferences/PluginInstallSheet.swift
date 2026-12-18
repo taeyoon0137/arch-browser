@@ -260,7 +260,7 @@ private struct PluginReviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             identity
                 .padding(20)
-            Divider()
+            ArchDivider()
             Form {
                 notices
                 if let composition {
@@ -308,8 +308,8 @@ private struct PluginReviewView: View {
                     }
                 }
             }
-            .formStyle(.grouped)
-            Divider()
+            .settingsForm()
+            ArchDivider()
             // Ask for Changes… goes back to the composer rather than ending the sheet, so it leads, as Don’t Ask Again does in the last step.
             HStack {
                 if let askForChanges {
@@ -325,17 +325,21 @@ private struct PluginReviewView: View {
                     if let joined {
                         // A version installs on or off as the plugin it joins is.
                         Button(localized("Install")) { install(isEnabled: joined.isEnabled) }
+                            .buttonStyle(.arch(.prominent))
                             .keyboardShortcut(.defaultAction)
                     } else if let target {
                         Button(localized("Update")) { install(isEnabled: target.isEnabled) }
+                            .buttonStyle(.arch(.prominent))
                             .keyboardShortcut(.defaultAction)
                     } else {
                         // A new plugin installs turned on: the user installs it to use it, and Settings ▸ Extensions turns it off.
                         Button(localized("Install")) { install(isEnabled: true) }
+                            .buttonStyle(.arch(.prominent))
                             .keyboardShortcut(.defaultAction)
                     }
                 }
             }
+            .settingsSheetButtons()
             .padding(20)
         }
         .onChange(of: choice) { offerGrant() }
@@ -640,6 +644,7 @@ private struct VersionLastStep: View {
                     }
                 }
                 Button(localized("Done"), action: close)
+                    .buttonStyle(.arch(.prominent))
                     .keyboardShortcut(.defaultAction)
             }
         }

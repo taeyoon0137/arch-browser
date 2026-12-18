@@ -355,7 +355,7 @@ private struct ConnectedAgentRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .help("\(name)\n\(access)")
             .accessibilityLabel(localized("Show \(name)"))
             .accessibilityValue(access)

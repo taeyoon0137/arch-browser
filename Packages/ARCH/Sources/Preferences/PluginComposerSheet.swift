@@ -91,10 +91,12 @@ struct PluginComposerSheet: View {
                     Button(localized("Stop")) { writing?.cancel() }
                 } else {
                     Button(localized("Write Plugin"), action: write)
+                        .buttonStyle(.arch(.prominent))
                         .keyboardShortcut(.defaultAction)
                         .disabled(request.isEmpty)
                 }
             }
+            .settingsSheetButtons()
         }
         .padding(20)
         .frame(width: ExtensionSheet.width)

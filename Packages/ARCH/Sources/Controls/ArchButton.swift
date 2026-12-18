@@ -64,6 +64,7 @@ public struct ArchButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         ArchButtonBody(role: role, size: size, fillsWidth: fillsWidth, isPressed: configuration.isPressed) { configuration.label }
+            .archPressScale(configuration.isPressed, fillsWidth ? .row : .control)
     }
 }
 
@@ -445,10 +446,11 @@ public struct ArchPageCornerButton: View {
     }
 }
 
-/// `ArchPageCornerButton`'s press: Arch's pressed fill over the circle, the fill other Arch buttons take while pressed.
+/// `ArchPageCornerButton`'s press: Arch's pressed fill over the circle, the fill other Arch buttons take while pressed, and the shared press scale.
 private struct PageCornerPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         PageCornerPressBody(isPressed: configuration.isPressed) { configuration.label }
+            .archPressScale(configuration.isPressed)
     }
 }
 

@@ -513,7 +513,7 @@ private struct InstalledExtensionRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .accessibilityLabel(plugin.manifest.name)
             .accessibilityHint(localized("Opens the extension\u{2019}s settings"))
             Toggle(localized("Enabled"), isOn: Binding(get: { versions.contains(where: \.isEnabled) }, set: { plugins.setEnabled($0, for: plugin.id) }))
@@ -725,7 +725,7 @@ struct JoinSheet: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .settingsForm()
             if let failure {
                 ErrorText(failure)
                     .padding(.horizontal, 20)
@@ -742,8 +742,10 @@ struct JoinSheet: View {
                         failure = error.localizedDescription
                     }
                 }
+                .buttonStyle(.arch(.prominent))
                 .keyboardShortcut(.defaultAction)
             }
+            .settingsSheetButtons()
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: ExtensionSheet.width)

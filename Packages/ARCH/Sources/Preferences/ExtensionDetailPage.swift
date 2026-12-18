@@ -4,6 +4,7 @@ import AI
 import AppKit
 import ARCHEngine
 import Browsing
+import Controls
 import Extensions
 import Plugins
 import SwiftUI
@@ -193,6 +194,7 @@ struct ExtensionDetailPage: View {
                 HStack {
                     Spacer()
                     Button(localized("Done")) { settingsPage = nil }
+                        .buttonStyle(.arch(.prominent))
                         .keyboardShortcut(.defaultAction)
                 }
                 .padding(.horizontal, 20)
