@@ -134,6 +134,8 @@ struct SiteTileStyle: ButtonStyle {
         configuration.label
             .modifier(SiteTileFill(isHovering: isHovering, isPressed: configuration.isPressed, isRaised: isRaised))
             .contentShape(RoundedRectangle(cornerRadius: SiteSettingsMetrics.tileCornerRadius, style: .continuous))
+            // The tiles are narrow, so they shrink as a control does.
+            .archPressScale(configuration.isPressed)
     }
 }
 
@@ -360,7 +362,7 @@ struct SiteSettingsActionRow: View {
                     .modifier(SiteSettingsRowHover(isOn: isHovering && isEnabled))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .padding(.horizontal, -SiteSettingsMetrics.rowBleed)
             .opacity(isEnabled ? 1 : 0.4)
             .onHover { isHovering = $0 }
@@ -403,7 +405,7 @@ struct SiteSettingsSwitchRow: View {
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .padding(.horizontal, -SiteSettingsMetrics.rowBleed)
         .onHover { isHovering = $0 }
         .help(help ?? "")

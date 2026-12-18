@@ -52,7 +52,7 @@ struct SidebarBottomBar: View {
                         .frame(width: Self.itemWidth, height: 26)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ArchPlainButtonStyle(.control))
                 .modifier(AgentWaitingDot(agents: session.agents, spaceID: space.id, isCurrent: isCurrent, scale: scale(at: index)))
                 .onHover { if $0 { hoveredSpaceID = space.id } else if hoveredSpaceID == space.id { hoveredSpaceID = nil } }
                 .modifier(EdgeShrink(isActive: shrinksAtEdges, stripWidth: groupWidth, coordinateSpace: Self.stripSpace))
@@ -155,7 +155,7 @@ private struct NewSpaceButton: View {
                 .frame(width: SidebarBottomBar.itemWidth, height: 26)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ArchPlainButtonStyle(.control))
         .onHover { isHovering = $0 }
         .help(shortcut.map { localized("New Space (\($0))") } ?? localized("New Space"))
         .accessibilityLabel(localized("New Space"))

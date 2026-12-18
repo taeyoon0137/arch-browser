@@ -136,7 +136,7 @@ struct AgentActivityIndicator: View {
                             .frame(width: PageBar.height, height: PageBar.height)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ArchPlainButtonStyle(.control))
                     .help(isIdle ? localized("Open Agent") : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
                     .accessibilityLabel(isIdle ? localized("Open Agent") : localized("Agents"))
                     .accessibilityValue(isIdle ? "" : isWaiting ? localized("An agent is waiting for you") : localized("Agents are working"))
@@ -263,7 +263,7 @@ private struct AgentOpenLabel: View {
             .frame(height: PageBar.height)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
     }
 }
 

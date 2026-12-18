@@ -110,6 +110,7 @@ public struct ArchRowButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         ArchRowBody(size: size, isSelected: isSelected, isSecondary: isSecondary, isPressed: configuration.isPressed, focus: isFocused) { configuration.label }
+            .archPressScale(configuration.isPressed, .row)
     }
 }
 

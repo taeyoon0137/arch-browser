@@ -252,7 +252,7 @@ private struct AIFeatureRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .accessibilityLabel(localized("\(feature.name) Settings"))
             AIFeatureSwitch(feature: feature, settings: settings)
                 .labelsHidden()

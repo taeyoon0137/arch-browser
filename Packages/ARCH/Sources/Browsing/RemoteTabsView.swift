@@ -50,7 +50,7 @@ private struct RemoteTabsFolderView: View {
                 .archRowFill(isHovering: isHovering && !isDraggingTab)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             .help(group.title)
             .onHover { isHovering = $0 }
             .contextMenu {
@@ -110,7 +110,7 @@ private struct RemoteTabRow: View {
             .archRowFill(isHovering: isHovering && !isDraggingTab)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.archPlain)
         .help(title + "\n" + tab.url.absoluteString)
         .onHover { isHovering = $0 }
         .onAppear(perform: loadIcon)

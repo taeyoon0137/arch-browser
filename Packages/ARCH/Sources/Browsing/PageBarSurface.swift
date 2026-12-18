@@ -89,6 +89,7 @@ private struct PageBarRowBody: View {
         configuration.label
             .archRowFill(isHovering: isHovering || configuration.isPressed, isSelected: isSelected,
                          cornerRadius: PageBar.cornerRadius - PageBar.rowInset)
+            .archPressScale(configuration.isPressed, .row)
             .onHover { isHovering = $0 }
     }
 }

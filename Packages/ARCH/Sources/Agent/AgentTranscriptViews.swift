@@ -270,7 +270,7 @@ struct AgentStageGroup: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.archPlain)
                     .accessibilityLabel(Text(verbatim: title))
                     .accessibilityValue(Text(isCurrent ? localized("Working") : (steps.count == 1 ? localized("1 step") : localized("\(steps.count) steps"))))
                     .help(title)
@@ -371,7 +371,7 @@ struct AgentWorkSummary: View {
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.archPlain)
             if isExpanded {
                 // Each stage of the finished turn, folded until the user opens it.
                 VStack(alignment: .leading, spacing: 7) {
