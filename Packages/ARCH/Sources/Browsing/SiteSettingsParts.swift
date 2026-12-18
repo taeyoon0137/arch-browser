@@ -4,43 +4,63 @@ import ARCHEngine
 import Controls
 import SwiftUI
 
-/// The measures that the popover's parts share. The popover's glass corners measure about 20 points, so the tiles' corners, the control token's 8, are concentric with them 12 points in, and the rows' hover fill, the row token's 12, 8 points in.
+/// The measures that the popover's parts share: the release's measures at four fifths (`scale`), so the popover takes less of the page. Text keeps at least 10 points (`text(_:)`).
 enum SiteSettingsMetrics {
-    /// The popover's inset around its content, and the tiles' distance from its edge.
-    static let inset: CGFloat = 12
-    /// How far the rows' hover fill reaches past the content edge: 8 points from the popover's edge.
-    static let rowBleed: CGFloat = 4
-    /// The popover's width.
-    static let width: CGFloat = 300
+    /// The popover's size against the release's, which the comments' measures name.
+    static let scale: CGFloat = 0.8
+    /// The release's measure at the popover's scale.
+    static func scaled(_ measure: CGFloat) -> CGFloat { measure * scale }
+    /// A text size at the popover's scale, no smaller than 10 points so that it stays legible.
+    static func text(_ size: CGFloat) -> CGFloat { max(10, size * scale) }
+
+    /// The popover's inset around its content, and the tiles' distance from its edge: 12 points in the release.
+    static let inset = scaled(12)
+    /// How far the rows' hover fill reaches past the content edge: 4 points in the release.
+    static let rowBleed = scaled(4)
+    /// The popover's width: 300 points in the release.
+    static let width = scaled(300)
     /// The space between tiles, across and down.
-    static let tileSpacing: CGFloat = 8
-    /// The tiles' corners: the control token.
-    static let tileCornerRadius: CGFloat = 8
-    /// The page's action tiles: as tall as a regular list row plus the space a symbol of 18 points needs to read as the popover's main actions.
-    static let actionHeight: CGFloat = 44
-    static let actionSymbolSize: CGFloat = 18
-    /// The gear's size: its round, toothed outline fills its square, so at 18 points it measures 19 × 19 points against the others' about 18 × 17 and looks larger and heavier; at 16 it is 18 points wide, as the capture symbols are, with as much ink as the others. The extensions' tiles correct their placeholder symbol the same way, by its size.
-    static let gearSymbolSize: CGFloat = 16
-    /// The extensions' tiles with the add tile, which share a row as the sidebar's pinned tabs do (`FavoriteTileLayout`): one tile takes the whole width, and two to four take equal shares; from five on, every tile keeps a quarter and the rest wrap to more rows. They are as tall as a pinned tab.
+    static let tileSpacing = scaled(8)
+    /// The tiles' corners: the control token's 8 points in the release.
+    static let tileCornerRadius = scaled(8)
+    /// The page's action tiles: 44 points high with an 18-point symbol in the release, as tall as a regular list row plus the room a symbol needs to read as the popover's main actions.
+    static let actionHeight = scaled(44)
+    static let actionSymbolSize = scaled(18)
+    /// The gear's size: its round, toothed outline fills its square and looks larger and heavier than the other symbols at the same size, so it takes 16 points where they take 18.
+    static let gearSymbolSize = scaled(16)
+    /// The extensions' tiles with the add tile, which share a row as the sidebar's pinned tabs do (`FavoriteTileLayout`): one tile takes the whole width, and two to four take equal shares; from five on, every tile keeps a quarter.
     static let extensionColumns = 4
-    static let extensionHeight: CGFloat = FavoriteTileLayout.height
-    static let extensionIconSide: CGFloat = 26
+    static let extensionHeight = scaled(FavoriteTileLayout.height)
+    /// An extension's icon: 26 points in the release.
+    static let extensionIconSide = scaled(26)
+    /// The extension symbol of a tile without an icon, and the add tile's plus.
+    static let extensionSymbolSize = scaled(22)
+    static let addSymbolSize = scaled(18)
     /// The extensions' grid grows to this height, then scrolls.
-    static let extensionsMaxHeight: CGFloat = 260
-    /// The rows: a two-line list row's insets and corners, with 6 points above and below the two lines, so that the rows stand 45 points apart and the 28-point circles of neighboring rows 17, as the popover measures.
-    static let row = ArchRowSize.twoLine
-    static let rowCircle: CGFloat = 28
+    static let extensionsMaxHeight = scaled(260)
+    /// The rows: a two-line list row's insets, height and corners at the popover's scale, with room above and below the two lines.
+    static let row = (height: scaled(ArchRowSize.twoLine.height), leadingPadding: scaled(ArchRowSize.twoLine.leadingPadding),
+                      trailingPadding: scaled(ArchRowSize.twoLine.trailingPadding))
+    static let rowCornerRadius = scaled(ArchRowSize.cornerRadius)
+    static let rowCircle = scaled(28)
     /// An action row's symbol column, as wide as a setting row's circle, so that the symbol centers under the circles and the title starts where the settings' names do.
-    static let rowIconColumn: CGFloat = rowCircle
-    static let rowSymbolSize: CGFloat = 13
-    static let rowVerticalPadding: CGFloat = 6
+    static let rowIconColumn = rowCircle
+    static let rowSymbolSize = scaled(13)
+    static let rowVerticalPadding = scaled(6)
+    /// The space between a row's circle and its text.
+    static let rowSpacing = scaled(10)
+    /// A row's name and choice, and the text of the extensions' notices.
+    static let rowTextSize = text(13)
+    static let noteTextSize = text(11)
+    static let noteTitleSize = text(12)
     /// The space between the popover's sections.
-    static let sectionSpacing: CGFloat = 10
+    static let sectionSpacing = scaled(10)
     /// Where the popover's labels start: the setting rows' circles' leading edge.
-    static let labelInset: CGFloat = row.leadingPadding - rowBleed
-    /// A label's distance to its content, and the room above it beyond the section spacing, which make the release's 4 and 12 points.
-    static let labelSpacing: CGFloat = 4
-    static let labelTopRoom: CGFloat = 2
+    static let labelInset = row.leadingPadding - rowBleed
+    static let labelSize = text(11)
+    /// A label's distance to its content, and the room above it beyond the section spacing.
+    static let labelSpacing = scaled(4)
+    static let labelTopRoom = scaled(2)
 }
 
 /// The tiles' fills, from Arch's color roles (`ArchControlColors`). The extension tiles rest on the field fill, as the boxes of the popover's earlier design did, take the on fill under the pointer and the pressed fill while pressed, with the controls' edge under Increase Contrast. The page's action tiles are raised (`SiteTileStyle.isRaised`), with the shadow of a selected pinned tab in the light appearance.
@@ -78,12 +98,12 @@ struct SiteTileFill: ViewModifier {
     }
 }
 
-/// One of the page's actions as a tile of the popover's top row: its symbol alone at 18 points, centered in a 44-point tile that takes its share of the row's width. Its tooltip is `help`, and VoiceOver names it `title`.
+/// One of the page's actions as a tile of the popover's top row: its symbol alone, centered in a tile of `SiteSettingsMetrics.actionHeight` that takes its share of the row's width. Its tooltip is `help`, and VoiceOver names it `title`.
 struct SiteActionTile: View {
     let symbol: String
     let title: String
     let help: String
-    /// The symbol's size, the tiles' 18 points unless a symbol needs an optical correction to look as large as the others.
+    /// The symbol's size, the tiles' `actionSymbolSize` unless a symbol needs an optical correction to look as large as the others.
     var symbolSize: CGFloat = SiteSettingsMetrics.actionSymbolSize
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
@@ -117,7 +137,7 @@ struct SiteTileStyle: ButtonStyle {
     }
 }
 
-/// An extension's action as a tile as tall as a pinned tab, sharing its row as `ExtensionTileGrid` lays it out: its icon at 26 points, centered, or the extension symbol without one, with its badge's trailing cap centered on the icon's top trailing corner, so that the badge covers that corner of the icon, with a ring of the tile's fill cut around it, and a longer badge grows over the icon rather than past the tile's edge. Its tooltip and VoiceOver name are the action's label, with the extension's name where they differ.
+/// An extension's action as a tile four fifths as tall as a pinned tab, sharing its row as `ExtensionTileGrid` lays it out: its icon at `SiteSettingsMetrics.extensionIconSide`, centered, or the extension symbol without one, with its badge's trailing cap centered on the icon's top trailing corner, so that the badge covers that corner of the icon, with a ring of the tile's fill cut around it, and a longer badge grows over the icon rather than past the tile's edge. Its tooltip and VoiceOver name are the action's label, with the extension's name where they differ.
 struct ExtensionActionIcon: View {
     let title: String
     let name: String
@@ -150,7 +170,7 @@ struct ExtensionActionIcon: View {
                     .frame(width: SiteSettingsMetrics.extensionIconSide, height: SiteSettingsMetrics.extensionIconSide)
             } else {
                 Image(systemName: "puzzlepiece.extension")
-                    .font(.system(size: 22, weight: .medium))
+                    .font(.system(size: SiteSettingsMetrics.extensionSymbolSize, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: SiteSettingsMetrics.extensionIconSide, height: SiteSettingsMetrics.extensionIconSide)
             }
@@ -170,16 +190,16 @@ struct ExtensionActionIcon: View {
     }
 }
 
-/// The hover fill of a row: Arch's row fill (`archRowFill`), the row role's fill at 12-point corners under the whole row, with the edge under Increase Contrast, as Arch's other rows have.
+/// The hover fill of a row: Arch's row fill (`archRowFill`), the row role's fill at the row token's corners, scaled with the popover, under the whole row, with the edge under Increase Contrast, as Arch's other rows have.
 private struct SiteSettingsRowHover: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View {
-        content.archRowFill(isHovering: isOn)
+        content.archRowFill(isHovering: isOn, cornerRadius: SiteSettingsMetrics.rowCornerRadius)
     }
 }
 
-/// The engines' marks in the setting rows' circles: WebKit as the `safari` SF Symbol, drawn as the rows' other symbols are, and Chromium as a one-color template of its logo that takes the text color as SF Symbols do (`Resources/EngineLogoChromium.svg`, made from the Chromium project's logo; its notice is in `resources/notices/trademarks.json`). The logo is a filled shape beside outlined symbols, so it is drawn at 14 points, a little smaller than a 13-point symbol's box, to look as large.
+/// The engines' marks in the setting rows' circles: WebKit as the `safari` SF Symbol, drawn as the rows' other symbols are, and Chromium as a one-color template of its logo that takes the text color as SF Symbols do (`Resources/EngineLogoChromium.svg`, made from the Chromium project's logo; its notice is in `resources/notices/trademarks.json`). The logo is a filled shape beside outlined symbols, so it is drawn a little smaller than a symbol's box of the same size (14 against 13 points in the release, both scaled with the popover) to look as large.
 enum EngineLogo {
     /// The SF Symbol of an engine that has one, drawn as the rows' symbols are.
     static func symbol(_ engine: EngineKind) -> String? {
@@ -198,7 +218,7 @@ enum EngineLogo {
         return image
     }
 
-    static let logoHeight: CGFloat = 14
+    static let logoHeight = SiteSettingsMetrics.scaled(14)
 }
 
 /// A setting's row: a filled circle with its symbol on the leading side, in neutral roles only: a light circle with a dark symbol while the setting is on, as a selected tab, and the hover fill with the secondary color while it is off, then the setting's name in the task title's type over its current choice in secondary body text. The whole row is the control: it opens a menu of `menu`, usually an inline picker that checks the choice, with any note on the choices, and takes the row hover fill under the pointer. `help` shows as its tooltip and is VoiceOver's hint; VoiceOver reads the name and the choice as one element. Engine and Engine for New Tabs show the engine's mark in the circle in place of a symbol (`EngineLogo`).
@@ -268,7 +288,7 @@ struct SiteSettingsRowLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: SiteSettingsMetrics.rowSpacing) {
             if let engine, let logo = EngineLogo.image(engine) {
                 Image(nsImage: logo)
                     .renderingMode(.template)
@@ -289,10 +309,10 @@ struct SiteSettingsRowLabel: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: SiteSettingsMetrics.rowTextSize, weight: .semibold))
                     .foregroundStyle(.primary)
                 Text(value)
-                    .font(.system(size: 13))
+                    .font(.system(size: SiteSettingsMetrics.rowTextSize))
                     .foregroundStyle(.secondary)
             }
             .lineLimit(1)
@@ -354,13 +374,13 @@ struct SiteSettingsActionRow: View {
     }
 }
 
-/// A row's icon: a 13-point medium symbol in secondary color, centered in a column as wide as a setting row's 28-point circle (`SiteSettingsMetrics.rowIconColumn`).
+/// A row's icon: a medium symbol in secondary color at the rows' symbol size, centered in a column as wide as a setting row's circle (`SiteSettingsMetrics.rowIconColumn`).
 struct SiteSettingsRowIcon: View {
     let symbol: String
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: SiteSettingsMetrics.rowSymbolSize, weight: .medium))
             .foregroundStyle(.secondary)
             .frame(width: SiteSettingsMetrics.rowIconColumn)
             .accessibilityHidden(true)
@@ -402,7 +422,7 @@ struct ExtensionAddTile: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: SiteSettingsMetrics.addSymbolSize, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: SiteSettingsMetrics.extensionHeight, maxHeight: SiteSettingsMetrics.extensionHeight)
         }
@@ -437,7 +457,7 @@ struct ExtensionTileGrid<Tiles: View>: View {
     }
 }
 
-/// A part of the popover under its label, as the release's groups had their titles: the label in 11-point semibold secondary text, 4 points above the content and, with the popover's 10-point section spacing, 12 points below what comes before. Extensions and Site Settings use it; the label starts where the settings' circles do.
+/// A part of the popover under its label, as the release's groups had their titles: the label in small semibold secondary text a little above the content, with the section spacing and its own top room below what comes before (`SiteSettingsMetrics`). Extensions and Site Settings use it; the label starts where the settings' circles do.
 struct SiteSettingsSection<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
@@ -445,7 +465,7 @@ struct SiteSettingsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SiteSettingsMetrics.labelSpacing) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: SiteSettingsMetrics.labelSize, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.leading, SiteSettingsMetrics.labelInset)
@@ -456,12 +476,12 @@ struct SiteSettingsSection<Content: View>: View {
     }
 }
 
-/// An extension's badge: its text in 11-point semibold white with monospaced digits on the system's red, a 16-point circle for one character that grows into a capsule for more. A number past 99 shows as 99+. VoiceOver reads the badge as the tile's value instead.
+/// An extension's badge: its text in small semibold white with monospaced digits on the system's red, a circle (`height`) for one character that grows into a capsule for more. A number past 99 shows as 99+. VoiceOver reads the badge as the tile's value instead.
 struct ExtensionBadge: View {
     let text: String
 
-    /// The badge's height, which a 16-point circle with the tile's 8-point corner radius makes concentric with the tile's corner when it sits in it.
-    static let height: CGFloat = 16
+    /// The badge's height, a circle twice the tile's corner radius, which makes it concentric with the tile's corner when it sits in it.
+    static let height = SiteSettingsMetrics.scaled(16)
     /// The ring of the tile's fill around the badge where it meets the icon.
     static let ring: CGFloat = 1.5
 
@@ -490,7 +510,7 @@ struct ExtensionBadge: View {
 
     private static func label(_ shown: String) -> some View {
         Text(shown)
-            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+            .font(.system(size: SiteSettingsMetrics.labelSize, weight: .semibold).monospacedDigit())
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, shown.count > 1 ? 4 : 0)
