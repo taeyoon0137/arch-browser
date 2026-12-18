@@ -19,6 +19,7 @@ Check that every user-facing change includes a changeset in `.changeset/` based 
 
 The Release notes workflow does the whole step and opens one pull request; nothing in it runs on a local machine. It ranks the pending changesets, writes the summary (`.claude/skills/changeset/SKILL.md`, Before a release), runs `scripts/changeset.py release`, which writes both notes files, sets `VERSION`, and deletes the changesets, and opens `Chore: Write the release notes for <version>` from `chore/release-notes-<version>`. `scripts/release_notes.py` checks the model's answer as data before it changes a file.
 
+- First run `./scripts/release_preflight.sh`. It checks, without changing anything, what would otherwise fail in the run and can be known beforehand, and names what only the run can show. Stop on any FAIL.
 - Start it: `gh workflow run release-notes.yml -R taeyoon0137/arch-browser --ref develop`, or the maintainer chooses Run workflow in the Actions tab. The command prints the run's URL. Wait for that run with `gh run watch <run id> -R taeyoon0137/arch-browser --exit-status`.
 - If the run fails, report its message and stop: a missing `OPENAI_MODEL` variable or `OPENAI_API_KEY` secret, a 429 from the API, or a branch `chore/release-notes-<version>` left by an earlier run. Do not work around it.
 - The pull request is `github-actions[bot]`'s, so GitHub holds its Check run until the maintainer chooses Approve workflows to run on the pull request. Tell the maintainer; do not approve it yourself.
@@ -40,6 +41,7 @@ The Release notes workflow does the whole step and opens one pull request; nothi
 ## 5. Release after the final go-ahead
 
 - Report the version, the commit on `develop`, and the Check result of the merge. Wait for the maintainer's final go-ahead.
+- First run `./scripts/release_preflight.sh`. It checks, without changing anything, what would otherwise fail in the run and can be known beforehand, and names what only the run can show. Stop on any FAIL.
 - Then start the release on GitHub: `gh workflow run release.yml -R taeyoon0137/arch-browser --ref develop`, or the maintainer chooses Run workflow on Release in the Actions tab. The run checks out the remote `develop` tip, stops if `scripts/changeset.py check` fails, fast-forwards `main` to that commit, and builds, notarizes, signs, and publishes it. The release notice workflow follows. Pushing `main` by hand (`git push origin refs/remotes/origin/develop:refs/heads/main`) still starts the same release; use one or the other, never both.
 - Check each workflow run no more than once every two minutes until it finishes. If a run fails, report the failed step and its log. Do not push or dispatch again without the maintainer's permission.
 - The installed Arch updates itself from the published release; installing it by hand is not part of the release.
