@@ -549,7 +549,8 @@ import Foundation
         }
         let written = arguments["url"] != nil
         var decision: AgentActivityEntry.Decision?
-        if client.session != nil, tab.agentOwnerID == nil {
+        // One of the user's tabs moves as the client's mode or level decides, for an in-app session and an outside client's grant alike; a plugin's grant was decided above.
+        if client.pluginLevel == nil, tab.agentOwnerID == nil {
             // In Ask Before Acting, an address that asks under P13 asks once, on its own card, which names the tab.
             var addressAsks = false
             if written, case .load(let url) = navigation, client.level == .askBeforeActing, case .asks = client.inAppSession?.scope.written(url) { addressAsks = true }
@@ -1102,7 +1103,7 @@ import Foundation
         if let scope = client.runScope {
             return client.isCurrent && scope.contains(tab, host: host)
         }
-        // An in-app session also reaches the user's tabs its tab range reaches and those the user shared with it, which navigate moves as the session's mode decides (`userTabStep`); close_tab closes them as the mode decides too (`closeUserTab`).
+        // An in-app session also reaches the user's tabs its tab range reaches and those the user shared with it, and an outside client's grant those of its granted Personas and spaces; navigate moves them as the mode or level decides (`userTabStep`), and close_tab closes them as it decides too (`closeUserTab`).
         let sessionNavigatesUserTab = client.pluginLevel == nil && tab.agentOwnerID == nil
             && (reachableUserTabs(client).contains { $0.id == tab.id } || state?.handles.sharedTabIDs.contains(tab.id) == true)
         return client.isCurrent && (tab.agentOwnerID == client.id || sessionNavigatesUserTab

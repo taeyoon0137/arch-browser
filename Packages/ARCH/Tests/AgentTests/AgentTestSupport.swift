@@ -1,4 +1,4 @@
-// The browser host the grant scope test reaches through the tool host: two Personas with their spaces and the user's tabs in memory. The page, script, capture, and navigation calls that test never makes do nothing.
+// The browser host the grant tests reach through the tool host: two Personas with their spaces and the user's tabs in memory. It records each of the user's tabs the tool host asks it to navigate or close and leaves the tab as it is. The page, script, capture, and agent tab navigation calls those tests never make do nothing.
 import AgentControl
 import AppKit
 import ARCHEngine
@@ -50,6 +50,19 @@ import Foundation
     }
 
     func navigate(_ tabID: UUID, _ navigation: AgentNavigation) {}
+
+    /// The user's tabs the tool host asked to navigate or close.
+    var changedUserTabs: [UUID] = []
+
+    func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool {
+        changedUserTabs.append(tabID)
+        return false
+    }
+
+    func closePluginTab(_ tabID: UUID) -> Bool {
+        changedUserTabs.append(tabID)
+        return false
+    }
 
     func closeAgentTab(_ tabID: UUID) {
         tabs.removeAll { $0.id == tabID }
