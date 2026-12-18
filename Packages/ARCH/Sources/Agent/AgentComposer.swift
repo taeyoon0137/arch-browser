@@ -107,6 +107,8 @@ public struct AgentReaderExcerpt: Equatable {
         didSet { sharesExcerpt = readerExcerpt != nil }
     }
     @Published public var text: String
+    /// The files attached to the task, which Start adds to it as paths (`AgentAttachedFiles.message`).
+    @Published var attachments: [AgentAttachment] = []
     @Published public var mentionedTabs: [AgentTabInfo] = []
     public let mentionDraft = AgentMentionDraft()
     private var fixedGreeting: String?
@@ -281,6 +283,8 @@ public struct AgentComposer: View {
             }
             inputBox
         }
+        // A file dropped anywhere on the composer joins the task, as on its field.
+        .modifier(AgentPanelDropTarget(draft: $context.text, attachments: $context.attachments))
         .onAppear {
             isTaskFocused = true
             // Revealed on the next pass, so the rows are drawn hidden first and their staggered entrance plays.
@@ -329,6 +333,7 @@ public struct AgentComposer: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 attachment
+                AgentDraftAttachments(attachments: $context.attachments)
                 AgentMentionInput(text: $context.text, selectedTabs: $context.mentionedTabs, draft: context.mentionDraft,
                     tabs: service.mentionCandidates(for: context), currentTabID: actions.currentTabID?() ?? context.tab?.id,
                     isFocused: $isTaskFocused, onSubmit: submit,
@@ -336,15 +341,17 @@ public struct AgentComposer: View {
                         guard pickedSuggestion != nil else { return false }
                         pickedSuggestion = nil
                         return true
-                    }, skills: { AgentSkillChoices.choices(for: nil) }, tabIcon: actions.tabIcon)
+                    }, skills: { AgentSkillChoices.choices(for: nil) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
+                        context.attachments = AgentAttachment.adding(files, to: context.attachments)
+                    })
                 HStack(spacing: 4) {
-                    AgentAttachButton(draft: $context.text)
+                    AgentAttachButton(attachments: $context.attachments)
                     AgentModelControls(service: service, models: models, model: selectedModel, effort: context.effort,
                         chooseModel: { context.chooseModel($0) }, chooseEffort: { context.chooseEffort($0) },
                         dropEffort: { context.dropUnsupportedEffort() })
                     Spacer(minLength: 0)
                     AgentRoundButton(symbol: "arrow.up",
-                        isEnabled: selectedModel != nil && !context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        isEnabled: selectedModel != nil && (!context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !context.attachments.isEmpty),
                         action: start)
                         .help(localized("Start"))
                         .accessibilityLabel(localized("Start"))
@@ -354,7 +361,7 @@ public struct AgentComposer: View {
             .padding(.vertical, 10)
             // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
             .archFieldChrome(cornerRadius: 16, isFocused: false)
-            .modifier(AgentDropTarget(draft: $context.text))
+            .modifier(AgentDropTarget(draft: $context.text, attachments: $context.attachments))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -529,7 +536,8 @@ public struct AgentComposer: View {
     private static let leaveDuration = 0.12
 
     private func start() {
-        let task = context.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The attached files reach the agent as their paths under the task (`AgentAttachedFiles.message`).
+        let task = AgentAttachedFiles.message(context.text, attaching: context.attachments)
         guard !task.isEmpty, selectedModel != nil else { return }
         guard let mentions = service.reviewedMentions(context.mentionedTabs, for: context) else {
             context.problem = localized("The reviewed page changed or is no longer available.")

@@ -21,6 +21,17 @@ enum AgentCardMotion {
     }
 }
 
+/// How a row joins a running turn, as a thought, a step such as running a command, a note or a reply arrives: it fades in as it rises 6 points over 0.2 seconds. With Reduce Motion it only fades. Rows that a session opens with, and text that streams into a row, do not animate.
+enum AgentItemMotion {
+    static func insertion(_ reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity)
+    }
+
+    static func animation(_ reduceMotion: Bool) -> Animation {
+        .easeOut(duration: reduceMotion ? 0.15 : 0.2)
+    }
+}
+
 /// The panel's sizes, as docs/agent-panel-design.md names them.
 public enum AgentPanelMetrics {
     /// The column's horizontal content inset.
@@ -310,9 +321,9 @@ struct AgentStepsMenu: ViewModifier {
     }
 }
 
-/// Attach: an open panel for files and folders, several at once, whose paths join the draft as dropped files do.
+/// Attach: an open panel for files and folders, several at once, which join the draft's attachments as dropped files do.
 struct AgentAttachButton: View {
-    @Binding var draft: String
+    @Binding var attachments: [AgentAttachment]
     var isEnabled = true
 
     var body: some View {
@@ -329,10 +340,10 @@ struct AgentAttachButton: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = localized("Attach")
-        let draft = $draft
+        let attachments = $attachments
         let done: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
-            draft.wrappedValue = AgentDropText.draft(draft.wrappedValue, appending: panel.urls.map { .file($0) })
+            attachments.wrappedValue = AgentAttachment.adding(panel.urls, to: attachments.wrappedValue)
         }
         if let window = NSApp.keyWindow {
             panel.beginSheetModal(for: window, completionHandler: done)

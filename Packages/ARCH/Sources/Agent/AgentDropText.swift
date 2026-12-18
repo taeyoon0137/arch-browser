@@ -1,5 +1,5 @@
-// Drops into the agent's fields (docs/agents.md, The agent panel): the composer's task field and a session's message field take files, links, text, and images.
-// A file becomes its path, which list_files, read_file, and run_command can use; an image with no address or file is saved as PNG to a temporary folder and becomes that file's path.
+// Drops into the agent panel (docs/agents.md, The agent panel): the composer's task field and a session's message field take files, links, text, and images, and so does the rest of the panel, which adds them to the field below it.
+// A file joins the draft's attachments (`AgentAttachment`), which Send adds to the message as paths that list_files, read_file, and run_command can use; an image with no address or file is saved as PNG to a temporary folder and joins as that file. Links and text join the draft's text.
 import AppKit
 import Controls
 import SwiftUI
@@ -110,9 +110,10 @@ enum AgentDropText {
     }
 }
 
-/// Takes drops on a field's whole card and appends them to its draft, with an accent ring while a drop can land.
+/// Takes drops on a field's whole card and adds them to its draft, files as attachments, with an accent ring while a drop can land.
 struct AgentDropTarget: ViewModifier {
     @Binding var draft: String
+    @Binding var attachments: [AgentAttachment]
     /// An ended session's field takes no drops.
     var isEnabled = true
     var cornerRadius: CGFloat = 16
@@ -130,10 +131,65 @@ struct AgentDropTarget: ViewModifier {
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .onDrop(of: AgentDropText.types, isTargeted: $isTargeted) { providers in
                 guard isEnabled else { return false }
-                Task {
-                    let items = await AgentDropText.items(from: providers)
-                    await MainActor.run { draft = AgentDropText.draft(draft, appending: items) }
+                AgentDropText.append(providers, to: $draft, attachments: $attachments)
+                return true
+            }
+    }
+}
+
+extension AgentDropText {
+    /// Reads the providers and adds their files to the attachments, as Attach adds chosen files, and their links and text to the draft.
+    static func append(_ providers: [NSItemProvider], to draft: Binding<String>, attachments: Binding<[AgentAttachment]>) {
+        Task {
+            let items = await items(from: providers)
+            await MainActor.run { add(items, to: draft, attachments: attachments) }
+        }
+    }
+
+    /// Files join the attachments, each once; links and text join the draft's text.
+    @MainActor static func add(_ items: [AgentDropItem], to draft: Binding<String>, attachments: Binding<[AgentAttachment]>) {
+        let files = items.compactMap { item -> URL? in
+            if case .file(let url) = item { return url }
+            return nil
+        }
+        attachments.wrappedValue = AgentAttachment.adding(files, to: attachments.wrappedValue)
+        let rest = items.filter { if case .file = $0 { return false } else { return true } }
+        draft.wrappedValue = AgentDropText.draft(draft.wrappedValue, appending: rest)
+    }
+}
+
+/// Takes drops anywhere on the agent panel, as the transcript, the greeting or a card, and adds them to the field's draft as a drop on the field would. While a drop can land, the panel shows the drop fill inside an accent ring; the field's own ring shows instead while the pointer is over the field. Only content `AgentDropText.types` names makes it a target, so other drags show nothing.
+struct AgentPanelDropTarget: ViewModifier {
+    @Binding var draft: String
+    @Binding var attachments: [AgentAttachment]
+    /// An ended session takes no drops.
+    var isEnabled = true
+    @State private var isTargeted = false
+
+    /// The ring's distance from the panel's edges, and its corners.
+    private static let inset: CGFloat = 6
+    private static let cornerRadius: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isTargeted, isEnabled {
+                    let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                    ZStack {
+                        shape.fill(ArchColor.dropTargetFill)
+                        shape.strokeBorder(ArchColor.dropTargetEdge, lineWidth: 1.5)
+                    }
+                    .padding(Self.inset)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
                 }
+            }
+            .animation(.easeOut(duration: 0.12), value: isTargeted)
+            // Empty parts of the panel, as the space around the greeting, take the drop too.
+            .contentShape(Rectangle())
+            .onDrop(of: AgentDropText.types, isTargeted: $isTargeted) { providers in
+                guard isEnabled else { return false }
+                AgentDropText.append(providers, to: $draft, attachments: $attachments)
                 return true
             }
     }

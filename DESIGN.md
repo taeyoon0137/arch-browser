@@ -118,7 +118,7 @@ Motion should tell the user where something came from, what it belongs to and wh
 
 An element leaves sight in only two ways: another element visibly covers it, or it moves out of its own area past a visible boundary. It never vanishes suddenly or gets cut at an invisible line such as an inner padding edge. Do not hide such a cut with blur, a gradient or opacity; move the clip to the visible boundary instead, as the sidebar's space pages do.
 
-The sidebar's released spring uses response 0.35 seconds and damping fraction 0.88. A prompt enters from above with response 0.30 and damping 1. A spring response is not a fixed duration. The following fixed timings belong to prompt dismissal and reduced-motion presentation in `Browsing/PromptMotion.swift`.
+The sidebar's released spring uses response 0.35 seconds and damping fraction 0.88. A prompt enters from above with response 0.30 and damping 1. A spring response is not a fixed duration. A row that joins an agent's running turn, as a thought or a step, fades in as it rises 6 points over 0.2 seconds ease-out (`AgentItemMotion`); with Reduce Motion it only fades, over 0.15 seconds. The following fixed timings belong to prompt dismissal and reduced-motion presentation in `Browsing/PromptMotion.swift`.
 
 ```yaml
 motion:
