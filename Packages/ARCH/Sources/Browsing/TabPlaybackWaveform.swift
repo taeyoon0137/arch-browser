@@ -17,7 +17,18 @@ struct TabPlaybackWaveform: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bands = Data()
 
+    /// The bars of a quiet spell: every band at the floor.
+    private static let silence = Data(repeating: 0, count: 24)
+
+    /// The bands the bars show: the measured ones, or the floor while the page is quiet but the speaker still shows (`TabAudio.showsSound`), which holds through a call and a short pause, so a call's sound coming and going lowers the bars instead of making them blink out and back.
+    private var shownBands: Data {
+        if bands.count == 24 { return bands }
+        let holds = isEnabled && audio.showsSound && !audio.isMuted && !reduceMotion && tab.webContents.audioSpectrum != nil
+        return holds ? Self.silence : Data()
+    }
+
     var body: some View {
+        let bands = shownBands
         GeometryReader { geometry in
             if bands.count == 24 {
                 HStack(alignment: .bottom, spacing: 0) {
@@ -36,7 +47,7 @@ struct TabPlaybackWaveform: View {
         .background {
             PlaybackSpectrumObserver(feed: tab.webContents.audioSpectrum,
                                      isEnabled: isEnabled && !audio.isMuted && !reduceMotion) {
-                bands = $0
+                self.bands = $0
             }
         }
         .allowsHitTesting(false)

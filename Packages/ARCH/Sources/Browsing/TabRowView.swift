@@ -128,17 +128,12 @@ struct TabRowView: View {
         .frame(height: 36)
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill)
-                // Keep the outer shadow on the backing alone, so the bars do not cast shadows.
+                // Keep the outer shadow on the backing alone, so the notes do not cast shadows.
                 .archShadow(ArchShadow.selectedRow.shown(isSelected && colorScheme == .light))
-                // Only a Favorite Tab's row shows its playback, selected or not; other rows and the pinned tiles show none.
-                .overlay {
-                    TabPlaybackWaveform(tab: tab, isEnabled: tab.isPinned)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                // Without a measured spectrum, notes rise from behind the icon instead, kept inside the row.
+                // While the tab plays sound, notes rise from behind the icon, kept inside the row: on every row, a Favorite Tab's or another, selected or not, and on either engine. Measured bars belong to the Pinned Tabs' tiles alone (`FavoriteTileView`).
                 .overlay {
                     // The icon's center: the row's 10-point leading padding and half the 18-point icon.
-                    TabPlaybackNotes(tab: tab, isEnabled: tab.isPinned, iconCenterX: 19, cornerRadius: 12)
+                    TabPlaybackNotes(tab: tab, iconCenterX: 19, cornerRadius: 12)
                 }
         }
         .overlay {
