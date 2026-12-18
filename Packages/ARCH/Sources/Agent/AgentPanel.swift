@@ -507,8 +507,13 @@ public struct AgentSessionPanel: View {
 
     /// Puts a message the user wrote in the message field to edit and send again: in place of an empty draft, or after the draft on a new line.
     private func putInField(_ text: String) {
+        // A message's attached files go back to the field's attachments, not its text (`AgentAttachedFiles.split`).
+        let message = AgentAttachedFiles.split(text)
         let draft = session.messageDraft
-        session.messageDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : draft + "\n" + text
+        if !message.text.isEmpty {
+            session.messageDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? message.text : draft + "\n" + message.text
+        }
+        session.messageAttachments = AgentAttachment.adding(message.files, to: session.messageAttachments)
         isMessageFocused = true
     }
 
@@ -524,6 +529,13 @@ public struct AgentSessionPanel: View {
         Task { await service.retry(session, errorID: errorID) }
     }
 
+    /// A queued message as its line shows it: its text, then the names of the files it attaches rather than their paths (`AgentAttachedFiles.split`).
+    private static func queuedLabel(_ message: String) -> String {
+        let parts = AgentAttachedFiles.split(message)
+        let names = parts.files.map(\.lastPathComponent).joined(separator: ", ")
+        return [parts.text, names].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
     private var queued: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Queued", bundle: .module).font(.system(size: AgentPanelMetrics.detailSize, weight: .medium)).foregroundStyle(.secondary)
@@ -531,7 +543,7 @@ public struct AgentSessionPanel: View {
                 HStack(alignment: .top) {
                     // A click on the message moves it back to the field to edit.
                     Button { editQueued(at: index) } label: {
-                        Text(message)
+                        Text(Self.queuedLabel(message))
                             .font(.system(size: AgentPanelMetrics.supportingSize))
                             .lineLimit(3)
                             .multilineTextAlignment(.leading)
@@ -572,14 +584,18 @@ public struct AgentSessionPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 10) {
+                AgentDraftAttachments(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
                 AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
                     draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
                     placeholder: session.isTurnRunning ? localized("Queue a message (\u{2318}\u{21A9} sends now)") : localized("Message the agent (\u{21E7}\u{21A9} new line)"),
                     onSubmit: send, onSubmitNow: sendNow, onEmptyArrow: { direction in
-                        guard direction < 0, session.messageDraft.isEmpty, let last = session.transcript.lastUserMessage else { return false }
-                        session.messageDraft = last
+                        guard direction < 0, session.messageDraft.isEmpty, session.messageAttachments.isEmpty,
+                              let last = session.transcript.lastUserMessage else { return false }
+                        putInField(last)
                         return true
-                    }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon)
+                    }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
+                        session.messageAttachments = AgentAttachment.adding(files, to: session.messageAttachments)
+                    })
                     .disabled(session.hasEnded)
                     .onAppear { isMessageFocused = !session.hasEnded }
                     // Set again on the next pass, so that a field whose state still said focused takes the keyboard back as well.
@@ -593,7 +609,7 @@ public struct AgentSessionPanel: View {
                         if pendingCards.isEmpty, approvals.takeFocusHandoff(for: session.id), !session.hasEnded { isMessageFocused = true }
                     }
                 HStack(spacing: 4) {
-                    AgentAttachButton(draft: $session.messageDraft, isEnabled: !session.hasEnded)
+                    AgentAttachButton(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
                     AgentModelControls(service: service, models: service.models(for: session), model: session.requestedModel ?? session.model,
                         labelModel: answeringModel, effort: session.effort, chooseModel: { ref in
                             do { try service.changeModel(of: session, to: ref); problem = nil }
@@ -603,12 +619,12 @@ public struct AgentSessionPanel: View {
                             catch { problem = error.localizedDescription }
                         }, isEnabled: !session.hasEnded)
                     Spacer(minLength: 0)
-                    if session.isTurnRunning, session.messageDraft.isEmpty {
+                    if session.isTurnRunning, session.messageDraft.isEmpty, session.messageAttachments.isEmpty {
                         AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
                             .help(localized("Stop (Esc or ⌘.)"))
                             .accessibilityLabel(localized("Stop"))
                     } else {
-                        let hasDraft = !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !session.hasEnded
+                        let hasDraft = session.hasDraft && !session.hasEnded
                         if session.isTurnRunning {
                             // While a turn runs, Return and the round button queue the message; Send Now, in words, stops the turn and sends it.
                             Button(localized("Send Now"), action: sendNow)
@@ -626,7 +642,7 @@ public struct AgentSessionPanel: View {
             .padding(.vertical, 10)
             // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
             .archFieldChrome(cornerRadius: 16, isFocused: false)
-            .modifier(AgentDropTarget(draft: $session.messageDraft, isEnabled: !session.hasEnded))
+            .modifier(AgentDropTarget(draft: $session.messageDraft, attachments: $session.messageAttachments, isEnabled: !session.hasEnded))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -649,7 +665,7 @@ public struct AgentSessionPanel: View {
 
     /// A refused message or a changed mention stays in the field with its draft references.
     private func send() {
-        guard !session.hasEnded, !session.messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !session.hasEnded, session.hasDraft else { return }
         if !session.messageMentionedTabs.isEmpty, !service.shareMentions(session.messageMentionedTabs, with: session) {
             problem = localized("A mentioned tab changed or is no longer available. Choose it again with @.")
             return
@@ -686,23 +702,35 @@ private struct AgentTranscriptRow: View {
         switch item.kind {
         case .user(let text):
             // The user's own words sit in a bubble at the trailing edge; the agent's replies are plain text at the leading edge. Copy and Edit and Resend show under it while the pointer is over it, and in its context menu.
+            // Files the message attached show as tiles above the bubble (`AgentAttachedFiles.split`); Copy and Edit take the whole message, paths included.
+            let message = AgentAttachedFiles.split(text)
             VStack(alignment: .trailing, spacing: 2) {
-                HStack(spacing: 0) {
-                    Spacer(minLength: AgentPanelMetrics.bubbleLeadingRoom)
-                    Text(text)
-                        .font(.system(size: AgentPanelMetrics.bodySize))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineSpacing(4)
-                        .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(colors.bubbleFill(in: colorScheme)))
-                        .contextMenu { messageActions(text) }
+                if !message.files.isEmpty {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: AgentPanelMetrics.bubbleLeadingRoom)
+                        AgentAttachmentTiles(files: message.files)
+                            .contextMenu { messageActions(text) }
+                    }
+                    .padding(.bottom, message.text.isEmpty ? 0 : 4)
                 }
-                // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(localized("You: \(text)"))
-                .accessibilityAction(named: localized("Copy")) { copy(text) }
-                .accessibilityAction(named: localized("Edit and Resend")) { editAndResend?(text) }
+                if !message.text.isEmpty {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: AgentPanelMetrics.bubbleLeadingRoom)
+                        Text(message.text)
+                            .font(.system(size: AgentPanelMetrics.bodySize))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .lineSpacing(4)
+                            .padding(EdgeInsets(top: 9, leading: 13, bottom: 9, trailing: 13))
+                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(colors.bubbleFill(in: colorScheme)))
+                            .contextMenu { messageActions(text) }
+                    }
+                    // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(localized("You: \(message.text)"))
+                    .accessibilityAction(named: localized("Copy")) { copy(text) }
+                    .accessibilityAction(named: localized("Edit and Resend")) { editAndResend?(text) }
+                }
                 HStack(spacing: ArchButtonSize.iconSpacing) {
                     if let editAndResend {
                         Button { editAndResend(text) } label: { Image(systemName: "pencil") }
@@ -716,7 +744,8 @@ private struct AgentTranscriptRow: View {
                     .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
                     .help(localized("Copy"))
                 }
-                .accessibilityHidden(true)
+                // The bubble's row carries these actions; a message of files alone has no bubble, so its buttons stay reachable.
+                .accessibilityHidden(!message.text.isEmpty)
             }
         case .reply(let text):
             VStack(alignment: .leading, spacing: 8) {

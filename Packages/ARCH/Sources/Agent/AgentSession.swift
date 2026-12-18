@@ -104,6 +104,8 @@ extension AgentAPISession: AgentSessionRunning {
     @Published private(set) var transcript = AgentTranscript()
     /// Unsent text shared by the windows showing this conversation, held only for the session's lifetime.
     @Published var messageDraft = ""
+    /// The files attached to the message field's draft, which Send adds to the message as paths (`AgentAttachedFiles.message`).
+    @Published var messageAttachments: [AgentAttachment] = []
     @Published var messageMentionedTabs: [AgentTabInfo] = []
     /// The skills the running Claude Code process reported, for the message field's "/" list; nil until one does (`AgentSkillChoices`).
     @Published private(set) var skills: [AIAgentSkill]?
@@ -496,10 +498,16 @@ extension AgentAPISession: AgentSessionRunning {
                           effort: effort, createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
     }
 
+    /// Whether the message field holds text or an attached file to send.
+    var hasDraft: Bool {
+        !messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !messageAttachments.isEmpty
+    }
+
     func sendDraft() throws {
-        guard !messageDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !hasEnded, runner != nil else { return }
-        try send(messageDraft)
+        guard hasDraft, !hasEnded, runner != nil else { return }
+        try send(AgentAttachedFiles.message(messageDraft, attaching: messageAttachments))
         messageDraft = ""
+        messageAttachments = []
         messageMentionedTabs = []
         messageMentionDraft.document = AgentMentionDocument(text: "")
     }
@@ -744,6 +752,7 @@ extension AgentAPISession: AgentSessionRunning {
         snapshots = AgentSnapshotStore()
         readerExcerpt = nil
         messageDraft = ""
+        messageAttachments = []
         messageMentionedTabs = []
         messageMentionDraft.document = AgentMentionDocument(text: "")
         queuedMessages = []

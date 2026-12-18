@@ -321,9 +321,9 @@ struct AgentStepsMenu: ViewModifier {
     }
 }
 
-/// Attach: an open panel for files and folders, several at once, whose paths join the draft as dropped files do.
+/// Attach: an open panel for files and folders, several at once, which join the draft's attachments as dropped files do.
 struct AgentAttachButton: View {
-    @Binding var draft: String
+    @Binding var attachments: [AgentAttachment]
     var isEnabled = true
 
     var body: some View {
@@ -340,10 +340,10 @@ struct AgentAttachButton: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = localized("Attach")
-        let draft = $draft
+        let attachments = $attachments
         let done: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
-            draft.wrappedValue = AgentDropText.draft(draft.wrappedValue, appending: panel.urls.map { .file($0) })
+            attachments.wrappedValue = AgentAttachment.adding(panel.urls, to: attachments.wrappedValue)
         }
         if let window = NSApp.keyWindow {
             panel.beginSheetModal(for: window, completionHandler: done)
