@@ -23,7 +23,7 @@ import MediaPlayer
         let contentsID: ObjectIdentifier
         var hasPaused: Bool
     }
-    /// Closing a sidebar player leaves its tab, playback, and system media controls alone.
+    /// The players the user closed. Closing one pauses its media and leaves its tab and the system media controls alone.
     private var dismissedPlayback: [UUID: DismissedPlayback] = [:]
     private weak var session: BrowserSession?
     private var cancellables: Set<AnyCancellable> = []
@@ -92,11 +92,14 @@ import MediaPlayer
         scheduleUpdate()
     }
 
+    /// Closes the tab's sidebar player and pauses its media. The pause the page then reports keeps the player closed, and playing again after it is a new playback episode (`isDismissed`). Media that does not play stays as it is.
     func dismiss(_ tab: Tab) {
         guard !tab.isPrivate, session?.allTabs.contains(where: { $0 === tab }) == true else { return }
-        dismissedPlayback[tab.id] = DismissedPlayback(contentsID: ObjectIdentifier(tab.webContents),
-                                                     hasPaused: tab.webContents.mediaSession.playbackState != .playing)
+        let media = tab.webContents.mediaSession
+        let isPlaying = media.playbackState == .playing
+        dismissedPlayback[tab.id] = DismissedPlayback(contentsID: ObjectIdentifier(tab.webContents), hasPaused: !isPlaying)
         items.removeAll { $0.id == tab.id }
+        if isPlaying { media.pause() }
     }
 
     /// A new page or playback episode may offer its controls again; position and metadata updates cannot undo a dismissal.
