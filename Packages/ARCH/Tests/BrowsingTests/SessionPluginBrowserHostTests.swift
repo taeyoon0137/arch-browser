@@ -11,7 +11,7 @@
 // A move leaves a live folder's item tabs in their folder.
 // A plugin's pin and unpin follow Pin Tab and Unpin Tab. They leave favorites' and live folders' tabs unchanged.
 // An open reports another Persona's space as not granted and a deleted Persona as closed.
-// Selecting the window's selected tab leaves its internal page and palette open.
+// Selecting the window's selected tab leaves its palette open.
 import ARCHEngine
 import Events
 import Foundation
@@ -287,7 +287,7 @@ import Testing
         }
     }
 
-    /// A plugin's selection of the window's selected tab leaves the user's internal page and palette open.
+    /// A plugin's selection of the window's selected tab leaves the user's palette open.
     /// Selecting another tab selects it as usual.
     @Test func selectingTheSelectedTabLeavesTheWindowAsItIs() throws {
         try withSession { session, host in
@@ -298,13 +298,10 @@ import Testing
             let other = session.openTab(url: URL(string: "https://example.org/other"), in: space.id, select: false, engine: .webKit)
             window.selectTab(shown.id)
             window.showCommandPalette(.newTab)
-            window.submitCommandPalette("flags://")
-            window.showCommandPalette(.newTab)
-            #expect(window.internalPage != nil && window.commandPaletteMode == .newTab)
             host.selectTab(shown.id, cause: cause)
-            #expect(window.selectedTabID == shown.id && window.internalPage != nil && window.commandPaletteMode == .newTab)
+            #expect(window.selectedTabID == shown.id && window.commandPaletteMode == .newTab)
             host.selectTab(other.id, cause: cause)
-            #expect(window.selectedTabID == other.id && window.internalPage == nil && window.commandPaletteMode == nil)
+            #expect(window.selectedTabID == other.id && window.commandPaletteMode == nil)
         }
     }
 }

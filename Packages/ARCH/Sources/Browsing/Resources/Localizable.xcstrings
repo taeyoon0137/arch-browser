@@ -11,12 +11,42 @@
         }
       }
     },
+    "Changes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경 사항"
+          }
+        }
+      }
+    },
     "Code coloring, 3D View, Expand All, and Wrap Lines in Chromium's developer tools" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chromium 개발자 도구의 코드 색상, 3D View, Expand All, Wrap Lines"
+          }
+        }
+      }
+    },
+    "Hide Fixes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수정 사항 숨기기"
+          }
+        }
+      }
+    },
+    "Show Fixes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수정 사항 보기"
           }
         }
       }

@@ -623,7 +623,7 @@ public struct AISitePattern: Codable, Hashable, Sendable {
 }
 ```
 
-- Only `http`, `https`, and `file` pages can be sent. Internal pages such as `flags://` and other schemes are always excluded and are not listed.
+- Only `http`, `https`, and `file` pages can be sent. Other schemes are always excluded and are not listed. Arch's internal pages, `flags://` and Arch Changes, are bundled `file` pages and follow the `file:` exclusion.
 - New settings exclude `file:` and `local-network`; the user can remove both.
 - Hosts compare without a trailing dot, so `localhost.` and `example.org.` meet the same exclusions as `localhost` and `example.org`: both reach the same host, and both engines keep the dot in the address.
 - The site settings popover in the address pill has an Allow AI on This Site switch that removes or adds the current host. Settings ▸ AI ▸ Sites Excluded from AI Features lists the exclusions to edit.

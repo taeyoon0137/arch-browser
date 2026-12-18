@@ -18,7 +18,7 @@ struct PanePromptLayer: View {
     let isOnScreen: Bool
     /// Whether the pane is the window's focused pane, whose card alone takes the keys.
     let isFocusedPane: Bool
-    /// Whether something covers the pane's page, an internal page or the preview panel, when the card waits.
+    /// Whether something covers the pane's page, the preview panel, when the card waits.
     let isCovered: Bool
     /// The page frame's radius, or 0 while the page fills the window.
     let cornerRadius: CGFloat
@@ -143,7 +143,7 @@ struct PanePromptLayer: View {
 
     // MARK: Showing and leaving
 
-    /// Follows the queue: the card that should show arrives, and one that was answered leaves first. A card that only hides, as under an internal page, goes at once, and quitting takes every card at once. A card that waits for the one before it to leave waits no more once the pane should show another prompt or none, as when its page is covered meanwhile. The fields of a prompt that ended keep their text until its card has gone, and then let it go, so a password does not stay in memory.
+    /// Follows the queue: the card that should show arrives, and one that was answered leaves first. A card that only hides, as under the preview panel, goes at once, and quitting takes every card at once. A card that waits for the one before it to leave waits no more once the pane should show another prompt or none, as when its page is covered meanwhile. The fields of a prompt that ended keep their text until its card has gone, and then let it go, so a password does not stay in memory.
     private func sync() {
         let next = cardTarget
         pendingShow?.cancel()

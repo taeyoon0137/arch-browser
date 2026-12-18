@@ -4,13 +4,13 @@ import AI
 import Controls
 import SwiftUI
 
-/// Shows the window's popover while it is open for the selected tab and no internal page covers the tab.
+/// Shows the window's popover while it is open for the selected tab.
 struct PageQuestionLayer: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
-        if let question = windowModel.pageQuestion, question.tabID == windowModel.selectedTabID, windowModel.internalPage == nil, let tab = windowModel.selectedTab {
+        if let question = windowModel.pageQuestion, question.tabID == windowModel.selectedTabID, let tab = windowModel.selectedTab {
             PageQuestionPopover(assistant: session.pageAssistant, question: question, tab: tab, conversation: question.conversation)
                 // A new question gets a fresh field.
                 .id(question.id)

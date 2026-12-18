@@ -679,7 +679,7 @@ import Foundation
     }
 
     /// An address the agent wrote: a full address with a scheme, and for http and https a host, on any site.
-    /// An Arch internal page, such as `flags://`, is no tab's page: as from the address bar, it shows over the front window's page area, as the session's mode decides for a step in the user's window: Read Only refuses it; Ask Before Acting asks once on a card; Act in Agent Tabs and Always Allow show it without asking. The settings tools read and change what it shows.
+    /// An Arch internal page, such as `flags://`, opens in a user tab of the front window, never in an agent's tab, as the session's mode decides for a step in the user's window: Read Only refuses it; Ask Before Acting asks once on a card; Act in Agent Tabs and Always Allow show it without asking. The settings tools read and change what it shows.
     private func showInternalPage(_ address: String, _ client: AgentToolClient, box: AgentCallBox) async -> Outcome {
         switch client.level {
         case .readOnly:
@@ -697,7 +697,7 @@ import Foundation
         }
         guard !Task.isCancelled, client.isCurrent, let shown = host.showInternalPage(address) else { return Self.ended }
         return Outcome(result: AgentToolResult(status: .ok,
-                                               text: "The front window shows \(shown), an Arch page, over its page area, as the session's mode allows. It is not a tab, so no tab tool reads it; list_settings and set_setting read and change what it shows.",
+                                               text: "The front window shows \(shown), an Arch page, in a tab of the user's, as the session's mode allows. list_settings and set_setting read and change what it shows.",
                                                structured: ["page": .string(shown)]))
     }
 

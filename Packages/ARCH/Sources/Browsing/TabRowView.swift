@@ -42,12 +42,12 @@ struct TabRowView: View {
     @State private var isAudioMuted = false
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
-    /// The internal page that covers the tab in this window, such as `flags://` or `whats-new://`, whose name and symbol the selected tab's row shows while it is open, as the address pill and the window's title do.
-    private var coveringPage: InternalPage? { isSelected ? windowModel.internalPage : nil }
-    /// The row's title: the covering internal page's name, or the tab's title (`Tab.shownTitle`).
-    private var rowTitle: String { coveringPage?.tabTitle ?? tab.shownTitle }
-    /// The row truncates long titles, so the tooltip has the whole title and the address.
-    private var rowHelp: String { ([rowTitle] + [coveringPage?.address ?? tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n") }
+    /// The internal page the tab shows, such as `flags://` or `whats-new://`, whose name and symbol its row shows, selected or not, as the address pill and the window's title do, instead of its file.
+    private var internalPage: InternalPage? { InternalPage(url: tab.url) }
+    /// The row's title: the internal page's name, or the tab's title (`Tab.shownTitle`).
+    private var rowTitle: String { internalPage?.tabTitle ?? tab.shownTitle }
+    /// The row truncates long titles, so the tooltip has the whole title and the address: an internal page's own address, never its file.
+    private var rowHelp: String { ([rowTitle] + [internalPage?.address ?? tab.url?.absoluteString].compactMap { $0 }).joined(separator: "\n") }
     /// A tab without its page, as one restored from the last session or unloaded since (bookmark rules 4 and 5), gets it again only when a window shows it, and its icon and title are dimmed until then, so the sidebar shows which tabs have pages.
     /// A tab that another window shows, as after it took this window's selected tab (open decision 5), looks like any other tab, and a click takes the page back here.
     private var isDimmed: Bool { !tab.isLoaded && !isSelected }
@@ -64,7 +64,7 @@ struct TabRowView: View {
     var body: some View {
         HStack(spacing: 8) {
             Group {
-                if let page = coveringPage {
+                if let page = internalPage {
                     // The symbol the address pill gives the page, at the size and weight of the globe for a page without an icon.
                     Image(systemName: page.symbol)
                         .font(.system(size: 13, weight: .medium))
