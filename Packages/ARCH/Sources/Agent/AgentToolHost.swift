@@ -113,11 +113,7 @@ import Foundation
         AgentToolCatalog.tools.filter { tool in
             guard served.contains(tool.name) else { return false }
             if tool.traits.contains(.needsHistoryScope), !scopes.searchHistory { return false }
-            switch tool.toolClass {
-            case .reads, .navigates: return true
-            case .interacts: return level != .readOnly || tool.traits.contains(.allowedInReadOnly)
-            case .sensitive: return level != .readOnly
-            }
+            return level != .readOnly || !AgentPolicy.readOnlyRefuses(tool)
         }
     }
 
@@ -556,7 +552,7 @@ import Foundation
             if written, case .load(let url) = navigation, client.level == .askBeforeActing, case .asks = client.inAppSession?.scope.written(url) { addressAsks = true }
             let name = Self.pageName(tab.title, url: tab.url)
             switch await userTabStep(tab, handle: handle, sentence: "Navigate \(handle): \(name)", shown: localized("Navigate the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"),
-                                     readOnly: "The session is Read Only, so agents do not navigate the user's tabs.", asksElsewhere: addressAsks, needsActing: true, client, state: state, box: box) {
+                                     readOnly: "Read Only does not navigate the user's tabs.", asksElsewhere: addressAsks, needsActing: true, client, state: state, box: box) {
             case .value(let answered): decision = answered
             case .outcome(let refusal): return refusal
             }
@@ -680,10 +676,10 @@ import Foundation
     /// An address the agent wrote: a full address with a scheme, and for http and https a host, on any site.
     /// An Arch internal page, such as `flags://`, opens in a user tab of the front window, never in an agent's tab, as the session's mode decides for a step in the user's window: Read Only refuses it; Ask Before Acting asks once on a card; Act in Agent Tabs and Always Allow show it without asking. The settings tools read and change what it shows.
     private func showInternalPage(_ address: String, _ client: AgentToolClient, box: AgentCallBox) async -> Outcome {
-        switch client.level {
-        case .readOnly:
-            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not show \(address) in the user's window."))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(client.level) {
+        case .refuses:
+            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not show \(address) in the user's window."))
+        case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
                                      site: nil, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -691,7 +687,7 @@ import Foundation
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             break
         }
         guard !Task.isCancelled, client.isCurrent, let shown = host.showInternalPage(address) else { return Self.ended }
@@ -850,7 +846,7 @@ import Foundation
         let sentence = "Close \(handle): \(name)"
         let decision: AgentActivityEntry.Decision?
         switch await userTabStep(tab, handle: handle, sentence: sentence, shown: localized("Close the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"),
-                                 readOnly: "The session is Read Only, so agents do not close tabs.", client, state: state, box: box) {
+                                 readOnly: "Read Only does not close the user's tabs.", client, state: state, box: box) {
         case .value(let answered): decision = answered
         case .outcome(let refusal): return refusal
         }

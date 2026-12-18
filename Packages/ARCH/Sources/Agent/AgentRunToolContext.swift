@@ -113,8 +113,8 @@ final class AgentRunToolContext {
             }
             tabIDs.append(id)
         }
-        if client.level == .readOnly, tool.toolClass == .sensitive || (tool.toolClass == .interacts && !tool.traits.contains(.allowedInReadOnly)) {
-            return AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: AgentPolicy.readOnlySentence)
+        if client.level == .readOnly, AgentPolicy.readOnlyRefuses(tool) {
+            return AgentPolicy.readOnlyRefusal
         }
         if request.options.dryRun, tool.toolClass != .reads {
             return AgentToolResult(status: .ok, text: "Dry run: would call \(tool.name); no changes were made.", structured: ["dryRun": true, "tool": .string(tool.name)])

@@ -2223,10 +2223,10 @@ import Foundation
             return AgentToolHost.Outcome(result: Self.proposeHookResult(AgentHookAddResult(status: .refused, message: (error as? AgentHookRefusal)?.message ?? "\(error)")))
         }
         var decision: AgentActivityEntry.Decision?
-        switch session.mode {
-        case .readOnly:
-            return AgentToolHost.Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not add hooks."))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(session.mode) {
+        case .refuses:
+            return AgentToolHost.Outcome(result: AgentPolicy.readOnlyRefusal)
+        case .asks:
             var tools = toolHost()
             tools.approvalWindow = sessionQuestionWindow
             let client = AgentToolClient(session: session, searchesHistory: false)
@@ -2240,7 +2240,7 @@ import Foundation
             let answer = await tools.request(card, for: client)
             if let ended = tools.answerOutcome(answer, card: card, handle: "", client: client) { return ended }
             decision = tools.approvalDecision(card)
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             break
         }
         let answer = await proposeHook(add, registrar: registrar, grant: grant, propose: { proposal in
@@ -2990,13 +2990,13 @@ extension AgentService {
                 guard let text = params?["hook"]?.stringValue, let id = UUID(uuidString: text) else {
                     return replyError(connection, requestID, .invalidParams("hooks/remove takes the hook's ID, as hooks list shows it."))
                 }
-                guard grant.level != .readOnly else {
+                guard AgentModeVerdict.standard(grant.level) != .refuses else {
                     return replyError(connection, requestID, Self.noGrantError("Read Only does not remove hooks."))
                 }
                 guard let hook = registrar.hooks(addedBy: identity.key).first(where: { $0.id == id }) else {
                     return reply(connection, requestID, ["removed": false])
                 }
-                if grant.level == .askBeforeActing {
+                if AgentModeVerdict.standard(grant.level) == .asks {
                     let tools = toolHost(connectionID: connection.id)
                     let now = dependencies.now()
                     var card = AgentApproval(ownerID: grant.id, clientName: identity.displayName, isOutsideClient: true, kind: .step,
@@ -3034,10 +3034,10 @@ extension AgentService {
     /// Checks a proposal against its grant, within the grant's Persona and spaces, and returns the registrar's answer as `hooks/add` and `propose_hook` report it. `waiting` runs once the proposal passed the checks, before the registrar adds it or shows the sheet.
     func proposeHook(_ add: AgentHookAdd, registrar: any AgentHookRegistrar, grant: AgentGrant, waiting: () -> Void = {},
                      propose: (AgentHookProposal) async -> AgentHookDecision) async -> AgentHookAddResult {
-        guard grant.level != .readOnly else { return AgentHookAddResult(status: .refused, message: "Read Only does not add hooks.") }
+        guard AgentModeVerdict.standard(grant.level) != .refuses else { return AgentHookAddResult(status: .refused, message: "Read Only does not add hooks.") }
         do {
             let proposal = try AgentHookProposal.make(add, grant: grant, spaces: grant.allowedSpaces(in: host))
-            if grant.level == .askBeforeActing { waiting() }
+            if AgentModeVerdict.standard(grant.level) == .asks { waiting() }
             switch await propose(proposal) {
             case .added(let id): return AgentHookAddResult(status: .added, hook: id)
             case .declined(let reason): return AgentHookAddResult(status: .declined, message: reason)
@@ -3066,6 +3066,8 @@ extension AgentService {
         guard let registrar = hookRegistrar else { return AgentToolHost.error("notAvailable", "Arch cannot reach its hooks now.") }
         let add: AgentHookAdd
         do { add = try AgentHookAdd.fromToolArguments(call.arguments) } catch { return AgentToolHost.error("invalidArguments", error.message) }
+        // Read Only answers as for every tool it refuses; `hooks/add` keeps the proposal's own answer (docs/agents.md, Results).
+        guard AgentModeVerdict.standard(grant.level) != .refuses else { return AgentToolHost.Outcome(result: AgentPolicy.readOnlyRefusal) }
         let answer = await proposeHook(add, registrar: registrar, grant: grant, propose: { proposal in
             await registrar.propose(proposal, from: grant.client, grant: grant)
         })
@@ -3232,7 +3234,7 @@ extension AgentService {
         if grant.level == .alwaysAllow || (plugin?.record.choice.level == .actInAllTabs && plugin?.record.choice.approvals == .automatic) {
             request.renamingSharedTabs = request.sharedTabs
         }
-        if options.tools.contains(AgentToolCatalog.renameTab.name), grant.level != .readOnly,
+        if options.tools.contains(AgentToolCatalog.renameTab.name), AgentModeVerdict.standard(grant.level) != .refuses,
            plugin?.record.choice.approvals == .ask || (grant.level == .askBeforeActing && !request.sharedTabs.isSubset(of: request.renamingSharedTabs)) {
             let now = dependencies.now()
             var card = AgentApproval(ownerID: grant.id, clientName: identity.displayName, isOutsideClient: true, kind: .step,

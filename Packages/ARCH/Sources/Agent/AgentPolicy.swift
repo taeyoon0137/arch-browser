@@ -172,6 +172,17 @@ public enum AgentPolicy {
     /// Read Only's refusal of interactions, sensitive steps, and a page's downloads, file choosers, dialogs, and links to other apps, which no rule number names.
     public static let readOnlySentence = "This client has Read Only access, so Arch refuses actions other than scroll and hover, request_approval, and a page's downloads, file choosers, dialogs, and links to other apps."
     public static let readOnlyCode = "readOnly"
+    /// Read Only's answer wherever it refuses a tool as such, on a direct call and in a run alike: one status, one code, and one sentence (docs/agents.md, Results).
+    public static var readOnlyRefusal: AgentToolResult { AgentToolResult(status: .refused, code: readOnlyCode, text: readOnlySentence) }
+
+    /// Whether Read Only refuses a catalog tool by its class and traits (docs/agents.md, Modes): every sensitive step, and every interaction but those marked allowedInReadOnly. Reads and navigation run; a read or navigation that changes something by its target or argument (a user's tab, an Arch page, a tab's name, a hook, a file export_cookies writes, revealed values) is refused by its own gate. For an Arch page, a hook, the file export_cookies writes, and revealed values that gate's mode rule is `AgentModeVerdict.standard(_:)`; a user's tab follows `AgentToolHost.userTabStep` and a tab's name `renameDecision(tab:allowedOnce:mode:)`.
+    public static func readOnlyRefuses(_ tool: AgentTool) -> Bool {
+        switch tool.toolClass {
+        case .reads, .navigates: return false
+        case .interacts: return !tool.traits.contains(.allowedInReadOnly)
+        case .sensitive: return true
+        }
+    }
 
     // MARK: Decisions
 
@@ -228,7 +239,7 @@ public enum AgentPolicy {
             // No tool writes a file input's value. A click on one runs as other clicks do: in an agent tab as the mode runs it, and in a tab the user shared for acting on P12's card in Ask Before Acting, as for any action there, and without asking in Act in Agent Tabs and Always Allow. The chooser it opens then follows P7 as in an agent tab.
             if element.isFileInput, step.tool == "type" { return .refuse(.p7, fileInputSentence) }
         }
-        if mode == .readOnly, !changesNoData { return .refuse(nil, readOnlySentence) }
+        if mode == .readOnly, tool.map({ readOnlyRefuses($0) }) ?? true { return .refuse(nil, readOnlySentence) }
         // Sensitive cards, which no allowance covers: Ask Before Acting's only. Act in Agent Tabs and Always Allow ask nothing.
         var rules: [AgentRule] = []
         if mode == .askBeforeActing, let element = step.element {

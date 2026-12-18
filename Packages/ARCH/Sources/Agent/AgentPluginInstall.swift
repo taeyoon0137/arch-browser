@@ -25,10 +25,10 @@ extension AgentToolHost {
         }
         let sentence = "Install the plugin in \(folder.path)"
         var decision: AgentActivityEntry.Decision?
-        switch client.level {
-        case .readOnly:
-            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not install plugins."))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(client.level) {
+        case .refuses:
+            return Outcome(result: AgentPolicy.readOnlyRefusal)
+        case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: folder.path,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -39,7 +39,7 @@ extension AgentToolHost {
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
             decision = approvalDecision(card)
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             break
         }
         switch await install(folder, personaID) {

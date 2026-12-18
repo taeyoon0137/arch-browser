@@ -23,10 +23,10 @@ extension AgentToolHost {
         guard seconds > 0 else { return Self.error("invalidArguments", "timeout_seconds must be a positive whole number.") }
         let sentence = "Run a command in \(folder.path)"
         var decision: AgentActivityEntry.Decision?
-        switch client.level {
-        case .readOnly:
-            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not run commands."))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(client.level) {
+        case .refuses:
+            return Outcome(result: AgentPolicy.readOnlyRefusal)
+        case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: String(command.prefix(4_000)),
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -37,7 +37,7 @@ extension AgentToolHost {
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
             decision = approvalDecision(card)
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             break
         }
         let run = await AgentCommandRun.run(command, in: folder, seconds: seconds)

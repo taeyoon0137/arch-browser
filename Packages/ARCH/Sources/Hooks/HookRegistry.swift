@@ -1329,8 +1329,8 @@ extension HookRegistry: AgentHookRegistrar {
         } catch {
             return .refused(error.localizedDescription)
         }
-        guard grant.level != .readOnly else { return .refused("Read Only does not add hooks.") }
-        if grant.level == .askBeforeActing {
+        guard AgentModeVerdict.standard(grant.level) != .refuses else { return .refused("Read Only does not add hooks.") }
+        if AgentModeVerdict.standard(grant.level) == .asks {
             guard let proposalPrompt else { return .refused("Arch cannot show the proposal now.") }
             let allowed = await proposalPrompt.ask(review(of: hook, script: proposal.script, client: client))
             // The program's access may have ended, or the program left, while the sheet showed.

@@ -311,10 +311,10 @@ extension AgentToolHost {
     }
 
     func approveAppChange(_ client: AgentToolClient, sentence: String, shown: String, box: AgentCallBox) async -> AppChangeApproval {
-        switch client.level {
-        case .readOnly:
-            return .refused(Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so it does not change Arch.")))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(client.level) {
+        case .refuses:
+            return .refused(Outcome(result: AgentPolicy.readOnlyRefusal))
+        case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -325,7 +325,7 @@ extension AgentToolHost {
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return .refused(ended) }
             guard !Task.isCancelled, client.isCurrent else { return .refused(Self.ended) }
             return .allowed(approvalDecision(card))
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             return .allowed(nil)
         }
     }

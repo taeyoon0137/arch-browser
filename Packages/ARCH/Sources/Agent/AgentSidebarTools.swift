@@ -159,9 +159,9 @@ extension AgentToolHost {
                 }
             }
         }
-        let changes = name != "list_sidebar"
+        let changes = AgentToolCatalog.tool(named: name).map { AgentPolicy.readOnlyRefuses($0) } ?? true
         if changes, client.level == .readOnly, client.pluginLevel == nil {
-            return Outcome(result: AgentToolResult(status: .refused, code: "readOnly", text: "This session is in Read Only, so it lists the sidebar but does not change it."))
+            return Outcome(result: AgentPolicy.readOnlyRefusal)
         }
         if let level = client.pluginLevel, level != .actInAllTabs {
             return Outcome(result: AgentToolResult(status: .refused, code: "notGranted", text: "This plugin's grant does not cover the user's sidebar. It needs Act in All Tabs."))

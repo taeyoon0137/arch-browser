@@ -9,11 +9,12 @@ extension AgentService {
             return .deny("The session is not running a turn, so Arch did not run this tool.")
         }
         let name = permission.displayName ?? permission.name
-        if session.mode == .readOnly {
+        let verdict = AgentModeVerdict.standard(session.mode)
+        if verdict == .refuses {
             recordToolServerCall(permission, name: name, allowed: false, in: session)
             return .deny("The session is Read Only, so Arch did not run this tool.")
         }
-        if session.mode != .askBeforeActing || session.allowedToolServerTools.contains(permission.tool) {
+        if verdict == .runs || session.allowedToolServerTools.contains(permission.tool) {
             recordToolServerCall(permission, name: name, allowed: true, in: session)
             return .allow
         }

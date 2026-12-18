@@ -30,7 +30,7 @@ extension AgentToolHost {
             guard !Task.isCancelled, client.isCurrent else { return .outcome(Self.ended) }
             return .value((tab, handle, approvalDecision(card)))
         case .refuse(let rule, let sentence):
-            return .outcome(Outcome(result: rule.map { Self.refusal($0, sentence, handle: handle) } ?? AgentToolResult(status: .denied, code: "readOnly", text: sentence)))
+            return .outcome(Outcome(result: rule.map { Self.refusal($0, sentence, handle: handle) } ?? AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: sentence, structured: ["tab": .string(handle), "rule": .string(AgentPolicy.readOnlyCode)])))
         default:
             return .outcome(Self.error("refused", "Arch does not run this step in \(handle)."))
         }
