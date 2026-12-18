@@ -534,7 +534,7 @@ struct SpaceTabsView: View {
 
     /// The divider keeps its own height whether the pinned area holds rows or its empty target.
     private var divider: some View {
-        Divider().padding(.horizontal, 10)
+        ArchDivider().padding(.horizontal, 10)
             .frame(height: Self.dividerHeight)
             .padding(.horizontal, SidebarView.inset)
             .background(GeometryReader { proxy in

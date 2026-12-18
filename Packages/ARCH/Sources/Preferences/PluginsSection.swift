@@ -725,7 +725,7 @@ struct JoinSheet: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .settingsForm()
             if let failure {
                 ErrorText(failure)
                     .padding(.horizontal, 20)
@@ -742,8 +742,10 @@ struct JoinSheet: View {
                         failure = error.localizedDescription
                     }
                 }
+                .buttonStyle(.arch(.prominent))
                 .keyboardShortcut(.defaultAction)
             }
+            .settingsSheetButtons()
             .padding([.horizontal, .bottom], 20)
         }
         .frame(width: ExtensionSheet.width)
