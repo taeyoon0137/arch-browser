@@ -4,6 +4,20 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 18.
+
+### 1.0.1
+
+* 핀된 탭과 탭 줄의 재생 표시가 다시 보이며 통화 중에는 깜박이지 않습니다.
+* 사이드바에서 Space를 쓸어 넘기면 열린 탭도 나머지와 함께 움직입니다.
+* 사이드바 미디어 카드를 닫으면 재생도 멈추고 AirPlay 버튼이 닫기 버튼 옆에 있습니다.
+
+- 핀된 탭의 소리 막대와 탭 줄의 음표가 다시 표시되고, 통화 중에 깜박이지 않습니다.
+- 사이드바에서 Space를 쓸어 넘길 때 열린 탭 목록이 나머지와 함께 움직입니다.
+- 사이드바 미디어 카드를 닫으면 재생도 함께 멈춥니다.
+- 미디어 카드의 AirPlay 버튼이 닫기 버튼 옆으로 옮겨졌습니다.
+- 찾기 막대에 검색어를 입력해도 닫기 버튼이 가려지지 않고 그대로 보입니다.
+
 ## 2026. 12. 17.
 
 ### 1.0.0

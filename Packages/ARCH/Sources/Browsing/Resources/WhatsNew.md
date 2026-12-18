@@ -4,6 +4,20 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 18.
+
+### 1.0.1
+
+* Pinned tabs and tab rows now show playback indicators again without blinking during calls.
+* Sidebar Space swipes now move open tabs along with the rest.
+* Closing a sidebar media card now also pauses playback, and its AirPlay button sits beside Close.
+
+- Pinned Tabs show sound bars again and tab rows show notes, without blinking during calls.
+- Swiping between Spaces in the sidebar now moves the open tabs together with the rest.
+- Closing a sidebar media card now also pauses its media.
+- The media card's AirPlay button now sits beside its close button.
+- The find bar's close button stays in view after you type a search.
+
 ## 2026. 12. 17.
 
 ### 1.0.0
